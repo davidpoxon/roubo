@@ -98,6 +98,9 @@ npm run lint:test-helper-copies
 
 # The app reaches each module of the client
 npm run lint:client-reach
+
+# No instructions to restart Roubo for a change it applies live
+npm run lint:restart-instructions
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces, the Playwright specs and the Vitest files, and the CI `typecheck` job runs the same command. It does not cover the TypeScript files of `scripts/` that no test imports, nor `electron/`: `npm run build` checks that one, app and tests, because it reads the types of the built server.
@@ -286,6 +289,7 @@ npm run lint:recorded-feed
 npm run lint:doc-links
 npm run lint:test-helper-copies
 npm run lint:client-reach
+npm run lint:restart-instructions
 npm run typecheck
 npm test
 ```

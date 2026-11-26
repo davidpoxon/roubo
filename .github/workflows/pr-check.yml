@@ -104,6 +104,12 @@ jobs:
       # #2040: fail the build if no page of the app uses a module of the client.
       # Its tests would test code that no user can reach.
       - run: npm run lint:client-reach
+      # HR-FR-019: fail the build if docs/, client/src or README.md tells the
+      # user to restart Roubo. Roubo applies roubo.yaml, plugins, settings, state
+      # files and project registration live. A line that still needs a restart,
+      # such as for a release update, carries the inline `restart-guard: allow`
+      # marker and its reason.
+      - run: npm run lint:restart-instructions
 
   format:
     runs-on: ubuntu-latest
