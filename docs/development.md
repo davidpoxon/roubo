@@ -99,7 +99,7 @@ npm run lint:test-helper-copies
 # The app reaches each module of the client
 npm run lint:client-reach
 
-# No instructions to restart Roubo for a change it applies live
+# No instruction to relaunch for a change that Roubo applies live
 npm run lint:restart-instructions
 ```
 
