@@ -2,9 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ILinkHandler } from "@xterm/xterm";
 import Terminal from "./Terminal";
 
 type XTermOptions = {
+  linkHandler?: ILinkHandler | null;
   theme?: Record<string, string>;
   minimumContrastRatio?: number;
   macOptionClickForcesSelection?: boolean;
@@ -15,6 +17,7 @@ const webLinksHandlers = vi.hoisted(() => [] as Array<(event: MouseEvent, uri: s
 
 const mockOscHandlerDisposable = { dispose: vi.fn() };
 const mockTerminalInstance = {
+  element: undefined as HTMLElement | undefined,
   options: {} as { theme?: Record<string, string> },
   parser: {
     registerOscHandler: vi.fn(
@@ -85,6 +88,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   xtermOptions.length = 0;
   webLinksHandlers.length = 0;
+  mockTerminalInstance.element = undefined;
   mockTerminalInstance.options = {};
   mockTerminalInstance.parser.registerOscHandler.mockReturnValue(mockOscHandlerDisposable);
   mockedWriteClipboard.mockResolvedValue(true);
@@ -808,6 +812,46 @@ describe("Terminal: clickable links", () => {
     webLinksHandlers[0](new MouseEvent("click"), "https://example.com");
 
     expect(openSpy).toHaveBeenCalledWith("https://example.com", "_blank", "noopener,noreferrer");
+  });
+
+  // An OSC 8 hyperlink does not go through WebLinksAddon. Without a linkHandler
+  // xterm asks with confirm(), then calls window.open() with no URL.
+  describe("OSC 8 hyperlinks", () => {
+    const range = { start: { x: 1, y: 1 }, end: { x: 6, y: 1 } };
+
+    function renderLinkHandler(): ILinkHandler {
+      render(<Terminal sessionId="sess-1" active />);
+      const handler = xtermOptions[0]?.linkHandler;
+      if (!handler) throw new Error("no linkHandler was passed to xterm");
+      return handler;
+    }
+
+    it("opens the real URL via window.open, without a confirm dialog", () => {
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+      renderLinkHandler().activate(new MouseEvent("click"), "https://example.com", range);
+
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(openSpy).toHaveBeenCalledWith("https://example.com", "_blank", "noopener,noreferrer");
+    });
+
+    it("leaves non-HTTP protocols ignored", () => {
+      expect(renderLinkHandler().allowNonHttpProtocols).toBeFalsy();
+    });
+
+    it("shows the destination while the pointer is over the link, since the label can hide it", () => {
+      const element = document.createElement("div");
+      mockTerminalInstance.element = element;
+      const handler = renderLinkHandler();
+
+      handler.hover?.(new MouseEvent("mousemove"), "https://example.com", range);
+      expect(element).toHaveAttribute("title", "https://example.com");
+
+      handler.leave?.(new MouseEvent("mousemove"), "https://example.com", range);
+      expect(element).not.toHaveAttribute("title");
+    });
   });
 });
 

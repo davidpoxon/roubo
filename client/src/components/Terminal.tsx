@@ -147,6 +147,16 @@ export default function Terminal({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    // xterm's own link handlers call `window.open()` with no arguments, then
+    // assign `location.href`. Electron's windowOpenHandler only resolves
+    // `about:blank` (what a no-arg window.open produces) to a deny, so the
+    // new window never navigates: links render but are never clickable.
+    // Passing the real URL up front lets the host route it to the system
+    // browser instead.
+    const openLink = (_event: MouseEvent, uri: string) => {
+      window.open(uri, "_blank", "noopener,noreferrer");
+    };
+
     const term = new XTerm({
       cursorBlink: true,
       cursorStyle: "bar",
@@ -169,18 +179,19 @@ export default function Terminal({
       // defaults to false. Left at the default there is no modifier at all
       // that selects text in such a pane.
       macOptionClickForcesSelection: true,
+      // OSC 8 hyperlinks, which WebLinksAddon does not handle. The default
+      // also asks with a confirm() that names the destination. The title keeps
+      // the destination visible, since a label can differ from its URL. xterm
+      // ignores any protocol but http and https unless told otherwise.
+      linkHandler: {
+        activate: openLink,
+        hover: (_event, uri) => term.element?.setAttribute("title", uri),
+        leave: () => term.element?.removeAttribute("title"),
+      },
     });
 
     const fit = new FitAddon();
-    // The default handler calls `window.open()` with no arguments, then
-    // assigns `location.href`. Electron's windowOpenHandler only resolves
-    // `about:blank` (what a no-arg window.open produces) to a deny, so the
-    // new window never navigates: links render but are never clickable.
-    // Passing the real URL up front lets the host route it to the system
-    // browser instead.
-    const webLinks = new WebLinksAddon((_event, uri) => {
-      window.open(uri, "_blank", "noopener,noreferrer");
-    });
+    const webLinks = new WebLinksAddon(openLink);
     term.loadAddon(fit);
     term.loadAddon(webLinks);
 

@@ -173,8 +173,9 @@ An agent TUI that enables mouse reporting makes xterm route click-drag to the pr
 selecting. The modifier that overrides this is Shift off macOS and Option on macOS; once a selection
 exists, the platform copy shortcut (`Cmd+C` or the Electron Edit menu) copies it as normal.
 
-Links render from plain text matching a URL pattern, opened in the system browser rather than a new
-Electron window.
+Links come from plain text matching a URL pattern and from `OSC 8` hyperlinks (`http` and `https`
+only). Both open in the system browser rather than a new Electron window. An `OSC 8` label can differ
+from its URL, so hovering over one shows the destination.
 
 ## API
 
