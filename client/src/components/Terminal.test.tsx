@@ -846,11 +846,75 @@ describe("Terminal: clickable links", () => {
       mockTerminalInstance.element = element;
       const handler = renderLinkHandler();
 
-      handler.hover?.(new MouseEvent("mousemove"), "https://example.com", range);
-      expect(element).toHaveAttribute("title", "https://example.com");
+      handler.hover?.(new MouseEvent("mousemove"), "https://example.com/a", range);
+      expect(element).toHaveAttribute("title", "https://example.com/a");
 
-      handler.leave?.(new MouseEvent("mousemove"), "https://example.com", range);
+      handler.leave?.(new MouseEvent("mousemove"), "https://example.com/a", range);
       expect(element).not.toHaveAttribute("title");
+    });
+
+    it("shows a look-alike Unicode host as the punycode host the browser resolves", () => {
+      const element = document.createElement("div");
+      mockTerminalInstance.element = element;
+
+      // The second letter is U+0456, a Cyrillic letter that looks like "i".
+      renderLinkHandler().hover?.(new MouseEvent("mousemove"), "https://g\u0456thub.com/x", range);
+
+      expect(element).toHaveAttribute("title", "https://xn--gthub-n2e.com/x");
+    });
+  });
+
+  // Both kinds of link share one open function, so each case covers both.
+  describe.each(["plain-text URL", "OSC 8 hyperlink"])("which clicks open a %s", (kind) => {
+    function setup() {
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+      const { container } = render(<Terminal sessionId="sess-1" active />);
+      // A descendant of the div that xterm opens in, as xterm's own elements are.
+      const host = mockTerminalInstance.open.mock.calls[0]?.[0] as HTMLElement;
+      expect(container.contains(host)).toBe(true);
+      const screenEl = host.appendChild(document.createElement("div"));
+      const click = (release: MouseEventInit, press: MouseEventInit = release) => {
+        fireEvent.mouseDown(screenEl, press);
+        const event = new MouseEvent("mouseup", release);
+        const range = { start: { x: 1, y: 1 }, end: { x: 6, y: 1 } };
+        if (kind === "OSC 8 hyperlink") {
+          xtermOptions[0]?.linkHandler?.activate(event, "https://example.com", range);
+        } else {
+          webLinksHandlers[0](event, "https://example.com");
+        }
+      };
+      return { openSpy, click };
+    }
+
+    it("opens on a primary click, allowing for a slight pointer movement", () => {
+      const { openSpy, click } = setup();
+      click({ clientX: 52, clientY: 21, detail: 1 }, { clientX: 50, clientY: 20 });
+      expect(openSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["middle", 1],
+      ["right", 2],
+    ])("does not open on a %s click", (_name, button) => {
+      const { openSpy, click } = setup();
+      click({ button, detail: 1 });
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+
+    it("does not open when a drag selects part of the link, and still opens on the next click", () => {
+      const { openSpy, click } = setup();
+      click({ clientX: 120, clientY: 20, detail: 1 }, { clientX: 50, clientY: 20 });
+      expect(openSpy).not.toHaveBeenCalled();
+
+      click({ clientX: 120, clientY: 20, detail: 1 });
+      expect(openSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens once on a double-click", () => {
+      const { openSpy, click } = setup();
+      click({ detail: 1 });
+      click({ detail: 2 });
+      expect(openSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
