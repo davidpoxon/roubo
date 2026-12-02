@@ -79,6 +79,9 @@ function exitLine(code: number | undefined, unexpected?: SessionUnexpectedExit):
   return `\r\n\x1b[90m[Process exited with code ${code}]\x1b[0m\r\n`;
 }
 
+// How far the pointer may move between press and release and still click a link.
+const LINK_CLICK_SLOP_PX = 4;
+
 export default function Terminal({
   sessionId,
   active,
@@ -147,6 +150,34 @@ export default function Terminal({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    // xterm's own link handlers call `window.open()` with no arguments, then
+    // assign `location.href`. Electron's windowOpenHandler only resolves
+    // `about:blank` (what a no-arg window.open produces) to a deny, so the
+    // new window never navigates: links render but are never clickable.
+    // Passing the real URL up front lets the host route it to the system
+    // browser instead.
+    //
+    // xterm activates a link on every mouseup that ends on the link it began
+    // on, whatever the button and however far the pointer moved between. Only
+    // a plain click opens: not a right or middle click, not a drag that selects
+    // part of the link, and not the second click of a double-click.
+    const container = containerRef.current;
+    let pressedAt: { x: number; y: number } | null = null;
+    const onMouseDown = (event: MouseEvent) => {
+      pressedAt = { x: event.clientX, y: event.clientY };
+    };
+    container.addEventListener("mousedown", onMouseDown, true);
+    const openLink = (event: MouseEvent, uri: string) => {
+      if (event.button !== 0 || event.detail > 1) return;
+      if (
+        pressedAt &&
+        Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > LINK_CLICK_SLOP_PX
+      ) {
+        return;
+      }
+      window.open(uri, "_blank", "noopener,noreferrer");
+    };
+
     const term = new XTerm({
       cursorBlink: true,
       cursorStyle: "bar",
@@ -169,18 +200,21 @@ export default function Terminal({
       // defaults to false. Left at the default there is no modifier at all
       // that selects text in such a pane.
       macOptionClickForcesSelection: true,
+      // OSC 8 hyperlinks, which WebLinksAddon does not handle. The default
+      // also asks with a confirm() that names the destination. The title keeps
+      // the destination visible, since a label can differ from its URL. It is
+      // the parsed URL, so a look-alike Unicode host shows as the punycode host
+      // the browser resolves. xterm ignores a URL that does not parse, and any
+      // protocol but http and https unless told otherwise.
+      linkHandler: {
+        activate: openLink,
+        hover: (_event, uri) => term.element?.setAttribute("title", new URL(uri).href),
+        leave: () => term.element?.removeAttribute("title"),
+      },
     });
 
     const fit = new FitAddon();
-    // The default handler calls `window.open()` with no arguments, then
-    // assigns `location.href`. Electron's windowOpenHandler only resolves
-    // `about:blank` (what a no-arg window.open produces) to a deny, so the
-    // new window never navigates: links render but are never clickable.
-    // Passing the real URL up front lets the host route it to the system
-    // browser instead.
-    const webLinks = new WebLinksAddon((_event, uri) => {
-      window.open(uri, "_blank", "noopener,noreferrer");
-    });
+    const webLinks = new WebLinksAddon(openLink);
     term.loadAddon(fit);
     term.loadAddon(webLinks);
 
@@ -233,6 +267,7 @@ export default function Terminal({
     });
 
     return () => {
+      container.removeEventListener("mousedown", onMouseDown, true);
       oscDisposable.dispose();
       observer.disconnect();
       themeObserver.disconnect();
