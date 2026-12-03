@@ -94,7 +94,7 @@ The palette only reaches programs that print through those sixteen roles. An age
 
 ## Components
 
-Thirty-three components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
+Thirty-nine components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
 
 - **Primary button.** Amber ground, stone-950 label at 9.20:1. At most one per view.
 - **Secondary button.** Surface ground with a `border-strong` outline. The default action style.
@@ -121,6 +121,11 @@ Thirty-three components. Each spec is the contract; none is anchored to a source
 - **Case row.** One gating case in the Delivery tab's cases view, a hairline row: the mono id, the status dot with met or not met, and the title under them. The selected row takes `accent-muted` and its detail shows beside the list: the title, the level, area and type, the steps with what each expects, the linked requirement and story ids, then the verify record and the pull request link.
 - **Health chip.** The shell header's one-word health: fresh, stale, disconnected or blocked, or the lifecycle's word while a delivery is paused, wound down or complete, or attached while an attached bench holds no session and no event has arrived. The dot names the state and the label always carries the word; stale takes `status-preparing`, disconnected and blocked take `status-error`, paused, wound down and attached take `status-idle`, and complete takes `status-active`. Pressing it opens the reason.
 - **Delivery start-up.** What a Spec Bench's Delivery tab shows until the delivery session writes its record. It is a wait, not a fault: a neutral panel on `bg-surface` with a `border` hairline, never a `danger-*` set. The head is a status indicator naming the phase (starting, planning, waiting for you) with the `status-preparing` dot, and the mono time since the session started, hidden from assistive technology since it changes every second. A failed launch or an ended session takes `status-error`, and a launch that has not started after a grace period or an unavailable bench takes `status-idle`. Under it are a note on what happens next, the spec's unit and gate counts in secondary text, and the start-up steps with the provisioning step icons. Only a step that failed takes `danger-text`, for its cause. While the session waits for the operator, Open the terminal is one press away. Launch the delivery session appears only after the launch failed, did not start within the grace period, or the session ended or was closed without the record; it is never shown disabled during a healthy wait. The Test bench tab names the same phase in one neutral line, with Open the delivery; a stopped start-up is never shown there as a wait.
+- **Stack layer.** One layer of a stack on a delivery's stack board. Each stack is a column that stands on the trunk: a `main` bar pinned at the bottom under a 2px `border-control` rule, with the lowest open layer on it. The card itself is not a control. It holds the mono unit id, the status dot with its label, the title as the button that opens the unit drill-in, and the pull request with its checks. Its last line is either the Merge button, on a layer that can merge, or the reason it waits: `text-primary` on a ready layer, which names the layers to merge first, else `text-secondary`. The live layer carries the 2px accent rule, a layer that can merge takes `border-control`, a conflict takes `status-error`, and a planned layer a dashed `border-strong` with no ground. The board fills the height left in the tab, scrolls inside its own panel, opens at the trunk and keeps its scroll position on an update. A stack shows its first planned layer and folds the rest into a `+N planned` button.
+- **Attention item.** One thing that needs the operator, numbered in order of urgency in the strip above the board. The first item carries the 2px accent rule, the larger title and the one primary button of the view; every later item uses a secondary button and omits the rule. A Decision item in the rail beside the board uses secondary buttons only, its recorded default included, so the view keeps one primary. With no item, the strip is one line that says so and what the delivery waits for.
+- **Session line.** What the main session does now, in one line under the delivery header. The dot names the state and the text always carries it: works or complete (`status-active`), asks for a permission (`status-preparing`, pulsing), waits for you or is on the same work for more than 60 minutes (`status-preparing`), idle, paused or ended (`status-idle`), stopped (`status-error`, with the relaunch in place of the terminal button). A session outside Roubo keeps the dot of its state, and text says where it runs in place of the terminal button.
+- **Argument list.** One merge command as its separate arguments in mono, never as a command line, because no shell reads it. A filled placeholder sits on `accent-muted`; every other argument is on `bg-hover`. A warning about a workspace file or an interpreter is a neutral note under the list.
+- **Map node.** One unit, or one run of planned units, in the dependency map of a delivery that has the stack board. It takes the place of Unit node there. The node holds the status dot, the mono id, the state and the title, and a planned node has a dashed border. The map has a lane for each stack and the work goes from left to right. Edges are `border-control` by default, `success-text` from a merged unit, and the 2px accent for the path of the selected node, and an edge between stacks runs through the gaps and never behind a node. The bar below the map names in text what the selected node needs and what needs it, and holds Merge when its layer can merge. Nodes off the path keep their full contrast, because each one is a control.
 - **Timeline event.** One event in a unit's drill-in timeline, newest first: mono time (local; today's events show the time only, an event from the six days before puts the weekday in front, `Tue 13:33:57`, and an older one the date, `10 Nov 13:33:57`; the exact instant is its tooltip), a kind badge, the text, and a mono detail line naming the role, attempt and turn. An event that names an artifact is pressable and opens it. The newest event carries the 2px accent rule; every other row omits it.
 - **Generation seam.** A hairline rule with a mono label across the timeline where a fresh session or a compaction took over; its time reads like a Timeline event's. Events above and below it did not share a context.
 - **Decision item.** One question from the delivery session, piled like the needs-response pile: the oldest pending decision is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was raised and what it holds, the question, and the options as buttons with the recorded default as the primary. A lower card shows only its title bar (badge and origin) and raises on click or Enter. A new decision arrives with `motion.slide-under`; an answered one leaves with `motion.drop-away` and the next card rises. A default in force is a card too, marked in its badge, and stays until overturned or applied.
@@ -898,6 +903,87 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
             {"name": "state", "archetype": "text", "sample": "active", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
             {"name": "figures", "archetype": "text", "sample": "4 cases · 6.40", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
           ]}
+        ]}
+      ]
+    },
+    {
+      "name": "Stack layer",
+      "role": "one layer of a stack on the stack board; it stands on the layer below it, and the lowest layer stands on the trunk",
+      "states": {"focus": "the card is not focusable; the title and Merge each take the focus ring, and Enter on the title opens the unit drill-in", "hover": "ground moves to bg-hover; nothing shifts", "active": "no change on the card; Merge follows Secondary button", "disabled": "no disabled state; a planned layer takes a dashed border and no ground, and its wait line says why it waits"},
+      "motion_refs": ["motion.colors", "motion.status-pulse"],
+      "parts": [
+        {"name": "frame", "archetype": "container", "bindings": {"background": "color.bg-base", "border": "color.border", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.4"}, "arrangement": {"kind": "column", "gap": "space.2", "align": "stretch"}, "state_deltas": {"hover": {"background": "color.bg-hover"}}, "children": [
+          {"name": "rule", "archetype": "divider", "bindings": {"color": "color.accent", "thickness": "border_width.thick"}},
+          {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
+            {"name": "unit-id", "archetype": "text", "sample": "WU-002", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
+            {"name": "dot", "archetype": "custom", "label": "ready", "bindings": {"background": "color.status-active", "radius": "radius.3"}},
+            {"name": "state", "archetype": "text", "sample": "ready", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
+          ]},
+          {"name": "open", "archetype": "control", "label": "Open WU-002", "bindings": {"color": "color.text-primary"}, "state_deltas": {"focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}}, "children": [
+            {"name": "title", "archetype": "text", "sample": "Stack board with layers and waits", "bindings": {"color": "color.text-primary", "font_size": "type.scale.2", "font_weight": "type.weights.1"}}
+          ]},
+          {"name": "checks", "archetype": "text", "sample": "#412 checks passed", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+          {"name": "wait, in place of merge", "archetype": "text", "sample": "WU-001 must merge first", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+          {"name": "merge, in place of wait", "archetype": "control", "label": "Merge", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.2"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "Attention item",
+      "role": "one thing in a delivery that needs the operator: what it is, what it holds, and the one action that answers it; the most urgent item is first",
+      "states": {"focus": "the item is not focusable; its button takes the focus ring", "hover": "no change on the item; its button follows its own spec", "active": "no change on the item", "disabled": "no disabled state; an item leaves the strip when nothing needs the operator"},
+      "motion_refs": ["motion.rise-in"],
+      "parts": [
+        {"name": "frame", "archetype": "container", "bindings": {"background": "color.bg-surface", "border": "color.border", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.5"}, "arrangement": {"kind": "row", "gap": "space.5", "align": "center"}, "children": [
+          {"name": "rule", "archetype": "divider", "bindings": {"color": "color.accent", "thickness": "border_width.thick"}},
+          {"name": "order", "archetype": "text", "sample": "1", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
+          {"name": "body", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.1", "align": "start"}, "children": [
+            {"name": "title", "archetype": "text", "sample": "5 of 5 ready: merge to start new work", "bindings": {"color": "color.text-primary", "font_size": "type.scale.3", "font_weight": "type.weights.2"}},
+            {"name": "note", "archetype": "text", "sample": "WU-001, WU-004, WU-006. The cap holds WU-008.", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
+          ]},
+          {"name": "action", "archetype": "control", "label": "Merge WU-001", "bindings": {"background": "color.accent", "color": "color.on-accent", "radius": "radius.1", "padding": "space.2"}, "state_deltas": {"hover": {"background": "color.accent-hover"}, "active": {"background": "color.accent-active"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "Session line",
+      "role": "what the main session of a delivery does now: its state, its work with the age, what the delivery waits for, the last sign of life, and its terminal",
+      "states": {"focus": "the line is not focusable; its button takes the focus ring", "hover": "no change on the line", "active": "no change on the line", "disabled": "no disabled state; a stopped host takes the status-error dot and the relaunch button"},
+      "motion_refs": ["motion.status-pulse"],
+      "parts": [
+        {"name": "frame", "archetype": "container", "bindings": {"background": "color.bg-surface", "border": "color.border", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "arrangement": {"kind": "row", "gap": "space.5", "align": "center"}, "children": [
+          {"name": "dot", "archetype": "custom", "label": "working", "bindings": {"background": "color.status-active", "radius": "radius.3"}},
+          {"name": "state", "archetype": "text", "sample": "Main session works", "bindings": {"color": "color.text-primary", "font_size": "type.scale.2", "font_weight": "type.weights.1"}},
+          {"name": "work", "archetype": "text", "sample": "codes WU-005 for 12 min · reviews WU-003 for 2 min", "bindings": {"color": "color.text-body", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+          {"name": "life", "archetype": "text", "sample": "seen 8 s ago", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
+          {"name": "terminal", "archetype": "control", "label": "Open the terminal", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.2"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "Argument list",
+      "role": "one merge command as its separate arguments, so the operator sees what starts; a filled placeholder is marked as a value",
+      "states": {"focus": "not focusable; it describes a command", "hover": "no change", "active": "no change", "disabled": "no disabled state; a command that was not started reads not started beside it"},
+      "parts": [
+        {"name": "frame", "archetype": "container", "bindings": {"background": "color.bg-field", "border": "color.border", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.4"}, "arrangement": {"kind": "row", "gap": "space.2", "align": "start"}, "children": [
+          {"name": "argument", "archetype": "badge", "label": "--match-head-commit", "bindings": {"background": "color.bg-hover", "color": "color.text-body", "radius": "radius.0", "padding": "space.2"}},
+          {"name": "value", "archetype": "badge", "label": "9f2c41ab07", "bindings": {"background": "color.accent-muted", "color": "color.accent-text", "radius": "radius.0", "padding": "space.2"}}
+        ]}
+      ]
+    },
+    {
+      "name": "Map node",
+      "role": "one unit, or one run of planned units with no dependency on another stack, in a stack lane of the dependency map; work goes from left to right",
+      "states": {"focus": "two-pixel focus ring tight to the node; the arrow keys move between nodes and the bar below names the path", "hover": "ground moves to bg-hover", "active": "the pressed node takes the bg-pressed wash and becomes the selected node", "disabled": "no disabled state; a node off the path of the selected node keeps its full contrast"},
+      "motion_refs": ["motion.colors"],
+      "parts": [
+        {"name": "frame", "archetype": "control", "label": "Select WU-005", "bindings": {"background": "color.bg-base", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "arrangement": {"kind": "column", "gap": "space.1", "align": "stretch"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed", "border": "color.accent"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}}, "children": [
+          {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
+            {"name": "unit-id", "archetype": "text", "sample": "WU-005", "bindings": {"color": "color.text-body", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
+            {"name": "dot", "archetype": "custom", "label": "in work", "bindings": {"background": "color.status-preparing", "radius": "radius.3"}},
+            {"name": "state", "archetype": "text", "sample": "in work", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0"}}
+          ]},
+          {"name": "title", "archetype": "text", "sample": "Merge runner with the copy of the commands", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
         ]}
       ]
     },
