@@ -6,6 +6,10 @@
 # reason. The file holds no name or address for the sign-off: the merge runner
 # fills it from the git configuration of the operator who merges.
 
+# The version of the policy schema that this file follows, so the reader refuses
+# a file it does not know how to read instead of guessing at its rules.
+schema = 1
+
 [identity]
 # Branches, commits and pull requests of a delivery are authored by the
 # maintainer's GitHub App, so the maintainer reviews every change as a pull
@@ -49,7 +53,7 @@ commands = [
 [tests]
 # A clean install from the lockfile, as every job of pr-check starts, so a run
 # uses the exact pinned dependencies.
-setup = ["npm", "ci"]
+setup = "npm ci"
 # The unit suite: vitest over the workspaces, the suite that the test job of
 # pr-check runs with coverage.
-suite = ["npm", "test"]
+suite = "npm test"
