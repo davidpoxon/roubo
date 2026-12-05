@@ -51,6 +51,10 @@ commands = [
 ]
 
 [tests]
+# Each value is one shell command string, written as a contributor types the
+# command, unlike the merge commands above, which no shell reads: a setup or a
+# suite command can then use what a shell gives, such as `&&` between two steps.
+#
 # A clean install from the lockfile, as every job of pr-check starts, so a run
 # uses the exact pinned dependencies.
 setup = "npm ci"
