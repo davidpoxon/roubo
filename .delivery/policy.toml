@@ -1,0 +1,63 @@
+# Delivery policy of this repository.
+#
+# A spec delivery reads this file to learn who pushes and who merges, which
+# checks a pull request must pass, whether the merge carries a DCO sign-off, and
+# the exact commands that merge a pull request. Each rule below states its
+# reason. The file holds no name or address for the sign-off: the merge runner
+# fills it from the git configuration of the operator who merges.
+
+# The version of the policy schema that this file follows, so the reader refuses
+# a file it does not know how to read instead of guessing at its rules.
+schema = 1
+
+[identity]
+# Branches, commits and pull requests of a delivery are authored by the
+# maintainer's GitHub App, so the maintainer reviews every change as a pull
+# request. The DCO workflow and the commit-msg hook exempt this author
+# (CONTRIBUTING.md, "Bot exemption").
+push = "poxon-agent[bot]"
+# Approving and merging are acts of the operator, never of the App: a bot cannot
+# certify the DCO, and the operator certifies an App-authored change when merging.
+merge = "davidpoxon"
+
+[checks]
+# The required checks are the ones that the rulesets on main require, read from
+# the branch rules at merge time, so this file keeps no copy of the list that
+# could drift from them.
+required_from = "branch_rules"
+
+[signoff]
+# The rulesets on main require the check `dco / DCO sign-off`. Commits authored
+# by the App carry no sign-off line, so the squash commit must carry the
+# operator's sign-off for the merged change to be certified.
+merge = true
+
+[merge]
+# Pull requests are merged by squash, with the pull request title as the subject
+# of the squash commit (CONTRIBUTING.md), so main gets one commit per change.
+method = "squash"
+# Each command is an argument list that runs with no shell. Placeholders: {pr}
+# is the pull request number, {head} the head commit that was reviewed and
+# checked, and {signoff} the sign-off line of the operator.
+# 1. The operator approves: the rulesets need an approving review, and the App
+#    that opened the pull request cannot give it.
+# 2. The operator merges by squash. --match-head-commit refuses the merge when
+#    the head moved after the review and the checks. --body replaces the squash
+#    body with the sign-off, which `dco / DCO sign-off` needs; no release script
+#    of this repository reads that body.
+commands = [
+  ["gh", "pr", "review", "{pr}", "--approve"],
+  ["gh", "pr", "merge", "{pr}", "--squash", "--match-head-commit", "{head}", "--body", "{signoff}"],
+]
+
+[tests]
+# Each value is one shell command string, written as a contributor types the
+# command, unlike the merge commands above, which no shell reads: a setup or a
+# suite command can then use what a shell gives, such as `&&` between two steps.
+#
+# A clean install from the lockfile, as every job of pr-check starts, so a run
+# uses the exact pinned dependencies.
+setup = "npm ci"
+# The unit suite: vitest over the workspaces, the suite that the test job of
+# pr-check runs with coverage.
+suite = "npm test"
