@@ -33,7 +33,7 @@ export function useDeliveryView(projectId: string, benchId: number) {
  * The reader that a surface of the bench selects its view by:
  *
  *   pending   the view has not been read yet
- *   old       a record of the old contract, or a view that was never read:
+ *   old       a record of the old contract, or a view that no read returned:
  *             the old surfaces read their own data and show their own errors,
  *             as before. A read that fails after a good one keeps the reader
  *             of the good one.

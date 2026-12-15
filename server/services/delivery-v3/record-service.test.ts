@@ -161,6 +161,19 @@ describe("the reader of the record file", () => {
     expect(readBenchDeliveryView(bench, t0 + 2_000).contract).toBe("invalid");
   });
 
+  it("gives invalid at once, with no grace, when the record file turns into a link out of the spec folder", () => {
+    const t0 = 550_000;
+    writeRecord(v3Record());
+    expect(readBenchDeliveryView(bench, t0).contract).toBe("v3");
+    const outside = path.join(tmp, "outside.json");
+    fs.writeFileSync(outside, `${JSON.stringify({ ...v3Record(), seq: 99 }, null, 2)}\n`);
+    fs.rmSync(recordFile);
+    fs.symlinkSync(outside, recordFile);
+    const view = readBenchDeliveryView(bench, t0 + 1_000);
+    expect(view.contract).toBe("invalid");
+    expect(view.contract === "invalid" && view.error.error).toMatch(/unsafe/);
+  });
+
   it("keeps the old view while a record of the old contract is half written", () => {
     const t0 = 600_000;
     write(fs.readFileSync(OLD_RECORD, "utf8"));

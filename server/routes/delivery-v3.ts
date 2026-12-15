@@ -12,8 +12,9 @@
 //            answers {contract: "none"}, a record of the old contract
 //            {contract: "old"}, one of a major Roubo does not read
 //            {contract: "unknown", found, supported}, and one that cannot be
-//            read {contract: "invalid", error}. A v3 record that cannot be
-//            read keeps the last good view for up to 10 seconds (see
+//            read {contract: "invalid", error}. A record that cannot be read
+//            keeps the last good view, v3 or old, for up to 10 seconds, and
+//            an unsafe record path gives the read error at once (see
 //            services/delivery-v3/record-service.ts). The read also watches
 //            the record file, so a change of it sends the delivery frame with
 //            `change: "record"` on GET /api/notifications/stream.

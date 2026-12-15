@@ -15,8 +15,8 @@
 // current one. The timeline reads the log of the delivery of the record, so the
 // bench shows nothing of the earlier delivery.
 //
-// The log is in memory. It keeps the newest DELIVERY_V3_EVENT_LOG_MAX events
-// of the bench by seq; an older event leaves it. The kernel's outbox holds
+// The logs are in memory. The log of each delivery keeps its newest
+// DELIVERY_V3_EVENT_LOG_MAX events by seq; an older event leaves it. The kernel's outbox holds
 // each event, so nothing is lost for the delivery itself.
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 
