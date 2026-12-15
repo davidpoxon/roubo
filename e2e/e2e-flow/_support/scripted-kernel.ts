@@ -7,15 +7,17 @@ import {
   type DeliveryV3Layer,
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
-import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
+import { DELIVERY_RECORD_FILE, type DeliveryLaunchDescriptor } from "@roubo/shared/delivery-bench";
 import { registerFixtureProject } from "./scenario.js";
 import { TC_006_PLAN } from "./testbench-plan.js";
 
 // A scripted stand-in for the delivery core (DCB-TC-025, DCB-TC-028,
 // DCB-TC-032): it writes the record file of contract 3 into the spec folder of
-// a Spec Bench's workspace, as the kernel does, and sends no event. The bench
-// reads each fact of its Delivery tab from that file, so the record is all a
-// journey of the board needs.
+// a Spec Bench's workspace, as the kernel does. The bench reads each fact of
+// its Delivery tab from that file, so the record is all a journey of the
+// board needs. The kernel can also take the token of the delivery from the
+// bench, read the controls and send events, as far as a journey needs. It is
+// not a copy of the kernel.
 //
 // The bench is a real Spec Bench of a real fixture project: the project's repo
 // is `git init`-ed with a spec folder, and the bench attaches to the delivery,
@@ -108,10 +110,59 @@ export async function createScriptedBench(
   };
 }
 
+/** What a read of the controls answers: the controls above `after`. */
+export interface ScriptedControlRead {
+  controls: Array<Record<string, unknown>>;
+  latestSeq: number;
+}
+
+/**
+ * The kernel of one bench. It writes the record (`write`, `writeStacks`), and,
+ * once it has attached to the bench with the token the bench hands out, it
+ * reads the controls (`readControls`) and sends events (`sendEvents`) as the
+ * session of a delivery does.
+ */
 export class ScriptedKernel {
   private seq = 0;
+  private descriptor: DeliveryLaunchDescriptor | undefined;
 
-  constructor(private readonly bench: ScriptedBench) {}
+  constructor(
+    private readonly bench: ScriptedBench,
+    private readonly request: APIRequestContext,
+  ) {}
+
+  /** Takes the token of the delivery from the bench, once. */
+  async attach(): Promise<DeliveryLaunchDescriptor> {
+    if (this.descriptor !== undefined) return this.descriptor;
+    const res = await this.request.post(
+      `/api/projects/${this.bench.projectId}/benches/${this.bench.benchId}/delivery/attach`,
+    );
+    expect(res.status(), "the bench hands out the token of the delivery").toBe(201);
+    this.descriptor = (await res.json()) as DeliveryLaunchDescriptor;
+    return this.descriptor;
+  }
+
+  /** Reads the controls of the bench above `after`, with no wait. */
+  async readControls(after = 0): Promise<ScriptedControlRead> {
+    const { controlsUrl, token } = await this.attach();
+    const url = new URL(controlsUrl);
+    url.searchParams.set("after", String(after));
+    const res = await this.request.get(url.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status(), "the bench answers the read of the controls").toBe(200);
+    return (await res.json()) as ScriptedControlRead;
+  }
+
+  /** Sends a batch of events, and answers the status and body of the reply. */
+  async sendEvents(events: unknown[]): Promise<{ status: number; body: unknown }> {
+    const { eventUrl, token } = await this.attach();
+    const res = await this.request.post(eventUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { events },
+    });
+    return { status: res.status(), body: (await res.json()) as unknown };
+  }
 
   /** The record of the next `seq` with these stacks, from the record fixture. */
   recordOf(
