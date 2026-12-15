@@ -79,7 +79,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
   ];
   kernel.writeStacks(stacksWith(scriptedLayer("WU-001", "planned")));
 
-  await test.step("S1: open the Delivery tab: each stack is a column on the trunk, its layers up from the trunk in record order", async () => {
+  await test.step("S001: open the Delivery tab: each stack is a column on the trunk, its layers up from the trunk in record order", async () => {
     await openDeliveryTab(page, bench);
     await expect(column(page, "s1"), BOARD).toBeVisible();
     await expect(column(page, "s2"), BOARD).toBeVisible();
@@ -92,7 +92,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     await expect(layer(page, "WU-001"), BOARD).toHaveAttribute("data-state", "planned");
   });
 
-  await test.step("S2: the kernel moves WU-001 to coding, published and ready: the layer shows each state, its wait and the age of the wait", async () => {
+  await test.step("S002: the kernel moves WU-001 to coding, published and ready: the layer shows each state, its wait and the age of the wait", async () => {
     const steps = [
       {
         layer: scriptedLayer("WU-001", "open", {
@@ -136,7 +136,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     await expect(layer(page, "WU-001"), BOARD).toHaveAttribute("data-can-merge", "true");
   });
 
-  await test.step("S3: the kernel records the merge of WU-001: the trunk shows it, and the next layer is the lowest open layer", async () => {
+  await test.step("S003: the kernel records the merge of WU-001: the trunk shows it, and the next layer is the lowest open layer", async () => {
     kernel.writeStacks(
       stacksWith(
         scriptedLayer("WU-001", "merged"),
@@ -163,7 +163,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "open");
   });
 
-  await test.step("S4: a selected layer opens the unit view with its timeline and its obligation", async () => {
+  await test.step("Beyond the e2e_flow of DCB-TC-025: a selected layer opens the unit view with its timeline and its obligation", async () => {
     await layer(page, "WU-002").getByRole("button").click();
     await expect(
       page.getByRole("heading", { name: "Timeline of WU-002" }),
@@ -219,7 +219,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
   const scroller = page.getByTestId("stack-board-scroll");
   const board = page.locator('[data-region="stack-board"]');
 
-  await test.step("S1: open at 1440 by 900: the panel fills the window, shows the trunk, and the page has no scrollbar of its own", async () => {
+  await test.step("S001: open at 1440 by 900: the panel fills the window, shows the trunk, and the page has no scrollbar of its own", async () => {
     const box = await boxOf(board);
     expect(
       box.y + box.height,
@@ -244,7 +244,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
     });
   });
 
-  await test.step("S2: scroll up in the panel and let the kernel write a new record: the scroll position does not change", async () => {
+  await test.step("S002: scroll up in the panel and let the kernel write a new record: the scroll position does not change", async () => {
     const top = await scroller.evaluate((element) => {
       element.scrollTop = Math.max(0, element.scrollTop - 400);
       return element.scrollTop;
@@ -256,7 +256,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
     expect(await scroller.evaluate((element) => element.scrollTop), BOARD).toBe(top);
   });
 
-  await test.step("S3: scroll up and to the right: the name of each visible stack stays visible", async () => {
+  await test.step("S003: scroll up and to the right: the name of each visible stack stays visible", async () => {
     await scroller.evaluate((element) => {
       element.scrollTop = 0;
       element.scrollLeft = 600;
@@ -307,7 +307,7 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
   kernel.writeStacks(stacks, {}, { "WU-002": LONG });
   await openDeliveryTab(page, bench);
 
-  await test.step("S1: each of the 41 items shows, or is reached by scrolling or by opening a fold", async () => {
+  await test.step("S001-O01: each of the 41 items shows, or is reached by scrolling or by opening a fold", async () => {
     for (const fold of await page.getByTestId("stack-fold").all()) await fold.click();
     await expect(page.getByTestId("stack-layer"), BOARD).toHaveCount(41);
     for (const unit of units) {
@@ -317,7 +317,7 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
     }
   });
 
-  await test.step("S2: the label of 57 characters stays inside its item, overlaps nothing, and keeps its full text", async () => {
+  await test.step("S001-O02, S001-O03: the label of 57 characters stays inside its item, overlaps nothing, and keeps its full text", async () => {
     const item = layer(page, "WU-002");
     await item.scrollIntoViewIfNeeded();
     const title = item.getByTestId("layer-title");
@@ -357,7 +357,7 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
   const deliveryId = kernel.writeStacks(stacks("open")).delivery_id;
   await openDeliveryTab(page, bench);
 
-  await test.step("S1: write three records with a higher seq each time: the board shows the facts of the last one, with no gap and no error", async () => {
+  await test.step("S001: write three records with a higher seq each time: the board shows the facts of the last one, with no gap and no error", async () => {
     kernel.writeStacks(stacks("published"));
     const last = kernel.writeStacks(stacks("ready"));
     expect(last.seq, BOARD).toBe(3);
@@ -374,7 +374,7 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
     expect(await kernel.readControls(), BOARD).toEqual({ controls: [], latestSeq: 0 });
   });
 
-  await test.step("S2: send an event with a gap of five in seq: the endpoint accepts it", async () => {
+  await test.step("S002: send an event with a gap of five in seq: the endpoint accepts it", async () => {
     const event = (seq: number) => ({
       contract: "3.0.0",
       delivery_id: deliveryId,

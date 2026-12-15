@@ -41,7 +41,7 @@ export const WAIT_REASON_TEXT: Record<V3WaitReason, string> = {
   operator_confirmation: "waits for you to confirm",
   dependency: "waits for the units it depends on",
   cap: "waits for a place under the open cap",
-  slot: "waits for a free slot",
+  slot: "waits for a free place to run its agent",
   agent: "waits for its agent",
   conflict: "waits for a conflict to be resolved",
   forge: "waits for the forge",

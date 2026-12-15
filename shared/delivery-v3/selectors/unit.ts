@@ -85,7 +85,8 @@ export interface UnitRound {
   round: number;
   // The result of the round in words, or null when no event names one.
   result: string | null;
-  // True for the round the unit is in now.
+  // True for the last round of a unit that is `started`: the round it is in
+  // now. A unit with any other status is in no round.
   current: boolean;
 }
 
@@ -140,6 +141,7 @@ export function selectUnitRounds(
   events: readonly DeliveryV3Event[],
 ): UnitRound[] {
   const entry = record.units.find((candidate) => candidate.id === unit);
+  const running = entry?.status === "started";
   const results = new Map<number, string>();
   let round = 0;
   let highest = entry?.rounds ?? 0;
@@ -156,7 +158,7 @@ export function selectUnitRounds(
   return Array.from({ length: highest }, (_, index) => ({
     round: index + 1,
     result: results.get(index + 1) ?? null,
-    current: index + 1 === highest,
+    current: running && index + 1 === highest,
   }));
 }
 

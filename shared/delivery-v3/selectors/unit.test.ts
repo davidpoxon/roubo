@@ -110,6 +110,17 @@ describe("selectUnitRounds", () => {
     expect(selectUnitRounds(record, "WU-002", [])).toEqual([]);
   });
 
+  it("shows no current round for a unit that is not started, so a finished round never reads as running", () => {
+    const record = fixture();
+    const units = record.units.map((unit) =>
+      unit.id === "WU-003" ? { ...unit, rounds: 2 } : unit,
+    );
+    expect(selectUnitRounds({ ...record, units }, "WU-003", [])).toEqual([
+      { round: 1, result: null, current: false },
+      { round: 2, result: null, current: false },
+    ]);
+  });
+
   it("counts a round that only an event names, and gives the merge as a result", () => {
     const record = fixture();
     const events: DeliveryV3Event[] = [
@@ -122,8 +133,9 @@ describe("selectUnitRounds", () => {
         data: { repo: "roubo", head: "abc", unit: "WU-002" },
       },
     ];
+    // WU-002 is done, so no round of it is current.
     expect(selectUnitRounds(record, "WU-002", events)).toEqual([
-      { round: 1, result: "merged", current: true },
+      { round: 1, result: "merged", current: false },
     ]);
   });
 });
