@@ -44,6 +44,19 @@
 //            written to the bench's spill file
 //     Every refusal applies nothing. Events at or below the accepted seq in a
 //     batch that also carries newer ones are dropped and the rest accepted.
+//
+//     A batch of contract 3 (DCB-FR-005): the version of its first event
+//     selects the reader (selectDeliveryEventReader), and a first event of
+//     major 3 sends the batch to the bench's v3 event log
+//     (services/delivery-v3/event-log.ts) and none of the rules above apply.
+//     -> 202 { acceptedSeq }: the highest seq the v3 log accepted. The log
+//            refuses no event because of a gap, and drops a repeat. The record
+//            holds each fact of the view, so an event changes no view. A
+//            delivery frame goes out as for an old batch, for the timeline
+//        401 UNAUTHORIZED, 413 PAYLOAD_TOO_LARGE and the batch-size refusal
+//            as above
+//        400 INVALID_EVENT + field, index, errors: an event fails the v3 event
+//            type, or names another delivery than the first event
 //     A full log never refuses a batch: its oldest events move to the spill
 //     file beside the record in the bench workspace (see
 //     services/delivery-event-log.ts), and the batch is accepted.
@@ -98,10 +111,15 @@
 //
 // Nothing here is agent-specific: the session is whatever the launch executor
 // started, and it presents the token its launch descriptor carried.
-import express, { Router, type Request, type RequestHandler } from "express";
+import express, { Router, type Request, type RequestHandler, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
-import { DELIVERY_CONTROL_WAIT_MAX_MS, DELIVERY_EVENT_LOG_MAX } from "@roubo/shared/delivery-bench";
+import {
+  DELIVERY_CONTROL_WAIT_MAX_MS,
+  DELIVERY_EVENT_LOG_MAX,
+  selectDeliveryEventReader,
+} from "@roubo/shared/delivery-bench";
+import { parseDeliveryV3Event, type DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryControlReadSuperseded } from "@roubo/shared/delivery-control-contract";
 import {
   validateDeliveryEvent,
@@ -128,6 +146,7 @@ import { applyDeliveryJamNotifications } from "../services/delivery-jam.js";
 import { applyDeliverySittingPreparation } from "../services/delivery-sitting.js";
 import { applyFixUnitBlockerClearing } from "../lib/specbench-testbench-adapter.js";
 import { refreshDeliveryCrossCheckOnEvents } from "../services/delivery-cross-check-loader.js";
+import { ingestV3Events } from "../services/delivery-v3/event-log.js";
 import { broadcastBenchDecisionMode, broadcastDeliveryFrame } from "../services/sse.js";
 
 const router = Router();
@@ -213,6 +232,34 @@ function batchOf(body: unknown): unknown[] | undefined {
   return [body];
 }
 
+// A batch of contract 3: each event is checked against the v3 event type and
+// goes to the bench's v3 log. No view state comes from it (DCB-FR-005).
+function acceptV3Batch(bench: Bench, raw: unknown[], res: Response): void {
+  const batch: DeliveryV3Event[] = [];
+  for (const [index, item] of raw.entries()) {
+    const event = parseDeliveryV3Event(item);
+    if (!event.ok) {
+      const field = fieldOf(event.errors[0]);
+      res.status(400).json({
+        error: `Invalid delivery event at index ${index}: ${event.errors.join("; ")}`,
+        code: "INVALID_EVENT",
+        ...(field !== undefined && { field }),
+        index,
+        errors: event.errors,
+      });
+      return;
+    }
+    batch.push(event.data);
+  }
+  const result = ingestV3Events(bench.projectId, bench.id, batch);
+  if (!result.ok) {
+    res.status(result.status).json(result.error);
+    return;
+  }
+  broadcastDeliveryFrame(bench.projectId, bench.id, result.acceptedSeq);
+  res.status(202).json({ acceptedSeq: result.acceptedSeq });
+}
+
 router.post("/delivery-event", deliveryEventRateLimiter, (req, res) => {
   const bench = queriedSpecBench(req);
   // The token is checked before the body is read, so a caller without it
@@ -237,6 +284,11 @@ router.post("/delivery-event", deliveryEventRateLimiter, (req, res) => {
       code: "INVALID_EVENT",
       field: "events",
     });
+    return;
+  }
+  // The version of the events selects the event log (DCB-FR-005).
+  if (selectDeliveryEventReader(raw[0]).reader === "v3") {
+    acceptV3Batch(bench, raw, res);
     return;
   }
   const batch: DeliveryEvent[] = [];
