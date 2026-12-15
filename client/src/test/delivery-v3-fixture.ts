@@ -1,4 +1,4 @@
-// The S3 record fixture of contract 3, for the tests of the v3 Delivery tab.
+// The record fixture of contract 3.0.0, for the tests of the v3 Delivery tab.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ const RECORD = path.resolve(
   "../../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
 );
 
-/** The running S3 record: 4 of 5 open, 2 ready, one decision raised. */
+/** The running record of contract 3.0.0: 4 of 5 open, 2 ready, one decision raised. */
 export function v3FixtureRecord(): DeliveryV3Record {
   const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
   if (!read.ok) throw new Error(read.errors.join("; "));

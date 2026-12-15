@@ -89,8 +89,8 @@ const fixtures: Fixture[] = fs
     return { file, schema: match[1], valid: match[2] === "valid" };
   });
 
-describe("DCB-TC-003: each fixture of the S3 schemas gets one verdict", () => {
-  it("dcb_tc_003 holds a copy of each of the four S3 schemas, and fixtures of each", () => {
+describe("DCB-TC-003: each fixture of the schemas of contract 3.0.0 gets one verdict", () => {
+  it("dcb_tc_003 holds a copy of each of the four schemas of contract 3.0.0, and fixtures of each", () => {
     expect(fs.readdirSync(SCHEMAS).sort()).toEqual(
       Object.keys(TYPES)
         .map((name) => `${name}.schema.json`)

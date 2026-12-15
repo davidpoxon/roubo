@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import {
+  DELIVERY_V3_EVENT_LOG_DELIVERIES,
   DELIVERY_V3_EVENT_LOG_MAX,
   _resetV3EventLogsForTest,
   forgetV3EventLog,
@@ -63,11 +64,28 @@ describe("ingestV3Events", () => {
     expect(at(v3Timeline("demo", 1, "demo-delivery-3"), 0).at).toBe("2026-12-15T09:40:00Z");
   });
 
-  it("starts again for a batch of another delivery", () => {
+  it("keeps a log of its own for a batch of another delivery", () => {
     ingestV3Events("demo", 1, [phaseEvent(9)]);
     expect(ingestV3Events("demo", 1, [phaseEvent(1, "next")])).toMatchObject({ acceptedSeq: 1 });
-    expect(v3Timeline("demo", 1, "demo-delivery-3")).toEqual([]);
     expect(v3Timeline("demo", 1, "next").map((e) => e.seq)).toEqual([1]);
+    expect(v3AcceptedSeq("demo", 1)).toBe(1);
+    expect(v3AcceptedSeq("demo", 1, "demo-delivery-3")).toBe(9);
+  });
+
+  it("keeps the log of the current delivery through a late batch of an earlier one", () => {
+    ingestV3Events("demo", 1, [phaseEvent(40)]);
+    ingestV3Events("demo", 1, [phaseEvent(1, "next"), phaseEvent(2, "next")]);
+    // A late retry of the earlier delivery.
+    expect(ingestV3Events("demo", 1, [phaseEvent(41)])).toMatchObject({ acceptedSeq: 41 });
+    expect(ingestV3Events("demo", 1, [phaseEvent(3, "next")])).toMatchObject({ acceptedSeq: 3 });
+    expect(v3Timeline("demo", 1, "next").map((e) => e.seq)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps the logs of the deliveries that sent a batch last, up to its limit", () => {
+    const ids = Array.from({ length: DELIVERY_V3_EVENT_LOG_DELIVERIES + 1 }, (_, i) => `d${i}`);
+    for (const id of ids) ingestV3Events("demo", 1, [phaseEvent(1, id)]);
+    expect(v3Timeline("demo", 1, "d0")).toEqual([]);
+    for (const id of ids.slice(1)) expect(v3Timeline("demo", 1, id)).toHaveLength(1);
   });
 
   it("refuses a batch that names two deliveries whole", () => {

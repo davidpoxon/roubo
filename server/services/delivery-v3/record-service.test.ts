@@ -141,6 +141,35 @@ describe("the reader of the record file", () => {
     expect(view.contract === "invalid" && view.error.error).toMatch(/unsafe/);
   });
 
+  it("gives invalid, with no record, for a record file that links out of the spec folder", () => {
+    const outside = path.join(tmp, "outside.json");
+    fs.writeFileSync(outside, `${JSON.stringify(v3Record(), null, 2)}\n`);
+    fs.symlinkSync(outside, recordFile);
+    const view = readBenchDeliveryView(bench);
+    expect(view.contract).toBe("invalid");
+    expect(view.contract === "invalid" && view.error.error).toMatch(/unsafe/);
+  });
+
+  it("gives invalid at once, with no grace, when the path turns unsafe after a good read", () => {
+    const t0 = 500_000;
+    writeRecord(v3Record());
+    expect(readBenchDeliveryView(bench, t0).contract).toBe("v3");
+    const view = readBenchDeliveryView({ ...bench, focusedSpecPath: "/x/.." }, t0 + 1_000);
+    expect(view.contract).toBe("invalid");
+    // The safe path again finds no last good record to keep.
+    write("{");
+    expect(readBenchDeliveryView(bench, t0 + 2_000).contract).toBe("invalid");
+  });
+
+  it("keeps the old view while a record of the old contract is half written", () => {
+    const t0 = 600_000;
+    write(fs.readFileSync(OLD_RECORD, "utf8"));
+    expect(readBenchDeliveryView(bench, t0)).toEqual({ contract: "old" });
+    write("{");
+    expect(readBenchDeliveryView(bench, t0 + 1_000)).toEqual({ contract: "old" });
+    expect(readBenchDeliveryView(bench, t0 + 1_000 + READ_ERROR_GRACE_MS).contract).toBe("invalid");
+  });
+
   it("reads the file only when its stat changed", () => {
     writeRecord(v3Record());
     readBenchDeliveryView(bench);
@@ -213,9 +242,9 @@ describe("DCB-TC-010: a later delivery of another contract", () => {
     readBenchDeliveryView(bench, t0);
     write(fs.readFileSync(OLD_RECORD, "utf8"));
     expect(readBenchDeliveryView(bench, t0 + 1_000)).toEqual({ contract: "old" });
-    // A half-written record now has no earlier v3 record to fall back on.
+    // A half-written record now keeps the old view, and no earlier v3 record.
     write("{");
-    expect(readBenchDeliveryView(bench, t0 + 2_000).contract).toBe("invalid");
+    expect(readBenchDeliveryView(bench, t0 + 2_000)).toEqual({ contract: "old" });
   });
 });
 
@@ -228,6 +257,18 @@ describe("the watch", () => {
     writeRecord({ ...v3Record(), seq: 44 });
     pollWatchedBenches();
     expect(broadcastDeliveryFrame).toHaveBeenCalledWith("demo", 1, 44, "record");
+  });
+
+  it("sends the record frame when a read of the view finds a change before the poll", () => {
+    writeRecord(v3Record());
+    readBenchDeliveryView(bench);
+    writeRecord({ ...v3Record(), seq: 45 });
+    // One client reads the view first; each other client hears of the change.
+    expect(readBenchDeliveryView(bench).contract).toBe("v3");
+    expect(broadcastDeliveryFrame).toHaveBeenCalledWith("demo", 1, 45, "record");
+    vi.mocked(broadcastDeliveryFrame).mockClear();
+    pollWatchedBenches();
+    expect(broadcastDeliveryFrame).not.toHaveBeenCalled();
   });
 
   it("stops watching a bench whose view no client read within WATCH_IDLE_MS", () => {

@@ -7,9 +7,13 @@
 // Since no view state depends on the events, the log refuses no event because
 // of a gap. An event whose seq the log holds already is dropped as a repeat
 // (the first one stays), an event below the highest seq fills its place, and
-// `acceptedSeq` is the highest seq the log has accepted. A batch of another
-// delivery than the log's starts the log again: the bench shows nothing of the
-// earlier delivery.
+// `acceptedSeq` is the highest seq the log has accepted.
+//
+// The bench keeps one log for each delivery, for the DELIVERY_V3_EVENT_LOG_DELIVERIES
+// deliveries that sent a batch last. A late batch of an earlier delivery goes
+// to the log of that delivery, so it never takes the place of the log of the
+// current one. The timeline reads the log of the delivery of the record, so the
+// bench shows nothing of the earlier delivery.
 //
 // The log is in memory. It keeps the newest DELIVERY_V3_EVENT_LOG_MAX events
 // of the bench by seq; an older event leaves it. The kernel's outbox holds
@@ -17,15 +21,17 @@
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 
 export const DELIVERY_V3_EVENT_LOG_MAX = 2_000;
+export const DELIVERY_V3_EVENT_LOG_DELIVERIES = 2;
 
 interface V3EventLog {
-  deliveryId: string;
   acceptedSeq: number;
   // By seq. Read in seq order.
   events: Map<number, DeliveryV3Event>;
 }
 
-const logs = new Map<string, V3EventLog>();
+// By bench, then by delivery id. The delivery that sent a batch last is the
+// last entry of its map.
+const logs = new Map<string, Map<string, V3EventLog>>();
 
 function keyOf(projectId: string, benchId: number): string {
   return `${projectId}\u0000${benchId}`;
@@ -67,10 +73,17 @@ export function ingestV3Events(
     };
   }
   const key = keyOf(projectId, benchId);
-  let log = logs.get(key);
-  if (log === undefined || log.deliveryId !== deliveryId) {
-    log = { deliveryId, acceptedSeq: 0, events: new Map() };
-    logs.set(key, log);
+  let bench = logs.get(key);
+  if (bench === undefined) {
+    bench = new Map();
+    logs.set(key, bench);
+  }
+  const log = bench.get(deliveryId) ?? { acceptedSeq: 0, events: new Map() };
+  bench.delete(deliveryId);
+  bench.set(deliveryId, log);
+  for (const earliest of bench.keys()) {
+    if (bench.size <= DELIVERY_V3_EVENT_LOG_DELIVERIES) break;
+    bench.delete(earliest);
   }
   const accepted: DeliveryV3Event[] = [];
   for (const event of batch) {
@@ -88,9 +101,15 @@ export function ingestV3Events(
   return { ok: true, acceptedSeq: log.acceptedSeq, accepted };
 }
 
-/** The highest seq the bench's v3 log accepted, 0 before any. */
-export function v3AcceptedSeq(projectId: string, benchId: number): number {
-  return logs.get(keyOf(projectId, benchId))?.acceptedSeq ?? 0;
+/**
+ * The highest seq that the bench's v3 log of `deliveryId` accepted, 0 before
+ * any. With no `deliveryId`, the log of the delivery that sent a batch last.
+ */
+export function v3AcceptedSeq(projectId: string, benchId: number, deliveryId?: string): number {
+  const bench = logs.get(keyOf(projectId, benchId));
+  if (bench === undefined) return 0;
+  if (deliveryId !== undefined) return bench.get(deliveryId)?.acceptedSeq ?? 0;
+  return [...bench.values()].at(-1)?.acceptedSeq ?? 0;
 }
 
 // Whether an event is about a unit: its subject is the unit, or its data names
@@ -112,13 +131,13 @@ export function v3Timeline(
   deliveryId: string,
   unit?: string,
 ): DeliveryV3Event[] {
-  const log = logs.get(keyOf(projectId, benchId));
-  if (log === undefined || log.deliveryId !== deliveryId) return [];
+  const log = logs.get(keyOf(projectId, benchId))?.get(deliveryId);
+  if (log === undefined) return [];
   const events = [...log.events.values()].sort((a, b) => a.seq - b.seq);
   return unit === undefined ? events : events.filter((event) => isAboutUnit(event, unit));
 }
 
-/** Drops the bench's v3 log, as when the bench goes. */
+/** Drops the bench's v3 logs, as when the bench goes. */
 export function forgetV3EventLog(projectId: string, benchId: number): void {
   logs.delete(keyOf(projectId, benchId));
 }

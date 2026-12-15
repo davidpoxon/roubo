@@ -8,12 +8,14 @@
 // event for it.
 //
 // The last good view. The kernel writes the record file in place, so a read
-// can find it half written. A v3 record that cannot be read (it is not JSON,
-// names no version, or fails the v3 type) then keeps the last good v3 view of
-// the bench, and the next poll reads the file again. Once the record has
-// stayed unreadable for READ_ERROR_GRACE_MS, the view is the read error. A
-// record of another contract (the old one, or a major Roubo does not read)
-// changes the reader at once: the view shows nothing of the earlier delivery.
+// can find it half written. A record that cannot be read (it is not JSON,
+// names no version, or fails the v3 type) then keeps the last good view of the
+// bench, a v3 view or the old one, and the next poll reads the file again.
+// Once the record has stayed unreadable for READ_ERROR_GRACE_MS, the view is
+// the read error. A record of another contract (the old one, or a major Roubo
+// does not read) changes the reader at once: the view shows nothing of the
+// earlier delivery. A record path that is unsafe, such as a symlink out of the
+// spec folder, gives the read error at once, with no grace.
 //
 // The watch. A record can change with no event (a beat of the host moves
 // `host.run_seen_at` only), so the service polls the record file of each
@@ -26,7 +28,9 @@
 // that, so an open Delivery tab keeps its bench watched.
 //
 // A GET of the view reuses the last read while the stat of the file is the
-// same, so a read costs one stat until the file changes.
+// same, so a read costs one stat until the file changes. A GET that finds a
+// change before the poll does sends the frame itself, so each other client of
+// the bench hears of the change as soon.
 import fs from "node:fs";
 import type { Bench } from "@roubo/shared";
 import { selectDeliveryReader, summarizeV3SpecDelivery } from "@roubo/shared/delivery-bench";
@@ -44,7 +48,7 @@ import {
   deliverySpecFolder,
   readCommittedDeliveryRecordText,
 } from "../../lib/delivery-record-loader.js";
-import { UnsafePathError } from "../../lib/safe-path.js";
+import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
 import { getSession } from "../terminal.js";
 
@@ -58,18 +62,22 @@ type RecordRead =
   | { kind: "none" }
   | { kind: "old" }
   | { kind: "unknown"; found: string }
-  | { kind: "unreadable"; error: DeliveryViewError }
+  // `unsafe`: the path is unsafe, and no last good view stays.
+  | { kind: "unreadable"; error: DeliveryViewError; unsafe?: true }
   | { kind: "v3"; record: DeliveryV3Record };
 
 interface BenchRecordState {
   projectId: string;
   benchId: number;
+  specFolder: string | undefined;
   recordPath: string | undefined;
   // The stat of the file at the last read, or "none" when it was missing.
   signature: string | undefined;
   read: RecordRead | undefined;
-  // The last v3 record that could be read, and when the reads began to fail.
+  // The last v3 record that could be read, whether the last record that
+  // could be read was of the old contract, and when the reads began to fail.
   lastGood: DeliveryV3Record | undefined;
+  lastOld: boolean;
   failingSince: number | undefined;
   // The view kind the clients were last told of: a change sends a frame.
   told: string | undefined;
@@ -99,10 +107,12 @@ function stateOf(bench: Pick<Bench, "projectId" | "id">): BenchRecordState {
     state = {
       projectId: bench.projectId,
       benchId: bench.id,
+      specFolder: undefined,
       recordPath: undefined,
       signature: undefined,
       read: undefined,
       lastGood: undefined,
+      lastOld: false,
       failingSince: undefined,
       told: undefined,
       readAt: 0,
@@ -116,6 +126,7 @@ function unsafe(err: UnsafePathError): RecordRead {
   return {
     kind: "unreadable",
     error: { error: `The delivery record path is unsafe: ${err.message}`, errors: [err.message] },
+    unsafe: true,
   };
 }
 
@@ -162,11 +173,13 @@ export function readDeliveryRecordText(text: string): RecordRead {
   }
 }
 
-function readFile(recordPath: string, signature: string): RecordRead {
+function readFile(specFolder: string, recordPath: string, signature: string): RecordRead {
   if (signature === "none") return { kind: "none" };
   counters.reads += 1;
   let text: string;
   try {
+    // The stat follows a symlink, so the check comes before each read.
+    assertRealpathWithin(specFolder, recordPath, "delivery record path");
     const stat = fs.statSync(recordPath);
     if (stat.size > DELIVERY_RECORD_MAX_BYTES) {
       return {
@@ -179,6 +192,7 @@ function readFile(recordPath: string, signature: string): RecordRead {
     }
     text = fs.readFileSync(recordPath, "utf8");
   } catch (err) {
+    if (err instanceof UnsafePathError) return unsafe(err);
     // The file went between the stat and the read.
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
     throw err;
@@ -189,22 +203,33 @@ function readFile(recordPath: string, signature: string): RecordRead {
 // Reads the bench's record file again when its stat changed, or while its
 // record is unreadable, and moves the last good record and the grace.
 function refresh(state: BenchRecordState, now: number): void {
-  if (state.recordPath === undefined) return;
+  if (state.specFolder === undefined || state.recordPath === undefined) return;
   const signature = signatureOf(state.recordPath);
   const failing = state.read?.kind === "unreadable";
   if (signature === state.signature && state.read !== undefined && !failing) return;
-  const read = readFile(state.recordPath, signature);
+  const read = readFile(state.specFolder, state.recordPath, signature);
   state.signature = signature;
+  settle(state, read, now);
+}
+
+// Takes a read into the state: the last good record and the grace.
+function settle(state: BenchRecordState, read: RecordRead, now: number): void {
   state.read = read;
   if (read.kind === "v3") {
     state.lastGood = read.record;
+    state.lastOld = false;
     state.failingSince = undefined;
-  } else if (read.kind === "unreadable") {
+  } else if (read.kind === "old") {
+    state.lastGood = undefined;
+    state.lastOld = true;
+    state.failingSince = undefined;
+  } else if (read.kind === "unreadable" && read.unsafe !== true) {
     state.failingSince ??= now;
   } else {
-    // A record of another contract, or none: nothing of the earlier delivery
-    // stays.
+    // No record, a major Roubo does not read, or an unsafe path: nothing of
+    // the earlier delivery stays.
     state.lastGood = undefined;
+    state.lastOld = false;
     state.failingSince = undefined;
   }
 }
@@ -234,8 +259,9 @@ function viewOf(
       return v3View(read.record, bench, now);
     case "unreadable": {
       const failingFor = now - (state.failingSince ?? now);
-      if (state.lastGood !== undefined && failingFor < READ_ERROR_GRACE_MS) {
-        return v3View(state.lastGood, bench, now);
+      if (read.unsafe !== true && failingFor < READ_ERROR_GRACE_MS) {
+        if (state.lastGood !== undefined) return v3View(state.lastGood, bench, now);
+        if (state.lastOld) return { contract: "old" };
       }
       return { contract: "invalid", error: read.error };
     }
@@ -251,8 +277,8 @@ function v3View(
     contract: "v3",
     now: new Date(now).toISOString(),
     record,
-    // The v3 control store comes with the controls of milestone 2. Until
-    // then the bench writes no v3 control, so none waits.
+    // Roubo has no v3 control store yet and writes no v3 control, so none
+    // waits. The view type holds the list, so the store fills it unchanged.
     controls: [],
     session: sessionOf(bench),
   };
@@ -264,6 +290,18 @@ function toldOf(state: BenchRecordState, view: DeliveryView): string {
   return view.contract === "v3" && state.read?.kind === "v3"
     ? `v3:${state.signature ?? ""}`
     : view.contract;
+}
+
+// Sends the record frame when the view changed since the clients were last
+// told of it. The first read of a bench sends none: no client held a view.
+function tell(state: BenchRecordState, view: DeliveryView): void {
+  const told = toldOf(state, view);
+  if (told === state.told) return;
+  const first = state.told === undefined;
+  state.told = told;
+  if (first) return;
+  const seq = view.contract === "v3" ? view.record.seq : 0;
+  broadcastDeliveryFrame(state.projectId, state.benchId, seq, "record");
 }
 
 /**
@@ -280,16 +318,18 @@ export function readBenchDeliveryView(
   const state = stateOf(bench);
   state.readAt = now;
   try {
-    state.recordPath = deliveryRecordPath(deliverySpecFolder(bench));
+    state.specFolder = deliverySpecFolder(bench);
+    state.recordPath = deliveryRecordPath(state.specFolder);
   } catch (err) {
     if (!(err instanceof UnsafePathError)) throw err;
+    state.specFolder = undefined;
     state.recordPath = undefined;
-    state.read = unsafe(err);
     state.signature = undefined;
+    settle(state, unsafe(err), now);
   }
   refresh(state, now);
   const view = viewOf(state, bench, now);
-  state.told = toldOf(state, view);
+  tell(state, view);
   ensureWatch();
   return view;
 }
@@ -304,12 +344,7 @@ export function pollWatchedBenches(now: number = Date.now()): void {
     }
     if (state.recordPath === undefined) continue;
     refresh(state, now);
-    const view = viewOf(state, { deliverySessionId: undefined }, now);
-    const told = toldOf(state, view);
-    if (told === state.told) continue;
-    state.told = told;
-    const seq = view.contract === "v3" ? view.record.seq : 0;
-    broadcastDeliveryFrame(state.projectId, state.benchId, seq, "record");
+    tell(state, viewOf(state, { deliverySessionId: undefined }, now));
   }
   if (states.size === 0) stopWatch();
 }

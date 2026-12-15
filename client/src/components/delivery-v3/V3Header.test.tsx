@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // The header of the v3 Delivery tab (DCB-FR-007): the demonstration of
-// DCB-WU-001 over the S3 record fixture.
+// DCB-WU-001 over the record fixture of contract 3.0.0.
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3Header from "./V3Header";
 
 describe("V3Header", () => {
-  it("shows the slug, the phase, the open and ready layers and the mode of the S3 record fixture", () => {
+  it("shows the slug, the phase, the open and ready layers and the mode of the record fixture of contract 3.0.0", () => {
     render(<V3Header record={v3FixtureRecord()} />);
     expect(screen.getByRole("heading", { name: "demo-spec" })).toBeInTheDocument();
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");

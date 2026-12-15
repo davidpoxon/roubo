@@ -33,9 +33,10 @@ export function useDeliveryView(projectId: string, benchId: number) {
  * The reader that a surface of the bench selects its view by:
  *
  *   pending   the view has not been read yet
- *   old       a record of the old contract, or a view that could not be read:
+ *   old       a record of the old contract, or a view that was never read:
  *             the old surfaces read their own data and show their own errors,
- *             as before
+ *             as before. A read that fails after a good one keeps the reader
+ *             of the good one.
  *   none      no record file
  *   v3        a record of contract 3
  *   unknown   a record of a major that Roubo does not read
@@ -49,12 +50,14 @@ export function deliveryReaderOf(query: {
   errorUpdatedAt?: number;
   data?: DeliveryView | undefined;
 }): DeliveryReader {
+  // A failed refetch keeps the view it held, so the surface stays on its reader.
+  if (query.data !== undefined) return query.data.contract;
   if (query.isError) return "old";
   // A read that failed and holds no data goes back to pending while it reads
   // again. The old surfaces stay mounted meanwhile, so they keep their state.
   if (query.isPending && (query.errorUpdatedAt ?? 0) > 0) return "old";
   if (query.isPending) return "pending";
-  return query.data === undefined ? "old" : query.data.contract;
+  return "old";
 }
 
 /**

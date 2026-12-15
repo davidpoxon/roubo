@@ -123,6 +123,21 @@ describe("the Delivery tab switch", () => {
     expect(await screen.findByTestId("old-delivery-tab")).toBeInTheDocument();
   });
 
+  it("keeps the v3 tab when a later read of the view fails", async () => {
+    serve(v3View());
+    const queryClient = makeQueryClient();
+    renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
+    await screen.findByTestId("v3-delivery-tab");
+
+    vi.mocked(api.fetchDeliveryView).mockRejectedValue(new Error("Too many requests"));
+    await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(deliveryViewQueryKey("demo", 4))?.status).toBe("error"),
+    );
+    expect(screen.getByTestId("v3-delivery-tab")).toBeInTheDocument();
+    expect(screen.queryByTestId("old-delivery-tab")).toBeNull();
+  });
+
   it("shows the old tab with no query client to read the view", () => {
     render(<DeliveryTabSwitch bench={bench} />);
     expect(screen.getByTestId("old-delivery-tab")).toBeInTheDocument();
