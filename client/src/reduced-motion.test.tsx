@@ -90,7 +90,7 @@ describe("reduced motion (DESIGN.md §Motion)", () => {
   it("pulses the status dot when the user has no motion preference", () => {
     applyMotion("no-preference");
     const { container } = render(<WaitingBanner />);
-    expect(getComputedStyle(statusDot(container)).animation).toMatch(/^status-pulse\b/);
+    expect(getComputedStyle(statusDot(container)).animationName).toBe("status-pulse");
   });
 
   it("suppresses the status pulse under reduce and keeps a static dot beside its label", () => {

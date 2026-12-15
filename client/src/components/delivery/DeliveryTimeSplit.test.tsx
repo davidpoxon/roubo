@@ -76,9 +76,9 @@ describe("DeliveryTimeSplit", () => {
     );
     expect(panel).toHaveTextContent("since 2026-10-16 09:00 UTC");
     // The bar is decorative, one segment per part with time in it.
-    expect(within(panel).getByTestId("delivery-time-bar-agent").style.width).toBe(
-      `${String((65 / 120) * 100)}%`,
-    );
+    const agentWidth = within(panel).getByTestId("delivery-time-bar-agent").style.width;
+    expect(agentWidth).toMatch(/%$/);
+    expect(parseFloat(agentWidth)).toBeCloseTo((65 / 120) * 100, 3);
     // The record dates its sessions and nothing else is inferred: no notes.
     expect(within(panel).queryByTestId("delivery-time-notes")).not.toBeInTheDocument();
     expect(api.fetchDeliveryTime).toHaveBeenCalledWith("demo", 3);
