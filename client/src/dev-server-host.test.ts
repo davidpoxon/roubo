@@ -39,6 +39,9 @@ describe("the dev client server", () => {
     });
     await server.listen();
 
+    // Where `localhost` resolves to 127.0.0.1 first, the bound address alone
+    // would not show that the host setting went away.
+    expect(server.config.server.host).toBe("127.0.0.1");
     const address = server.httpServer?.address() as AddressInfo;
     expect(address.address).toBe("127.0.0.1");
     expect(await canConnect("127.0.0.1", address.port)).toBe(true);
