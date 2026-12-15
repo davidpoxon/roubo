@@ -9,6 +9,7 @@ import type { Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contr
 import * as api from "../../lib/api";
 import { deliveryReadErrorOf } from "../../lib/api";
 import { deliveryQueryKey, useDelivery, useSittingStage } from "../../hooks/useDelivery";
+import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { useSetStatusOverride } from "../../hooks/useTestbenchMarks";
 import { useTestbenchPlan } from "../../hooks/useTestbenchPlan";
@@ -92,7 +93,59 @@ export const DELIVERY_STOPPED_NOTICE =
 
 // `onOpenDelivery` opens the bench's Delivery tab, where the start-up of the
 // delivery shows while its record is missing.
-export default function SpecBenchTestBench({
+//
+// The tab reads the view of the delivery first (DCB-FR-002) and selects its
+// view by the reader: a record of the old contract, or none, shows the tab
+// below; any other record (contract 3, a major Roubo does not read, or one that
+// cannot be read) shows the read-only TestBench with no gate sitting.
+export default function SpecBenchTestBench(props: {
+  bench: Bench;
+  onOpenDelivery?: (() => void) | undefined;
+}) {
+  if (!useHasQueryClient()) return <OldSpecBenchTestBench {...props} />;
+  return <SpecBenchTestBenchByView {...props} />;
+}
+
+function SpecBenchTestBenchByView(props: {
+  bench: Bench;
+  onOpenDelivery?: (() => void) | undefined;
+}) {
+  const { bench } = props;
+  const reader = deliveryReaderOf(useDeliveryView(bench.projectId, bench.id));
+  if (reader === "old" || reader === "none") return <OldSpecBenchTestBench {...props} />;
+  return (
+    <section
+      aria-label="Test bench"
+      data-testid="specbench-testbench"
+      className="flex min-h-0 flex-1 flex-col gap-4"
+    >
+      {reader === "pending" ? (
+        <p role="status" className="text-13 text-text-secondary">
+          Reading the delivery record...
+        </p>
+      ) : (
+        <>
+          <p
+            role="status"
+            data-testid="specbench-no-sitting"
+            className="text-13 text-text-secondary"
+          >
+            {UNREAD_SITTING_NOTICE}
+          </p>
+          <TestBenchPanel
+            projectId={bench.projectId}
+            benchId={bench.id}
+            focusedSpecPath={specCasesPath(bench.focusedSpecPath)}
+            benchStatus={bench.status}
+            readOnly
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+function OldSpecBenchTestBench({
   bench,
   onOpenDelivery,
 }: {

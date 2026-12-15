@@ -1,0 +1,19 @@
+// The S3 record fixture of contract 3, for the tests of the v3 Delivery tab.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+
+// The jsdom URL global is not the one fileURLToPath takes, so the path is
+// joined from this file's own path.
+const RECORD = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
+);
+
+/** The running S3 record: 4 of 5 open, 2 ready, one decision raised. */
+export function v3FixtureRecord(): DeliveryV3Record {
+  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
+  if (!read.ok) throw new Error(read.errors.join("; "));
+  return read.data;
+}

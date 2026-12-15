@@ -85,7 +85,7 @@ import { securityCategoryFor, shortIssueRef } from "../lib/chip-mapping";
 import { displayIssueRef } from "../lib/issue-id";
 import TestBenchPanel from "./testbench/TestBenchPanel";
 import SpecBenchTestBench from "./delivery/SpecBenchTestBench";
-import DeliveryTabPanel from "./delivery/DeliveryTabPanel";
+import DeliveryTabSwitch from "./delivery-v3/DeliveryTabSwitch";
 import { DECISION_PILE_HASH, GATE_SITTING_HASH } from "../hooks/useDeepLink";
 import VariantBadge from "./VariantBadge";
 import { TAB_CLASS } from "./ui/Tabs";
@@ -1077,7 +1077,7 @@ export default function BenchDetail() {
 
           {isSpecbench && (
             <TabPanel id="delivery" className="outline-none overflow-auto flex-1">
-              <DeliveryTabPanel
+              <DeliveryTabSwitch
                 bench={bench}
                 decisionPileFocusKey={pendingDecisionPileKey}
                 onDecisionPileFocused={setFocusedDecisionPileKey}
