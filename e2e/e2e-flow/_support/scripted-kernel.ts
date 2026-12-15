@@ -1,0 +1,212 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, type APIRequestContext } from "@playwright/test";
+import {
+  parseDeliveryV3Record,
+  type DeliveryV3Layer,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
+import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
+import { registerFixtureProject } from "./scenario.js";
+import { TC_006_PLAN } from "./testbench-plan.js";
+
+// A scripted stand-in for the delivery core (DCB-TC-025, DCB-TC-028,
+// DCB-TC-032): it writes the record file of contract 3 into the spec folder of
+// a Spec Bench's workspace, as the kernel does, and sends no event. The bench
+// reads each fact of its Delivery tab from that file, so the record is all a
+// journey of the board needs.
+//
+// The bench is a real Spec Bench of a real fixture project: the project's repo
+// is `git init`-ed with a spec folder, and the bench attaches to the delivery,
+// so no session launches. Each record is checked against the v3 reader before
+// it is written, so a script that writes a record the bench cannot read fails
+// here, not on the screen.
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const BASE_RECORD = path.resolve(
+  here,
+  "../../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
+);
+
+export const KERNEL_SPEC_SLUG = TC_006_PLAN.specSlug;
+
+/** A layer with no PR, no wait and no obligation, on `base`. */
+export function scriptedLayer(
+  unit: string,
+  state: DeliveryV3Layer["state"],
+  extra: Partial<DeliveryV3Layer> = {},
+): DeliveryV3Layer {
+  return {
+    unit,
+    base: null,
+    state,
+    pr: null,
+    head: null,
+    checks: "none",
+    wait: null,
+    forge: null,
+    owed: null,
+    ...extra,
+  };
+}
+
+/** A wait that began `minutes` ago. */
+export function waitSince(
+  reason: string,
+  minutes: number,
+  on: string[] = [],
+): NonNullable<DeliveryV3Layer["wait"]> {
+  return { reason, since: new Date(Date.now() - minutes * 60_000).toISOString(), on };
+}
+
+export interface ScriptedStack {
+  id: string;
+  layers: DeliveryV3Layer[];
+}
+
+export interface ScriptedBench {
+  projectId: string;
+  benchId: number;
+  recordPath: string;
+}
+
+/**
+ * Registers a fixture project with a spec folder, creates a Spec Bench that
+ * attaches to its delivery, and waits until the workspace holds the spec
+ * folder, where the kernel writes the record.
+ */
+export async function createScriptedBench(
+  request: APIRequestContext,
+  projectId: string,
+): Promise<ScriptedBench> {
+  await registerFixtureProject(request, {
+    projectId,
+    gitInit: true,
+    seedSpecs: [{ slug: KERNEL_SPEC_SLUG, testCases: TC_006_PLAN }],
+  });
+  const created = await request.post(`/api/projects/${projectId}/benches`, {
+    data: {
+      variant: "specbench",
+      focusedSpecPath: `.specifications/${KERNEL_SPEC_SLUG}`,
+      delivery: { mode: "attach" },
+    },
+  });
+  expect(created.status(), "create the Spec Bench").toBe(201);
+  const bench = (await created.json()) as { id: number; workspacePath: string };
+  const specFolder = path.join(bench.workspacePath, ".specifications", KERNEL_SPEC_SLUG);
+  await expect
+    .poll(() => fs.existsSync(specFolder), {
+      message: "the bench workspace holds the spec folder",
+      timeout: 20_000,
+    })
+    .toBe(true);
+  return {
+    projectId,
+    benchId: bench.id,
+    recordPath: path.join(specFolder, DELIVERY_RECORD_FILE),
+  };
+}
+
+export class ScriptedKernel {
+  private seq = 0;
+
+  constructor(private readonly bench: ScriptedBench) {}
+
+  /** The record of the next `seq` with these stacks, from the record fixture. */
+  recordOf(
+    stacks: ScriptedStack[],
+    patch: Partial<DeliveryV3Record> = {},
+    titles: Record<string, string> = {},
+  ): DeliveryV3Record {
+    const base = JSON.parse(fs.readFileSync(BASE_RECORD, "utf8")) as DeliveryV3Record;
+    const now = new Date().toISOString();
+    const layers = stacks.flatMap((stack) => stack.layers.map((layer) => ({ stack, layer })));
+    const open = layers.filter(
+      ({ layer }) => layer.state !== "planned" && layer.state !== "merged",
+    );
+    this.seq += 1;
+    return {
+      ...base,
+      spec_slug: KERNEL_SPEC_SLUG,
+      seq: this.seq,
+      updated_at: now,
+      host: { ...base.host, run_seen_at: now },
+      plan: {
+        ...base.plan,
+        units: layers.map(({ stack, layer }) => ({
+          id: layer.unit,
+          title: titles[layer.unit] ?? `Unit ${layer.unit}`,
+          kind: "code" as const,
+          repo: "roubo",
+          stack: stack.id,
+          depends_on: layer.base === null ? [] : [layer.base],
+          role: "coder",
+          model: "model-a",
+          effort: "medium",
+          est_cost_usd: 1,
+          est_minutes: 10,
+        })),
+      },
+      stacks: stacks.map((stack) => ({
+        id: stack.id,
+        repo: "roubo",
+        status: stack.layers.every((layer) => layer.state === "merged") ? "merged" : "open",
+        layers: stack.layers,
+      })),
+      open: {
+        count: open.length,
+        cap: 0,
+        units: open.map(({ layer }) => layer.unit),
+        ready_units: open
+          .filter(({ layer }) => layer.state === "ready")
+          .map(({ layer }) => layer.unit),
+      },
+      units: layers.map(({ layer }) => ({
+        id: layer.unit,
+        status:
+          layer.state === "merged"
+            ? ("merged" as const)
+            : layer.state === "planned"
+              ? ("planned" as const)
+              : layer.state === "open"
+                ? ("started" as const)
+                : ("done" as const),
+        attempt: 1,
+        rounds: layer.owed?.round ?? 0,
+        head: layer.head,
+        pr: layer.pr,
+        checks: layer.checks,
+        wait: null,
+        cost_usd: 0,
+        phase_times: { agent: 0, checks: 0, operator_merge: 0, kernel: 0, other_wait: 0 },
+      })),
+      decisions: [],
+      gates: [],
+      ...patch,
+    };
+  }
+
+  /**
+   * Writes a record as the kernel does: a whole file put in place, so the
+   * bench never reads half of one.
+   */
+  write(record: DeliveryV3Record): void {
+    const read = parseDeliveryV3Record(record);
+    expect(read.ok, read.ok ? "" : read.errors.join("; ")).toBe(true);
+    const temp = `${this.bench.recordPath}.tmp`;
+    fs.writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`);
+    fs.renameSync(temp, this.bench.recordPath);
+  }
+
+  /** Writes the record of these stacks, and answers it. */
+  writeStacks(
+    stacks: ScriptedStack[],
+    patch: Partial<DeliveryV3Record> = {},
+    titles: Record<string, string> = {},
+  ): DeliveryV3Record {
+    const record = this.recordOf(stacks, patch, titles);
+    this.write(record);
+    return record;
+  }
+}
