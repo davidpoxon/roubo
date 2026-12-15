@@ -1,0 +1,34 @@
+// The obligation of a layer in words (DCB-WU-002, DCB-TC-120): what the layer
+// owes, who discharges it and its round against the round limit of the
+// delivery, such as `owes rework · coder, round 1 of 3`.
+//
+// The limit is `settings.round_limit` of the record, so a change of the
+// setting shows on each layer at once. The owner is left out when it only
+// repeats the kind (`owes forge`) or when no one owes it (`none`), and the
+// operator reads `you`. Round 0 is no round, so it shows none.
+
+import type { DeliveryV3Layer } from "../contract";
+
+type Owed = NonNullable<DeliveryV3Layer["owed"]>;
+
+/** The name of the one who discharges an obligation, or null to leave it out. */
+export function owedByText(owed: Pick<Owed, "kind" | "by">): string | null {
+  if (owed.by === "none" || owed.by === owed.kind) return null;
+  return owed.by === "operator" ? "you" : owed.by;
+}
+
+/** A key of a closed list in words: `clean_state` reads `clean state`. */
+export function keyText(key: string): string {
+  return key.replaceAll("_", " ");
+}
+
+/** The obligation in words, or null when the layer owes nothing. */
+export function owedText(owed: Owed | null, roundLimit: number): string | null {
+  if (owed === null) return null;
+  const by = owedByText(owed);
+  const round = owed.round > 0 ? `round ${owed.round} of ${roundLimit}` : null;
+  let text = `owes ${keyText(owed.kind)}`;
+  if (by !== null) text += ` · ${by}`;
+  if (round !== null) text += by !== null ? `, ${round}` : ` · ${round}`;
+  return text;
+}

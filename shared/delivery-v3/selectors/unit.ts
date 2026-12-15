@@ -1,0 +1,201 @@
+// The unit view of the v3 Delivery tab (DCB-WU-002): the facts of one unit,
+// the row "Owes", the panel "Rounds" and the lines of its timeline.
+//
+// The facts and the row "Owes" come from the record. The timeline is the list
+// of events that GET .../delivery/v3/timeline?unit= answers. The rounds take
+// their count from the record and their results from the timeline, so a round
+// whose events never reached the bench still shows, with no result.
+
+import type { DeliveryV3Event, DeliveryV3Layer, DeliveryV3Record } from "../contract";
+import {
+  mergedUnitsOf,
+  placesOf,
+  selectMergeFirst,
+  selectWait,
+  type BoardMergeFirst,
+  type BoardWait,
+} from "./board";
+import { canMerge } from "./can-merge";
+import { keyText, owedText } from "./owed";
+
+export interface UnitFacts {
+  unit: string;
+  title: string | null;
+  kind: string | null;
+  repo: string | null;
+  stack: string | null;
+  role: string | null;
+  model: string | null;
+  effort: string | null;
+  status: string | null;
+  attempt: number | null;
+  rounds: number;
+  checks: string | null;
+  costUsd: number | null;
+  layerState: DeliveryV3Layer["state"] | null;
+  base: string | null;
+  pr: DeliveryV3Layer["pr"];
+  canMerge: boolean;
+  // The obligation of the unit in words, or null when it owes nothing.
+  owes: string | null;
+  wait: BoardWait | null;
+  mergeFirst: BoardMergeFirst | null;
+}
+
+/** The facts of one unit of the record at `now`. */
+export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: string): UnitFacts {
+  const plan = record.plan.units.find((candidate) => candidate.id === unit);
+  const entry = record.units.find((candidate) => candidate.id === unit);
+  const places = placesOf(record);
+  const place = places.get(unit);
+  const layer = place?.layer;
+
+  const mergeFirst =
+    place === undefined
+      ? null
+      : selectMergeFirst(place.layer, place.stack, places, mergedUnitsOf(record));
+
+  return {
+    unit,
+    title: plan?.title ?? null,
+    kind: plan?.kind ?? null,
+    repo: plan?.repo ?? null,
+    stack: place?.stack ?? plan?.stack ?? null,
+    role: plan?.role ?? null,
+    model: plan?.model ?? null,
+    effort: plan?.effort ?? null,
+    status: entry?.status ?? null,
+    attempt: entry?.attempt ?? null,
+    rounds: entry?.rounds ?? 0,
+    checks: layer?.checks ?? entry?.checks ?? null,
+    costUsd: entry?.cost_usd ?? null,
+    layerState: layer?.state ?? null,
+    base: layer?.base ?? null,
+    pr: layer?.pr ?? entry?.pr ?? null,
+    canMerge: layer !== undefined && canMerge(layer),
+    owes: owedText(layer?.owed ?? null, record.settings.round_limit),
+    wait: selectWait(layer?.wait ?? entry?.wait ?? null, now),
+    mergeFirst,
+  };
+}
+
+// ── Rounds ──
+
+export interface UnitRound {
+  round: number;
+  // The result of the round in words, or null when no event names one.
+  result: string | null;
+  // True for the round the unit is in now.
+  current: boolean;
+}
+
+// The result that an event about the unit gives the round it falls in, or
+// null for an event that ends no step of a round.
+function resultOf(event: DeliveryV3Event): string | null {
+  switch (event.kind) {
+    case "agent.returned":
+      return `agent ${event.data.state}`;
+    case "layer.state":
+      return event.data.layer.checks === "passed" || event.data.layer.checks === "failed"
+        ? `checks ${event.data.layer.checks}`
+        : null;
+    case "gate.status":
+      return event.data.status === "passed" || event.data.status === "failed"
+        ? `gate ${event.data.status}`
+        : null;
+    case "trunk.merged":
+      return "merged";
+    default:
+      return null;
+  }
+}
+
+// Whether an event is about the unit: its subject is the unit, or its data
+// names the unit (`unit`, or the `unit` of the layer of a layer.state). The
+// rule of the timeline route (server/services/delivery-v3/event-log.ts).
+function isAboutUnit(event: DeliveryV3Event, unit: string): boolean {
+  if (event.subject === unit) return true;
+  const data = event.data as { unit?: unknown; layer?: { unit?: unknown } };
+  return data.unit === unit || data.layer?.unit === unit;
+}
+
+// The round that an event moves the unit to, or null.
+function roundOf(event: DeliveryV3Event): number | null {
+  if (event.kind === "owed.changed" && event.data.owed !== null && event.data.owed.round > 0) {
+    return event.data.owed.round;
+  }
+  if (event.kind === "unit.status" && event.data.rounds > 0) return event.data.rounds;
+  return null;
+}
+
+/**
+ * Each round of the unit with its result. The count is the larger of the
+ * record's `rounds` and the highest round an event names. A round takes the
+ * result of the last event about the unit that ends a step of it: an agent
+ * that returned, a result of the checks or of a gate, or the merge.
+ */
+export function selectUnitRounds(
+  record: DeliveryV3Record,
+  unit: string,
+  events: readonly DeliveryV3Event[],
+): UnitRound[] {
+  const entry = record.units.find((candidate) => candidate.id === unit);
+  const results = new Map<number, string>();
+  let round = 0;
+  let highest = entry?.rounds ?? 0;
+  for (const event of events) {
+    if (!isAboutUnit(event, unit)) continue;
+    const moved = roundOf(event);
+    if (moved !== null) {
+      round = moved;
+      highest = Math.max(highest, moved);
+    }
+    const result = resultOf(event);
+    if (result !== null && round > 0) results.set(round, result);
+  }
+  return Array.from({ length: highest }, (_, index) => ({
+    round: index + 1,
+    result: results.get(index + 1) ?? null,
+    current: index + 1 === highest,
+  }));
+}
+
+// ── Timeline ──
+
+/** One event of the timeline in words. */
+export function eventText(event: DeliveryV3Event, roundLimit: number): string {
+  switch (event.kind) {
+    case "unit.status":
+      return `unit ${event.data.status}, attempt ${event.data.attempt}`;
+    case "layer.state":
+      return `layer ${event.data.layer.state} in ${event.data.stack}, checks ${event.data.layer.checks}`;
+    case "owed.changed":
+      return owedText(event.data.owed, roundLimit) ?? "owes nothing";
+    case "gate.status":
+      return `gate ${event.data.status}: ${event.data.passed} passed, ${event.data.failed} failed`;
+    case "stack.dry_run":
+      return `dry run of the stack: ${event.data.result}`;
+    case "stack.moved":
+      return `moved to ${event.data.head}`;
+    case "trunk.merged":
+      return `merged into the trunk of ${event.data.repo}`;
+    case "decision.raised":
+      return `decision raised: ${event.data.question}`;
+    case "decision.resolved":
+      return `decision ${event.data.status}${event.data.answer === null ? "" : `: ${event.data.answer}`}`;
+    case "directive.added":
+      return `directive: ${event.data.text}`;
+    case "agent.started":
+      return event.data.role === null ? "agent started" : `agent started as ${event.data.role}`;
+    case "agent.returned":
+      return `agent ${event.data.state}`;
+    case "thread.reply":
+      return event.data.text;
+    case "drift.added":
+      return `drift: ${event.data.summary}`;
+    case "fault":
+      return `fault: ${event.data.reason}`;
+    default:
+      return keyText(event.kind.replaceAll(".", " "));
+  }
+}
