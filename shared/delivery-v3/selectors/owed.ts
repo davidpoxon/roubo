@@ -22,12 +22,21 @@ export function keyText(key: string): string {
   return key.replaceAll("_", " ");
 }
 
+// The kinds whose key is not a word of the product: the brand retires
+// "slot", so the kind `slot` reads as the place an agent runs in.
+const OWED_KIND_TEXT: Partial<Record<Owed["kind"], string>> = { slot: "a place to run" };
+
+/** The kind of an obligation in words: `clean_state` reads `clean state`. */
+export function owedKindText(kind: Owed["kind"]): string {
+  return OWED_KIND_TEXT[kind] ?? keyText(kind);
+}
+
 /** The obligation in words, or null when the layer owes nothing. */
 export function owedText(owed: Owed | null, roundLimit: number): string | null {
   if (owed === null) return null;
   const by = owedByText(owed);
   const round = owed.round > 0 ? `round ${owed.round} of ${roundLimit}` : null;
-  let text = `owes ${keyText(owed.kind)}`;
+  let text = `owes ${owedKindText(owed.kind)}`;
   if (by !== null) text += ` · ${by}`;
   if (round !== null) text += by !== null ? `, ${round}` : ` · ${round}`;
   return text;

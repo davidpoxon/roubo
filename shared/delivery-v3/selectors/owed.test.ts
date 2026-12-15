@@ -35,5 +35,9 @@ describe("owedText", () => {
     expect(owedText({ kind: "dependency", by: "none", round: 2, limit: 3 }, 3)).toBe(
       "owes dependency · round 2 of 3",
     );
+    // The brand retires "slot", so the kind `slot` never shows its key.
+    expect(owedText({ kind: "slot", by: "kernel", round: 0, limit: 3 }, 3)).toBe(
+      "owes a place to run · kernel",
+    );
   });
 });
