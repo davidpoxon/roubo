@@ -190,6 +190,9 @@ describe("DCB-WU-028 the read of a fixture", () => {
       parseScreenFixture({ ...fixture, open: { kind: "view", name: "unit", subject: "WU-002" } })
         .ok,
     ).toBe(true);
+    expect(
+      parseScreenFixture({ ...fixture, open: { kind: "view", name: "unit", subject: null } }),
+    ).toEqual({ ok: false, error: "open: the view unit needs a subject" });
   });
 
   it("dcb_wu_028_a_fixture_file_with_another_key_fails_the_check", () => {

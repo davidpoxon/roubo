@@ -73,13 +73,15 @@ export const ScreenFixtureOpenSchema = z
 export type ScreenFixtureOpen = z.infer<typeof ScreenFixtureOpenSchema>;
 
 /**
- * The views and the dialogs that the tab can open from a fixture. A fixture
- * whose `open` names another fails its check, so a screen never shows without
- * what it asks to open. A unit that builds a view or a dialog adds it here.
+ * The views and the dialogs that the tab can open from a fixture, and whether
+ * each needs a subject (the `unit` view needs the unit it shows). A fixture
+ * whose `open` names another, or gives no subject where one is needed, fails
+ * its check, so a screen never shows without what it asks to open. A unit
+ * that builds a view or a dialog adds it here.
  */
-export const SCREEN_FIXTURE_OPENS: ReadonlyArray<Pick<ScreenFixtureOpen, "kind" | "name">> = [
-  { kind: "view", name: "unit" },
-];
+export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
+  Pick<ScreenFixtureOpen, "kind" | "name"> & { needsSubject: boolean }
+> = [{ kind: "view", name: "unit", needsSubject: true }];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */
 export type UnreadRecord = Record<string, unknown>;
@@ -119,11 +121,14 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     };
   }
   const { record, controls, session, open } = file.data;
-  if (
-    open !== null &&
-    !SCREEN_FIXTURE_OPENS.some((o) => o.kind === open.kind && o.name === open.name)
-  ) {
-    return { ok: false, error: `open: the tab cannot open the ${open.kind} ${open.name}` };
+  if (open !== null) {
+    const target = SCREEN_FIXTURE_OPENS.find((o) => o.kind === open.kind && o.name === open.name);
+    if (target === undefined) {
+      return { ok: false, error: `open: the tab cannot open the ${open.kind} ${open.name}` };
+    }
+    if (target.needsSubject && open.subject === null) {
+      return { ok: false, error: `open: the ${open.kind} ${open.name} needs a subject` };
+    }
   }
   if (record === null || record === undefined) {
     if (record === undefined) return { ok: false, error: "record: the key is required" };
