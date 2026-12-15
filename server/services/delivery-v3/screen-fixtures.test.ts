@@ -179,6 +179,19 @@ describe("DCB-WU-028 the read of a fixture", () => {
     expect(parsed.ok).toBe(false);
   });
 
+  it("dcb_wu_028_a_fixture_that_opens_a_view_or_dialog_the_tab_cannot_open_fails_the_check", () => {
+    const fixture = readJson(path.join(SCREENS, "unit.json")) as object;
+    const parsed = parseScreenFixture({
+      ...fixture,
+      open: { kind: "dialog", name: "approve", subject: null },
+    });
+    expect(parsed).toEqual({ ok: false, error: "open: the tab cannot open the dialog approve" });
+    expect(
+      parseScreenFixture({ ...fixture, open: { kind: "view", name: "unit", subject: "WU-002" } })
+        .ok,
+    ).toBe(true);
+  });
+
   it("dcb_wu_028_a_fixture_file_with_another_key_fails_the_check", () => {
     const fixture = readJson(path.join(SCREENS, "no-delivery.json")) as object;
     expect(parseScreenFixture({ ...fixture, now: "2026-12-15T09:40:00Z" }).ok).toBe(false);

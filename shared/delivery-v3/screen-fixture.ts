@@ -13,7 +13,8 @@
 //             read stays as it is, so the `version` screen can name it.
 //   controls  the controls of the view, as GET .../delivery/view answers them
 //   session   the main delivery session of the view
-//   open      the view or the dialog that the tab opens, or null
+//   open      the view or the dialog that the tab opens, or null. It names
+//             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
 //
 // The view of a fixture is the view that GET .../delivery/view answers for
 // that record file, with the time of the record as `now`, so an age on the
@@ -71,6 +72,15 @@ export const ScreenFixtureOpenSchema = z
 
 export type ScreenFixtureOpen = z.infer<typeof ScreenFixtureOpenSchema>;
 
+/**
+ * The views and the dialogs that the tab can open from a fixture. A fixture
+ * whose `open` names another fails its check, so a screen never shows without
+ * what it asks to open. A unit that builds a view or a dialog adds it here.
+ */
+export const SCREEN_FIXTURE_OPENS: ReadonlyArray<Pick<ScreenFixtureOpen, "kind" | "name">> = [
+  { kind: "view", name: "unit" },
+];
+
 /** A record of a major that Roubo does not read, as the fixture holds it. */
 export type UnreadRecord = Record<string, unknown>;
 
@@ -109,6 +119,12 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     };
   }
   const { record, controls, session, open } = file.data;
+  if (
+    open !== null &&
+    !SCREEN_FIXTURE_OPENS.some((o) => o.kind === open.kind && o.name === open.name)
+  ) {
+    return { ok: false, error: `open: the tab cannot open the ${open.kind} ${open.name}` };
+  }
   if (record === null || record === undefined) {
     if (record === undefined) return { ok: false, error: "record: the key is required" };
     return { ok: true, fixture: { record: null, controls, session, open } };
