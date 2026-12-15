@@ -651,9 +651,10 @@ async function unpackTarball(tarballPath: string, destDir: string): Promise<void
   // path/type rule is violated (#849). Aborting early matters: only the
   // on-the-wire download is capped, so without a mid-stream abort a tar/gzip
   // bomb within that cap could fully decompress before any limit is enforced.
-  // `tar.entries` reads input only when the next entry is asked for, so leaving
-  // the loop stops decompression; the source is destroyed so no more of the
-  // file is read. An entry's body need not be drained: the reader skips it.
+  // `tar.entries` decompresses only as far as the loop asks (plus stream
+  // backpressure), so leaving the loop stops decompression; the source is
+  // destroyed so no more of the file is read. An entry's body need not be
+  // drained: the reader decompresses and drops it, and writes nothing.
   const source = createReadStream(tarballPath);
   try {
     for await (const entry of tar.entries(source, { file: tarballPath })) {
