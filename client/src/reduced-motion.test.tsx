@@ -17,8 +17,9 @@ import ComponentStatusDot from "./components/ComponentStatusDot";
 // keeps the top-level rules, unwraps the prefers-reduced-motion block that
 // matches the environment under test, and drops the other one. The status dot
 // is then rendered against that sheet and its computed style is read back.
-// jsdom does not expand the `animation` shorthand into its longhands, so the
-// assertions read `animation` itself rather than `animation-name`.
+// jsdom serializes the `animation` shorthand in canonical order (duration and
+// timing before the name), so the pulse test reads `animation-name`, while the
+// reduce tests compare the shorthand with `none`.
 
 const globalsCss = readFileSync(resolve(process.cwd(), "client/src/globals.css"), "utf8");
 
