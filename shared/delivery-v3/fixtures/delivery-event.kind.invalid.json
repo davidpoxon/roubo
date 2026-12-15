@@ -1,0 +1,9 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 46,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "merge.requested",
+  "subject": null,
+  "data": {}
+}

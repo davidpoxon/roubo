@@ -14,6 +14,11 @@ import {
   DELIVERY_CONTROL_SCHEMA_ID,
 } from "../shared/delivery-control-contract.js";
 import { STATE_RECIPE_SCHEMA_ID } from "../shared/state-recipe-contract.js";
+import {
+  DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID,
+  DELIVERY_V3_EVENT_READER_SCHEMA_ID,
+  DELIVERY_V3_RECORD_READER_SCHEMA_ID,
+} from "../shared/delivery-v3/contract.js";
 import { artifacts, renderSchema, generate } from "./generate-schema.js";
 
 // The generated artifacts and their expected versioned $id. Each entry's
@@ -33,6 +38,9 @@ const expected = [
     id: DELIVERY_CONTROL_READ_RESPONSE_SCHEMA_ID,
   },
   { name: "state-recipe.schema.json", id: STATE_RECIPE_SCHEMA_ID },
+  { name: "delivery-v3-record.schema.json", id: DELIVERY_V3_RECORD_READER_SCHEMA_ID },
+  { name: "delivery-v3-event.schema.json", id: DELIVERY_V3_EVENT_READER_SCHEMA_ID },
+  { name: "delivery-v3-control.schema.json", id: DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID },
 ];
 
 describe("generate-schema artifacts list", () => {

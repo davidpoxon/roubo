@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roubo.dev/schema/delivery-control/v3.0.0.json",
+  "title": "A control of the operator, contract 3.0.0",
+  "description": "The bench and the session send the same data. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind.",
+  "type": "object",
+  "properties": {
+    "contract": {"const": "3.0.0"},
+    "control_seq": {"type": "integer", "minimum": 1},
+    "at": {"type": "string", "format": "date-time"},
+    "kind": {"enum": ["plan.confirm", "plan.edit", "decision.answer", "decision.overturn", "review.accept",
+                      "thread.message", "steering.note", "mode.switch", "ledger.accept", "settings.set", "pause",
+                      "resume", "wind_down", "approval"]},
+    "target": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "data": {"type": "object"},
+    "author": {"type": "string"}
+  },
+  "required": ["contract", "control_seq", "at", "kind", "target", "data", "author"],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {"const": "plan.confirm"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {
+            "plan_hash": {"$ref": "#/$defs/id"},
+            "overrides": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "unit": {"$ref": "#/$defs/id"},
+                  "model": {"$ref": "#/$defs/id"},
+                  "effort": {"$ref": "#/$defs/id"}
+                },
+                "required": ["unit", "model", "effort"],
+                "additionalProperties": false
+              }
+            },
+            "soft_budget_usd": {"type": "number", "minimum": 0},
+            "mode": {"$ref": "#/$defs/mode"}
+          },
+          "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "plan.edit"},
+        "target": {"type": "null"},
+        "data": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "unit": {"$ref": "#/$defs/id"},
+                "model": {"$ref": "#/$defs/id"},
+                "effort": {"$ref": "#/$defs/id"}
+              },
+              "required": ["unit", "model", "effort"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "role": {"$ref": "#/$defs/id"},
+                "model": {"$ref": "#/$defs/id"},
+                "effort": {"$ref": "#/$defs/id"}
+              },
+              "required": ["role", "model", "effort"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "decision.answer"},
+        "target": {"$ref": "#/$defs/id"},
+        "data": {
+          "oneOf": [
+            {"$ref": "#/$defs/option"},
+            {
+              "type": "object",
+              "properties": {"text": {"$ref": "#/$defs/filled_text"}},
+              "required": ["text"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "decision.overturn"},
+        "target": {"$ref": "#/$defs/id"},
+        "data": {
+          "oneOf": [
+            {"$ref": "#/$defs/option"},
+            {
+              "type": "object",
+              "properties": {"text": {"$ref": "#/$defs/filled_text"}, "reason": {"$ref": "#/$defs/text"}},
+              "required": ["text"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "review.accept"},
+        "target": {"$ref": "#/$defs/id"},
+        "data": {
+          "type": "object",
+          "properties": {"summary": {"$ref": "#/$defs/text"}},
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "thread.message"},
+        "data": {
+          "type": "object",
+          "properties": {"text": {"$ref": "#/$defs/filled_text"}},
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "steering.note"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {
+            "note": {"$ref": "#/$defs/filled_text"},
+            "units": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+          },
+          "required": ["note", "units"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "mode.switch"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"mode": {"$ref": "#/$defs/mode"}},
+          "required": ["mode"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "ledger.accept"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"digest": {"$ref": "#/$defs/id"}},
+          "required": ["digest"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "settings.set"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {
+            "open_cap": {"type": "integer", "minimum": 0},
+            "round_limit": {"type": "integer", "minimum": 1}
+          },
+          "minProperties": 1,
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"enum": ["pause", "resume", "wind_down", "approval"]},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"reason": {"$ref": "#/$defs/text"}},
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "text": {"type": "string", "maxLength": 4000},
+    "filled_text": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "mode": {"enum": ["attended", "auto"]},
+    "option": {
+      "type": "object",
+      "properties": {"option": {"$ref": "#/$defs/id"}, "reason": {"$ref": "#/$defs/text"}},
+      "required": ["option"],
+      "additionalProperties": false
+    }
+  }
+}

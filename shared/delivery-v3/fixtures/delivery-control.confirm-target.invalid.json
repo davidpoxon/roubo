@@ -1,0 +1,14 @@
+{
+  "contract": "3.0.0",
+  "control_seq": 1,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "plan.confirm",
+  "target": "D-1",
+  "data": {
+    "plan_hash": "plan-7f3a",
+    "overrides": [],
+    "soft_budget_usd": 20,
+    "mode": "attended"
+  },
+  "author": "operator@example.com"
+}

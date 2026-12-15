@@ -1,0 +1,442 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roubo.dev/schema/delivery-record/v3.0.0.json",
+  "title": "The record of a delivery, contract 3.0.0",
+  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only.",
+  "type": "object",
+  "properties": {
+    "contract": {"const": "3.0.0"},
+    "delivery_id": {"$ref": "#/$defs/id"},
+    "spec_slug": {"$ref": "#/$defs/id"},
+    "seq": {"$ref": "#/$defs/count"},
+    "updated_at": {"$ref": "#/$defs/time"},
+    "mode": {"$ref": "#/$defs/mode"},
+    "phase": {"$ref": "#/$defs/phase"},
+    "host": {
+      "type": "object",
+      "properties": {
+        "run_seen_at": {"$ref": "#/$defs/time"},
+        "yield": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/yield"}]},
+        "agents": {"type": "array", "items": {"$ref": "#/$defs/agent"}},
+        "permission_mode": {"$ref": "#/$defs/id_or_null"}
+      },
+      "required": ["run_seen_at", "yield", "agents", "permission_mode"],
+      "additionalProperties": false
+    },
+    "kernel": {
+      "type": "object",
+      "properties": {
+        "version": {"$ref": "#/$defs/id_or_null"},
+        "pinned": {"type": "boolean"}
+      },
+      "required": ["version", "pinned"],
+      "additionalProperties": false
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "hash": {"$ref": "#/$defs/id_or_null"},
+        "confirmed": {"type": "boolean"},
+        "parallel_limit": {"type": "integer", "minimum": 1},
+        "est_cost_usd": {"$ref": "#/$defs/amount"},
+        "est_minutes": {"$ref": "#/$defs/amount"},
+        "est_run_minutes": {"$ref": "#/$defs/amount_or_null"},
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "model": {"$ref": "#/$defs/id"},
+              "effort": {"$ref": "#/$defs/id"}
+            },
+            "required": ["model", "effort"],
+            "additionalProperties": false
+          }
+        },
+        "units": {"type": "array", "items": {"$ref": "#/$defs/plan_unit"}}
+      },
+      "required": ["hash", "confirmed", "parallel_limit", "est_cost_usd", "est_minutes", "est_run_minutes", "roles",
+                   "units"],
+      "additionalProperties": false
+    },
+    "settings": {"$ref": "#/$defs/settings"},
+    "stacks": {"type": "array", "items": {"$ref": "#/$defs/stack"}},
+    "open": {"$ref": "#/$defs/open"},
+    "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
+    "gates": {"type": "array", "items": {"$ref": "#/$defs/gate"}},
+    "decisions": {"type": "array", "items": {"$ref": "#/$defs/decision"}},
+    "controls": {
+      "type": "object",
+      "properties": {
+        "handled_seq": {"$ref": "#/$defs/count"},
+        "refused": {"type": "array", "items": {"$ref": "#/$defs/refused"}}
+      },
+      "required": ["handled_seq", "refused"],
+      "additionalProperties": false
+    },
+    "directives": {"type": "array", "items": {"$ref": "#/$defs/directive"}},
+    "drift": {"type": "array", "items": {"$ref": "#/$defs/drift"}},
+    "thread": {"type": "array", "items": {"$ref": "#/$defs/thread"}},
+    "cost": {"$ref": "#/$defs/cost"},
+    "ledger": {"$ref": "#/$defs/ledger"},
+    "timings": {
+      "type": "object",
+      "properties": {
+        "idle_share": {"anyOf": [{"type": "null"}, {"type": "number", "minimum": 0, "maximum": 1}]},
+        "median_minutes_to_merged": {"$ref": "#/$defs/amount_or_null"},
+        "run_started_at": {"$ref": "#/$defs/time_or_null"},
+        "run_ended_at": {"$ref": "#/$defs/time_or_null"},
+        "est_remaining_run_minutes": {"$ref": "#/$defs/amount_or_null"}
+      },
+      "required": ["idle_share", "median_minutes_to_merged", "run_started_at", "run_ended_at",
+                   "est_remaining_run_minutes"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["contract", "delivery_id", "spec_slug", "seq", "updated_at", "mode", "phase", "host", "kernel", "plan",
+               "settings", "stacks", "open", "units", "gates", "decisions", "controls", "directives", "drift",
+               "thread", "cost", "ledger", "timings"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "id_or_null": {"anyOf": [{"type": "null"}, {"type": "string", "minLength": 1}]},
+    "ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "text_or_null": {"anyOf": [{"type": "null"}, {"type": "string"}]},
+    "count": {"type": "integer", "minimum": 0},
+    "amount": {"type": "number", "minimum": 0},
+    "amount_or_null": {"anyOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+    "time": {"type": "string", "format": "date-time"},
+    "time_or_null": {"anyOf": [{"type": "null"}, {"type": "string", "format": "date-time"}]},
+    "source": {"enum": ["bench", "session"]},
+    "mode": {"enum": ["attended", "auto"]},
+    "phase": {"enum": ["planning", "awaiting_confirmation", "running", "paused", "winding_down", "wound_down",
+                       "verifying", "awaiting_approval", "complete"]},
+    "unit_kind": {"enum": ["code", "gate", "pointer", "docs", "fix", "spec"]},
+    "unit_status": {"enum": ["planned", "started", "done", "merged", "skipped", "retired"]},
+    "check_result": {"enum": ["none", "pending", "passed", "failed"]},
+    "wait_reason": {"enum": ["ledger_change", "paused", "fault", "operator_confirmation", "dependency", "cap",
+                             "slot", "agent", "conflict", "forge", "approval", "operator_merge",
+                             "operator_decision"]},
+    "owed_kind": {"enum": ["ledger_change", "paused", "fault", "confirm", "dependency", "cap", "slot", "open", "code",
+                           "clean_state", "resolve", "move", "publish", "republish", "rework", "helper", "forge",
+                           "approval", "stacked", "merge", "decide"]},
+    "owed_by": {"enum": ["kernel", "coder", "helper", "verifier", "operator", "forge", "none"]},
+    "dispatch_state": {"enum": ["issued", "running", "returned", "failed", "stopped"]},
+    "agent_kind": {"enum": ["running", "returned", "lost"]},
+    "merge_state": {"enum": ["clean", "blocked", "behind", "dirty", "unstable", "has_hooks", "unknown"]},
+    "context_source": {"enum": ["check_run", "status"]},
+    "layer_state": {"enum": ["planned", "open", "published", "ready", "merged", "conflict"]},
+    "gate_status": {"enum": ["pending", "running", "passed", "provisional", "failed", "stale"]},
+    "stack_status": {"enum": ["open", "conflict", "faulted", "merged"]},
+    "decision_kind": {"enum": ["choice", "fix_rounds", "fault", "gate_case"]},
+    "decision_status": {"enum": ["raised", "answered", "taken", "overturned", "withdrawn"]},
+    "author": {"enum": ["operator", "agent", "judge"]},
+    "speaker": {"enum": ["operator", "agent"]},
+    "pr": {
+      "type": "object",
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "url": {"type": "string", "format": "uri"}
+      },
+      "required": ["number", "url"],
+      "additionalProperties": false
+    },
+    "pr_or_null": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/pr"}]},
+    "wait": {
+      "type": "object",
+      "properties": {
+        "reason": {"$ref": "#/$defs/wait_reason"},
+        "since": {"$ref": "#/$defs/time"},
+        "on": {"$ref": "#/$defs/ids"}
+      },
+      "required": ["reason", "since", "on"],
+      "additionalProperties": false
+    },
+    "wait_or_null": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/wait"}]},
+    "yield": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "issued_at": {"$ref": "#/$defs/time"},
+        "items": {"$ref": "#/$defs/count"}
+      },
+      "required": ["id", "issued_at", "items"],
+      "additionalProperties": false
+    },
+    "plan_unit": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "kind": {"$ref": "#/$defs/unit_kind"},
+        "repo": {"$ref": "#/$defs/id"},
+        "stack": {"$ref": "#/$defs/id_or_null"},
+        "depends_on": {"$ref": "#/$defs/ids"},
+        "role": {"$ref": "#/$defs/id_or_null"},
+        "model": {"$ref": "#/$defs/id_or_null"},
+        "effort": {"$ref": "#/$defs/id_or_null"},
+        "est_cost_usd": {"$ref": "#/$defs/amount"},
+        "est_minutes": {"$ref": "#/$defs/amount"}
+      },
+      "required": ["id", "title", "kind", "repo", "stack", "depends_on", "role", "model", "effort", "est_cost_usd",
+                   "est_minutes"],
+      "additionalProperties": false
+    },
+    "layer": {
+      "type": "object",
+      "properties": {
+        "unit": {"$ref": "#/$defs/id"},
+        "base": {"$ref": "#/$defs/id_or_null"},
+        "state": {"$ref": "#/$defs/layer_state"},
+        "pr": {"$ref": "#/$defs/pr_or_null"},
+        "head": {"$ref": "#/$defs/id_or_null"},
+        "checks": {"$ref": "#/$defs/check_result"},
+        "wait": {"$ref": "#/$defs/wait_or_null"},
+        "forge": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/forge"}]},
+        "owed": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/owed"}]}
+      },
+      "required": ["unit", "base", "state", "pr", "head", "checks", "wait", "forge", "owed"],
+      "additionalProperties": false
+    },
+    "forge": {
+      "type": "object",
+      "properties": {
+        "merge_state": {"$ref": "#/$defs/merge_state"},
+        "draft": {"anyOf": [{"type": "null"}, {"type": "boolean"}]},
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"$ref": "#/$defs/id"},
+              "source": {"$ref": "#/$defs/context_source"},
+              "result": {"$ref": "#/$defs/check_result"}
+            },
+            "required": ["name", "source", "result"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["merge_state", "draft", "required"],
+      "additionalProperties": false
+    },
+    "owed": {
+      "type": "object",
+      "properties": {
+        "kind": {"$ref": "#/$defs/owed_kind"},
+        "by": {"$ref": "#/$defs/owed_by"},
+        "round": {"$ref": "#/$defs/count"},
+        "limit": {"type": "integer", "minimum": 1}
+      },
+      "required": ["kind", "by", "round", "limit"],
+      "additionalProperties": false
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "dispatch": {"$ref": "#/$defs/id"},
+        "unit": {"$ref": "#/$defs/id_or_null"},
+        "role": {"$ref": "#/$defs/id_or_null"},
+        "kind": {"$ref": "#/$defs/agent_kind"},
+        "since": {"$ref": "#/$defs/time_or_null"},
+        "resumed": {"type": "boolean"}
+      },
+      "required": ["dispatch", "unit", "role", "kind", "since", "resumed"],
+      "additionalProperties": false
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "open_cap": {"$ref": "#/$defs/count"},
+        "round_limit": {"type": "integer", "minimum": 1},
+        "branch_prefix": {"$ref": "#/$defs/id"},
+        "tracker": {"$ref": "#/$defs/id"},
+        "tracker_key_field": {"type": "string"},
+        "allow_api_key": {"type": "boolean"}
+      },
+      "required": ["open_cap", "round_limit", "branch_prefix", "tracker", "tracker_key_field", "allow_api_key"],
+      "additionalProperties": false
+    },
+    "open": {
+      "type": "object",
+      "properties": {
+        "count": {"$ref": "#/$defs/count"},
+        "cap": {"$ref": "#/$defs/count"},
+        "units": {"$ref": "#/$defs/ids"},
+        "ready_units": {"$ref": "#/$defs/ids"}
+      },
+      "required": ["count", "cap", "units", "ready_units"],
+      "additionalProperties": false
+    },
+    "ledger": {
+      "type": "object",
+      "properties": {
+        "pending": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "digest": {"$ref": "#/$defs/id"},
+                "since": {"$ref": "#/$defs/time"},
+                "error": {"$ref": "#/$defs/text_or_null"},
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"path": {"$ref": "#/$defs/id"}, "before": true, "after": true},
+                    "required": ["path", "before", "after"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["digest", "since", "error", "changes"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "repairs": {"$ref": "#/$defs/count"}
+      },
+      "required": ["pending", "repairs"],
+      "additionalProperties": false
+    },
+    "stack": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "repo": {"$ref": "#/$defs/id"},
+        "status": {"$ref": "#/$defs/stack_status"},
+        "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}}
+      },
+      "required": ["id", "repo", "status", "layers"],
+      "additionalProperties": false
+    },
+    "unit": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "status": {"$ref": "#/$defs/unit_status"},
+        "attempt": {"type": "integer", "minimum": 1},
+        "rounds": {"$ref": "#/$defs/count"},
+        "head": {"$ref": "#/$defs/id_or_null"},
+        "pr": {"$ref": "#/$defs/pr_or_null"},
+        "checks": {"$ref": "#/$defs/check_result"},
+        "wait": {"$ref": "#/$defs/wait_or_null"},
+        "cost_usd": {"$ref": "#/$defs/amount"},
+        "phase_times": {
+          "type": "object",
+          "properties": {
+            "agent": {"$ref": "#/$defs/amount"},
+            "checks": {"$ref": "#/$defs/amount"},
+            "operator_merge": {"$ref": "#/$defs/amount"},
+            "kernel": {"$ref": "#/$defs/amount"},
+            "other_wait": {"$ref": "#/$defs/amount"}
+          },
+          "required": ["agent", "checks", "operator_merge", "kernel", "other_wait"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "status", "attempt", "rounds", "head", "pr", "checks", "wait", "cost_usd", "phase_times"],
+      "additionalProperties": false
+    },
+    "gate": {
+      "type": "object",
+      "properties": {
+        "unit": {"$ref": "#/$defs/id"},
+        "status": {"$ref": "#/$defs/gate_status"},
+        "passed": {"$ref": "#/$defs/count"},
+        "failed": {"$ref": "#/$defs/count"},
+        "undecided": {"$ref": "#/$defs/count"}
+      },
+      "required": ["unit", "status", "passed", "failed", "undecided"],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/decision_kind"},
+        "unit": {"$ref": "#/$defs/id_or_null"},
+        "case": {"$ref": "#/$defs/id_or_null"},
+        "question": {"type": "string"},
+        "options": {"type": "array", "items": {"type": "string"}},
+        "default": {"$ref": "#/$defs/text_or_null"},
+        "evidence": {"$ref": "#/$defs/text_or_null"},
+        "significant": {"type": "boolean"},
+        "status": {"$ref": "#/$defs/decision_status"},
+        "answer": {"$ref": "#/$defs/text_or_null"},
+        "rationale": {"$ref": "#/$defs/text_or_null"},
+        "affected_units": {"$ref": "#/$defs/ids"},
+        "by": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/author"}]},
+        "note": {"$ref": "#/$defs/text_or_null"},
+        "raised_at": {"$ref": "#/$defs/time"},
+        "resolved_at": {"$ref": "#/$defs/time_or_null"}
+      },
+      "required": ["id", "kind", "unit", "case", "question", "options", "default", "evidence", "significant",
+                   "status", "answer", "rationale", "affected_units", "by", "note", "raised_at", "resolved_at"],
+      "additionalProperties": false
+    },
+    "refused": {
+      "type": "object",
+      "properties": {
+        "source": {"$ref": "#/$defs/source"},
+        "seq": {"$ref": "#/$defs/count"},
+        "kind": {"type": "string"},
+        "reason": {"type": "string"},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["source", "seq", "kind", "reason", "at"],
+      "additionalProperties": false
+    },
+    "directive": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "source": {"$ref": "#/$defs/source"},
+        "seq": {"$ref": "#/$defs/count"},
+        "text": {"type": "string"},
+        "units": {"$ref": "#/$defs/ids"},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["id", "source", "seq", "text", "units", "at"],
+      "additionalProperties": false
+    },
+    "drift": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/id"},
+        "unit": {"$ref": "#/$defs/id_or_null"},
+        "file": {"$ref": "#/$defs/id"},
+        "summary": {"type": "string"},
+        "ids": {"$ref": "#/$defs/ids"},
+        "pr_url": {"anyOf": [{"type": "null"}, {"type": "string", "format": "uri"}]},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["id", "kind", "unit", "file", "summary", "ids", "pr_url", "at"],
+      "additionalProperties": false
+    },
+    "thread": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "decision": {"$ref": "#/$defs/id_or_null"},
+        "from": {"$ref": "#/$defs/speaker"},
+        "text": {"type": "string"},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["id", "decision", "from", "text", "at"],
+      "additionalProperties": false
+    },
+    "cost": {
+      "type": "object",
+      "properties": {
+        "spent_usd": {"$ref": "#/$defs/amount"},
+        "soft_budget_usd": {"$ref": "#/$defs/amount"},
+        "by_role": {"type": "object"}
+      },
+      "required": ["spent_usd", "soft_budget_usd", "by_role"],
+      "additionalProperties": false
+    }
+  }
+}

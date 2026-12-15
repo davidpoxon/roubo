@@ -1,0 +1,27 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 45,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "decision.raised",
+  "subject": "D-1",
+  "data": {
+    "id": "D-1",
+    "kind": "choice",
+    "unit": "WU-005",
+    "case": null,
+    "question": "Where does the bench show the reason of a refused control?",
+    "options": ["On the control", "In the talk", "In a notice"],
+    "default": "On the control",
+    "evidence": null,
+    "significant": true,
+    "status": "raised",
+    "answer": null,
+    "rationale": null,
+    "affected_units": ["WU-005"],
+    "by": null,
+    "note": null,
+    "raised_at": "2026-12-15T09:36:00Z",
+    "resolved_at": null
+  }
+}

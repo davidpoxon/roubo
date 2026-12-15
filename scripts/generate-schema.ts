@@ -10,7 +10,8 @@
 // (schema/test-cases.schema.json, schema/test-results.schema.json) plus the
 // retained #431 spike artifact, and every contract added to `artifacts` since
 // (work units, gate overrides, spec lifecycle, delivery record and event,
-// delivery control and its read response, and state recipe).
+// delivery control and its read response, state recipe, and the reader of
+// observation contract 3: its record, event and control).
 // Retrofitting generation onto the roubo-config/roubo-plugin schemas is out of
 // scope.
 //
@@ -35,6 +36,11 @@ import {
   DeliveryControlSchema,
 } from "../shared/delivery-control-contract.ts";
 import { StateRecipeSchema } from "../shared/state-recipe-contract.ts";
+import {
+  DeliveryV3ControlSchema,
+  DeliveryV3EventSchema,
+  DeliveryV3RecordSchema,
+} from "../shared/delivery-v3/contract.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(here, "..");
@@ -85,6 +91,18 @@ export const artifacts = [
   {
     schema: StateRecipeSchema,
     outPath: resolve(repoRoot, "schema", "state-recipe.schema.json"),
+  },
+  {
+    schema: DeliveryV3RecordSchema,
+    outPath: resolve(repoRoot, "schema", "delivery-v3-record.schema.json"),
+  },
+  {
+    schema: DeliveryV3EventSchema,
+    outPath: resolve(repoRoot, "schema", "delivery-v3-event.schema.json"),
+  },
+  {
+    schema: DeliveryV3ControlSchema,
+    outPath: resolve(repoRoot, "schema", "delivery-v3-control.schema.json"),
   },
 ] as const;
 

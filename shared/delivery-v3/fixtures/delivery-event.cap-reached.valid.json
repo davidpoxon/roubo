@@ -1,0 +1,14 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 47,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "cap.reached",
+  "subject": null,
+  "data": {
+    "count": 4,
+    "cap": 5,
+    "units": ["WU-002", "WU-003", "WU-004", "WU-005"],
+    "ready_units": ["WU-002", "WU-003"]
+  }
+}

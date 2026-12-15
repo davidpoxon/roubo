@@ -1,0 +1,11 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 48,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "fault",
+  "subject": null,
+  "data": {
+    "reason": "The forge did not answer"
+  }
+}
