@@ -66,7 +66,9 @@ function DeliveryTabByView(props: DeliveryTabSwitchProps) {
         <RecordReadError error={data.error} recordPath={recordFileOf(bench)} />
       ) : null;
     case "v3":
-      return data?.contract === "v3" ? <V3DeliveryTab view={data} /> : null;
+      return data?.contract === "v3" ? (
+        <V3DeliveryTab view={data} projectId={bench.projectId} benchId={bench.id} />
+      ) : null;
   }
 }
 

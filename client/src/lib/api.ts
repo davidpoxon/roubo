@@ -100,6 +100,7 @@ import {
   type SpecBenchSpecSummary,
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
+import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 import { resolvedTheme } from "./theme";
 
@@ -589,6 +590,18 @@ export function destroyTerminal(
 // file needs, and for a record of contract 3 the view the v3 tab draws.
 export function fetchDeliveryView(projectId: string, benchId: number): Promise<DeliveryView> {
   return request(`/projects/${projectId}/benches/${benchId}/delivery/view`);
+}
+
+// The timeline of one unit of a v3 delivery (DCB-WU-002): the events the bench
+// accepted about the unit, oldest first.
+export function fetchDeliveryV3Timeline(
+  projectId: string,
+  benchId: number,
+  unit: string,
+): Promise<{ events: DeliveryV3Event[] }> {
+  return request(
+    `/projects/${projectId}/benches/${benchId}/delivery/v3/timeline?unit=${encodeURIComponent(unit)}`,
+  );
 }
 
 // Spec Bench delivery (SB-FR-009). The read answers the folded snapshot, or a
