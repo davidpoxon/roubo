@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
-import type { DeliveryViewError } from "@roubo/shared/delivery-v3/view";
+import type { DeliveryView, DeliveryViewError } from "@roubo/shared/delivery-v3/view";
 import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
 import Callout from "../ui/Callout";
 import DeliveryStartup from "../delivery/DeliveryStartup";
@@ -52,23 +52,57 @@ function DeliveryTabByView(props: DeliveryTabSwitchProps) {
     case "old":
       return <DeliveryTabPanel {...props} />;
     case "none":
-      return <NoDelivery bench={bench} onOpenTerminal={props.onOpenTerminal} />;
     case "unknown":
-      return data?.contract === "unknown" ? (
+    case "invalid":
+    case "v3":
+      return data === undefined ? null : (
+        <DeliveryViewTab view={data} bench={bench} onOpenTerminal={props.onOpenTerminal} />
+      );
+  }
+}
+
+/**
+ * The tab of a view that the bench has read: the set-up, the version message,
+ * the read error or the v3 tab. A view of the old contract shows nothing here:
+ * the old tab reads its own data (see DeliveryTabByView). The fixture bench
+ * draws its screens with it too (see ScreenFixtureBench), and `initialUnit`
+ * opens its v3 tab on the `unit` screen.
+ */
+export function DeliveryViewTab({
+  view,
+  bench,
+  onOpenTerminal,
+  initialUnit,
+}: {
+  view: DeliveryView;
+  bench: Bench;
+  onOpenTerminal?: (() => void) | undefined;
+  initialUnit?: string | null;
+}) {
+  switch (view.contract) {
+    case "old":
+      return null;
+    case "none":
+      return <NoDelivery bench={bench} onOpenTerminal={onOpenTerminal} />;
+    case "unknown":
+      return (
         <VersionMessage
-          found={data.found}
-          supported={data.supported}
+          found={view.found}
+          supported={view.supported}
           recordPath={recordFileOf(bench)}
         />
-      ) : null;
+      );
     case "invalid":
-      return data?.contract === "invalid" ? (
-        <RecordReadError error={data.error} recordPath={recordFileOf(bench)} />
-      ) : null;
+      return <RecordReadError error={view.error} recordPath={recordFileOf(bench)} />;
     case "v3":
-      return data?.contract === "v3" ? (
-        <V3DeliveryTab view={data} projectId={bench.projectId} benchId={bench.id} />
-      ) : null;
+      return (
+        <V3DeliveryTab
+          view={view}
+          projectId={bench.projectId}
+          benchId={bench.id}
+          initialUnit={initialUnit}
+        />
+      );
   }
 }
 

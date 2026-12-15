@@ -86,6 +86,11 @@ import { displayIssueRef } from "../lib/issue-id";
 import TestBenchPanel from "./testbench/TestBenchPanel";
 import SpecBenchTestBench from "./delivery/SpecBenchTestBench";
 import DeliveryTabSwitch from "./delivery-v3/DeliveryTabSwitch";
+import ScreenFixtureBench from "./delivery-v3/ScreenFixtureBench";
+import {
+  SCREEN_FIXTURE_BENCH,
+  SCREEN_FIXTURE_PROJECT_ID,
+} from "@roubo/shared/delivery-v3/screen-fixture";
 import { DECISION_PILE_HASH, GATE_SITTING_HASH } from "../hooks/useDeepLink";
 import VariantBadge from "./VariantBadge";
 import { TAB_CLASS } from "./ui/Tabs";
@@ -440,6 +445,17 @@ type DirtyClearTarget = BenchRef & {
 };
 
 export default function BenchDetail() {
+  const { projectId, benchId } = useParams<{ projectId: string; benchId: string }>();
+  // With ROUBO_E2E=1, the bench `fixture` of the project `demo` shows the
+  // fixture of a screen of the Delivery tab (DCB-WU-028). Without it, the
+  // page shows that bench as it shows any other.
+  if (projectId === SCREEN_FIXTURE_PROJECT_ID && benchId === SCREEN_FIXTURE_BENCH) {
+    return <ScreenFixtureBench fallback={<RegisteredBenchDetail />} />;
+  }
+  return <RegisteredBenchDetail />;
+}
+
+function RegisteredBenchDetail() {
   const { projectId = "", benchId: benchIdStr = "" } = useParams<{
     projectId: string;
     benchId: string;

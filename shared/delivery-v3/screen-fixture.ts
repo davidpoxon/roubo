@@ -1,0 +1,171 @@
+// The screen fixtures of the Delivery tab (DCB-WU-028): one file for each
+// screen of the prototype, under ./fixtures/screens/<screen>.json. With
+// ROUBO_E2E=1 the server registers the project `demo` with the bench
+// `fixture`, and the path /projects/demo/benches/fixture?delivery-state=<screen>
+// opens the Delivery tab with the fixture of that screen. The visual check of
+// each prototype screen reaches the built screen through this entry.
+//
+// A fixture file holds {record, controls, session, open}:
+//
+//   record    the record file of the screen, or null for a bench with no
+//             record. A record of contract 3 passes the record type (and the
+//             copied record schema). A record of a major that Roubo does not
+//             read stays as it is, so the `version` screen can name it.
+//   controls  the controls of the view, as GET .../delivery/view answers them
+//   session   the main delivery session of the view
+//   open      the view or the dialog that the tab opens, or null
+//
+// The view of a fixture is the view that GET .../delivery/view answers for
+// that record file, with the time of the record as `now`, so an age on the
+// screen does not change from one run to the next.
+
+import { z } from "zod";
+import { selectDeliveryReader } from "../delivery-bench";
+import {
+  DeliveryV3ControlSchema,
+  parseDeliveryV3Record,
+  type DeliveryV3Control,
+  type DeliveryV3Record,
+} from "./contract";
+import { DELIVERY_READ_MAJORS, type DeliveryV3SessionView, type DeliveryView } from "./view";
+
+/** The project and the bench of the screen fixtures. */
+export const SCREEN_FIXTURE_PROJECT_ID = "demo";
+export const SCREEN_FIXTURE_BENCH = "fixture";
+/**
+ * The number that the fixture bench has where a bench number is needed, such
+ * as a query key. A real bench starts at 1, so 0 is never a real bench.
+ */
+export const SCREEN_FIXTURE_BENCH_ID = 0;
+
+/** The query parameter that names the screen. */
+export const DELIVERY_STATE_PARAM = "delivery-state";
+
+/** The name of a screen: lowercase words joined by hyphens. */
+export const SCREEN_NAME_RE = /^[a-z][a-z0-9-]*$/;
+
+/** The text of the tab when no fixture file has the name of the screen. */
+export function noFixtureText(screen: string): string {
+  return `No fixture for ${screen}`;
+}
+
+const SessionSchema = z.object({
+  id: z.string().min(1).nullable(),
+  state: z.enum(["live", "ended", "none"]),
+  attention: z
+    .object({ kind: z.enum(["asks", "idle"]), since: z.iso.datetime({ offset: true }) })
+    .nullable(),
+});
+
+/**
+ * What the tab opens: a view or a dialog by its name, about one subject (a
+ * unit, for the `unit` view) or none.
+ */
+export const ScreenFixtureOpenSchema = z
+  .object({
+    kind: z.enum(["view", "dialog"]),
+    name: z.string().regex(SCREEN_NAME_RE),
+    subject: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export type ScreenFixtureOpen = z.infer<typeof ScreenFixtureOpenSchema>;
+
+/** A record of a major that Roubo does not read, as the fixture holds it. */
+export type UnreadRecord = Record<string, unknown>;
+
+export interface ScreenFixture {
+  record: DeliveryV3Record | UnreadRecord | null;
+  controls: DeliveryV3Control[];
+  session: DeliveryV3SessionView;
+  open: ScreenFixtureOpen | null;
+}
+
+const ScreenFixtureFileSchema = z
+  .object({
+    record: z.unknown(),
+    controls: z.array(DeliveryV3ControlSchema),
+    session: SessionSchema,
+    open: ScreenFixtureOpenSchema.nullable(),
+  })
+  .strict();
+
+export type ScreenFixtureParse =
+  { ok: true; fixture: ScreenFixture } | { ok: false; error: string };
+
+/**
+ * Checks the parsed text of a fixture file. The record is null, a record of
+ * contract 3 that passes the record type, or a record of a major that Roubo
+ * does not read. A record of the old contract, or one with no readable
+ * version, fails: the tab would read it through other routes.
+ */
+export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
+  const file = ScreenFixtureFileSchema.safeParse(raw);
+  if (!file.success) {
+    const issue = file.error.issues[0];
+    return {
+      ok: false,
+      error: `${issue?.path.join(".") || "(root)"}: ${issue?.message ?? "invalid"}`,
+    };
+  }
+  const { record, controls, session, open } = file.data;
+  if (record === null || record === undefined) {
+    if (record === undefined) return { ok: false, error: "record: the key is required" };
+    return { ok: true, fixture: { record: null, controls, session, open } };
+  }
+  const reader = selectDeliveryReader(record);
+  switch (reader.reader) {
+    case "v3": {
+      const parsed = parseDeliveryV3Record(record);
+      if (!parsed.ok) return { ok: false, error: `record: ${parsed.errors[0] ?? "invalid"}` };
+      // The fixture keeps the record as the file holds it: the parse drops
+      // nothing from a record of 3.0.0.
+      return { ok: true, fixture: { record: parsed.data, controls, session, open } };
+    }
+    case "unknown":
+      return {
+        ok: true,
+        fixture: { record: record as UnreadRecord, controls, session, open },
+      };
+    case "old":
+      return { ok: false, error: `record: a record of the old contract ${reader.version}` };
+    case "invalid":
+      return { ok: false, error: `record: ${reader.error}` };
+  }
+}
+
+/** The view of the bench whose record file is the record of the fixture. */
+export function screenFixtureView(fixture: ScreenFixture): DeliveryView {
+  const { record } = fixture;
+  if (record === null) return { contract: "none" };
+  const reader = selectDeliveryReader(record);
+  if (reader.reader === "v3") {
+    const v3 = record as DeliveryV3Record;
+    return {
+      contract: "v3",
+      now: v3.updated_at,
+      record: v3,
+      controls: fixture.controls,
+      session: fixture.session,
+    };
+  }
+  if (reader.reader === "unknown") {
+    return { contract: "unknown", found: reader.found, supported: [...DELIVERY_READ_MAJORS] };
+  }
+  // parseScreenFixture lets no other record through.
+  return {
+    contract: "invalid",
+    error: {
+      error: reader.reader === "invalid" ? reader.error : "the record is of the old contract",
+    },
+  };
+}
+
+/**
+ * The answer of GET /api/projects/demo/benches/fixture/delivery/screens/:screen:
+ * the fixture of the screen and its view, or `found: false` when no fixture
+ * file has the name of the screen.
+ */
+export type ScreenFixtureResponse =
+  | { screen: string; found: true; fixture: ScreenFixture; view: DeliveryView }
+  | { screen: string; found: false };

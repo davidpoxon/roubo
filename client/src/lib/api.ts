@@ -102,6 +102,11 @@ import {
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
+import {
+  SCREEN_FIXTURE_BENCH,
+  SCREEN_FIXTURE_PROJECT_ID,
+  type ScreenFixtureResponse,
+} from "@roubo/shared/delivery-v3/screen-fixture";
 import { resolvedTheme } from "./theme";
 
 const BASE = "/api";
@@ -590,6 +595,14 @@ export function destroyTerminal(
 // file needs, and for a record of contract 3 the view the v3 tab draws.
 export function fetchDeliveryView(projectId: string, benchId: number): Promise<DeliveryView> {
   return request(`/projects/${projectId}/benches/${benchId}/delivery/view`);
+}
+
+// The fixture of one screen of the Delivery tab (DCB-WU-028). Only a server
+// started with ROUBO_E2E=1 registers the fixture bench; any other answers 404.
+export function fetchScreenFixture(screen: string): Promise<ScreenFixtureResponse> {
+  return request(
+    `/projects/${SCREEN_FIXTURE_PROJECT_ID}/benches/${SCREEN_FIXTURE_BENCH}/delivery/screens/${encodeURIComponent(screen)}`,
+  );
 }
 
 // The timeline of one unit of a v3 delivery (DCB-WU-002): the events the bench
