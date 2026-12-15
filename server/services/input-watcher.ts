@@ -545,9 +545,15 @@ export function watchInput(
     return unit;
   }
 
+  // On Linux, inotify reports the watched directory's own rename or deletion
+  // as a `rename` of its basename, so chokidar asks about `<dir>/<basename>`
+  // before it notices that the root is gone. Ignoring that path drops the
+  // root's unlinkDir, and a directory renamed away and back is never re-armed.
+  const selfEventPath = path.join(dir, path.basename(dir));
+
   function isIgnored(p: string): boolean {
     const abs = path.resolve(p);
-    if (abs === dir || !isWithin(abs, dir)) return false;
+    if (abs === dir || abs === selfEventPath || !isWithin(abs, dir)) return false;
     if (unitOf(abs) === null) return true;
     return options.ignored?.(abs) ?? false;
   }
