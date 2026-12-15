@@ -110,7 +110,6 @@ import { createReadStream, mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import type { Readable } from "node:stream";
 import * as tar from "tar";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
@@ -309,7 +308,7 @@ async function extractTgzFile(tgzPath: string): Promise<string> {
 }
 async function extractTgzStream(stream: Readable): Promise<string> {
   const dir = await trackTmp("roubo-tc090-served-");
-  await pipeline(stream, tar.x({ cwd: dir }));
+  await tar.x({ input: stream, cwd: dir });
   return dir;
 }
 

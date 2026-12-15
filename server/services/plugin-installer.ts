@@ -651,62 +651,49 @@ async function unpackTarball(tarballPath: string, destDir: string): Promise<void
   // path/type rule is violated (#849). Aborting early matters: only the
   // on-the-wire download is capped, so without a mid-stream abort a tar/gzip
   // bomb within that cap could fully decompress before any limit is enforced.
-  // `parser.abort` sets the parser's aborted flag (it stops consuming further
-  // chunks) and rejects via the `error` listener below; we also destroy the
-  // source so no more of the file is read.
+  // `tar.entries` decompresses only as far as the loop asks (plus stream
+  // backpressure), so leaving the loop stops decompression; the source is
+  // destroyed so no more of the file is read. An entry's body need not be
+  // drained: the reader decompresses and drops it, and writes nothing.
+  const source = createReadStream(tarballPath);
   try {
-    await new Promise<void>((resolve, reject) => {
-      const source = createReadStream(tarballPath);
-      const parser = tar.t({
-        onentry: (entry) => {
-          entryCount += 1;
-          totalBytes += typeof entry.size === "number" ? entry.size : 0;
-          if (violation === null) {
-            const entryPath = String(entry.path);
-            if (!ALLOWED_TAR_TYPES.has(String(entry.type))) {
-              // Only plain files and directories belong in a built plugin
-              // artifact: reject symlinks, hardlinks, devices, and FIFOs.
-              violation = `unsupported entry type "${entry.type}" at "${entryPath}"`;
-            } else if (path.isAbsolute(entryPath) || entryPath.split(/[\\/]/).includes("..")) {
-              violation = `absolute or traversing path "${entryPath}"`;
-            } else {
-              // Zip-slip containment barrier: the entry must resolve inside destDir.
-              try {
-                resolveWithin(destDir, entryPath);
-              } catch {
-                violation = `path "${entryPath}" escapes the staging directory`;
-              }
-            }
-          }
-          if (violation === null && entryCount > maxTarballEntries) {
-            violation = `over the ${maxTarballEntries}-entry limit`;
-          }
-          if (violation === null && totalBytes > maxUnpackedBytes) {
-            violation = `unpacks to over the ${maxUnpackedBytes}-byte limit`;
-          }
-          if (violation !== null) {
-            // Abort now: stop decompressing the rest of the archive.
-            parser.abort(new Error(violation));
-            source.destroy();
-            return;
-          }
-          // Drain this entry's data so the parser advances to the next header.
-          entry.resume();
-        },
-      });
-      source.on("error", reject);
-      parser.on("error", reject);
-      parser.on("end", () => resolve());
-      source.pipe(parser);
-    });
-  } catch (err) {
-    if (violation !== null) {
-      throw new InstallError("unpack-failed", `Rejected tarball: ${violation}`);
+    for await (const entry of tar.entries(source, { file: tarballPath })) {
+      entryCount += 1;
+      totalBytes += typeof entry.size === "number" ? entry.size : 0;
+      const entryPath = String(entry.path);
+      if (!ALLOWED_TAR_TYPES.has(String(entry.type))) {
+        // Only plain files and directories belong in a built plugin
+        // artifact: reject symlinks, hardlinks, devices, and FIFOs.
+        violation = `unsupported entry type "${entry.type}" at "${entryPath}"`;
+      } else if (path.isAbsolute(entryPath) || entryPath.split(/[\\/]/).includes("..")) {
+        violation = `absolute or traversing path "${entryPath}"`;
+      } else {
+        // Zip-slip containment barrier: the entry must resolve inside destDir.
+        try {
+          resolveWithin(destDir, entryPath);
+        } catch {
+          violation = `path "${entryPath}" escapes the staging directory`;
+        }
+      }
+      if (violation === null && entryCount > maxTarballEntries) {
+        violation = `over the ${maxTarballEntries}-entry limit`;
+      }
+      if (violation === null && totalBytes > maxUnpackedBytes) {
+        violation = `unpacks to over the ${maxUnpackedBytes}-byte limit`;
+      }
+      // Abort now: stop decompressing the rest of the archive.
+      if (violation !== null) break;
     }
+  } catch (err) {
     throw new InstallError(
       "unpack-failed",
       `Could not read the release asset tarball: ${(err as Error).message}`,
     );
+  } finally {
+    source.destroy();
+  }
+  if (violation !== null) {
+    throw new InstallError("unpack-failed", `Rejected tarball: ${violation}`);
   }
 
   // Pass 2: extract. Pass 1 validated every entry, so this writes only a safe
@@ -717,9 +704,6 @@ async function unpackTarball(tarballPath: string, destDir: string): Promise<void
       cwd: destDir,
       preservePaths: false,
       filter: (entryPath, entry) => {
-        // In extract mode `entry` is a ReadEntry (it carries `type`); the typed
-        // union also admits a create-mode `Stats`, which has no `type`.
-        if (!("type" in entry)) return false;
         if (!ALLOWED_TAR_TYPES.has(String(entry.type))) return false;
         if (path.isAbsolute(entryPath) || entryPath.split(/[\\/]/).includes("..")) return false;
         try {
