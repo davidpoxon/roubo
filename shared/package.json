@@ -38,13 +38,19 @@
     "./delivery-digest": "./delivery-digest.ts",
     "./delivery-time-split": "./delivery-time-split.ts",
     "./delivery-v3/contract": "./delivery-v3/contract.ts",
-    "./delivery-v3/view": "./delivery-v3/view.ts"
+    "./delivery-v3/view": "./delivery-v3/view.ts",
+    "./delivery-v3/selectors/board": "./delivery-v3/selectors/board.ts",
+    "./delivery-v3/selectors/can-merge": "./delivery-v3/selectors/can-merge.ts",
+    "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
+    "./delivery-v3/selectors/unit": "./delivery-v3/selectors/unit.ts"
   },
   "files": [
     "*.ts",
     "!*.test.ts",
     "delivery-v3/*.ts",
-    "!delivery-v3/*.test.ts"
+    "!delivery-v3/*.test.ts",
+    "delivery-v3/selectors/*.ts",
+    "!delivery-v3/selectors/*.test.ts"
   ],
   "publishConfig": {
     "access": "public"
