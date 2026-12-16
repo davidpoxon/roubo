@@ -170,6 +170,17 @@ describe("DCB-TC-111: the record decides the kernel of a relaunch", () => {
     expect(requests.at(-1)?.kernel).toBe("next");
     expect(reads).not.toHaveBeenCalled();
   });
+
+  it("dcb_tc_111 a kernel that the caller read from the record wins, with no read of the stored kernel", async () => {
+    // A record that cannot be read again stands in for a torn second read.
+    fs.writeFileSync(path.join(workspace, ".specifications", SLUG, DELIVERY_RECORD_FILE), "{ torn");
+    const bench = specBench();
+    const reads = vi.fn(() => "current" as const);
+    Object.defineProperty(bench, "deliveryKernel", { get: reads, configurable: true });
+    await launchDeliverySession(bench, { resume: "delivery-a", kernel: "next" });
+    expect(requests.at(-1)?.kernel).toBe("next");
+    expect(reads).not.toHaveBeenCalled();
+  });
 });
 
 describe("DCB-TC-113: the settings of the project hold when the operator makes no choice", () => {

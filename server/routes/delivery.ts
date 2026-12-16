@@ -1998,7 +1998,10 @@ router.post(
     await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
     await whenDeliveryBound(bench.projectId, bench.id);
     try {
-      const launched = await launchDeliverySession(bench, { resume: loaded.record.delivery_id });
+      const launched = await launchDeliverySession(bench, {
+        resume: loaded.record.delivery_id,
+        kernel: "current",
+      });
       res.status(202).json({
         resume: loaded.record.delivery_id,
         ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
