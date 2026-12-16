@@ -9,7 +9,8 @@
 //
 // The last good view. The kernel writes the record file in place, so a read
 // can find it half written. A record that cannot be read (it is not JSON,
-// names no version, or fails the v3 type) then keeps the last good view of the
+// names no version, fails the v3 type, or its stat or read fails for another
+// cause than a missing file) then keeps the last good view of the
 // bench, a v3 view or the old one, and the next poll reads the file again.
 // Once the record has stayed unreadable for READ_ERROR_GRACE_MS, the view is
 // the read error. A record of another contract (the old one, or a major Roubo
@@ -202,12 +203,33 @@ function readFile(specFolder: string, recordPath: string, signature: string): Re
 
 // Reads the bench's record file again when its stat changed, or while its
 // record is unreadable, and moves the last good record and the grace.
+//
+// A stat or a read that fails for another cause than a missing file, such as
+// EACCES on the spec folder or ELOOP on a link loop, makes the record
+// unreadable: the last good view stays for the grace, and the next poll tries
+// again. It never throws, so one bench cannot stop the poll of the others.
 function refresh(state: BenchRecordState, now: number): void {
   if (state.specFolder === undefined || state.recordPath === undefined) return;
-  const signature = signatureOf(state.recordPath);
-  const failing = state.read?.kind === "unreadable";
-  if (signature === state.signature && state.read !== undefined && !failing) return;
-  const read = readFile(state.specFolder, state.recordPath, signature);
+  let signature: string;
+  let read: RecordRead;
+  try {
+    signature = signatureOf(state.recordPath);
+    const failing = state.read?.kind === "unreadable";
+    if (signature === state.signature && state.read !== undefined && !failing) return;
+    read = readFile(state.specFolder, state.recordPath, signature);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    state.signature = undefined;
+    settle(
+      state,
+      {
+        kind: "unreadable",
+        error: { error: `The delivery record cannot be read: ${message}`, errors: [message] },
+      },
+      now,
+    );
+    return;
+  }
   state.signature = signature;
   settle(state, read, now);
 }
@@ -343,8 +365,19 @@ export function pollWatchedBenches(now: number = Date.now()): void {
       continue;
     }
     if (state.recordPath === undefined) continue;
-    refresh(state, now);
-    tell(state, viewOf(state, { deliverySessionId: undefined }, now));
+    // Each bench on its own: a fault of one bench never stops the others.
+    try {
+      refresh(state, now);
+      tell(state, viewOf(state, { deliverySessionId: undefined }, now));
+    } catch (err) {
+      // A constant format string: the project id comes from a request.
+      console.error(
+        "[delivery-v3] record poll of bench %s of project %s failed:",
+        String(state.benchId),
+        state.projectId,
+        err,
+      );
+    }
   }
   if (states.size === 0) stopWatch();
 }

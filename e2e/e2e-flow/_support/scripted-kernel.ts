@@ -33,6 +33,26 @@ const BASE_RECORD = path.resolve(
 
 export const KERNEL_SPEC_SLUG = TC_006_PLAN.specSlug;
 
+// The screen fixtures (DCB-WU-028): with ROUBO_E2E=1 the server registers the
+// project `demo` with the bench `fixture`, whose Delivery tab shows the fixture
+// file of the screen that `delivery-state` names, with no kernel and no bench
+// workspace. The record of a fixture is the record that the kernel would write.
+const SCREEN_FIXTURES = path.resolve(here, "../../../shared/delivery-v3/fixtures/screens");
+
+/** The path of the client that opens the Delivery tab on the fixture of `screen`. */
+export function screenFixturePath(screen: string): string {
+  return `/projects/demo/benches/fixture?delivery-state=${encodeURIComponent(screen)}`;
+}
+
+/** The record of the fixture of `screen`, or null for a screen with no record. */
+export function screenFixtureRecord(screen: string): Record<string, unknown> | null {
+  const file = path.join(SCREEN_FIXTURES, `${screen}.json`);
+  const fixture = JSON.parse(fs.readFileSync(file, "utf8")) as {
+    record: Record<string, unknown> | null;
+  };
+  return fixture.record;
+}
+
 /** A layer with no PR, no wait and no obligation, on `base`. */
 export function scriptedLayer(
   unit: string,

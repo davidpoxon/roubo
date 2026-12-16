@@ -35,6 +35,8 @@ import testbenchRouter, {
 import gatesRouter from "./routes/gates.js";
 import deliveryRouter from "./routes/delivery.js";
 import deliveryV3Router from "./routes/delivery-v3.js";
+import screenFixturesRouter from "./routes/screen-fixtures.js";
+import { registerScreenFixturesAtStart } from "./services/delivery-v3/screen-fixtures.js";
 import specbenchSpecsRouter from "./routes/specbench-specs.js";
 import issuesRouter from "./routes/issues.js";
 import settingsRouter from "./routes/settings.js";
@@ -132,6 +134,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   app.use(TESTBENCH_CASE_STATUS_PATH, testbenchCaseStatusBodyParser);
   app.use(express.json({ limit: "210kb" }));
 
+  // The screen fixtures come first: with ROUBO_E2E=1 they answer for the
+  // bench `fixture` of the project `demo`, and pass each other request on.
+  app.use("/api/projects", screenFixturesRouter);
   app.use("/api/projects", projectsRouter);
   app.use("/api/projects", benchesRouter);
   app.use("/api/projects", terminalRouter);
@@ -201,6 +206,14 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // github-com and surfaced the WU-015 missing-plugin dialog spuriously.
   console.log("Initializing project registry...");
   projectRegistry.initialize();
+
+  // With ROUBO_E2E=1, the project `demo` with the bench `fixture`, whose
+  // Delivery tab opens the fixture of each prototype screen (DCB-WU-028). It
+  // is held in memory, apart from the project registry.
+  const screenFixtures = registerScreenFixturesAtStart();
+  if (screenFixtures !== undefined) {
+    console.log(`Registered the screen fixtures of ${screenFixtures.dir}`);
+  }
 
   // Wire the registry's unregister guard to the in-memory bench map (#1204).
   // `bench-manager` imports `project-registry`, so the registry cannot import it

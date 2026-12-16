@@ -303,6 +303,32 @@ describe("the watch", () => {
     expect(recordServiceCounters().stats).toBe(stats);
   });
 
+  it("dcb_wu_028_keeps_polling_the_other_benches_when_the_record_of_one_cannot_be_stat", () => {
+    const t0 = 5_000_000;
+    // Bench 2 comes first in the poll, and its record file is a link loop
+    // (ELOOP), which no stat of it can follow.
+    const loopRoot = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-loop-"));
+    try {
+      const loopFolder = path.join(loopRoot, ".specifications", "demo-spec");
+      fs.mkdirSync(loopFolder, { recursive: true });
+      const loopFile = path.join(loopFolder, "delivery-observation.json");
+      fs.symlinkSync(loopFile, loopFile);
+      const loopBench = { ...bench, id: 2, workspacePath: loopRoot, focusedSpecPath: loopFolder };
+      // With no last good view, the record that cannot be read shows at once.
+      expect(readBenchDeliveryView(loopBench, t0).contract).toBe("invalid");
+      writeRecord(v3Record());
+      readBenchDeliveryView(bench, t0);
+      writeRecord({ ...v3Record(), seq: 46 });
+      expect(() => pollWatchedBenches(t0 + 1_000)).not.toThrow();
+      expect(broadcastDeliveryFrame).toHaveBeenCalledWith("demo", 1, 46, "record");
+      const view = readBenchDeliveryView(loopBench, t0 + 1_000 + READ_ERROR_GRACE_MS);
+      expect(view.contract).toBe("invalid");
+      expect(view.contract === "invalid" && view.error.error).toMatch(/cannot be read/);
+    } finally {
+      fs.rmSync(loopRoot, { recursive: true, force: true });
+    }
+  });
+
   it("polls nothing while no client is connected to the stream", async () => {
     vi.mocked(getClientCount).mockReturnValue(0);
     writeRecord(v3Record());

@@ -1,0 +1,73 @@
+// The routes of the screen fixtures (DCB-WU-028), mounted under /api/projects
+// before the routes of the projects and the benches. They answer only while
+// the server has registered the project `demo` with the bench `fixture`, which
+// it does at start with ROUBO_E2E=1 (see
+// services/delivery-v3/screen-fixtures.ts). Without that registration each
+// route passes the request on, so the routes of the projects answer it as
+// for any project that is not registered.
+//
+//   GET /demo/benches/fixture
+//     -> 200 {projectId, bench, benchId, screens}: the fixture bench and the
+//            names of the screens that have a fixture file
+//
+//   GET /demo/benches/fixture/delivery/screens/:screen
+//     -> 200 ScreenFixtureResponse (see @roubo/shared/delivery-v3/screen-fixture):
+//            {screen, found: true, fixture, view}, or {screen, found: false}
+//            when no fixture file has the name of the screen
+//        500 INVALID_FIXTURE: the fixture file cannot be read as a fixture
+//
+//   GET /demo/benches/0/delivery/v3/timeline
+//     -> 200 {events: []}: the timeline that the unit view of the fixture
+//            bench reads. A fixture holds no event.
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import {
+  ScreenFixtureError,
+  listScreenFixtures,
+  readScreenFixture,
+  screenFixtureRegistration,
+} from "../services/delivery-v3/screen-fixtures.js";
+
+const router = Router();
+
+// A read of a screen reads a file (CodeQL js/missing-rate-limiting). The
+// client reads a screen once for each path it opens, so the limit is wide.
+const screenFixtureRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+router.get("/demo/benches/fixture", screenFixtureRateLimiter, (_req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  res.json({
+    projectId: registration.projectId,
+    bench: registration.bench,
+    benchId: registration.benchId,
+    screens: listScreenFixtures(registration.dir),
+  });
+});
+
+router.get(
+  "/demo/benches/fixture/delivery/screens/:screen",
+  screenFixtureRateLimiter,
+  (req, res, next) => {
+    const registration = screenFixtureRegistration();
+    if (registration === undefined) return next();
+    try {
+      res.json(readScreenFixture(registration.dir, String(req.params.screen)));
+    } catch (err) {
+      if (!(err instanceof ScreenFixtureError)) throw err;
+      res.status(500).json({ error: err.message, code: "INVALID_FIXTURE" });
+    }
+  },
+);
+
+router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  res.json({ events: [] });
+});
+
+export default router;

@@ -1,0 +1,297 @@
+// The screen fixtures of the Delivery tab (DCB-WU-028): the fixture files of
+// the prototype screens, their check, the registration of the project `demo`
+// with the bench `fixture` at start, and the routes that answer for it.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import express from "express";
+import request from "supertest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DELIVERY_V3_RECORD_SCHEMA_ID, contractMajorOf } from "@roubo/shared/delivery-v3/contract";
+import {
+  SCREEN_FIXTURE_BENCH,
+  SCREEN_FIXTURE_PROJECT_ID,
+  parseScreenFixture,
+  type ScreenFixtureResponse,
+} from "@roubo/shared/delivery-v3/screen-fixture";
+import screenFixturesRouter from "../../routes/screen-fixtures.js";
+import {
+  ScreenFixtureError,
+  listScreenFixtures,
+  readScreenFixture,
+  registerScreenFixtures,
+  registerScreenFixturesAtStart,
+  resolveScreenFixturesDir,
+  screenFixtureRegistration,
+  unregisterScreenFixtures,
+} from "./screen-fixtures.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(here, "../../..");
+const SCREENS = path.join(REPO, "shared/delivery-v3/fixtures/screens");
+const SCHEMAS = path.join(REPO, "shared/delivery-v3/schemas");
+
+const PROTOTYPE_SCREENS = ["delivery", "no-delivery", "unit", "version"];
+
+function readJson(file: string): unknown {
+  return JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+}
+
+// The copied schema of the record, with the formats it names, as the contract
+// test checks it (shared/delivery-v3/contract.test.ts).
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
+function copiedRecordSchema() {
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  ajv.addFormat(
+    "date-time",
+    (value: string) => DATE_TIME.test(value) && !Number.isNaN(Date.parse(value)),
+  );
+  ajv.addFormat("uri", (value: string) => URL.canParse(value));
+  for (const file of fs.readdirSync(SCHEMAS)) {
+    ajv.addSchema(readJson(path.join(SCHEMAS, file)) as object, file);
+  }
+  const validate = ajv.getSchema(DELIVERY_V3_RECORD_SCHEMA_ID);
+  if (validate === undefined) throw new Error("no copied record schema");
+  return validate;
+}
+
+function found(dir: string, screen: string) {
+  const read = readScreenFixture(dir, screen);
+  if (!read.found) throw new Error(`no fixture for ${screen}`);
+  return read;
+}
+
+function tempDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "roubo-screen-fixtures-"));
+}
+
+function appOf() {
+  const app = express();
+  app.use("/api/projects", screenFixturesRouter);
+  // What a server with no fixture bench answers: no route takes the path.
+  app.use((_req, res) => res.status(404).json({ error: "Project not found" }));
+  return app;
+}
+
+afterEach(() => {
+  unregisterScreenFixtures();
+});
+
+describe("DCB-WU-028 the fixture files of the prototype screens", () => {
+  it("dcb_wu_028_holds_a_fixture_file_for_each_prototype_screen", () => {
+    expect(listScreenFixtures(SCREENS)).toEqual(PROTOTYPE_SCREENS);
+  });
+
+  it.each(PROTOTYPE_SCREENS)(
+    "dcb_wu_028_the_%s_file_holds_record_controls_session_and_open",
+    (screen) => {
+      const raw = readJson(path.join(SCREENS, `${screen}.json`)) as Record<string, unknown>;
+      expect(Object.keys(raw).sort()).toEqual(["controls", "open", "record", "session"]);
+      const parsed = parseScreenFixture(raw);
+      expect(parsed.ok, parsed.ok ? "" : parsed.error).toBe(true);
+    },
+  );
+
+  it("dcb_wu_028_each_record_of_contract_3_passes_the_copied_record_schema", () => {
+    const validate = copiedRecordSchema();
+    for (const screen of PROTOTYPE_SCREENS) {
+      const { record } = readJson(path.join(SCREENS, `${screen}.json`)) as { record: unknown };
+      if (record === null) continue;
+      const major = contractMajorOf((record as { contract: unknown }).contract);
+      if (major !== 3) continue;
+      expect(validate(record), `${screen}: ${JSON.stringify(validate.errors)}`).toBe(true);
+    }
+  });
+
+  it("dcb_wu_028_the_delivery_screen_is_a_v3_view_of_its_record", () => {
+    const read = found(SCREENS, "delivery");
+    expect(read.view.contract).toBe("v3");
+    if (read.view.contract !== "v3") return;
+    expect(read.view.record.contract).toBe("3.0.0");
+    // The time of the record is the base of each age, so the screen is stable.
+    expect(read.view.now).toBe(read.view.record.updated_at);
+    expect(read.fixture.open).toBeNull();
+  });
+
+  it("dcb_wu_028_the_no_delivery_screen_has_no_record", () => {
+    const read = found(SCREENS, "no-delivery");
+    expect(read.fixture.record).toBeNull();
+    expect(read.view).toEqual({ contract: "none" });
+  });
+
+  it("dcb_wu_028_the_version_record_has_major_4", () => {
+    const read = found(SCREENS, "version");
+    const record = read.fixture.record as { contract: string };
+    expect(contractMajorOf(record.contract)).toBe(4);
+    expect(read.view).toEqual({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
+  });
+
+  it("dcb_wu_028_the_unit_file_opens_the_unit_view_of_one_layer", () => {
+    const read = found(SCREENS, "unit");
+    expect(read.fixture.open).toMatchObject({ kind: "view", name: "unit" });
+    expect(read.view.contract).toBe("v3");
+    if (read.view.contract !== "v3") return;
+    const layers = read.view.record.stacks.flatMap((stack) => stack.layers.map((l) => l.unit));
+    expect(layers).toContain(read.fixture.open?.subject);
+  });
+});
+
+describe("DCB-WU-028 the read of a fixture", () => {
+  it("dcb_wu_028_a_screen_with_no_fixture_file_is_not_found", () => {
+    expect(readScreenFixture(SCREENS, "approval")).toEqual({ screen: "approval", found: false });
+  });
+
+  it.each(["../screens/delivery", "Delivery", "a.b", ""])(
+    "dcb_wu_028_the_name_%j_reads_no_file",
+    (screen) => {
+      expect(readScreenFixture(SCREENS, screen)).toEqual({ screen, found: false });
+    },
+  );
+
+  it("dcb_wu_028_a_fixture_file_that_fails_its_check_throws", () => {
+    const dir = tempDir();
+    try {
+      fs.writeFileSync(path.join(dir, "bad.json"), "{");
+      expect(() => readScreenFixture(dir, "bad")).toThrow(ScreenFixtureError);
+      fs.writeFileSync(
+        path.join(dir, "old.json"),
+        JSON.stringify({
+          record: { schemaVersion: "1.0.0" },
+          controls: [],
+          session: { id: null, state: "none", attention: null },
+          open: null,
+        }),
+      );
+      expect(() => readScreenFixture(dir, "old")).toThrow(/old contract/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("dcb_wu_028_a_record_of_contract_3_that_fails_the_type_fails_the_check", () => {
+    const fixture = readJson(path.join(SCREENS, "delivery.json")) as { record: object };
+    const parsed = parseScreenFixture({
+      ...fixture,
+      record: { ...fixture.record, phase: "dancing" },
+    });
+    expect(parsed.ok).toBe(false);
+  });
+
+  it("dcb_wu_028_a_fixture_that_opens_a_view_or_dialog_the_tab_cannot_open_fails_the_check", () => {
+    const fixture = readJson(path.join(SCREENS, "unit.json")) as object;
+    const parsed = parseScreenFixture({
+      ...fixture,
+      open: { kind: "dialog", name: "approve", subject: null },
+    });
+    expect(parsed).toEqual({ ok: false, error: "open: the tab cannot open the dialog approve" });
+    expect(
+      parseScreenFixture({ ...fixture, open: { kind: "view", name: "unit", subject: "WU-002" } })
+        .ok,
+    ).toBe(true);
+    expect(
+      parseScreenFixture({ ...fixture, open: { kind: "view", name: "unit", subject: null } }),
+    ).toEqual({ ok: false, error: "open: the view unit needs a subject" });
+  });
+
+  it("dcb_wu_028_a_fixture_file_with_another_key_fails_the_check", () => {
+    const fixture = readJson(path.join(SCREENS, "no-delivery.json")) as object;
+    expect(parseScreenFixture({ ...fixture, now: "2026-12-15T09:40:00Z" }).ok).toBe(false);
+    const noOpen: Record<string, unknown> = { ...fixture };
+    delete noOpen.open;
+    expect(parseScreenFixture(noOpen).ok).toBe(false);
+  });
+});
+
+describe("DCB-WU-028 the registration of the fixture project", () => {
+  it("dcb_wu_028_with_roubo_e2e_the_server_registers_demo_with_the_bench_fixture", () => {
+    const registration = registerScreenFixturesAtStart({ ROUBO_E2E: "1" });
+    expect(registration).toMatchObject({
+      projectId: SCREEN_FIXTURE_PROJECT_ID,
+      bench: SCREEN_FIXTURE_BENCH,
+    });
+    expect(SCREEN_FIXTURE_PROJECT_ID).toBe("demo");
+    expect(SCREEN_FIXTURE_BENCH).toBe("fixture");
+    expect(fs.realpathSync(registration?.dir ?? "")).toBe(fs.realpathSync(SCREENS));
+    expect(screenFixtureRegistration()).toBe(registration);
+  });
+
+  it("dcb_wu_028_without_roubo_e2e_the_server_registers_no_project_demo", () => {
+    expect(registerScreenFixturesAtStart({})).toBeUndefined();
+    expect(registerScreenFixturesAtStart({ ROUBO_E2E: "0" })).toBeUndefined();
+    expect(screenFixtureRegistration()).toBeUndefined();
+  });
+
+  it("dcb_wu_028_finds_the_fixture_folder_from_the_bundle_of_the_server", () => {
+    expect(resolveScreenFixturesDir(path.join(REPO, "server", "dist"))).toBe(SCREENS);
+    expect(resolveScreenFixturesDir(os.tmpdir())).toBeUndefined();
+  });
+});
+
+describe("DCB-WU-028 the routes of the fixture bench", () => {
+  const base = "/api/projects/demo/benches/fixture";
+
+  it("dcb_wu_028_answers_the_fixture_of_a_screen", async () => {
+    registerScreenFixtures(SCREENS);
+    const res = await request(appOf()).get(`${base}/delivery/screens/delivery`);
+    expect(res.status).toBe(200);
+    const body = res.body as ScreenFixtureResponse;
+    expect(body.found).toBe(true);
+    if (body.found) expect(body.view.contract).toBe("v3");
+  });
+
+  it("dcb_wu_028_answers_found_false_for_a_screen_with_no_fixture", async () => {
+    registerScreenFixtures(SCREENS);
+    const res = await request(appOf()).get(`${base}/delivery/screens/nothing-here`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ screen: "nothing-here", found: false });
+  });
+
+  it("dcb_wu_028_answers_the_fixture_bench_and_its_screens", async () => {
+    registerScreenFixtures(SCREENS);
+    const res = await request(appOf()).get(base);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      projectId: "demo",
+      bench: "fixture",
+      benchId: 0,
+      screens: PROTOTYPE_SCREENS,
+    });
+  });
+
+  it("dcb_wu_028_answers_an_empty_timeline_for_the_unit_view", async () => {
+    registerScreenFixtures(SCREENS);
+    const res = await request(appOf()).get(
+      "/api/projects/demo/benches/0/delivery/v3/timeline?unit=WU-002",
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ events: [] });
+  });
+
+  it("dcb_wu_028_answers_500_for_a_fixture_that_fails_its_check", async () => {
+    const dir = tempDir();
+    try {
+      fs.writeFileSync(path.join(dir, "bad.json"), "[]");
+      registerScreenFixtures(dir);
+      const res = await request(appOf()).get(`${base}/delivery/screens/bad`);
+      expect(res.status).toBe(500);
+      expect(res.body).toMatchObject({ code: "INVALID_FIXTURE" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("dcb_wu_028_without_the_registration_each_route_passes_the_request_on", async () => {
+    const app = appOf();
+    for (const url of [
+      base,
+      `${base}/delivery/screens/delivery`,
+      "/api/projects/demo/benches/0/delivery/v3/timeline",
+    ]) {
+      const res = await request(app).get(url);
+      expect(res.status, url).toBe(404);
+      expect(res.body, url).toEqual({ error: "Project not found" });
+    }
+  });
+});

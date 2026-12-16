@@ -19,17 +19,22 @@ import V3Rail from "./V3Rail";
 // take the place of the strip, the board and the rail. The tab fills the
 // height of its panel, so the board and the timeline scroll inside their own
 // panels.
+//
+// `initialUnit` opens the tab on the `unit` screen of that unit, as the
+// fixture of the `unit` screen asks (DCB-WU-028).
 
 export default function V3DeliveryTab({
   view,
   projectId,
   benchId,
+  initialUnit = null,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
+  initialUnit?: string | null;
 }) {
-  const [unit, setUnit] = useState<string | null>(null);
+  const [unit, setUnit] = useState<string | null>(initialUnit);
   return (
     <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
       <V3Header record={view.record} />

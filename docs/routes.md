@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 192 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 195 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -176,6 +176,9 @@ Request and response shapes are not derivable from the route registrations, so t
 | PUT    | `/api/projects/:projectId/testbench/specs/:slug/lifecycle`                                 | `server/routes/testbench.ts`            |
 | POST   | `/api/projects/:projectId/testbench/specs/validate`                                        | `server/routes/testbench.ts`            |
 | POST   | `/api/projects/check-config`                                                               | `server/routes/projects.ts`             |
+| GET    | `/api/projects/demo/benches/0/delivery/v3/timeline`                                        | `server/routes/screen-fixtures.ts`      |
+| GET    | `/api/projects/demo/benches/fixture`                                                       | `server/routes/screen-fixtures.ts`      |
+| GET    | `/api/projects/demo/benches/fixture/delivery/screens/:screen`                              | `server/routes/screen-fixtures.ts`      |
 | POST   | `/api/projects/save-config`                                                                | `server/routes/projects.ts`             |
 | POST   | `/api/projects/scan`                                                                       | `server/routes/projects.ts`             |
 | POST   | `/api/projects/validate-config`                                                            | `server/routes/projects.ts`             |
