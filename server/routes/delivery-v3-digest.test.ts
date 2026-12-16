@@ -214,6 +214,22 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     });
   });
 
+  it("is complete while the record is ahead of events that are on their way", async () => {
+    // The log holds each event up to 41; the record already covers 42.
+    writeRecord(v3Record());
+    bench.deliveryLastViewedSeq = 39;
+    bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
+    ingest([
+      unitStatus(39, "WU-004", "started"),
+      unitStatus(40, "WU-004", "done"),
+      unitStatus(41, "WU-005", "started"),
+    ]);
+    const body = await digest();
+    expect(body.complete).toBe(true);
+    expect(body.seq).toBe(42);
+    expect(body.entries.map((entry) => entry.id)).toEqual(["WU-004", "WU-005"]);
+  });
+
   it("says the log is not complete with no event at all after the last view", async () => {
     writeRecord(v3Record());
     bench.deliveryLastViewedSeq = 40;

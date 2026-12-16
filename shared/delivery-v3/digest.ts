@@ -26,7 +26,8 @@
 //
 // The log is in memory and keeps a bounded number of events, so it may not
 // hold each event above the last view: the server started since, or an older
-// event left the log. The digest then reports `complete: false`, and adds from
+// event left the log. A seq above the highest one the log holds is not missing
+// yet: the record can be ahead of events that are on their way. The digest then reports `complete: false`, and adds from
 // the record each thing that waits for the operator: a raised decision, and a
 // layer that the operator owes. What else changed cannot be told from the
 // record, so the view says so and does not mark the delivery seen on its own.
@@ -168,6 +169,26 @@ function statusOf(record: DeliveryV3Record, kind: V3DigestKind, id: string): str
   }
 }
 
+/**
+ * Whether the log holds each event above the last view. The record can be
+ * ahead of the log while its events are on their way, so a seq above the
+ * highest one that the log holds is not yet missing. A log with no event of
+ * the delivery at all (the server started since) covers nothing above the
+ * last view.
+ */
+function logCovers(
+  events: readonly DeliveryV3Event[],
+  deliveryId: string,
+  viewed: number,
+  seq: number,
+): boolean {
+  const seqs = events.filter((event) => event.delivery_id === deliveryId).map((e) => e.seq);
+  if (seqs.length === 0) return seq <= viewed;
+  const end = Math.min(seq, Math.max(...seqs));
+  const held = new Set(seqs.filter((s) => s > viewed && s <= end));
+  return held.size >= end - viewed;
+}
+
 /** What waits for the operator in the record: a raised decision, a layer the operator owes. */
 function waitingOnOperator(record: DeliveryV3Record): Array<{ kind: V3DigestKind; id: string }> {
   const decisions = record.decisions
@@ -214,12 +235,7 @@ export function deriveV3Digest(inputs: V3DigestInputs): V3Digest {
     entry.lastSeq = event.seq;
     entry.lastAt = event.at;
   }
-  const held = new Set(
-    events
-      .filter((event) => event.delivery_id === record.delivery_id && event.seq > viewed)
-      .map((event) => event.seq),
-  );
-  const complete = held.size === seq - viewed;
+  const complete = logCovers(events, record.delivery_id, viewed, seq);
   if (!complete) {
     for (const waiting of waitingOnOperator(record)) {
       const key = `${waiting.kind}\u0000${waiting.id}`;
