@@ -394,6 +394,36 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   });
 
+  it("marks nothing from the digest of an earlier visit as the screen opens again", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValueOnce({
+      lastViewedSeq: 40,
+      seq: 42,
+      complete: true,
+      entries: [],
+    });
+    const tab = (seq: number) => (
+      <V3DeliveryTab view={view(record({ seq }))} projectId="demo" benchId={4} />
+    );
+    const { rerender } = renderWithProviders(tab(42));
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    // Events arrive while the board is on screen, and the screen opens again.
+    // Until the new digest is read, the empty one of the earlier visit marks
+    // nothing: the new one lists those events.
+    rerender(tab(47));
+    let resolve: (digest: V3Digest) => void = () => undefined;
+    vi.mocked(api.fetchDeliveryV3Digest).mockImplementationOnce(
+      () => new Promise<V3Digest>((done) => (resolve = done)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    await waitFor(() => expect(api.fetchDeliveryV3Digest).toHaveBeenCalledTimes(2));
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ ...DIGEST, lastViewedSeq: 42, seq: 47 }));
+    expect(await screen.findByTestId("v3-digest-entry-unit-WU-002")).toBeInTheDocument();
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+  });
+
   it("test_dcb_tc_017_the_cases_view_shows_each_case_of_the_plan_with_its_result", async () => {
     openDigest();
     const passed = await screen.findByTestId("v3-case-DCB-TC-017");

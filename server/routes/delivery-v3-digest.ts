@@ -17,9 +17,12 @@
 //
 //   POST /v3/digest/seen  body {seq?}
 //     -> 204 the bench's deliveryLastViewedSeq set to the current seq of the
-//            delivery, or to `seq` when it is given and not above it, with the
-//            delivery id in deliveryLastViewedDeliveryId, and saved. The next
-//            digest lists only what comes after it.
+//            digest (the highest seq that the log holds, or the seq of the
+//            record when it holds none), or to `seq` when it is given and not
+//            above it, with the delivery id in deliveryLastViewedDeliveryId,
+//            and saved. The next digest lists only what comes after it, and an
+//            event still on its way when the record is ahead of the log is
+//            never marked seen before the digest can list it.
 //        400 INVALID_BODY + field `seq`: given and not a non-negative integer
 //        409 and 404 as GET /v3/digest
 //

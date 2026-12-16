@@ -253,9 +253,15 @@ function acceptV3Batch(bench: Bench, raw: unknown[], res: Response): void {
     batch.push(event.data);
   }
   // The log of the delivery of the bench's record never leaves for a late
-  // batch of an earlier delivery.
-  const view = readBenchDeliveryView(bench);
-  const keep = view.contract === "v3" ? view.record.delivery_id : undefined;
+  // batch of an earlier delivery. A record that cannot be read keeps no log
+  // back: the batch is still taken.
+  let keep: string | undefined;
+  try {
+    const view = readBenchDeliveryView(bench);
+    keep = view.contract === "v3" ? view.record.delivery_id : undefined;
+  } catch {
+    keep = undefined;
+  }
   const result = ingestV3Events(bench.projectId, bench.id, batch, keep);
   if (!result.ok) {
     res.status(result.status).json(result.error);

@@ -13,8 +13,9 @@
 // deliveries that sent a batch last. A late batch of an earlier delivery goes
 // to the log of that delivery, so it never takes the place of the log of the
 // current one: the caller names the delivery of the bench's record (`keep`),
-// and the log of that delivery is never the one that leaves. The timeline reads the log of the delivery of the record, so the
-// bench shows nothing of the earlier delivery.
+// and the log of that delivery is never the one that leaves. The timeline
+// reads the log of the delivery of the record, so the bench shows nothing of
+// the earlier delivery.
 //
 // The logs are in memory. The log of each delivery keeps its newest
 // DELIVERY_V3_EVENT_LOG_MAX events by seq; an older event leaves it. The kernel's outbox holds

@@ -226,8 +226,26 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     ]);
     const body = await digest();
     expect(body.complete).toBe(true);
-    expect(body.seq).toBe(42);
+    // The digest stops at the last event the log holds, so the event of 42
+    // that is on its way is still unseen once this digest is marked.
+    expect(body.seq).toBe(41);
     expect(body.entries.map((entry) => entry.id)).toEqual(["WU-004", "WU-005"]);
+    // The screen marks the later of the digest's seq and the record's; the
+    // server stores 41, so the digest lists the event of 42 once it arrives.
+    await request(app).post(`${BASE}/digest/seen`).send({ seq: 42 }).expect(204);
+    expect(bench.deliveryLastViewedSeq).toBe(41);
+    ingest([unitStatus(42, "WU-006", "started")]);
+    expect((await digest()).entries.map((entry) => entry.id)).toEqual(["WU-006"]);
+  });
+
+  it("keeps a last view marked while the log was empty as a late batch arrives", async () => {
+    // The server started while the event of 42 was on its way: the log is
+    // empty, so the mark stores the seq of the record.
+    writeRecord(v3Record());
+    await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
+    expect(bench.deliveryLastViewedSeq).toBe(42);
+    ingest([unitStatus(40, "WU-004", "done"), unitStatus(41, "WU-005", "started")]);
+    expect(await digest()).toEqual({ lastViewedSeq: 42, seq: 41, complete: true, entries: [] });
   });
 
   it("says the log is not complete with no event at all after the last view", async () => {

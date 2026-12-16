@@ -33,6 +33,9 @@ export function useV3Digest(projectId: string, benchId: number, currentSeq: numb
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnMount: "always",
+    // A digest is read for one visit of the screen. None is kept for the
+    // next visit, so the screen never acts on the digest of an earlier one.
+    gcTime: 0,
   });
 
   // The highest seq this screen has marked seen, or the server holds.
@@ -71,15 +74,17 @@ export function useV3Digest(projectId: string, benchId: number, currentSeq: numb
     mutate(Math.max(data.seq, latestSeq.current));
   }, [data, mutate]);
 
-  // An empty, complete digest moves the last view up to this one.
+  // An empty, complete digest moves the last view up to this one: a digest
+  // read for this visit, never one that is being read again.
+  const fetching = digest.isFetching;
   useEffect(() => {
-    if (data === undefined) return;
+    if (data === undefined || fetching) return;
     if (data.lastViewedSeq !== null) {
       markedSeq.current = Math.max(markedSeq.current ?? data.lastViewedSeq, data.lastViewedSeq);
     }
     showing.current = data.entries.length > 0 || !data.complete;
     if (!showing.current) markSeen(Math.max(data.seq, latestSeq.current));
-  }, [data, markSeen]);
+  }, [data, fetching, markSeen]);
 
   // As the screen closes, or the page is hidden, the events that arrived
   // while no digest was on screen were seen.

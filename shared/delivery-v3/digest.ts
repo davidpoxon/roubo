@@ -20,17 +20,23 @@
 // out.
 //
 // Before the first view, and for a last view of another delivery or of a seq
-// above the current one, there is no prior view: the digest lists nothing and
+// above both the current seq and the seq of the record, there is no prior
+// view: the digest lists nothing and
 // reports `lastViewedSeq: null`, so the view marks the delivery seen at its
 // current seq.
 //
 // The log is in memory and keeps a bounded number of events, so it may not
 // hold each event above the last view: the server started since, or an older
-// event left the log. A seq above the highest one the log holds is not missing
-// yet: the record can be ahead of events that are on their way. The digest then reports `complete: false`, and adds from
+// event left the log. The digest then reports `complete: false`, and adds from
 // the record each thing that waits for the operator: a raised decision, and a
 // layer that the operator owes. What else changed cannot be told from the
 // record, so the view says so and does not mark the delivery seen on its own.
+//
+// The record can also be ahead of the log while its events are on their way.
+// Those events are not missing, and they are not seen yet either: the current
+// seq of the digest, the one a mark stores, is the highest seq that the log
+// holds. Only a log with no event of the delivery at all (the server started
+// since) takes the seq of the record.
 //
 // Pure: no I/O and no clock.
 
@@ -72,8 +78,8 @@ export interface V3DigestEntry {
 export interface V3Digest {
   // The seq that the operator last viewed, or null with no prior view.
   lastViewedSeq: number | null;
-  // The current seq of the delivery: the seq that POST .../v3/digest/seen
-  // stores when it names none.
+  // The current seq of the digest (see v3DigestSeq): the highest seq that the
+  // log holds, and the highest seq that POST .../v3/digest/seen stores.
   seq: number;
   // Whether the log holds each event above the last view. False when some of
   // them left the log, or never reached it since the server started.
@@ -90,9 +96,15 @@ export interface V3DigestInputs {
   lastViewedDeliveryId: string | null;
 }
 
-/** The current seq: the higher of the record's seq and the last event's. */
+/**
+ * The current seq of the digest: the highest seq that the log holds for the
+ * delivery of the record, or the seq of the record when the log holds none.
+ */
 export function v3DigestSeq(record: DeliveryV3Record, events: readonly DeliveryV3Event[]): number {
-  return events.reduce((seq, event) => Math.max(seq, event.seq), record.seq);
+  const seqs = events
+    .filter((event) => event.delivery_id === record.delivery_id)
+    .map((event) => event.seq);
+  return seqs.length === 0 ? record.seq : Math.max(...seqs);
 }
 
 const DECISION_KINDS: ReadonlySet<DeliveryV3EventKind> = new Set([
@@ -170,11 +182,10 @@ function statusOf(record: DeliveryV3Record, kind: V3DigestKind, id: string): str
 }
 
 /**
- * Whether the log holds each event above the last view. The record can be
- * ahead of the log while its events are on their way, so a seq above the
- * highest one that the log holds is not yet missing. A log with no event of
- * the delivery at all (the server started since) covers nothing above the
- * last view.
+ * Whether the log holds each event from above the last view up to `seq`, the
+ * current seq of the digest (see v3DigestSeq). A log with no event of the
+ * delivery at all (the server started since) covers nothing above the last
+ * view.
  */
 function logCovers(
   events: readonly DeliveryV3Event[],
@@ -184,9 +195,8 @@ function logCovers(
 ): boolean {
   const seqs = events.filter((event) => event.delivery_id === deliveryId).map((e) => e.seq);
   if (seqs.length === 0) return seq <= viewed;
-  const end = Math.min(seq, Math.max(...seqs));
-  const held = new Set(seqs.filter((s) => s > viewed && s <= end));
-  return held.size >= end - viewed;
+  const held = new Set(seqs.filter((s) => s > viewed && s <= seq));
+  return held.size >= seq - viewed;
 }
 
 /** What waits for the operator in the record: a raised decision, a layer the operator owes. */
@@ -204,10 +214,13 @@ function waitingOnOperator(record: DeliveryV3Record): Array<{ kind: V3DigestKind
 export function deriveV3Digest(inputs: V3DigestInputs): V3Digest {
   const { record, events } = inputs;
   const seq = v3DigestSeq(record, events);
+  // A last view may be above the log's highest seq, but never above the
+  // record's: a view marked while the log was empty (after a restart) holds
+  // until a late batch brings the log up to it.
   const viewed =
     inputs.lastViewedSeq !== null &&
     inputs.lastViewedDeliveryId === record.delivery_id &&
-    inputs.lastViewedSeq <= seq
+    inputs.lastViewedSeq <= Math.max(seq, record.seq)
       ? inputs.lastViewedSeq
       : null;
   if (viewed === null) return { lastViewedSeq: null, seq, complete: true, entries: [] };
