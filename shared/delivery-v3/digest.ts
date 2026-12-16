@@ -79,7 +79,8 @@ export interface V3Digest {
   // The seq that the operator last viewed, or null with no prior view.
   lastViewedSeq: number | null;
   // The current seq of the digest (see v3DigestSeq): the highest seq that the
-  // log holds, and the highest seq that POST .../v3/digest/seen stores.
+  // log holds, and the highest seq that POST .../v3/digest/seen stores, but
+  // for a saved view above it, which a mark keeps.
   seq: number;
   // Whether the log holds each event above the last view. False when some of
   // them left the log, or never reached it since the server started.

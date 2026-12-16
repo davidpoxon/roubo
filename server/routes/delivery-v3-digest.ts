@@ -20,9 +20,11 @@
 //            digest (the highest seq that the log holds, or the seq of the
 //            record when it holds none), or to `seq` when it is given and not
 //            above it, with the delivery id in deliveryLastViewedDeliveryId,
-//            and saved. The next digest lists only what comes after it, and an
-//            event still on its way when the record is ahead of the log is
-//            never marked seen before the digest can list it.
+//            and saved. It never stores less than a saved view of the same
+//            delivery that is not above the seq of the record. The next digest
+//            lists only what comes after it, and an event still on its way
+//            when the record is ahead of the log is never marked seen before
+//            the digest can list it.
 //        400 INVALID_BODY + field `seq`: given and not a non-negative integer
 //        409 and 404 as GET /v3/digest
 //
@@ -111,8 +113,18 @@ router.post(
       v3Timeline(bench.projectId, bench.id, view.record.delivery_id),
     );
     // A view of an older seq stores that seq, so the events after it stay in
-    // the next digest; never one above the current seq.
-    bench.deliveryLastViewedSeq = seen === undefined ? current : Math.min(seen, current);
+    // the next digest; never one above the current seq. A saved view of the
+    // same delivery that is not above the seq of the record is a floor: the
+    // log may be behind it after a restart, and the events up to it were seen.
+    const marked = seen === undefined ? current : Math.min(seen, current);
+    const saved =
+      bench.deliveryLastViewedDeliveryId === view.record.delivery_id &&
+      bench.deliveryLastViewedSeq !== null &&
+      bench.deliveryLastViewedSeq !== undefined &&
+      bench.deliveryLastViewedSeq <= view.record.seq
+        ? bench.deliveryLastViewedSeq
+        : null;
+    bench.deliveryLastViewedSeq = saved === null ? marked : Math.max(saved, marked);
     bench.deliveryLastViewedDeliveryId = view.record.delivery_id;
     if (benchManager.isBenchLive(bench.projectId, bench.id)) {
       stateService.updateBench(stateService.toPersistedBench(bench));
