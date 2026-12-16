@@ -105,6 +105,10 @@ To run another stream of work in parallel, set up a second bench from a differen
 - **Stop** halts the components but keeps the worktree on disk, so you can come back to it.
 - **Clear bench** stops the components and removes the worktree and any associated resources. Use this when you are done with a stream of work and want the bench number back in the pool.
 
+## Following a delivery
+
+A Spec Bench shows its delivery in the **Delivery** tab. For a delivery of the new delivery core, the tab shows the main session, what needs you, a board of the stacks, and the cost and the time so far. See [The Delivery tab of the new delivery core](./delivery-new-core.md) for what each part shows and which record versions Roubo reads.
+
 ## Configuring AI agents
 
 **Settings > AI Agents** is where you set the application-level defaults for each AI coding agent you have installed.
