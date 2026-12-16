@@ -9,11 +9,11 @@
 //             permission, its delivery is done, it stopped, it waits at its
 //             prompt, or it runs.
 //   Stopped   The host stopped when its last sign of life (`host.run_seen_at`)
-//             is STOPPED_AFTER_SECONDS old or older, in each phase but
+//             is more than STOPPED_AFTER_SECONDS old, in each phase but
 //             `wound_down` and `complete`. A live host beats each 30 seconds,
-//             so four missed beats are a stop, and the view, which the tab
-//             reads again each 5 seconds, shows it well inside 150 seconds
-//             (DCB-TC-100).
+//             so four missed beats are a stop. The tab counts on from the
+//             `now` of the view each second, so it shows the stop well inside
+//             150 seconds (DCB-TC-100).
 //   Work      Each agent of `host.agents` that runs or was lost, named by its
 //             role and its unit (`coder of WU-007`, `verifier of the gate
 //             WU-006`), with the time it has run.
@@ -28,7 +28,7 @@ import type { DeliveryV3SessionView } from "../view";
 import { ageText, phaseLabel } from "../view";
 import { selectWait } from "./board";
 
-/** The age of the last sign of life from which the host counts as stopped. */
+/** The age of the last sign of life above which the host counts as stopped. */
 export const STOPPED_AFTER_SECONDS = 120;
 
 /** The age of an open yield above which the line shows a warning. */
@@ -57,7 +57,7 @@ export function durationText(since: string, now: string): string {
 
 /**
  * Whether the host of the record stopped at `now`: its last sign of life is
- * STOPPED_AFTER_SECONDS old or older, and the phase is one in which a host
+ * more than STOPPED_AFTER_SECONDS old, and the phase is one in which a host
  * runs.
  */
 export function hostStopped(
@@ -66,7 +66,7 @@ export function hostStopped(
 ): boolean {
   if (HOSTLESS_PHASES.includes(record.phase)) return false;
   const age = secondsBetween(record.host.run_seen_at, now);
-  return age !== null && age >= STOPPED_AFTER_SECONDS;
+  return age !== null && age > STOPPED_AFTER_SECONDS;
 }
 
 export type HostState = "asks" | "done" | "stopped" | "idle" | "running";

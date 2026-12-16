@@ -210,9 +210,14 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
     expect(line.state).toBe("stopped");
     expect(line.stateText).toBe("stopped");
     expect(line.seen.text).toBe("last sign of life 2 min ago");
-    // The stop shows from the threshold on, inside the 150 seconds.
-    expect(STOPPED_AFTER_SECONDS).toBeGreaterThan(119);
-    expect(STOPPED_AFTER_SECONDS).toBeLessThanOrEqual(150);
+  });
+
+  it("dcb_tc_100_the_host_is_stopped_only_above_120_seconds", () => {
+    const lastBeat = at(30 * 60);
+    const record = hostRecord(lastBeat);
+    expect(STOPPED_AFTER_SECONDS).toBe(120);
+    expect(hostStopped(record, at(120, lastBeat))).toBe(false);
+    expect(hostStopped(record, at(121, lastBeat))).toBe(true);
   });
 
   it("dcb_tc_100_an_old_beat_in_the_phases_wound_down_and_complete_shows_no_stopped_host", () => {

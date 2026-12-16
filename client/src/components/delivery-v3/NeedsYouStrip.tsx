@@ -5,13 +5,15 @@ import {
   selectStrip,
   type StripKind,
 } from "@roubo/shared/delivery-v3/selectors/strip";
+import { useViewClock } from "../../hooks/useViewClock";
 import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 
 // The strip of what needs the operator (DCB-WU-004), under the line "Main
 // session" of the v3 Delivery tab: each item in order of urgency, with a label
 // that names its kind in text (see selectors/strip.ts for the order). With no
-// item, the strip says that nothing needs the operator.
+// item, the strip says that nothing needs the operator. Like the line "Main
+// session", it counts on from the `now` of the view (see useViewClock).
 
 const KIND_TONE: Record<StripKind, StatusTone> = {
   permission: "error",
@@ -22,10 +24,17 @@ const KIND_TONE: Record<StripKind, StatusTone> = {
   approval: "preparing",
 };
 
-export default function NeedsYouStrip({ view }: { view: DeliveryV3View }) {
+export default function NeedsYouStrip({
+  view,
+  countOn = true,
+}: {
+  view: DeliveryV3View;
+  countOn?: boolean;
+}) {
+  const now = useViewClock(view.now, countOn);
   const items = useMemo(
-    () => selectStrip(view.record, view.session, view.now),
-    [view.record, view.session, view.now],
+    () => selectStrip(view.record, view.session, now),
+    [view.record, view.session, now],
   );
   return (
     <section

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { selectSessionLine } from "@roubo/shared/delivery-v3/selectors/session-line";
+import { useViewClock } from "../../hooks/useViewClock";
 import StatusIndicator from "../ui/StatusIndicator";
 
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
@@ -10,13 +11,24 @@ import StatusIndicator from "../ui/StatusIndicator";
 // line reads the same with each color set to gray (DCB-TC-021).
 //
 // The line stays on the `unit` screen too, above the timeline of the unit.
+//
+// The line counts on from the `now` of the view each second (see
+// useViewClock), so a host that stops beating shows as stopped between two
+// reads of the view. `countOn` false keeps the `now` of the view.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
-export default function SessionLine({ view }: { view: DeliveryV3View }) {
+export default function SessionLine({
+  view,
+  countOn = true,
+}: {
+  view: DeliveryV3View;
+  countOn?: boolean;
+}) {
+  const now = useViewClock(view.now, countOn);
   const line = useMemo(
-    () => selectSessionLine(view.record, view.session, view.now),
-    [view.record, view.session, view.now],
+    () => selectSessionLine(view.record, view.session, now),
+    [view.record, view.session, now],
   );
   return (
     <section

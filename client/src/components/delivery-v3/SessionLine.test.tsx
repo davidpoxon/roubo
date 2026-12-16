@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -22,6 +22,10 @@ vi.mock("../delivery/DeliveryStartup", () => ({
 }));
 
 const NOW = "2026-12-15T10:00:00.000Z";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function at(offsetSeconds: number, from = NOW): string {
   return new Date(Date.parse(from) + offsetSeconds * 1000).toISOString();
@@ -152,6 +156,41 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     expect(within(line).getByTestId("session-state")).toHaveTextContent("stopped");
     expect(within(line).getByTestId("session-seen")).toHaveTextContent(
       "last sign of life 2 min ago",
+    );
+  });
+
+  it("dcb_tc_100_counts_on_from_the_now_of_the_view_and_shows_the_stop_with_no_new_read", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    const record = v3FixtureRecord();
+    const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    render(<SessionLine view={viewOf(beat, NOW)} />);
+    const line = screen.getByRole("region", { name: "Main session" });
+    act(() => vi.advanceTimersByTime(119_000));
+    expect(line).toHaveAttribute("data-state", "running");
+    expect(within(line).getByTestId("session-seen")).toHaveTextContent("1 min ago");
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(line).toHaveAttribute("data-state", "stopped");
+  });
+
+  it("sets the clock again from a new now of the view, and keeps the now of the view with countOn false", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    const record = v3FixtureRecord();
+    const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    const { rerender } = render(<SessionLine view={viewOf(beat, NOW)} />);
+    const seen = screen.getByTestId("session-seen");
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(seen).toHaveTextContent("last sign of life 30 s ago");
+    // A new read whose server time is behind the clock of the client wins.
+    rerender(<SessionLine view={viewOf(beat, at(10))} />);
+    expect(seen).toHaveTextContent("last sign of life 10 s ago");
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(seen).toHaveTextContent("last sign of life 15 s ago");
+    rerender(<SessionLine view={viewOf(beat, NOW)} countOn={false} />);
+    act(() => vi.advanceTimersByTime(300_000));
+    expect(seen).toHaveTextContent("last sign of life 0 s ago");
+    expect(screen.getByRole("region", { name: "Main session" })).toHaveAttribute(
+      "data-state",
+      "running",
     );
   });
 
