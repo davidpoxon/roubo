@@ -289,8 +289,8 @@ function launchDecisionMode(
 
 /** The kernel whose record this is, or undefined for no record of a known kernel. */
 function kernelOfRecord(contract: BenchDeliveryRecordContract): DeliveryKernel | undefined {
-  if (contract.reader === "v3") return "deliver-next";
-  if (contract.reader === "old") return "deliver-spec";
+  if (contract.reader === "v3") return "next";
+  if (contract.reader === "old") return "current";
   return undefined;
 }
 

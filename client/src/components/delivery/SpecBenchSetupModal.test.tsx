@@ -183,7 +183,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "auto",
       null,
-      { kernel: "deliver-spec", agentParams: {} },
+      { kernel: "current", agentParams: {} },
     );
   });
 
@@ -225,7 +225,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "attended",
       null,
-      { kernel: "deliver-spec", agentParams: {} },
+      { kernel: "current", agentParams: {} },
     );
   });
 
@@ -295,7 +295,7 @@ describe("SpecBenchSetupModal Delivery agent menu", () => {
       "launch",
       "attended",
       "agent-two",
-      { kernel: "deliver-spec", agentParams: {} },
+      { kernel: "current", agentParams: {} },
     );
   });
 
@@ -507,7 +507,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       null,
-      { kernel: "deliver-next", agentParams: {} },
+      { kernel: "next", agentParams: {} },
     );
   });
 
@@ -552,7 +552,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       "agent-other",
-      { kernel: "deliver-spec", agentParams: {} },
+      { kernel: "current", agentParams: {} },
     );
   });
 
@@ -566,7 +566,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       null,
-      { kernel: "deliver-spec", agentParams: {} },
+      { kernel: "current", agentParams: {} },
     );
     await user.click(within(dialog).getByRole("button", { name: /Model$/ }));
     await user.click(await screen.findByRole("option", { name: "Model B" }));
@@ -576,7 +576,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       null,
-      { kernel: "deliver-spec", agentParams: { model: "model-b" } },
+      { kernel: "current", agentParams: { model: "model-b" } },
     );
   });
 

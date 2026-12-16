@@ -49,8 +49,8 @@ const DEFAULT_AGENT_VALUE = "__default_agent__";
 // The kernels of a delivery (DCB-WU-008), with the current kernel first: it is
 // the default. Each names the skill that the launch prompt names.
 const KERNELS: Array<{ id: DeliveryKernel; label: string }> = [
-  { id: "deliver-spec", label: "Current kernel" },
-  { id: "deliver-next", label: "New delivery core" },
+  { id: "current", label: "Current kernel" },
+  { id: "next", label: "New delivery core" },
 ];
 
 // The Model and Effort menus' value for "no choice": the request then names no
@@ -364,9 +364,17 @@ export default function SpecBenchSetupModal({
                           value={chosen ?? INHERIT_VALUE}
                           onChange={(next) =>
                             setParamChoices((current) => {
-                              const rest = { ...current };
-                              delete rest[field];
-                              return next === INHERIT_VALUE ? rest : { ...rest, [field]: next };
+                              const updated: DeliveryAgentParams = {};
+                              for (const key of DELIVERY_AGENT_PARAM_FIELDS) {
+                                const value =
+                                  key !== field
+                                    ? current[key]
+                                    : next === INHERIT_VALUE
+                                      ? undefined
+                                      : next;
+                                if (value !== undefined) updated[key] = value;
+                              }
+                              return updated;
                             })
                           }
                           items={[

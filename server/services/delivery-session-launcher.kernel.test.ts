@@ -118,14 +118,14 @@ afterEach(() => {
 
 describe("DCB-TC-110: the launch prompt names the skill of the chosen kernel", () => {
   it("dcb_tc_110 a bench set up with the default kernel names /product-dev:deliver-spec", async () => {
-    const prompt = await promptOf(specBench({ deliveryKernel: "deliver-spec" }));
+    const prompt = await promptOf(specBench({ deliveryKernel: "current" }));
     expect(
       prompt.startsWith(`Use the skill /product-dev:deliver-spec to deliver the spec ${SLUG}.`),
     ).toBe(true);
   });
 
   it("dcb_tc_110 a bench set up with the new core names /product-dev:deliver-next", async () => {
-    const prompt = await promptOf(specBench({ deliveryKernel: "deliver-next" }));
+    const prompt = await promptOf(specBench({ deliveryKernel: "next" }));
     expect(
       prompt.startsWith(`Use the skill /product-dev:deliver-next to deliver the spec ${SLUG}.`),
     ).toBe(true);
@@ -143,7 +143,7 @@ describe("DCB-TC-110: the launch prompt names the skill of the chosen kernel", (
 describe("DCB-TC-111: the record decides the kernel of a relaunch", () => {
   it("dcb_tc_111 bench A stores the current kernel and has a record of contract 3.0.0: the relaunch names /product-dev:deliver-next", async () => {
     writeRecord(V3_RECORD);
-    const prompt = await promptOf(specBench({ deliveryKernel: "deliver-spec" }), {
+    const prompt = await promptOf(specBench({ deliveryKernel: "current" }), {
       resume: "delivery-a",
     });
     expect(prompt).toMatch(
@@ -153,7 +153,7 @@ describe("DCB-TC-111: the record decides the kernel of a relaunch", () => {
 
   it("dcb_tc_111 bench B stores the new core and has a record of the old contract: the relaunch names /product-dev:deliver-spec", async () => {
     writeRecord(OLD_RECORD);
-    const prompt = await promptOf(specBench({ deliveryKernel: "deliver-next" }), {
+    const prompt = await promptOf(specBench({ deliveryKernel: "next" }), {
       resume: "delivery-b",
     });
     expect(prompt).toMatch(
@@ -164,10 +164,10 @@ describe("DCB-TC-111: the record decides the kernel of a relaunch", () => {
   it("dcb_tc_111 the stored kernel is not read once a record exists", async () => {
     writeRecord(V3_RECORD);
     const bench = specBench();
-    const reads = vi.fn(() => "deliver-spec" as const);
+    const reads = vi.fn(() => "current" as const);
     Object.defineProperty(bench, "deliveryKernel", { get: reads, configurable: true });
     await launchDeliverySession(bench, { resume: "delivery-a" });
-    expect(requests.at(-1)?.kernel).toBe("deliver-next");
+    expect(requests.at(-1)?.kernel).toBe("next");
     expect(reads).not.toHaveBeenCalled();
   });
 });
@@ -187,7 +187,7 @@ describe("DCB-TC-113: the settings of the project hold when the operator makes n
     return resolveEffectiveAgentConfig(bench.projectId, options.agentPluginId, options.layers);
   }
 
-  it.each(["deliver-spec", "deliver-next"] as const)(
+  it.each(["current", "next"] as const)(
     "dcb_tc_113 with no choice on the kernel %s, the session starts with the model A and the effort medium",
     async (kernel) => {
       const bench = specBench({ deliveryKernel: kernel, deliveryAgentPluginId: "agent-x" });
@@ -200,7 +200,7 @@ describe("DCB-TC-113: the settings of the project hold when the operator makes n
 
   it("dcb_tc_113 with the model B on the current kernel, the session starts with the model B, and the project keeps the model A", async () => {
     const bench = specBench({
-      deliveryKernel: "deliver-spec",
+      deliveryKernel: "current",
       deliveryAgentPluginId: "agent-x",
       deliveryAgentParams: { model: "model-b" },
     });

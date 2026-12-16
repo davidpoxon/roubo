@@ -1702,24 +1702,31 @@ export function isSpecBenchDecisionMode(value: unknown): value is SpecBenchDecis
 }
 
 /**
- * The kernel that runs a Spec Bench's delivery: `deliver-spec`, the current
- * kernel, which writes the record of the old contract, or `deliver-next`, the
- * new delivery core, which writes the record of contract 3. Each is a skill of
- * the product-dev plugin, and the launch prompt names it (see
- * deliveryKernelSkill). The set-up dialog offers both, with the current kernel
- * as its default.
+ * The kernel that runs a Spec Bench's delivery: `current`, the kernel that
+ * writes the record of the old contract, or `next`, the new delivery core,
+ * which writes the record of contract 3. Each runs as a skill of the
+ * product-dev plugin, and the launch prompt names it (DELIVERY_KERNEL_SKILLS).
+ * A bench with no stored kernel runs on `current`, so each bench from before
+ * the choice keeps its kernel. The set-up dialog offers both, with `current` as
+ * its default.
  */
-export const DELIVERY_KERNELS = ["deliver-spec", "deliver-next"] as const;
+export const DELIVERY_KERNELS = ["current", "next"] as const;
 export type DeliveryKernel = (typeof DELIVERY_KERNELS)[number];
-export const DEFAULT_DELIVERY_KERNEL: DeliveryKernel = "deliver-spec";
+export const DEFAULT_DELIVERY_KERNEL: DeliveryKernel = "current";
 
 export function isDeliveryKernel(value: unknown): value is DeliveryKernel {
   return typeof value === "string" && (DELIVERY_KERNELS as readonly string[]).includes(value);
 }
 
+/** The skill that the launch prompt of a delivery on each kernel names. */
+export const DELIVERY_KERNEL_SKILLS: Readonly<Record<DeliveryKernel, string>> = {
+  current: "/product-dev:deliver-spec",
+  next: "/product-dev:deliver-next",
+};
+
 /** The skill that the launch prompt of a delivery on `kernel` names. */
 export function deliveryKernelSkill(kernel: DeliveryKernel): string {
-  return `/product-dev:${kernel}`;
+  return DELIVERY_KERNEL_SKILLS[kernel];
 }
 
 /**

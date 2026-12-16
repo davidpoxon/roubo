@@ -239,9 +239,7 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
       .toBe(true);
     if (bench === undefined) throw new Error("no Spec Bench");
     createdBenchId = bench.id;
-    expect(bench.deliveryKernel, `${SETUP}: the bench stores the current kernel`).toBe(
-      "deliver-spec",
-    );
+    expect(bench.deliveryKernel, `${SETUP}: the bench stores the current kernel`).toBe("current");
 
     // The session starts with the skill of the current kernel.
     await expect

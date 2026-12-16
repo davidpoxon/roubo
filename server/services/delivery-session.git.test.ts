@@ -1432,21 +1432,21 @@ describe("Delivery agent at set-up", () => {
     it("dcb_tc_110 a launch with no kernel stores the current kernel", async () => {
       const { res, bench } = await createWithDelivery({ mode: "launch" });
       expect(res.status).toBe(201);
-      expect(bench?.deliveryKernel).toBe("deliver-spec");
-      expect(launches[0].kernel).toBe("deliver-spec");
+      expect(bench?.deliveryKernel).toBe("current");
+      expect(launches[0].kernel).toBe("current");
     });
 
     it("dcb_tc_110 a launch on the new core keeps the kernel across a restart", async () => {
-      const { res, bench } = await createWithDelivery({ mode: "launch", kernel: "deliver-next" });
+      const { res, bench } = await createWithDelivery({ mode: "launch", kernel: "next" });
       expect(res.status).toBe(201);
-      expect(res.body.deliveryKernel).toBe("deliver-next");
-      expect(launches[0].kernel).toBe("deliver-next");
-      expect(lastPersisted(res.body.id)?.deliveryKernel).toBe("deliver-next");
+      expect(res.body.deliveryKernel).toBe("next");
+      expect(launches[0].kernel).toBe("next");
+      expect(lastPersisted(res.body.id)?.deliveryKernel).toBe("next");
       if (!bench) throw new Error("bench not created");
       hoisted.persisted = [state.toPersistedBench(bench)];
       benchManager.dropProjectBenches("demo");
       benchManager.initialize();
-      expect(benchManager.getBench("demo", bench.id)?.deliveryKernel).toBe("deliver-next");
+      expect(benchManager.getBench("demo", bench.id)?.deliveryKernel).toBe("next");
     });
 
     it("answers a kernel of other with 400 INVALID_KERNEL and creates no bench", async () => {
@@ -1489,7 +1489,7 @@ describe("Delivery agent at set-up", () => {
     it("attach keeps no kernel and no model", async () => {
       const { res, bench } = await createWithDelivery({
         mode: "attach",
-        kernel: "deliver-next",
+        kernel: "next",
         agentParams: { model: "model-z" },
       });
       expect(res.status).toBe(201);
