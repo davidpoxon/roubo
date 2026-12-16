@@ -33,7 +33,7 @@ const REPO = path.resolve(here, "../../..");
 const SCREENS = path.join(REPO, "shared/delivery-v3/fixtures/screens");
 const SCHEMAS = path.join(REPO, "shared/delivery-v3/schemas");
 
-const PROTOTYPE_SCREENS = ["delivery", "no-delivery", "unit", "version"];
+const PROTOTYPE_SCREENS = ["delivery", "no-delivery", "nothing", "session-long", "unit", "version"];
 
 function readJson(file: string): unknown {
   return JSON.parse(fs.readFileSync(file, "utf8")) as unknown;

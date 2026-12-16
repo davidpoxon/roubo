@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import NeedsYouStrip from "./NeedsYouStrip";
+import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
 import UnitView from "./UnitView";
 import V3Header from "./V3Header";
-import V3MainSession from "./V3MainSession";
-import V3NeedsYou from "./V3NeedsYou";
 import V3Rail from "./V3Rail";
 
 // The Delivery tab of a delivery of contract 3 (DCB-FR-007, DCB-WU-002). Its
@@ -38,10 +38,10 @@ export default function V3DeliveryTab({
   return (
     <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
       <V3Header record={view.record} />
-      <V3MainSession view={view} />
+      <SessionLine view={view} />
       {unit === null ? (
         <>
-          <V3NeedsYou record={view.record} />
+          <NeedsYouStrip view={view} />
           <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
             <StackBoard record={view.record} now={view.now} onSelect={setUnit} />
             <V3Rail record={view.record} />

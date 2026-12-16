@@ -43,6 +43,8 @@
     "./delivery-v3/selectors/board": "./delivery-v3/selectors/board.ts",
     "./delivery-v3/selectors/can-merge": "./delivery-v3/selectors/can-merge.ts",
     "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
+    "./delivery-v3/selectors/session-line": "./delivery-v3/selectors/session-line.ts",
+    "./delivery-v3/selectors/strip": "./delivery-v3/selectors/strip.ts",
     "./delivery-v3/selectors/unit": "./delivery-v3/selectors/unit.ts"
   },
   "files": [

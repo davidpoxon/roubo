@@ -107,7 +107,9 @@ describe("the Delivery tab switch", () => {
   it("shows the last sign of life of the host from host.run_seen_at", async () => {
     serve(v3View());
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
-    expect(await screen.findByTestId("v3-main-session-seen")).toHaveTextContent("alive 8 s ago");
+    expect(await screen.findByTestId("session-seen")).toHaveTextContent(
+      "last sign of life 8 s ago",
+    );
   });
 
   it("DCB-TC-004 dcb_tc_004 shows the old tab for a record of the old contract", async () => {
@@ -215,22 +217,22 @@ describe("the view the switch reads again", () => {
     serve(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
-    await screen.findByText(/Where does the bench show the reason/);
+    await screen.findAllByText(/Where does the bench show the reason/);
 
     serve({ contract: "old" });
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await screen.findByTestId("old-delivery-tab");
-    expect(screen.queryByText(/Where does the bench show the reason/)).toBeNull();
+    expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
 
     const third = { ...v3FixtureRecord(), delivery_id: "demo-delivery-third", decisions: [] };
     serve(v3View(third));
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await screen.findByTestId("v3-delivery-tab");
-    expect(screen.queryByText(/Where does the bench show the reason/)).toBeNull();
-    expect(screen.getByRole("region", { name: "Needs you" })).toHaveTextContent(
-      "Nothing waits for you now",
-    );
+    expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
+    // The strip of the third delivery holds no decision of the first one.
+    const strip = screen.getByRole("region", { name: "Needs you" });
+    expect(strip.querySelectorAll('[data-kind="decision"]')).toHaveLength(0);
   });
 
   it("DCB-TC-011 dcb_tc_011 keeps the view the server keeps, and shows the read error once the server gives it", async () => {
