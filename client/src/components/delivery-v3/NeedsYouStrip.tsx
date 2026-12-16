@@ -1,0 +1,88 @@
+import { useMemo } from "react";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import {
+  NOTHING_NEEDS_YOU,
+  selectStrip,
+  type StripKind,
+} from "@roubo/shared/delivery-v3/selectors/strip";
+import { useViewClock } from "../../hooks/useViewClock";
+import StatusIndicator from "../ui/StatusIndicator";
+import PrLink from "./PrLink";
+import type { StatusTone } from "../ui/styles";
+
+// The strip of what needs the operator (DCB-WU-004), under the line "Main
+// session" of the v3 Delivery tab: each item in order of urgency, with a label
+// that names its kind in text (see selectors/strip.ts for the order). With no
+// item, the strip says that nothing needs the operator. Like the line "Main
+// session", it counts on from the `now` of the view (see useViewClock).
+
+const KIND_TONE: Record<StripKind, StatusTone> = {
+  permission: "error",
+  stopped: "error",
+  ledger: "error",
+  merge: "active",
+  decision: "preparing",
+  approval: "preparing",
+};
+
+export default function NeedsYouStrip({
+  view,
+  countOn = true,
+}: {
+  view: DeliveryV3View;
+  countOn?: boolean;
+}) {
+  const now = useViewClock(view.now, countOn);
+  const items = useMemo(
+    () => selectStrip(view.record, view.session, now),
+    [view.record, view.session, now],
+  );
+  return (
+    <section
+      data-region="needs-you"
+      aria-label="Needs you"
+      className="rounded-control border border-border bg-bg-surface px-3 py-2 text-13 text-text-body"
+    >
+      {items.length === 0 ? (
+        <p data-testid="needs-you-nothing">{NOTHING_NEEDS_YOU}</p>
+      ) : (
+        <ol className="flex flex-col gap-1">
+          {items.map((item) => (
+            <li
+              key={item.key}
+              data-testid="needs-you-item"
+              data-kind={item.kind}
+              className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5"
+            >
+              <StatusIndicator
+                tone={KIND_TONE[item.kind]}
+                label={item.label}
+                pulse={false}
+                className="w-36 shrink-0"
+              />
+              <span className="min-w-0 flex-1 break-words">
+                {item.text}
+                {/* The text names the PR; a URL off https://github.com/ gives no link. */}
+                {item.pr !== null && item.pr.url !== null && (
+                  <>
+                    {" "}
+                    <PrLink
+                      number={item.pr.number}
+                      url={item.pr.url}
+                      label={`Open PR #${item.pr.number}`}
+                    />
+                  </>
+                )}
+              </span>
+              {item.age !== null && item.since !== null && (
+                <time dateTime={item.since} className="shrink-0 text-12 text-text-secondary">
+                  {item.age}
+                </time>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

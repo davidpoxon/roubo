@@ -66,18 +66,21 @@ function DeliveryTabByView(props: DeliveryTabSwitchProps) {
  * the read error or the v3 tab. A view of the old contract shows nothing here:
  * the old tab reads its own data (see DeliveryTabByView). The fixture bench
  * draws its screens with it too (see ScreenFixtureBench), and `initialUnit`
- * opens its v3 tab on the `unit` screen.
+ * opens its v3 tab on the `unit` screen. `countOn` false keeps the clock of
+ * the v3 tab at the `now` of the view, so the ages of a fixture do not change.
  */
 export function DeliveryViewTab({
   view,
   bench,
   onOpenTerminal,
   initialUnit,
+  countOn = true,
 }: {
   view: DeliveryView;
   bench: Bench;
   onOpenTerminal?: (() => void) | undefined;
   initialUnit?: string | null;
+  countOn?: boolean;
 }) {
   switch (view.contract) {
     case "old":
@@ -101,6 +104,7 @@ export function DeliveryViewTab({
           projectId={bench.projectId}
           benchId={bench.id}
           initialUnit={initialUnit}
+          countOn={countOn}
         />
       );
   }

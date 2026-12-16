@@ -146,3 +146,23 @@ export function ageText(since: string, now: string): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   return `${Math.floor(seconds / 3600)} h ago`;
 }
+
+/** The origin of each PR link the tab opens: the forge of the delivery core. */
+const PR_LINK_ORIGIN = "https://github.com/";
+
+/**
+ * The URL of the link of a PR of the record, or null. The record's `url` of a
+ * PR passes the contract with any scheme and any host, so a record with
+ * `javascript:` in it would run script from the link, and one with another
+ * host would send the operator there. The forge of the delivery core is
+ * GitHub, so a link opens only a path on https://github.com/; the href is
+ * that fixed origin and the path of the record's URL.
+ */
+export function prLinkUrl(url: string): string | null {
+  if (!url.startsWith("https://github.com/")) return null;
+  const path = url.slice(PR_LINK_ORIGIN.length);
+  // A path with a leading slash, a backslash, a tab or a line break, which a
+  // browser may read as another root, is no path of a PR.
+  if (path === "" || path.startsWith("/") || /[\s\\]/.test(path)) return null;
+  return "https://github.com/" + path;
+}

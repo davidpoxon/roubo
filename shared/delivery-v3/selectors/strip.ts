@@ -1,0 +1,175 @@
+// The strip of what needs the operator (DCB-WU-004, DCB-TC-014): each thing
+// that waits for the operator, in order of urgency.
+//
+//   1. permission  the main session asks for a permission (the attention of
+//                  the session of the view)
+//   2. stopped     the host stopped (see hostStopped in ./session-line)
+//   3. ledger      the ledger changed outside the kernel (`ledger.pending`)
+//   4. merge       each layer that can merge, in record order
+//   5. decision    each open decision, the oldest first
+//   6. approval    the final approval, in the phase `awaiting_approval`
+//
+// The first three stop the delivery until the operator acts, so they come
+// first. A layer that can merge comes before a decision: the merge frees a
+// place under the open cap at once. The final approval comes last, as it is
+// the last act of a delivery. With no item, the strip says that nothing needs
+// the operator.
+//
+// Each item has a label that names its kind in text, so the strip reads the
+// same with each color set to gray (DCB-TC-021).
+
+import type { DeliveryV3Record } from "../contract";
+import type { DeliveryV3SessionView } from "../view";
+import { ageText, prLinkUrl } from "../view";
+import { canMerge } from "./can-merge";
+import { hostStopped } from "./session-line";
+
+export const STRIP_KINDS = [
+  "permission",
+  "stopped",
+  "ledger",
+  "merge",
+  "decision",
+  "approval",
+] as const;
+export type StripKind = (typeof STRIP_KINDS)[number];
+
+/** The label of each kind of item: the text that names it. */
+export const STRIP_LABEL: Record<StripKind, string> = {
+  permission: "permission request",
+  stopped: "host stopped",
+  ledger: "ledger changed",
+  merge: "can merge",
+  decision: "open decision",
+  approval: "final approval",
+};
+
+/** The text of the strip with no item. */
+export const NOTHING_NEEDS_YOU = "Nothing needs you now";
+
+export interface StripItem {
+  kind: StripKind;
+  // A key unique in the strip.
+  key: string;
+  label: string;
+  text: string;
+  // The time the item began, with its age, or null when the record has none.
+  since: string | null;
+  age: string | null;
+  // The unit of a merge or a decision, else null.
+  unit: string | null;
+  // The PR of a merge. `url` is null when it is not a URL on
+  // https://github.com/ (see prLinkUrl), so the strip names the PR and gives
+  // no link.
+  pr: { number: number; url: string | null } | null;
+}
+
+function item(
+  kind: StripKind,
+  key: string,
+  text: string,
+  since: string | null,
+  now: string,
+  extra: Partial<Pick<StripItem, "unit" | "pr">> = {},
+): StripItem {
+  return {
+    kind,
+    key,
+    label: STRIP_LABEL[kind],
+    text,
+    since,
+    age: since === null ? null : ageText(since, now),
+    unit: extra.unit ?? null,
+    pr: extra.pr ?? null,
+  };
+}
+
+function changesText(count: number): string {
+  return count === 1 ? "1 change" : `${count} changes`;
+}
+
+/** The items of the strip, the most urgent first. */
+export function selectStrip(
+  record: DeliveryV3Record,
+  session: DeliveryV3SessionView,
+  now: string,
+): StripItem[] {
+  const items: StripItem[] = [];
+
+  if (session.attention?.kind === "asks") {
+    items.push(
+      item(
+        "permission",
+        "permission",
+        "The main session asks for a permission. Answer it in its terminal.",
+        session.attention.since,
+        now,
+      ),
+    );
+  }
+
+  if (hostStopped(record, now)) {
+    items.push(
+      item(
+        "stopped",
+        "stopped",
+        `The main session stopped: its last sign of life was ${ageText(record.host.run_seen_at, now)}. Start it again to go on.`,
+        record.host.run_seen_at,
+        now,
+      ),
+    );
+  }
+
+  const pending = record.ledger.pending;
+  if (pending !== null) {
+    let text = `The ledger changed outside the kernel (${changesText(pending.changes.length)}). Accept the change for the kernel to go on.`;
+    if (pending.error !== null) text += ` ${pending.error}`;
+    items.push(item("ledger", `ledger-${pending.digest}`, text, pending.since, now));
+  }
+
+  for (const stack of record.stacks) {
+    for (const layer of stack.layers) {
+      if (!canMerge(layer)) continue;
+      const pr = layer.pr === null ? "" : ` with PR #${layer.pr.number}`;
+      items.push(
+        item(
+          "merge",
+          `merge-${layer.unit}`,
+          `${layer.unit} can merge${pr}.`,
+          layer.wait?.since ?? null,
+          now,
+          {
+            unit: layer.unit,
+            pr:
+              layer.pr === null ? null : { number: layer.pr.number, url: prLinkUrl(layer.pr.url) },
+          },
+        ),
+      );
+    }
+  }
+
+  const open = record.decisions
+    .filter((decision) => decision.status === "raised")
+    .sort((a, b) => Date.parse(a.raised_at) - Date.parse(b.raised_at));
+  for (const decision of open) {
+    const subject = decision.unit ?? decision.id;
+    items.push(
+      item(
+        "decision",
+        `decision-${decision.id}`,
+        `${subject}: ${decision.question}`,
+        decision.raised_at,
+        now,
+        { unit: decision.unit },
+      ),
+    );
+  }
+
+  if (record.phase === "awaiting_approval") {
+    items.push(
+      item("approval", "approval", "The delivery waits for your final approval.", null, now),
+    );
+  }
+
+  return items;
+}
