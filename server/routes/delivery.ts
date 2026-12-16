@@ -110,7 +110,8 @@
 //                                                    or the session ended before it wrote
 //                                                    the record)
 //                                                    409 DELIVERY_RECORD_PRESENT: the bench
-//                                                        has a record; resume instead
+//                                                        has a record of the old contract
+//                                                        or of contract 3; resume instead
 //                                                    409 DELIVERY_NOT_LAUNCH_MODE: an
 //                                                        attached bench launches no fresh
 //                                                        delivery
@@ -122,10 +123,20 @@
 //                                                    the record's resume argument, from a
 //                                                    paused, wound down or running
 //                                                    lifecycle state (a session that ended
-//                                                    without a pause leaves it running)
+//                                                    without a pause leaves it running).
+//                                                    The major version of the record is
+//                                                    read first: a record of contract 3
+//                                                    resumes from any phase but
+//                                                    `complete`, and the launch prompt
+//                                                    names the skill of the record's
+//                                                    kernel (DCB-WU-008)
 //                                                    409 WRONG_LIFECYCLE_STATE + state: the
-//                                                        lifecycle state is complete, or
-//                                                        one the bench does not know
+//                                                        lifecycle state, or the phase of a
+//                                                        record of contract 3, is complete,
+//                                                        or one the bench does not know
+//                                                    409 DELIVERY_VERSION_MISMATCH + found:
+//                                                        the record is of a major that
+//                                                        Roubo does not read
 //                                                    409 DELIVERY_SESSION_LIVE + state: the
 //                                                        session the bench launched still
 //                                                        runs or is starting; `state` and
@@ -135,8 +146,12 @@
 //   POST /:projectId/benches/:id/delivery/attach  -> 201 attach mode's token handout: a
 //                                                    fresh token in the launch descriptor,
 //                                                    for the session that already runs the
-//                                                    delivery; launches nothing. The same
-//                                                    two 409s as resume.
+//                                                    delivery, of the old contract or of
+//                                                    contract 3; launches nothing. The
+//                                                    same DELIVERY_SESSION_LIVE,
+//                                                    BENCH_UNAVAILABLE and
+//                                                    DELIVERY_VERSION_MISMATCH 409s as
+//                                                    resume.
 //   GET  /:projectId/benches/:id/delivery/units/:unitId/diff
 //                                                 -> 200 DeliveryUnitDiffResponse
 //                                                    {unit, base, head, diff, truncated}:
