@@ -160,4 +160,9 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
   it("a cost at the budget is not above it", () => {
     expect(selectCost(withCost(60, 60)).overText).toBeNull();
   });
+
+  it("a cost less than a cent above the budget is not above it", () => {
+    expect(selectCost(withCost(60.004, 60))).toMatchObject({ overUsd: null, overText: null });
+    expect(selectCost(withCost(60.006, 60)).overText).toBe("USD 0.01 above the soft budget");
+  });
 });

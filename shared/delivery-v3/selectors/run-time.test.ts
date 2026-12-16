@@ -138,6 +138,28 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(run).toMatchObject({ state: "ended", runMinutes: 220 });
   });
 
+  it("rounds to whole minutes before it says behind, ahead, over or under", () => {
+    // 220 min run plus 349.6 or 350.4 min left, against an estimate of 570.
+    for (const left of [349.6, 350.4]) {
+      const run = selectRunTime(
+        record("running", 570, { est_remaining_run_minutes: left }),
+        AT_12_20,
+      );
+      expect(run).toMatchObject({ behindMinutes: 0, estimateText: "on the estimate" });
+    }
+    const late = selectRunTime(
+      record("running", 570, { est_remaining_run_minutes: 351 }),
+      AT_12_20,
+    );
+    expect(late.state === "running" && late.estimateText).toBe("1 min behind the estimate");
+    // A complete run of 600 min against an estimate of 599.6 min.
+    const ended = selectRunTime(
+      record("complete", 599.6, { run_ended_at: "2026-12-15T18:40:00Z" }),
+      AT_12_20,
+    );
+    expect(ended).toMatchObject({ overMinutes: 0, estimateText: "on the estimate" });
+  });
+
   it("names a run that has not started", () => {
     expect(selectRunTime(record("planning", 570, { run_started_at: null }), AT_12_20)).toEqual({
       state: "not_started",

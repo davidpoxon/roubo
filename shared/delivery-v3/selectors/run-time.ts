@@ -63,6 +63,11 @@ function minutesBetween(from: string, to: string): number {
   return Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / MINUTE_MS));
 }
 
+// A difference of minutes in whole minutes, as the text shows it, with no -0.
+function wholeMinutes(minutes: number): number {
+  return Math.round(minutes) + 0;
+}
+
 /** The hour and the minute of a time in UTC: `18:30 UTC`. */
 export function utcClockText(iso: string): string {
   return `${new Date(iso).toISOString().slice(11, 16)} UTC`;
@@ -82,7 +87,8 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
   if (endedAt !== null || ENDED_PHASES.has(record.phase)) {
     const runMinutes = minutesBetween(startedAt, endedAt ?? record.updated_at);
     const measured = record.phase !== "wound_down" && estimate !== null;
-    const over = measured ? runMinutes - estimate : null;
+    // Whole minutes, as the text shows them: an estimate may hold a fraction.
+    const over = measured ? wholeMinutes(runMinutes - estimate) : null;
     return {
       state: "ended",
       phase: record.phase,
@@ -106,7 +112,8 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
     remaining === null
       ? null
       : new Date(Date.parse(now) + Math.round(remaining) * MINUTE_MS).toISOString();
-  const behind = estimate === null || remaining === null ? null : elapsed + remaining - estimate;
+  const behind =
+    estimate === null || remaining === null ? null : wholeMinutes(elapsed + remaining - estimate);
   return {
     state: "running",
     elapsedMinutes: elapsed,

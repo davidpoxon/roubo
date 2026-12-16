@@ -59,7 +59,10 @@ export interface V3CostModel {
 export function selectCost(record: DeliveryV3Record): V3CostModel {
   const spent = record.cost.spent_usd;
   const budget = record.cost.soft_budget_usd > 0 ? record.cost.soft_budget_usd : null;
-  const over = budget !== null && spent > budget ? spent - budget : null;
+  // Whole cents, as the text shows them, so a cost a fraction of a cent above
+  // the budget is not above it.
+  const overCents = budget === null ? 0 : Math.round((spent - budget) * 100);
+  const over = overCents > 0 ? overCents / 100 : null;
   return {
     spentUsd: spent,
     budgetUsd: budget,
