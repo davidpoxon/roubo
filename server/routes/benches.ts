@@ -27,16 +27,21 @@ import {
   isAgentNotAvailable,
   resolveAgent,
 } from "../services/agent-plugin-registry.js";
+import { checkDeliveryAgentParams, deliveryAgentIdOf } from "./delivery-v3-agent-params.js";
 import {
   BENCH_VARIANTS,
+  DEFAULT_DELIVERY_KERNEL,
   DEFAULT_SPEC_BENCH_DECISION_MODE,
+  DELIVERY_KERNELS,
   SPEC_BENCH_BIND_MODES,
   SPEC_BENCH_DECISION_MODES,
   isBenchVariant,
+  isDeliveryKernel,
   isSpecBenchDecisionMode,
 } from "@roubo/shared";
 import type {
   Bench,
+  DeliveryAgentParams,
   CreateBenchRequest,
   AssignContainerRequest,
   ExecuteToolRequest,
@@ -192,10 +197,41 @@ router.post("/:projectId/benches", async (req, res) => {
           return;
         }
       }
+      // The kernel of the delivery (DCB-WU-008): the current kernel unless the
+      // request names the new core. The model and the effort of the main
+      // session: each must be a value the delivery agent declares, and an
+      // absent key leaves the setting of the project or of Roubo in effect.
+      const kernel = (delivery as { kernel?: unknown }).kernel;
+      if (kernel !== undefined && !isDeliveryKernel(kernel)) {
+        res.status(400).json({
+          error: `Unknown kernel '${String(kernel)}': delivery.kernel must be one of ${DELIVERY_KERNELS.join(", ")}`,
+          code: "INVALID_KERNEL",
+        });
+        return;
+      }
+      const rawAgentParams = (delivery as { agentParams?: unknown }).agentParams;
+      let agentParams: DeliveryAgentParams | undefined;
+      if (rawAgentParams !== undefined) {
+        const checked = checkDeliveryAgentParams(
+          rawAgentParams,
+          deliveryAgentIdOf(agentPluginId as string | undefined),
+        );
+        if (!checked.ok) {
+          res.status(400).json({
+            error: checked.error,
+            code: checked.code === "INVALID_BODY" ? "INVALID_AGENT_PARAMS" : checked.code,
+            field: checked.field,
+          });
+          return;
+        }
+        agentParams = checked.params;
+      }
       deliveryRequest = {
         mode: "launch",
         decisionMode: decisionMode ?? DEFAULT_SPEC_BENCH_DECISION_MODE,
         ...(agentPluginId !== undefined && { agentPluginId }),
+        kernel: kernel ?? DEFAULT_DELIVERY_KERNEL,
+        ...(agentParams !== undefined && { agentParams }),
       };
     }
     try {

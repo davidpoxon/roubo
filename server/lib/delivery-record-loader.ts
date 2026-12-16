@@ -28,8 +28,10 @@ import {
   DELIVERY_OUTBOX_FILE,
   DELIVERY_RECORD_FILE,
   checkDeliveryRecord,
+  selectDeliveryReader,
   type DeliveryRecordCheck,
 } from "@roubo/shared/delivery-bench";
+import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryEvent, DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 import type { DeliveryFoldInputs } from "@roubo/shared/delivery-reducer";
 import {
@@ -229,6 +231,64 @@ export function loadDeliveryRecord(specFolder: string): DeliveryRecordCheck {
   if (stat.size > DELIVERY_RECORD_MAX_BYTES) return oversizeRecord(stat.size);
 
   return parseDeliveryRecord(fs.readFileSync(recordPath, "utf8"));
+}
+
+/**
+ * The contract of a bench's record file, read by its major version before
+ * anything else reads the record (DCB-WU-008): `none` when the workspace holds
+ * no record, `old` for the old contract, `v3` with the record when it passes
+ * the type of contract 3, `unknown` for a major that Roubo does not read, and
+ * `invalid` when the record cannot be read, its path is unsafe, or it names
+ * no version. Nothing is cached and nothing of the bench changes.
+ */
+export type BenchDeliveryRecordContract =
+  | { reader: "none" }
+  | { reader: "old"; version: string }
+  | { reader: "v3"; version: string; record: DeliveryV3Record }
+  | { reader: "unknown"; found: string }
+  | { reader: "invalid"; error: string };
+
+export function readBenchDeliveryRecordContract(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
+): BenchDeliveryRecordContract {
+  let recordPath: string;
+  try {
+    const folder = deliverySpecFolder(bench);
+    recordPath = deliveryRecordPath(folder);
+    assertRealpathWithin(folder, recordPath, "delivery record path");
+  } catch (err) {
+    if (err instanceof UnsafePathError) {
+      return { reader: "invalid", error: `The delivery record path is unsafe: ${err.message}` };
+    }
+    throw err;
+  }
+  const stat = fs.statSync(recordPath, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return { reader: "none" };
+  if (stat.size > DELIVERY_RECORD_MAX_BYTES) {
+    return {
+      reader: "invalid",
+      error: `The delivery record is ${stat.size} bytes, over the ${DELIVERY_RECORD_MAX_BYTES} byte limit`,
+    };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+  } catch (err) {
+    return {
+      reader: "invalid",
+      error: `The delivery record is not valid JSON: ${(err as Error).message}`,
+    };
+  }
+  const selection = selectDeliveryReader(raw);
+  if (selection.reader !== "v3") return selection;
+  const parsed = parseDeliveryV3Record(raw);
+  if (!parsed.ok) {
+    return {
+      reader: "invalid",
+      error: `The delivery record of contract ${selection.version} is invalid: ${parsed.errors[0] ?? "it does not match the contract"}`,
+    };
+  }
+  return { reader: "v3", version: selection.version, record: parsed.data };
 }
 
 function oversizeRecord(size: number): DeliveryRecordCheck {

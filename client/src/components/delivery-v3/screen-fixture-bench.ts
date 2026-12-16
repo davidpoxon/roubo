@@ -40,6 +40,12 @@ export function openedUnitOf(fixture: ScreenFixture): string | null {
   return open?.kind === "view" && open.name === "unit" ? open.subject : null;
 }
 
+/** The dialog that the fixture opens over the bench, or null. */
+export function openedDialogOf(fixture: ScreenFixture): "setup" | null {
+  const { open } = fixture;
+  return open?.kind === "dialog" && open.name === "setup" ? "setup" : null;
+}
+
 /** The screen that the fixture opens in place of the board, or null. */
 export function openedViewOf(fixture: ScreenFixture): V3TabView | null {
   const { open } = fixture;

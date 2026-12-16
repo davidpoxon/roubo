@@ -540,12 +540,16 @@ import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { DELIVERY_READ_MAJORS } from "@roubo/shared/delivery-v3/view";
 import {
   benchDeliveryEventSpillPath,
   benchDeliveryOutboxPath,
   deliverySpecFolder,
   loadBenchDeliveryRecord,
   loadBenchDeliveryVerifyInputs,
+  readBenchDeliveryRecordContract,
+  type BenchDeliveryRecordContract,
 } from "../lib/delivery-record-loader.js";
 import { readDeliveryOutbox } from "../lib/delivery-outbox.js";
 import { foldDeliverySnapshot } from "../lib/delivery-snapshot.js";
@@ -1861,6 +1865,22 @@ router.post(
   },
 );
 
+// Launch, resume and attach read the major version of the record first
+// (DCB-WU-008): a record of contract 3 is the new core's, which the reader of
+// the old contract would refuse as a version mismatch, and a record of a major
+// that Roubo does not read is refused here with the same error the old reader
+// gives it.
+function sendIfUnreadMajor(res: Response, contract: BenchDeliveryRecordContract): boolean {
+  if (contract.reader !== "unknown") return false;
+  res.status(409).json({
+    code: "DELIVERY_VERSION_MISMATCH",
+    error: `The delivery record is at contract version ${contract.found}, and this bench reads majors ${DELIVERY_READ_MAJORS.join(" and ")}`,
+    found: contract.found,
+    supported: DELIVERY_READ_MAJORS.join(", "),
+  });
+  return true;
+}
+
 function sendLaunchFailed(res: Response, err: unknown): void {
   const reason = err instanceof Error && err.message ? err.message : String(err);
   res.status(502).json({
@@ -1879,6 +1899,14 @@ router.post(
       res.status(409).json({
         error: "An attached Spec Bench launches no delivery session of its own",
         code: "DELIVERY_NOT_LAUNCH_MODE",
+      });
+      return;
+    }
+    // A record of contract 3 is a record as much as one of the old contract.
+    if (readBenchDeliveryRecordContract(bench).reader === "v3") {
+      res.status(409).json({
+        error: "The bench already has a delivery record: resume the delivery instead",
+        code: "DELIVERY_RECORD_PRESENT",
       });
       return;
     }
@@ -1922,6 +1950,12 @@ router.post(
   async (req, res) => {
     const bench = specBenchOf(req, res);
     if (!bench) return;
+    const contract = readBenchDeliveryRecordContract(bench);
+    if (sendIfUnreadMajor(res, contract)) return;
+    if (contract.reader === "v3") {
+      await resumeV3Delivery(res, bench, contract.record);
+      return;
+    }
     const loaded = loadBenchDeliveryRecord(bench);
     if (!loaded.ok) {
       res.status(409).json(loaded.error);
@@ -1964,12 +1998,53 @@ router.post(
   },
 );
 
+// Resumes the delivery of a record of contract 3 (DCB-WU-008). The phase of the
+// record is its lifecycle state: a complete delivery has nothing to resume, and
+// each other phase resumes, as a paused, wound down or running delivery of the
+// old contract does. The launch names the skill of the new core.
+async function resumeV3Delivery(
+  res: Response,
+  bench: Bench,
+  record: DeliveryV3Record,
+): Promise<void> {
+  const state = record.phase;
+  if (state === "complete") {
+    res.status(409).json({
+      error: "The delivery is complete: there is nothing to resume",
+      code: "WRONG_LIFECYCLE_STATE",
+      state,
+    });
+    return;
+  }
+  const early = deliveryLaunchBlock(bench);
+  if (early !== undefined) {
+    sendLaunchBlocked(res, bench, early, state);
+    return;
+  }
+  await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
+  await whenDeliveryBound(bench.projectId, bench.id);
+  try {
+    const launched = await launchDeliverySession(bench, { resume: record.delivery_id });
+    res.status(202).json({
+      resume: record.delivery_id,
+      ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
+    });
+  } catch (err) {
+    if (err instanceof DeliveryLaunchBlockedError) {
+      sendLaunchBlocked(res, bench, err.block, state);
+      return;
+    }
+    sendLaunchFailed(res, err);
+  }
+}
+
 router.post(
   "/:projectId/benches/:id/delivery/attach",
   deliveryWriteRateLimiter,
   async (req, res) => {
     const bench = specBenchOf(req, res);
     if (!bench) return;
+    if (sendIfUnreadMajor(res, readBenchDeliveryRecordContract(bench))) return;
     await whenDeliveryBound(bench.projectId, bench.id);
     try {
       const descriptor = handOutDeliveryToken(bench);

@@ -27,6 +27,16 @@
 //
 //   POST /demo/benches/0/delivery/v3/digest/seen
 //     -> 204 and nothing kept: the fixture bench has no state to mark.
+//
+//   GET /demo/testbench/specs
+//     -> 200 {specs: [], invalid: []}: the specs that the Set up Spec Bench
+//            dialog of the `setup` screen lists. The project `demo` has no
+//            checkout, so it has no spec.
+//
+//   GET /demo/agents
+//     -> 200 {agents: [], orphanedOverrides: []}: the project `demo` overrides
+//            no agent setting, so the `setup` screen names the settings of
+//            Roubo for the model and the effort.
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
@@ -93,5 +103,15 @@ router.post(
     res.status(204).end();
   },
 );
+
+router.get("/demo/testbench/specs", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  res.json({ specs: [], invalid: [] });
+});
+
+router.get("/demo/agents", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  res.json({ agents: [], orphanedOverrides: [] });
+});
 
 export default router;

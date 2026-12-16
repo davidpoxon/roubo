@@ -1,0 +1,14 @@
+{
+  "record": null,
+  "controls": [],
+  "session": {
+    "id": null,
+    "state": "none",
+    "attention": null
+  },
+  "open": {
+    "kind": "dialog",
+    "name": "setup",
+    "subject": null
+  }
+}

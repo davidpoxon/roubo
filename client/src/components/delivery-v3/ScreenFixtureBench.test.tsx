@@ -19,7 +19,12 @@ import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ScreenFixtureBench from "./ScreenFixtureBench";
-import { openedUnitOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
+import {
+  openedDialogOf,
+  openedUnitOf,
+  openedViewOf,
+  screenFixtureBench,
+} from "./screen-fixture-bench";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -32,6 +37,10 @@ vi.mock("../../lib/api", async (importOriginal) => ({
     entries: [],
   })),
   markDeliveryV3DigestSeen: vi.fn(async () => undefined),
+  fetchSpecs: vi.fn(async () => ({ specs: [], invalid: [] })),
+  fetchAgentPlugins: vi.fn(async () => ({ agents: [] })),
+  fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
+  fetchSettings: vi.fn(async () => ({ jigs: {} })),
   fetchTestbenchPlan: vi.fn(async () => {
     throw new (await import("../../lib/api")).ApiError("Not found", 404);
   }),
@@ -74,7 +83,7 @@ const PATH = "/projects/demo/benches/fixture";
 beforeEach(() => {
   vi.mocked(api.fetchScreenFixture).mockReset();
   vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) =>
-    ["delivery", "digest", "no-delivery", "unit", "version"].includes(name)
+    ["delivery", "digest", "no-delivery", "setup", "unit", "version"].includes(name)
       ? responseOf(name)
       : { screen: name, found: false },
   );
@@ -122,6 +131,22 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(regions).toEqual(["header", "main-session", "digest"]);
     expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
     expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
+  });
+
+  it("dcb_wu_008_opens_the_set_up_dialog_with_the_kernel_field_for_the_setup_screen", async () => {
+    open(`${PATH}?delivery-state=setup`);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("data-region", "dialog");
+    expect(within(dialog).getByRole("button", { name: /delivery kernel/i })).toHaveTextContent(
+      "Current kernel · /product-dev:deliver-spec",
+    );
+    // The dialog is the screen: no view of the tab shows behind it.
+    expect(screen.queryByTestId("delivery-none")).toBeNull();
+    expect(
+      [...document.querySelectorAll("[data-region]")].map((element) =>
+        element.getAttribute("data-region"),
+      ),
+    ).toEqual(["dialog"]);
   });
 
   it("dcb_wu_028_names_a_screen_with_no_fixture_file_in_the_tab", async () => {
@@ -183,6 +208,13 @@ describe("DCB-WU-003 the view that a fixture opens", () => {
     expect(openedViewOf(fixtureOf("digest"))).toEqual({ name: "digest" });
     expect(openedViewOf(fixtureOf("unit"))).toEqual({ name: "unit", unit: "WU-002" });
     expect(openedViewOf(fixtureOf("delivery"))).toBeNull();
+    expect(openedViewOf(fixtureOf("setup"))).toBeNull();
+  });
+
+  it("dcb_wu_008_opens_the_setup_dialog_only_for_the_setup_screen", () => {
+    expect(openedDialogOf(fixtureOf("setup"))).toBe("setup");
+    expect(openedDialogOf(fixtureOf("no-delivery"))).toBeNull();
+    expect(openedDialogOf(fixtureOf("digest"))).toBeNull();
   });
 });
 

@@ -879,3 +879,88 @@ describe("the unit span file of the folded events", () => {
     expect(timeline.body).toMatchObject({ folded: 0 });
   });
 });
+
+// DCB-WU-008: launch, resume and attach read the major version of the record
+// first, so a record of contract 3 is a record of the new core and not a
+// version mismatch. The launcher is mocked: the skill of the relaunch is
+// covered in services/delivery-session-launcher.kernel.test.ts.
+describe("launch, resume and attach over a record of contract 3", () => {
+  const V3_RECORD = fileURLToPath(
+    new URL(
+      "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
+      import.meta.url,
+    ),
+  );
+
+  function v3Record(): Record<string, unknown> {
+    return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as Record<string, unknown>;
+  }
+
+  beforeEach(async () => {
+    const launcher = await import("../services/delivery-session-launcher.js");
+    vi.mocked(launcher.launchDeliverySession).mockReset();
+    vi.mocked(launcher.launchDeliverySession).mockResolvedValue({ sessionId: "session-9" });
+    vi.mocked(launcher.deliveryLaunchBlock).mockReturnValue(undefined);
+    vi.mocked(launcher.handOutDeliveryToken).mockReturnValue({
+      eventUrl: "http://localhost/e",
+      controlsUrl: "http://localhost/c",
+      token: "token-9",
+    });
+  });
+
+  it("dcb_tc_111 resume accepts a v3 record and resumes its delivery", async () => {
+    const record = v3Record();
+    writeRecord(record);
+    const launcher = await import("../services/delivery-session-launcher.js");
+
+    const res = await request(app).post(`${base}/resume`);
+
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "session-9" });
+    expect(launcher.launchDeliverySession).toHaveBeenCalledWith(bench, {
+      resume: record.delivery_id,
+    });
+  });
+
+  it("resume refuses a complete v3 delivery with its phase", async () => {
+    writeRecord({ ...v3Record(), phase: "complete" });
+    const launcher = await import("../services/delivery-session-launcher.js");
+
+    const res = await request(app).post(`${base}/resume`);
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: "WRONG_LIFECYCLE_STATE", state: "complete" });
+    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+  });
+
+  it("launch answers DELIVERY_RECORD_PRESENT for a v3 record", async () => {
+    bench.deliveryBindMode = "launch";
+    writeRecord(v3Record());
+
+    const res = await request(app).post(`${base}/launch`);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("DELIVERY_RECORD_PRESENT");
+  });
+
+  it("attach hands out the token for a v3 record", async () => {
+    writeRecord(v3Record());
+
+    const res = await request(app).post(`${base}/attach`);
+
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBe("token-9");
+  });
+
+  it("attach and resume refuse a record of a major that Roubo does not read", async () => {
+    writeRecord({ ...v3Record(), contract: "4.0.0" });
+
+    const attach = await request(app).post(`${base}/attach`);
+    const resume = await request(app).post(`${base}/resume`);
+
+    for (const res of [attach, resume]) {
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: "DELIVERY_VERSION_MISMATCH", found: "4.0.0" });
+    }
+  });
+});

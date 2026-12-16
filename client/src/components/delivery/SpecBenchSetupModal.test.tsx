@@ -17,10 +17,15 @@ import type { DiscoveredSpec } from "../../lib/api";
 vi.mock("../../hooks/useTestbenchSpecs", () => ({ useTestbenchSpecs: vi.fn() }));
 vi.mock("../../hooks/useSpecBenchSpecSummary", () => ({ useSpecBenchSpecSummary: vi.fn() }));
 vi.mock("../../hooks/useAgentPlugins", () => ({ useAgentPlugins: vi.fn() }));
+vi.mock("../../hooks/useDeliveryAgentSettings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hooks/useDeliveryAgentSettings")>()),
+  useDeliveryAgentSettings: vi.fn(() => ({ defaultAgentPluginId: undefined, projectAgents: [] })),
+}));
 
 import { useTestbenchSpecs } from "../../hooks/useTestbenchSpecs";
 import { useSpecBenchSpecSummary } from "../../hooks/useSpecBenchSpecSummary";
 import { useAgentPlugins } from "../../hooks/useAgentPlugins";
+import { useDeliveryAgentSettings } from "../../hooks/useDeliveryAgentSettings";
 import SpecBenchSetupModal from "./SpecBenchSetupModal";
 
 const SPEC = {
@@ -178,6 +183,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "auto",
       null,
+      { kernel: "deliver-spec", agentParams: {} },
     );
   });
 
@@ -199,6 +205,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "attach",
       "attended",
       null,
+      null,
     );
   });
 
@@ -218,6 +225,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "attended",
       null,
+      { kernel: "deliver-spec", agentParams: {} },
     );
   });
 
@@ -287,6 +295,7 @@ describe("SpecBenchSetupModal Delivery agent menu", () => {
       "launch",
       "attended",
       "agent-two",
+      { kernel: "deliver-spec", agentParams: {} },
     );
   });
 
@@ -305,6 +314,7 @@ describe("SpecBenchSetupModal Delivery agent menu", () => {
       "/repos/demo/.specifications/fixture-spec",
       "attach",
       "attended",
+      null,
       null,
     );
   });
@@ -388,4 +398,191 @@ describe("SpecBenchSetupModal waits for what it reads", () => {
       }
     });
   }
+});
+
+// DCB-WU-008: the kernel of the delivery, and the model and the effort of the
+// main session that the delivery agent declares in its configSchema.
+describe("SpecBenchSetupModal kernel, model and effort", () => {
+  const summary: SpecBenchSpecSummary = { slug: SPEC.slug, units: 4, gates: 2 };
+
+  function declaring(
+    id: string,
+    name: string,
+    properties: Record<string, unknown>,
+    config: Record<string, unknown> = {},
+  ): AgentPluginState {
+    return {
+      id,
+      name,
+      unavailable: null,
+      configSchema: { type: "object", properties },
+      config,
+    } as unknown as AgentPluginState;
+  }
+
+  // Three agent plugins: one declares a model and an effort, one declares
+  // other values, and one declares neither.
+  const BOTH = declaring(
+    "agent-both",
+    "Agent Both",
+    {
+      model: {
+        type: "string",
+        oneOf: [
+          { const: "model-a", title: "Model A" },
+          { const: "model-b", title: "Model B" },
+        ],
+      },
+      effort: { type: "string", enum: ["low", "medium", "high"] },
+    },
+    { effort: "medium" },
+  );
+  const OTHER = declaring("agent-other", "Agent Other", {
+    model: { type: "string", enum: ["model-x", "model-y"] },
+    effort: { type: "string", enum: ["minimal", "maximal"] },
+  });
+  const NEITHER = declaring("agent-neither", "Agent Neither", {
+    model: { type: "string" },
+    extraArgs: { type: "string" },
+  });
+
+  beforeEach(() => {
+    vi.mocked(useAgentPlugins).mockReturnValue({
+      data: { agents: [BOTH, OTHER, NEITHER] },
+    } as unknown as ReturnType<typeof useAgentPlugins>);
+    // The project sets the model A for Agent Both, and Roubo sets the effort medium.
+    vi.mocked(useDeliveryAgentSettings).mockReturnValue({
+      defaultAgentPluginId: "agent-both",
+      projectAgents: [
+        {
+          id: "agent-both",
+          overrides: { model: "model-a" },
+          appDefaults: { effort: "medium" },
+        } as unknown as NonNullable<
+          ReturnType<typeof useDeliveryAgentSettings>["projectAgents"]
+        >[number],
+      ],
+    });
+    useSummary(summary);
+  });
+
+  async function chooseAgent(dialog: HTMLElement, name: string): Promise<void> {
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: /delivery agent/i }));
+    await user.click(await screen.findByRole("option", { name }));
+  }
+
+  async function optionsOf(dialog: HTMLElement, field: "Model" | "Effort"): Promise<string[]> {
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: new RegExp(`${field}$`) }));
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+    await user.keyboard("{Escape}");
+    return options;
+  }
+
+  it("dcb_wu_008 the demonstration: the kernel defaults to the current kernel, and the model and the effort show the setting of the project or of Roubo", async () => {
+    const dialog = await pick(/^launch/i);
+    expect(within(dialog).getByRole("button", { name: /delivery kernel/i })).toHaveTextContent(
+      "Current kernel · /product-dev:deliver-spec",
+    );
+    expect(within(dialog).getByRole("button", { name: /Model$/ })).toHaveTextContent(
+      "Project setting · model-a",
+    );
+    expect(within(dialog).getByRole("button", { name: /Effort$/ })).toHaveTextContent(
+      "Roubo setting · medium",
+    );
+  });
+
+  it("dcb_tc_110 launches on the new core when it is chosen", async () => {
+    const onConfirm = vi.fn();
+    const dialog = await pick(/^launch/i, onConfirm);
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: /delivery kernel/i }));
+    await user.click(
+      await screen.findByRole("option", { name: "New delivery core · /product-dev:deliver-next" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      "/repos/demo/.specifications/fixture-spec",
+      "launch",
+      "attended",
+      null,
+      { kernel: "deliver-next", agentParams: {} },
+    );
+  });
+
+  it("dcb_tc_112 the lists show the values of the chosen agent, and an agent with neither shows no such field", async () => {
+    const dialog = await pick(/^launch/i);
+    await chooseAgent(dialog, "Agent Both");
+    expect(await optionsOf(dialog, "Model")).toEqual([
+      "Project setting · model-a",
+      "Model A",
+      "Model B",
+    ]);
+    expect(await optionsOf(dialog, "Effort")).toEqual([
+      "Roubo setting · medium",
+      "low",
+      "medium",
+      "high",
+    ]);
+    await chooseAgent(dialog, "Agent Other");
+    expect(await optionsOf(dialog, "Model")).toEqual(["Agent default", "model-x", "model-y"]);
+    expect(await optionsOf(dialog, "Effort")).toEqual(["Agent default", "minimal", "maximal"]);
+    await chooseAgent(dialog, "Agent Neither");
+    expect(within(dialog).queryByRole("button", { name: /Model$/ })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /Effort$/ })).toBeNull();
+    expect(within(dialog).queryByTestId("specbench-setup-agent-params")).toBeNull();
+  });
+
+  it("dcb_tc_112 does not keep a model that the next agent does not declare", async () => {
+    const onConfirm = vi.fn();
+    const dialog = await pick(/^launch/i, onConfirm);
+    const user = userEvent.setup();
+    await chooseAgent(dialog, "Agent Both");
+    await user.click(within(dialog).getByRole("button", { name: /Model$/ }));
+    await user.click(await screen.findByRole("option", { name: "Model B" }));
+    expect(within(dialog).getByRole("button", { name: /Model$/ })).toHaveTextContent("Model B");
+    await chooseAgent(dialog, "Agent Other");
+    expect(within(dialog).getByRole("button", { name: /Model$/ })).toHaveTextContent(
+      "Agent default",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      "/repos/demo/.specifications/fixture-spec",
+      "launch",
+      "attended",
+      "agent-other",
+      { kernel: "deliver-spec", agentParams: {} },
+    );
+  });
+
+  it("dcb_tc_113 with no choice, the launch names no model and no effort; a chosen model is the one key", async () => {
+    const onConfirm = vi.fn();
+    const dialog = await pick(/^launch/i, onConfirm);
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(onConfirm).toHaveBeenLastCalledWith(
+      "/repos/demo/.specifications/fixture-spec",
+      "launch",
+      "attended",
+      null,
+      { kernel: "deliver-spec", agentParams: {} },
+    );
+    await user.click(within(dialog).getByRole("button", { name: /Model$/ }));
+    await user.click(await screen.findByRole("option", { name: "Model B" }));
+    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(onConfirm).toHaveBeenLastCalledWith(
+      "/repos/demo/.specifications/fixture-spec",
+      "launch",
+      "attended",
+      null,
+      { kernel: "deliver-spec", agentParams: { model: "model-b" } },
+    );
+  });
+
+  it("shows no kernel, model or effort on Attach", async () => {
+    const dialog = await pick(/^attach/i);
+    expect(within(dialog).queryByRole("button", { name: /delivery kernel/i })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /Model$/ })).toBeNull();
+  });
 });
