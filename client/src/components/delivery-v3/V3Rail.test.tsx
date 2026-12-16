@@ -134,6 +134,7 @@ function servePlan(): void {
 const DIGEST: V3Digest = {
   lastViewedSeq: 40,
   seq: 44,
+  complete: true,
   entries: [
     {
       kind: "delivery",
@@ -326,6 +327,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
       lastViewedSeq: 40,
       seq: 42,
+      complete: true,
       entries: [],
     });
     openDigest();
@@ -333,6 +335,63 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       "Nothing changed since your last visit.",
     );
     await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+  });
+
+  it("test_dcb_tc_017_a_digest_whose_log_lost_events_says_so_and_marks_nothing_on_its_own", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      lastViewedSeq: 30,
+      seq: 42,
+      complete: false,
+      entries: [],
+    });
+    const { unmount } = openDigest();
+    expect(await screen.findByTestId("v3-digest-incomplete")).toHaveTextContent(
+      "Some events since your last visit are no longer in the event log",
+    );
+    expect(screen.queryByTestId("v3-digest-empty")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark seen" })).toBeInTheDocument();
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+  });
+
+  it("marks nothing as the screen closes while a digest of changes is on screen", async () => {
+    const { unmount } = openDigest();
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  });
+
+  it("marks the delivery seen at the seq of the record as the page is hidden after an empty digest", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      lastViewedSeq: 40,
+      seq: 42,
+      complete: true,
+      entries: [],
+    });
+    const tab = (seq: number) => (
+      <V3DeliveryTab
+        view={view(record({ seq }))}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "digest" }}
+      />
+    );
+    const { rerender } = renderWithProviders(tab(42));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    // The record moves on to seq 47 while the screen shows no digest: the
+    // operator saw those changes arrive, so the hidden page marks them seen.
+    rerender(tab(47));
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenLastCalledWith("demo", 4, 47);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   });
 
   it("test_dcb_tc_017_the_cases_view_shows_each_case_of_the_plan_with_its_result", async () => {
@@ -455,11 +514,14 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
       .map((unit) => unit.title)
       .reduce((a, b) => (b.length > a.length ? b : a));
     expect(longest).toHaveLength(67);
-    const label = within(units).getByTitle(longest);
-    // The label is cut to one line inside its row, and keeps its full text.
+    const label = within(units).getByText(longest);
+    // The label shows its whole text: it wraps inside its row, and nothing
+    // cuts it to one line or hides its overflow.
     expect(label).toHaveTextContent(longest);
-    expect(label.className).toMatch(/\btruncate\b/);
-    expect(label.className).toMatch(/\bmin-w-0\b/);
+    expect(label.className).toMatch(/\bbreak-words\b/);
+    expect(label.className).not.toMatch(
+      /\b(truncate|overflow-hidden|text-ellipsis|line-clamp-\d)\b/,
+    );
     for (const row of rows) {
       // The control of each item stays inside the item's row.
       const button = within(row).getByRole("button", { name: /^Open unit / });

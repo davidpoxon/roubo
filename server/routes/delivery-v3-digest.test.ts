@@ -136,7 +136,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   it("test_dcb_tc_017_lists_nothing_before_the_first_view_and_reports_no_last_view", async () => {
     writeRecord(v3Record());
     ingest([unitStatus(43, "WU-005", "done")]);
-    expect(await digest()).toEqual({ lastViewedSeq: null, seq: 43, entries: [] });
+    expect(await digest()).toEqual({ lastViewedSeq: null, seq: 43, complete: true, entries: [] });
   });
 
   it("test_dcb_tc_017_lists_each_thing_an_event_above_the_last_view_names_with_its_state_from_the_record", async () => {
@@ -188,7 +188,39 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     expect(bench.deliveryLastViewedSeq).toBe(43);
     expect(bench.deliveryLastViewedDeliveryId).toBe("demo-delivery-3");
     expect(stateService.updateBench).toHaveBeenCalledTimes(1);
-    expect(await digest()).toEqual({ lastViewedSeq: 43, seq: 43, entries: [] });
+    expect(await digest()).toEqual({ lastViewedSeq: 43, seq: 43, complete: true, entries: [] });
+  });
+
+  it("test_dcb_tc_017_after_a_restart_says_the_log_is_not_complete_and_lists_what_waits_for_the_operator", async () => {
+    // The last view is at seq 30 and the record stands at 42, but the log of
+    // the server holds only the events from 41: those from 31 to 40 are gone.
+    writeRecord(v3Record());
+    bench.deliveryLastViewedSeq = 30;
+    bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
+    ingest([unitStatus(41, "WU-004", "started"), unitStatus(42, "WU-004", "done")]);
+    const body = await digest();
+    expect(body.complete).toBe(false);
+    expect(body.lastViewedSeq).toBe(30);
+    // The unit that the events name, the layer the operator owes (WU-002 owes
+    // a merge) and the raised decision of the record.
+    expect(body.entries.map((entry) => `${entry.kind}:${entry.id}`)).toEqual([
+      "unit:WU-004",
+      "unit:WU-002",
+      "decision:D-1",
+    ]);
+    expect(body.entries.find((entry) => entry.id === "WU-002")).toMatchObject({
+      events: [],
+      lastSeq: 42,
+    });
+  });
+
+  it("says the log is not complete with no event at all after the last view", async () => {
+    writeRecord(v3Record());
+    bench.deliveryLastViewedSeq = 40;
+    bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
+    const body = await digest();
+    expect(body.complete).toBe(false);
+    expect(body.entries.length).toBeGreaterThan(0);
   });
 
   it("stores a seen seq below the current one, and never one above it", async () => {
@@ -243,7 +275,7 @@ describe("the digest model", () => {
         lastViewedSeq: 40,
         lastViewedDeliveryId: "another-delivery",
       }),
-    ).toEqual({ lastViewedSeq: null, seq: 43, entries: [] });
+    ).toEqual({ lastViewedSeq: null, seq: 43, complete: true, entries: [] });
     expect(
       deriveV3Digest({ record, events, lastViewedSeq: 99, lastViewedDeliveryId: "demo-delivery-3" })
         .lastViewedSeq,

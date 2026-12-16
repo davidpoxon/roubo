@@ -124,9 +124,7 @@ export default function V3CasesView({
               <span className="shrink-0 font-mono text-11 font-medium text-text-body">
                 {row.id}
               </span>
-              <span title={row.title} className="min-w-0 flex-1 truncate text-text-primary">
-                {row.title}
-              </span>
+              <span className="min-w-0 flex-1 break-words text-text-primary">{row.title}</span>
               <StatusIndicator
                 className="shrink-0"
                 tone={STATUS_TONE[row.status]}

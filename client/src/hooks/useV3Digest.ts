@@ -11,12 +11,14 @@ import * as api from "../lib/api";
 // and a change that the operator watches arrive does not join a digest that is
 // on screen already.
 //
-// When the digest lists nothing (before the first view too), the screen marks
-// the delivery seen at once, and as it closes, or the page is hidden, it marks
-// it seen at the current seq of the record. A digest that lists changes stays
-// until the operator marks it seen: then the screen marks the delivery seen
-// at the later of the digest's seq and the record's (POST .../v3/digest/seen)
-// and reads the digest again, which then lists nothing.
+// When the digest lists nothing (before the first view too) and its log held
+// each event above the last view, the screen marks the delivery seen at once,
+// and as it closes, or the page is hidden, it marks it seen at the current seq
+// of the record. A digest that lists changes stays until the operator marks it
+// seen, and so does a digest whose log lost some of those events (`complete:
+// false`), since it cannot list them all. On that mark the screen marks the
+// delivery seen at the later of the digest's seq and the record's (POST
+// .../v3/digest/seen) and reads the digest again, which then lists nothing.
 
 export function v3DigestQueryKey(projectId: string, benchId: number) {
   return ["delivery-v3-digest", projectId, benchId] as const;
@@ -69,13 +71,13 @@ export function useV3Digest(projectId: string, benchId: number, currentSeq: numb
     mutate(Math.max(data.seq, latestSeq.current));
   }, [data, mutate]);
 
-  // An empty digest moves the last view up to this one.
+  // An empty, complete digest moves the last view up to this one.
   useEffect(() => {
     if (data === undefined) return;
     if (data.lastViewedSeq !== null) {
       markedSeq.current = Math.max(markedSeq.current ?? data.lastViewedSeq, data.lastViewedSeq);
     }
-    showing.current = data.entries.length > 0;
+    showing.current = data.entries.length > 0 || !data.complete;
     if (!showing.current) markSeen(Math.max(data.seq, latestSeq.current));
   }, [data, markSeen]);
 

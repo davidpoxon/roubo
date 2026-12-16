@@ -4,12 +4,14 @@
 // Base: /api/projects/:projectId/benches/:id/delivery
 //
 //   GET /v3/digest
-//     -> 200 V3Digest {lastViewedSeq, seq, entries} (see
+//     -> 200 V3Digest {lastViewedSeq, seq, complete, entries} (see
 //            @roubo/shared/delivery-v3/digest): what changed since the
 //            operator last viewed the delivery, read from the v3 event log of
 //            the bench above the bench's deliveryLastViewedSeq. No entry before
 //            the first view, nor for a last view of another delivery or above
-//            the current seq.
+//            the current seq. `complete` is false when the log no longer holds
+//            each event above the last view; the digest then adds what waits
+//            for the operator in the record.
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
 //        404 NOT_FOUND / NOT_SPEC_BENCH: as GET /view
 //

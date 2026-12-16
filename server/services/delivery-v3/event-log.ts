@@ -12,7 +12,8 @@
 // The bench keeps one log for each delivery, for the DELIVERY_V3_EVENT_LOG_DELIVERIES
 // deliveries that sent a batch last. A late batch of an earlier delivery goes
 // to the log of that delivery, so it never takes the place of the log of the
-// current one. The timeline reads the log of the delivery of the record, so the
+// current one: the caller names the delivery of the bench's record (`keep`),
+// and the log of that delivery is never the one that leaves. The timeline reads the log of the delivery of the record, so the
 // bench shows nothing of the earlier delivery.
 //
 // The logs are in memory. The log of each delivery keeps its newest
@@ -54,6 +55,9 @@ export function ingestV3Events(
   projectId: string,
   benchId: number,
   batch: DeliveryV3Event[],
+  // The delivery of the bench's record, whose log never leaves. Undefined
+  // when the bench has no v3 record.
+  keep?: string,
 ): V3IngestResult {
   const deliveryId = batch[0]?.delivery_id;
   if (deliveryId === undefined) {
@@ -81,8 +85,9 @@ export function ingestV3Events(
   const log = bench.get(deliveryId) ?? { acceptedSeq: 0, events: new Map() };
   bench.delete(deliveryId);
   bench.set(deliveryId, log);
-  for (const earliest of bench.keys()) {
+  for (const earliest of [...bench.keys()]) {
     if (bench.size <= DELIVERY_V3_EVENT_LOG_DELIVERIES) break;
+    if (earliest === keep) continue;
     bench.delete(earliest);
   }
   const accepted: DeliveryV3Event[] = [];

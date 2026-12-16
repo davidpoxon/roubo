@@ -59,6 +59,7 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
             )}
             {state.state === "found" && (
               <DeliveryViewTab
+                key={state.screen}
                 view={state.view}
                 bench={bench}
                 initialView={openedViewOf(state.fixture)}

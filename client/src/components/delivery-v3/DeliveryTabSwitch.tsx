@@ -100,7 +100,10 @@ export function DeliveryViewTab({
       return <RecordReadError error={view.error} recordPath={recordFileOf(bench)} />;
     case "v3":
       return (
+        // A view of another bench or another delivery opens on the board: the
+        // screen open on the tab belongs to the bench and the delivery.
         <V3DeliveryTab
+          key={`${bench.projectId}/${String(bench.id)}/${view.record.delivery_id}`}
           view={view}
           projectId={bench.projectId}
           benchId={bench.id}

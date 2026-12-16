@@ -21,7 +21,7 @@
 //            bench reads. A fixture holds no event.
 //
 //   GET /demo/benches/0/delivery/v3/digest
-//     -> 200 {lastViewedSeq: null, seq: 0, entries: []}: the digest that the
+//     -> 200 {lastViewedSeq: null, seq: 0, complete: true, entries: []}: the digest that the
 //            `digest` screen of the fixture bench reads. A fixture holds no
 //            event, so the digest lists nothing.
 //
@@ -81,7 +81,7 @@ router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (_r
 
 router.get("/demo/benches/0/delivery/v3/digest", screenFixtureRateLimiter, (_req, res, next) => {
   if (screenFixtureRegistration() === undefined) return next();
-  const digest: V3Digest = { lastViewedSeq: null, seq: 0, entries: [] };
+  const digest: V3Digest = { lastViewedSeq: null, seq: 0, complete: true, entries: [] };
   res.json(digest);
 });
 

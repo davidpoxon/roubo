@@ -51,8 +51,8 @@ test("the unit screen opens the unit view of one layer", async ({ page }) => {
 
 // DCB-TC-024: the dense fixture of the digest screen holds 28 units, and the
 // longest title has 67 characters. Each item shows or is reached by scrolling,
-// the long label stays inside its row with its full text kept, and the
-// control of each row stays inside the row.
+// the long label shows whole inside its row with no text cut, and the control
+// of each row stays inside the row.
 test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 67 characters with no overlap", async ({
   page,
 }) => {
@@ -84,9 +84,15 @@ test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 
     expect(buttonBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
     expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
   }
-  // A label cut short keeps its full text.
-  const long = page.getByTestId("v3-unit-times").getByTitle(longest);
+  // The label of 67 characters shows whole: no text is cut, so its box holds
+  // all of its text and nothing overflows it.
+  const long = page.getByTestId("v3-unit-times").getByText(longest, { exact: true });
   await expect(long).toHaveText(longest);
+  const clipped = await long.evaluate(
+    (element) =>
+      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
+  );
+  expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
 });
 
 test("the digest screen lays out the header, the main session and the digest in one column", async ({

@@ -24,6 +24,13 @@
 // reports `lastViewedSeq: null`, so the view marks the delivery seen at its
 // current seq.
 //
+// The log is in memory and keeps a bounded number of events, so it may not
+// hold each event above the last view: the server started since, or an older
+// event left the log. The digest then reports `complete: false`, and adds from
+// the record each thing that waits for the operator: a raised decision, and a
+// layer that the operator owes. What else changed cannot be told from the
+// record, so the view says so and does not mark the delivery seen on its own.
+//
 // Pure: no I/O and no clock.
 
 import type { DeliveryV3Event, DeliveryV3EventKind, DeliveryV3Record } from "./contract";
@@ -54,7 +61,8 @@ export interface V3DigestEntry {
   // The kind of each event above the last view that names the thing, once
   // each, in seq order.
   events: DeliveryV3EventKind[];
-  // The seq and the time of the last of those events.
+  // The seq and the time of the last of those events, or the seq and the
+  // time of the record for an entry that the record adds (no event).
   lastSeq: number;
   lastAt: string;
 }
@@ -66,6 +74,9 @@ export interface V3Digest {
   // The current seq of the delivery: the seq that POST .../v3/digest/seen
   // stores when it names none.
   seq: number;
+  // Whether the log holds each event above the last view. False when some of
+  // them left the log, or never reached it since the server started.
+  complete: boolean;
   // Grouped by V3_DIGEST_KINDS, then in the order of their first event.
   entries: V3DigestEntry[];
 }
@@ -157,6 +168,18 @@ function statusOf(record: DeliveryV3Record, kind: V3DigestKind, id: string): str
   }
 }
 
+/** What waits for the operator in the record: a raised decision, a layer the operator owes. */
+function waitingOnOperator(record: DeliveryV3Record): Array<{ kind: V3DigestKind; id: string }> {
+  const decisions = record.decisions
+    .filter((decision) => decision.status === "raised")
+    .map((decision) => ({ kind: "decision" as const, id: decision.id }));
+  const layers = record.stacks
+    .flatMap((stack) => stack.layers)
+    .filter((layer) => layer.owed?.by === "operator")
+    .map((layer) => ({ kind: "unit" as const, id: layer.unit }));
+  return [...layers, ...decisions];
+}
+
 export function deriveV3Digest(inputs: V3DigestInputs): V3Digest {
   const { record, events } = inputs;
   const seq = v3DigestSeq(record, events);
@@ -166,7 +189,7 @@ export function deriveV3Digest(inputs: V3DigestInputs): V3Digest {
     inputs.lastViewedSeq <= seq
       ? inputs.lastViewedSeq
       : null;
-  if (viewed === null) return { lastViewedSeq: null, seq, entries: [] };
+  if (viewed === null) return { lastViewedSeq: null, seq, complete: true, entries: [] };
 
   const byKey = new Map<string, V3DigestEntry>();
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
@@ -191,8 +214,28 @@ export function deriveV3Digest(inputs: V3DigestInputs): V3Digest {
     entry.lastSeq = event.seq;
     entry.lastAt = event.at;
   }
+  const held = new Set(
+    events
+      .filter((event) => event.delivery_id === record.delivery_id && event.seq > viewed)
+      .map((event) => event.seq),
+  );
+  const complete = held.size === seq - viewed;
+  if (!complete) {
+    for (const waiting of waitingOnOperator(record)) {
+      const key = `${waiting.kind}\u0000${waiting.id}`;
+      if (byKey.has(key)) continue;
+      byKey.set(key, {
+        ...waiting,
+        label: labelOf(record, waiting.kind, waiting.id),
+        status: statusOf(record, waiting.kind, waiting.id),
+        events: [],
+        lastSeq: record.seq,
+        lastAt: record.updated_at,
+      });
+    }
+  }
   const entries = V3_DIGEST_KINDS.flatMap((kind) =>
     [...byKey.values()].filter((entry) => entry.kind === kind),
   );
-  return { lastViewedSeq: viewed, seq, entries };
+  return { lastViewedSeq: viewed, seq, complete, entries };
 }

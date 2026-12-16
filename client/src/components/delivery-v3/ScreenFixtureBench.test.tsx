@@ -25,7 +25,12 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
   fetchScreenFixture: vi.fn(),
   fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
-  fetchDeliveryV3Digest: vi.fn(async () => ({ lastViewedSeq: null, seq: 0, entries: [] })),
+  fetchDeliveryV3Digest: vi.fn(async () => ({
+    lastViewedSeq: null,
+    seq: 0,
+    complete: true,
+    entries: [],
+  })),
   markDeliveryV3DigestSeen: vi.fn(async () => undefined),
   fetchTestbenchPlan: vi.fn(async () => {
     throw new (await import("../../lib/api")).ApiError("Not found", 404);

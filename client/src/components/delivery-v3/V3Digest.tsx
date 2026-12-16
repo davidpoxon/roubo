@@ -31,8 +31,8 @@ import V3CasesView from "./V3CasesView";
 //                          from `phase_times` and `cost_usd`. Each row opens
 //                          the `unit` screen of its unit.
 //
-// A long title is cut to one line and keeps its full text in its `title`, so
-// the controls of each row stay inside the row.
+// A long title wraps inside its row, so no text is cut, and the controls of
+// each row stay inside the row beside it.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const PANEL = "flex min-w-0 flex-col gap-2 rounded-control border border-border bg-bg-base p-3";
@@ -112,7 +112,7 @@ function SinceLastVisit({
         <h3 id="v3-digest-title" className={EYEBROW}>
           Since your last visit
         </h3>
-        {entries.length > 0 && (
+        {(entries.length > 0 || digest.data?.complete === false) && (
           <Button onPress={markDigestSeen} isDisabled={seen.isPending}>
             Mark seen
           </Button>
@@ -128,7 +128,13 @@ function SinceLastVisit({
           The digest cannot be read now. It is read again when this screen opens.
         </p>
       )}
-      {digest.data !== undefined && entries.length === 0 && (
+      {digest.data?.complete === false && (
+        <p data-testid="v3-digest-incomplete" className="text-12 text-text-secondary">
+          Some events since your last visit are no longer in the event log of this bench, so the
+          digest cannot list each change. It lists what waits for you in the delivery record.
+        </p>
+      )}
+      {digest.data?.complete === true && entries.length === 0 && (
         <p data-testid="v3-digest-empty" className="text-13 text-text-secondary">
           {digest.data.lastViewedSeq === null
             ? "This is your first visit to this delivery, so nothing is listed."
@@ -243,8 +249,7 @@ function UnitTimes({
               </span>
               <span
                 data-testid="v3-unit-time-title"
-                title={row.title ?? row.unit}
-                className="min-w-0 flex-1 truncate text-text-primary"
+                className="min-w-0 flex-1 break-words text-text-primary"
               >
                 {row.title ?? row.unit}
               </span>

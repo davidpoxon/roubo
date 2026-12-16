@@ -301,7 +301,7 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     registerScreenFixtures(SCREENS);
     const read = await request(appOf()).get("/api/projects/demo/benches/0/delivery/v3/digest");
     expect(read.status).toBe(200);
-    expect(read.body).toEqual({ lastViewedSeq: null, seq: 0, entries: [] });
+    expect(read.body).toEqual({ lastViewedSeq: null, seq: 0, complete: true, entries: [] });
     const seen = await request(appOf())
       .post("/api/projects/demo/benches/0/delivery/v3/digest/seen")
       .send({});
