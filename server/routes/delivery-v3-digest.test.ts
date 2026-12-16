@@ -254,6 +254,19 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     expect((await digest()).entries).toEqual([]);
   });
 
+  it("never moves a saved view down while the log is ahead of the record", async () => {
+    // The record is at 42, and the log already holds the events up to 45.
+    writeRecord(v3Record());
+    ingest([unitStatus(43, "WU-004", "done"), unitStatus(44, "WU-005", "started")]);
+    ingest([unitStatus(45, "WU-005", "done")]);
+    await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
+    expect(bench.deliveryLastViewedSeq).toBe(45);
+    // A screen that read an older digest marks it seen at the record's seq.
+    await request(app).post(`${BASE}/digest/seen`).send({ seq: 42 }).expect(204);
+    expect(bench.deliveryLastViewedSeq).toBe(45);
+    expect((await digest()).entries).toEqual([]);
+  });
+
   it("keeps a last view marked while the log was empty as a late batch arrives", async () => {
     // The server started while the event of 42 was on its way: the log is
     // empty, so the mark stores the seq of the record.

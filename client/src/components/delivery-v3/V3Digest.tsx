@@ -99,7 +99,7 @@ function SinceLastVisit({
   benchId: number;
   onOpenUnit: (unit: string) => void;
 }) {
-  const { digest, seen, markDigestSeen } = useV3Digest(projectId, benchId, view.record.seq);
+  const { digest, seen, markDigestSeen } = useV3Digest(projectId, benchId);
   const entries = digest.data?.entries ?? [];
   const groups = V3_DIGEST_KINDS.map((kind) => ({
     kind,

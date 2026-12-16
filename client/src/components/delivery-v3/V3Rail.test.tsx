@@ -366,7 +366,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   });
 
-  it("marks the delivery seen at the seq of the record as the page is hidden after an empty digest", async () => {
+  it("marks no event seen that arrived while the digest screen was open", async () => {
     vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
       lastViewedSeq: 40,
       seq: 42,
@@ -381,17 +381,36 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
         initialView={{ name: "digest" }}
       />
     );
-    const { rerender } = renderWithProviders(tab(42));
+    const { rerender, unmount } = renderWithProviders(tab(42));
     await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
-    // The record moves on to seq 47 while the screen shows no digest: the
-    // operator saw those changes arrive, so the hidden page marks them seen.
+    // The record moves on to seq 47 while the digest screen hides the board:
+    // the operator did not see those changes, so neither a hidden page nor
+    // the close of the screen marks them seen.
     rerender(tab(47));
     act(() => {
       Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(api.markDeliveryV3DigestSeen).toHaveBeenLastCalledWith("demo", 4, 47);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a digest of changes seen at its own seq, not at a later seq of the record", async () => {
+    const tab = (seq: number) => (
+      <V3DeliveryTab
+        view={view(record({ seq }))}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "digest" }}
+      />
+    );
+    const { rerender } = renderWithProviders(tab(44));
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    rerender(tab(49));
+    fireEvent.click(screen.getByRole("button", { name: "Mark seen" }));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 44));
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
   });
 
   it("marks nothing from the digest of an earlier visit as the screen opens again", async () => {

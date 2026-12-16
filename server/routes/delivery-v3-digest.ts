@@ -9,9 +9,9 @@
 //            operator last viewed the delivery, read from the v3 event log of
 //            the bench above the bench's deliveryLastViewedSeq. No entry before
 //            the first view, nor for a last view of another delivery or above
-//            the current seq. `complete` is false when the log no longer holds
-//            each event above the last view; the digest then adds what waits
-//            for the operator in the record.
+//            both the current seq and the seq of the record. `complete` is
+//            false when the log no longer holds each event above the last view;
+//            the digest then adds what waits for the operator in the record.
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
 //        404 NOT_FOUND / NOT_SPEC_BENCH: as GET /view
 //
@@ -21,7 +21,7 @@
 //            record when it holds none), or to `seq` when it is given and not
 //            above it, with the delivery id in deliveryLastViewedDeliveryId,
 //            and saved. It never stores less than a saved view of the same
-//            delivery that is not above the seq of the record. The next digest
+//            delivery that the GET accepts. The next digest
 //            lists only what comes after it, and an event still on its way
 //            when the record is ahead of the log is never marked seen before
 //            the digest can list it.
@@ -114,14 +114,15 @@ router.post(
     );
     // A view of an older seq stores that seq, so the events after it stay in
     // the next digest; never one above the current seq. A saved view of the
-    // same delivery that is not above the seq of the record is a floor: the
-    // log may be behind it after a restart, and the events up to it were seen.
+    // same delivery that the digest accepts (not above both the current seq
+    // and the seq of the record) is a floor: the log may be behind it after a
+    // restart, and the events up to it were seen.
     const marked = seen === undefined ? current : Math.min(seen, current);
     const saved =
       bench.deliveryLastViewedDeliveryId === view.record.delivery_id &&
       bench.deliveryLastViewedSeq !== null &&
       bench.deliveryLastViewedSeq !== undefined &&
-      bench.deliveryLastViewedSeq <= view.record.seq
+      bench.deliveryLastViewedSeq <= Math.max(current, view.record.seq)
         ? bench.deliveryLastViewedSeq
         : null;
     bench.deliveryLastViewedSeq = saved === null ? marked : Math.max(saved, marked);
