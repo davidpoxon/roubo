@@ -19,12 +19,17 @@ import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ScreenFixtureBench from "./ScreenFixtureBench";
-import { openedUnitOf, screenFixtureBench } from "./screen-fixture-bench";
+import { openedUnitOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
   fetchScreenFixture: vi.fn(),
   fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
+  fetchDeliveryV3Digest: vi.fn(async () => ({ lastViewedSeq: null, seq: 0, entries: [] })),
+  markDeliveryV3DigestSeen: vi.fn(async () => undefined),
+  fetchTestbenchPlan: vi.fn(async () => {
+    throw new (await import("../../lib/api")).ApiError("Not found", 404);
+  }),
 }));
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -64,7 +69,7 @@ const PATH = "/projects/demo/benches/fixture";
 beforeEach(() => {
   vi.mocked(api.fetchScreenFixture).mockReset();
   vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) =>
-    ["delivery", "no-delivery", "unit", "version"].includes(name)
+    ["delivery", "digest", "no-delivery", "unit", "version"].includes(name)
       ? responseOf(name)
       : { screen: name, found: false },
   );
@@ -101,6 +106,17 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(await screen.findByText(/Timeline of/)).toHaveTextContent("Timeline of WU-002");
     expect(screen.getByTestId("unit-facts")).toBeInTheDocument();
     expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-002");
+  });
+
+  it("dcb_wu_003_opens_the_digest_screen_with_the_header_the_main_session_then_the_digest", async () => {
+    const { container } = open(`${PATH}?delivery-state=digest`);
+    expect(await screen.findByTestId("v3-digest")).toBeInTheDocument();
+    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
+      element.getAttribute("data-region"),
+    );
+    expect(regions).toEqual(["header", "main-session", "digest"]);
+    expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
+    expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
   });
 
   it("dcb_wu_028_names_a_screen_with_no_fixture_file_in_the_tab", async () => {
@@ -154,6 +170,14 @@ describe("DCB-WU-028 the bench of a fixture", () => {
         open: { kind: "dialog", name: "unit", subject: "WU-002" },
       }),
     ).toBeNull();
+  });
+});
+
+describe("DCB-WU-003 the view that a fixture opens", () => {
+  it("dcb_wu_003_opens_the_digest_view_and_the_unit_view", () => {
+    expect(openedViewOf(fixtureOf("digest"))).toEqual({ name: "digest" });
+    expect(openedViewOf(fixtureOf("unit"))).toEqual({ name: "unit", unit: "WU-002" });
+    expect(openedViewOf(fixtureOf("delivery"))).toBeNull();
   });
 });
 

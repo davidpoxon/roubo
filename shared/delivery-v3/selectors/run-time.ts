@@ -1,0 +1,129 @@
+// The run time of a delivery of contract 3 against the run-time estimate of
+// its plan (DCB-WU-003, DCB-TC-118, DCB-TC-119).
+//
+// The run starts at `timings.run_started_at` and ends at
+// `timings.run_ended_at`. While the run goes on, the run time is
+// `now - run_started_at`, with `now` the time of the server. A pause does not
+// stop it: the run time of a paused delivery runs on. The expected finish is
+// `now + timings.est_remaining_run_minutes`, and the run is behind the
+// estimate `plan.est_run_minutes` by the minutes that the run time and the
+// remaining time add above it (ahead by the minutes they add below it).
+//
+// Once the run ends, the run time is `run_ended_at - run_started_at`, so it no
+// longer changes with the time of the server. A complete delivery with no
+// `run_ended_at` ends at `updated_at` of its record. A complete delivery says
+// how far its run time was over or under the estimate. A wound-down delivery
+// shows its run time only: it stopped before its plan was done, so the
+// estimate does not measure it.
+//
+// The times of day are in UTC, as the times of the record are.
+
+import type { DeliveryV3Phase, DeliveryV3Record } from "../contract";
+import { durationText } from "./cost-time";
+
+const MINUTE_MS = 60_000;
+
+/** The phases in which the run has ended. */
+const ENDED_PHASES: ReadonlySet<DeliveryV3Phase> = new Set(["complete", "wound_down"]);
+
+export type V3RunTime =
+  | { state: "not_started"; text: string }
+  | {
+      state: "running";
+      elapsedMinutes: number;
+      estimateMinutes: number | null;
+      // `3 h 40 min of 9 h 30 min`, or `3 h 40 min` with no estimate.
+      text: string;
+      // The expected finish (ISO 8601), or null when it cannot be told.
+      finishAt: string | null;
+      // `18:30 UTC`, or null.
+      finishText: string | null;
+      // The minutes the run is behind the estimate (below 0: ahead), or null.
+      behindMinutes: number | null;
+      // `20 min behind the estimate`, `20 min ahead of the estimate`, `on the
+      // estimate`, `the plan has no run-time estimate`, or `no remaining time
+      // in the record`.
+      estimateText: string;
+    }
+  | {
+      state: "ended";
+      phase: DeliveryV3Phase;
+      runMinutes: number;
+      estimateMinutes: number | null;
+      text: string;
+      // The minutes the run was over the estimate (below 0: under), or null
+      // after a wind-down or with no estimate.
+      overMinutes: number | null;
+      // `30 min over the estimate`, `30 min under the estimate`, `on the
+      // estimate`, or null.
+      estimateText: string | null;
+    };
+
+function minutesBetween(from: string, to: string): number {
+  return Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / MINUTE_MS));
+}
+
+/** The hour and the minute of a time in UTC: `18:30 UTC`. */
+export function utcClockText(iso: string): string {
+  return `${new Date(iso).toISOString().slice(11, 16)} UTC`;
+}
+
+function ofEstimate(minutes: number, estimate: number | null): string {
+  return estimate === null
+    ? durationText(minutes)
+    : `${durationText(minutes)} of ${durationText(estimate)}`;
+}
+
+export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime {
+  const { run_started_at: startedAt, run_ended_at: endedAt } = record.timings;
+  if (startedAt === null) return { state: "not_started", text: "The run has not started" };
+  const estimate = record.plan.est_run_minutes;
+
+  if (endedAt !== null || ENDED_PHASES.has(record.phase)) {
+    const runMinutes = minutesBetween(startedAt, endedAt ?? record.updated_at);
+    const measured = record.phase !== "wound_down" && estimate !== null;
+    const over = measured ? runMinutes - estimate : null;
+    return {
+      state: "ended",
+      phase: record.phase,
+      runMinutes,
+      estimateMinutes: record.phase === "wound_down" ? null : estimate,
+      text:
+        record.phase === "wound_down" ? durationText(runMinutes) : ofEstimate(runMinutes, estimate),
+      overMinutes: over,
+      estimateText:
+        over === null
+          ? null
+          : over === 0
+            ? "on the estimate"
+            : `${durationText(over)} ${over > 0 ? "over" : "under"} the estimate`,
+    };
+  }
+
+  const elapsed = minutesBetween(startedAt, now);
+  const remaining = record.timings.est_remaining_run_minutes;
+  const finishAt =
+    remaining === null
+      ? null
+      : new Date(Date.parse(now) + Math.round(remaining) * MINUTE_MS).toISOString();
+  const behind = estimate === null || remaining === null ? null : elapsed + remaining - estimate;
+  return {
+    state: "running",
+    elapsedMinutes: elapsed,
+    estimateMinutes: estimate,
+    text: ofEstimate(elapsed, estimate),
+    finishAt,
+    finishText: finishAt === null ? null : utcClockText(finishAt),
+    behindMinutes: behind,
+    estimateText:
+      estimate === null
+        ? "the plan has no run-time estimate"
+        : behind === null
+          ? "no remaining time in the record"
+          : behind === 0
+            ? "on the estimate"
+            : behind > 0
+              ? `${durationText(behind)} behind the estimate`
+              : `${durationText(behind)} ahead of the estimate`,
+  };
+}

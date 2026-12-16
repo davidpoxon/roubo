@@ -19,8 +19,17 @@
 //   GET /demo/benches/0/delivery/v3/timeline
 //     -> 200 {events: []}: the timeline that the unit view of the fixture
 //            bench reads. A fixture holds no event.
+//
+//   GET /demo/benches/0/delivery/v3/digest
+//     -> 200 {lastViewedSeq: null, seq: 0, entries: []}: the digest that the
+//            `digest` screen of the fixture bench reads. A fixture holds no
+//            event, so the digest lists nothing.
+//
+//   POST /demo/benches/0/delivery/v3/digest/seen
+//     -> 204 and nothing kept: the fixture bench has no state to mark.
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import {
   ScreenFixtureError,
   listScreenFixtures,
@@ -69,5 +78,20 @@ router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (_r
   if (screenFixtureRegistration() === undefined) return next();
   res.json({ events: [] });
 });
+
+router.get("/demo/benches/0/delivery/v3/digest", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  const digest: V3Digest = { lastViewedSeq: null, seq: 0, entries: [] };
+  res.json(digest);
+});
+
+router.post(
+  "/demo/benches/0/delivery/v3/digest/seen",
+  screenFixtureRateLimiter,
+  (_req, res, next) => {
+    if (screenFixtureRegistration() === undefined) return next();
+    res.status(204).end();
+  },
+);
 
 export default router;

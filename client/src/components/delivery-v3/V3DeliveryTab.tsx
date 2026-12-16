@@ -4,6 +4,7 @@ import NeedsYouStrip from "./NeedsYouStrip";
 import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
 import UnitView from "./UnitView";
+import V3Digest from "./V3Digest";
 import V3Header from "./V3Header";
 import V3Rail from "./V3Rail";
 
@@ -16,48 +17,72 @@ import V3Rail from "./V3Rail";
 //
 // A layer of the board opens the `unit` screen in the same tab: the header and
 // the line "Main session" stay, and the timeline of the unit with its facts
-// take the place of the strip, the board and the rail. The tab fills the
-// height of its panel, so the board and the timeline scroll inside their own
-// panels.
+// take the place of the strip, the board and the rail. The button "Cases,
+// time and digest" of the rail opens the `digest` screen the same way
+// (DCB-WU-003): the digest, the cases and the time of each unit take their
+// place. The tab fills the height of its panel, so the board, the timeline and
+// the digest scroll inside their own panels.
 //
-// `initialUnit` opens the tab on the `unit` screen of that unit, as the
-// fixture of the `unit` screen asks (DCB-WU-028). `countOn` false keeps the
-// clock of the line "Main session" and the strip at the `now` of the view,
-// as a screen fixture needs (see useViewClock).
+// `initialView` opens the tab on the `unit` or the `digest` screen, as the
+// fixture of that screen asks (DCB-WU-028). `countOn` false keeps the clock of
+// the line "Main session" and the strip at the `now` of the view, as a screen
+// fixture needs (see useViewClock).
+
+/** A screen of the tab that takes the place of the board. */
+export type V3TabView = { name: "unit"; unit: string } | { name: "digest" };
 
 export default function V3DeliveryTab({
   view,
   projectId,
   benchId,
-  initialUnit = null,
+  initialView = null,
   countOn = true,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
-  initialUnit?: string | null;
+  initialView?: V3TabView | null;
   countOn?: boolean;
 }) {
-  const [unit, setUnit] = useState<string | null>(initialUnit);
+  const [opened, setOpened] = useState<V3TabView | null>(initialView);
+  const back = () => setOpened(null);
   return (
     <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
       <V3Header record={view.record} />
       <SessionLine view={view} countOn={countOn} />
-      {unit === null ? (
+      {opened === null && (
         <>
           <NeedsYouStrip view={view} countOn={countOn} />
           <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
-            <StackBoard record={view.record} now={view.now} onSelect={setUnit} />
-            <V3Rail record={view.record} />
+            <StackBoard
+              record={view.record}
+              now={view.now}
+              onSelect={(unit) => setOpened({ name: "unit", unit })}
+            />
+            <V3Rail
+              record={view.record}
+              now={view.now}
+              onOpenDigest={() => setOpened({ name: "digest" })}
+            />
           </div>
         </>
-      ) : (
+      )}
+      {opened?.name === "unit" && (
         <UnitView
           view={view}
           projectId={projectId}
           benchId={benchId}
-          unit={unit}
-          onBack={() => setUnit(null)}
+          unit={opened.unit}
+          onBack={back}
+        />
+      )}
+      {opened?.name === "digest" && (
+        <V3Digest
+          view={view}
+          projectId={projectId}
+          benchId={benchId}
+          onBack={back}
+          onOpenUnit={(unit) => setOpened({ name: "unit", unit })}
         />
       )}
     </div>

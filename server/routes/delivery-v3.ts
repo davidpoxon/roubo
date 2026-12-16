@@ -27,6 +27,8 @@
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
 //        400 INVALID_QUERY + field: `unit` is not one non-empty id
 //        404 as GET /view
+//
+//   GET /v3/digest, POST /v3/digest/seen: see routes/delivery-v3-digest.ts
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
@@ -47,7 +49,8 @@ const deliveryViewRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-function specBenchOf(req: Request, res: Response): Bench | undefined {
+/** The Spec Bench of the request, or undefined once the 404 is sent. */
+export function specBenchOf(req: Request, res: Response): Bench | undefined {
   const projectId = String(req.params.projectId);
   const benchId = Number(req.params.id);
   const bench = Number.isInteger(benchId) ? benchManager.getBench(projectId, benchId) : undefined;

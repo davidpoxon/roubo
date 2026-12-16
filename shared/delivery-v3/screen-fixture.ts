@@ -81,7 +81,11 @@ export type ScreenFixtureOpen = z.infer<typeof ScreenFixtureOpenSchema>;
  */
 export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   Pick<ScreenFixtureOpen, "kind" | "name"> & { needsSubject: boolean }
-> = [{ kind: "view", name: "unit", needsSubject: true }];
+> = [
+  { kind: "view", name: "unit", needsSubject: true },
+  // The `digest` screen: the cases, the time and the digest (DCB-WU-003).
+  { kind: "view", name: "digest", needsSubject: false },
+];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */
 export type UnreadRecord = Record<string, unknown>;

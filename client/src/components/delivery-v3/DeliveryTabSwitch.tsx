@@ -6,7 +6,7 @@ import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hook
 import Callout from "../ui/Callout";
 import DeliveryStartup from "../delivery/DeliveryStartup";
 import DeliveryTabPanel from "../delivery/DeliveryTabPanel";
-import V3DeliveryTab from "./V3DeliveryTab";
+import V3DeliveryTab, { type V3TabView } from "./V3DeliveryTab";
 import VersionMessage from "./VersionMessage";
 
 // The Delivery tab switch (DCB-FR-001, DCB-FR-002). It reads the view of the
@@ -65,21 +65,22 @@ function DeliveryTabByView(props: DeliveryTabSwitchProps) {
  * The tab of a view that the bench has read: the set-up, the version message,
  * the read error or the v3 tab. A view of the old contract shows nothing here:
  * the old tab reads its own data (see DeliveryTabByView). The fixture bench
- * draws its screens with it too (see ScreenFixtureBench), and `initialUnit`
- * opens its v3 tab on the `unit` screen. `countOn` false keeps the clock of
- * the v3 tab at the `now` of the view, so the ages of a fixture do not change.
+ * draws its screens with it too (see ScreenFixtureBench), and `initialView`
+ * opens its v3 tab on the `unit` or the `digest` screen. `countOn` false
+ * keeps the clock of the v3 tab at the `now` of the view, so the ages of a
+ * fixture do not change.
  */
 export function DeliveryViewTab({
   view,
   bench,
   onOpenTerminal,
-  initialUnit,
+  initialView,
   countOn = true,
 }: {
   view: DeliveryView;
   bench: Bench;
   onOpenTerminal?: (() => void) | undefined;
-  initialUnit?: string | null;
+  initialView?: V3TabView | null;
   countOn?: boolean;
 }) {
   switch (view.contract) {
@@ -103,7 +104,7 @@ export function DeliveryViewTab({
           view={view}
           projectId={bench.projectId}
           benchId={bench.id}
-          initialUnit={initialUnit}
+          initialView={initialView}
           countOn={countOn}
         />
       );

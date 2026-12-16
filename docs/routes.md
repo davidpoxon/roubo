@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 195 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 199 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -97,6 +97,8 @@ Request and response shapes are not derivable from the route registrations, so t
 | POST   | `/api/projects/:projectId/benches/:id/delivery/steering`                                   | `server/routes/delivery.ts`             |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/time`                                       | `server/routes/delivery.ts`             |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/units/:unitId/diff`                         | `server/routes/delivery.ts`             |
+| GET    | `/api/projects/:projectId/benches/:id/delivery/v3/digest`                                  | `server/routes/delivery-v3-digest.ts`   |
+| POST   | `/api/projects/:projectId/benches/:id/delivery/v3/digest/seen`                             | `server/routes/delivery-v3-digest.ts`   |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/v3/timeline`                                | `server/routes/delivery-v3.ts`          |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/view`                                       | `server/routes/delivery-v3.ts`          |
 | POST   | `/api/projects/:projectId/benches/:id/delivery/wind-down`                                  | `server/routes/delivery.ts`             |
@@ -176,6 +178,8 @@ Request and response shapes are not derivable from the route registrations, so t
 | PUT    | `/api/projects/:projectId/testbench/specs/:slug/lifecycle`                                 | `server/routes/testbench.ts`            |
 | POST   | `/api/projects/:projectId/testbench/specs/validate`                                        | `server/routes/testbench.ts`            |
 | POST   | `/api/projects/check-config`                                                               | `server/routes/projects.ts`             |
+| GET    | `/api/projects/demo/benches/0/delivery/v3/digest`                                          | `server/routes/screen-fixtures.ts`      |
+| POST   | `/api/projects/demo/benches/0/delivery/v3/digest/seen`                                     | `server/routes/screen-fixtures.ts`      |
 | GET    | `/api/projects/demo/benches/0/delivery/v3/timeline`                                        | `server/routes/screen-fixtures.ts`      |
 | GET    | `/api/projects/demo/benches/fixture`                                                       | `server/routes/screen-fixtures.ts`      |
 | GET    | `/api/projects/demo/benches/fixture/delivery/screens/:screen`                              | `server/routes/screen-fixtures.ts`      |
