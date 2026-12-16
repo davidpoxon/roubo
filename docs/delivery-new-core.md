@@ -226,7 +226,7 @@ A fixture file holds four keys:
 - `record`: a record of contract 3, a record of a major that Roubo does not read, or `null` for no record
 - `controls`: the controls of the view
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` for the board. It is an object with `kind` (`"view"`), `name` (`"unit"` or `"digest"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, or `null` for the digest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"`), `name` (`"unit"` or `"digest"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, or `null` for the digest
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 
