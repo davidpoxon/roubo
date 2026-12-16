@@ -1,0 +1,26 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 44,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "unit.status",
+  "subject": "WU-005",
+  "data": {
+    "id": "WU-005",
+    "status": "started",
+    "attempt": 1,
+    "rounds": 1,
+    "head": null,
+    "pr": null,
+    "checks": "none",
+    "wait": null,
+    "cost_usd": 0.8,
+    "phase_times": {
+      "agent": 0,
+      "checks": 0,
+      "operator_merge": 0,
+      "kernel": 0,
+      "other_wait": 0
+    }
+  }
+}

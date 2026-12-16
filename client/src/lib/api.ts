@@ -100,6 +100,7 @@ import {
   type SpecBenchSpecSummary,
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
+import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 import { resolvedTheme } from "./theme";
 
 const BASE = "/api";
@@ -582,6 +583,12 @@ export function destroyTerminal(
   return requestVoid(`/projects/${projectId}/benches/${benchId}/terminals/${sessionId}`, {
     method: "DELETE",
   });
+}
+
+// The view of a Spec Bench's delivery (DCB-FR-002): which reader the record
+// file needs, and for a record of contract 3 the view the v3 tab draws.
+export function fetchDeliveryView(projectId: string, benchId: number): Promise<DeliveryView> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/view`);
 }
 
 // Spec Bench delivery (SB-FR-009). The read answers the folded snapshot, or a

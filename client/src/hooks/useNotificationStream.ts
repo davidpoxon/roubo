@@ -56,12 +56,14 @@ export const SSE_RECONNECT_MS = 2_000;
 // the bench's event lists (useDeliveryFeed) are read again with it. A
 // `controls` frame says the control outbox changed with no new event (a
 // decision answer, SB-FR-014): its seq is one the client may already hold, so
-// it is never skipped.
+// it is never skipped. Nor is a `record` frame: the record file changed, maybe
+// with no event (DCB-FR-003), so the view under the same key is read again.
 function applyDeliveryFrame(queryClient: QueryClient, frame: DeliveryStreamFrame): void {
   const key = deliveryQueryKey(frame.projectId, frame.benchId);
   const held = queryClient.getQueryData<DeliverySnapshot>(key);
   if (
     frame.change !== "controls" &&
+    frame.change !== "record" &&
     held !== undefined &&
     typeof held.seq === "number" &&
     frame.seq <= held.seq

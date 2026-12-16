@@ -1,0 +1,439 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "spec_slug": "demo-spec",
+  "seq": 42,
+  "updated_at": "2026-12-15T09:40:00Z",
+  "mode": "attended",
+  "host": {
+    "run_seen_at": "2026-12-15T09:40:00Z",
+    "yield": {
+      "id": "y-7",
+      "issued_at": "2026-12-15T09:40:00Z",
+      "items": 2
+    },
+    "agents": [
+      {
+        "dispatch": "d-11",
+        "unit": "WU-005",
+        "role": "coder",
+        "kind": "running",
+        "since": "2026-12-15T09:28:00Z",
+        "resumed": false
+      }
+    ],
+    "permission_mode": "acceptEdits"
+  },
+  "kernel": {
+    "version": "2.1.1",
+    "pinned": true
+  },
+  "plan": {
+    "hash": "plan-7f3a",
+    "confirmed": true,
+    "parallel_limit": 3,
+    "est_cost_usd": 15,
+    "est_minutes": 180,
+    "est_run_minutes": 120,
+    "roles": {
+      "coder": {
+        "model": "model-a",
+        "effort": "medium"
+      },
+      "verifier": {
+        "model": "model-b",
+        "effort": "high"
+      }
+    },
+    "units": [
+      {
+        "id": "WU-001",
+        "title": "Read the record",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s1",
+        "depends_on": [],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      },
+      {
+        "id": "WU-002",
+        "title": "Show the header",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s1",
+        "depends_on": ["WU-001"],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      },
+      {
+        "id": "WU-003",
+        "title": "Show the board",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s1",
+        "depends_on": ["WU-002"],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      },
+      {
+        "id": "WU-004",
+        "title": "Show the strip",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s2",
+        "depends_on": ["WU-001"],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      },
+      {
+        "id": "WU-005",
+        "title": "Show the rail",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s2",
+        "depends_on": ["WU-004"],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      },
+      {
+        "id": "WU-006",
+        "title": "Document the reader",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": null,
+        "depends_on": ["WU-005"],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "est_cost_usd": 2.5,
+        "est_minutes": 30
+      }
+    ]
+  },
+  "settings": {
+    "open_cap": 5,
+    "round_limit": 3,
+    "branch_prefix": "delivery/demo",
+    "tracker": "github",
+    "tracker_key_field": "number",
+    "allow_api_key": false
+  },
+  "stacks": [
+    {
+      "id": "s1",
+      "repo": "roubo",
+      "status": "open",
+      "layers": [
+        {
+          "unit": "WU-002",
+          "base": null,
+          "state": "ready",
+          "pr": {
+            "number": 412,
+            "url": "https://github.com/demo/demo/pull/412"
+          },
+          "head": "a1b2c3d",
+          "checks": "passed",
+          "wait": {
+            "reason": "operator_merge",
+            "since": "2026-12-15T09:28:00Z",
+            "on": []
+          },
+          "forge": {
+            "merge_state": "clean",
+            "draft": false,
+            "required": [
+              {
+                "name": "test",
+                "source": "check_run",
+                "result": "passed"
+              }
+            ]
+          },
+          "owed": {
+            "kind": "merge",
+            "by": "operator",
+            "round": 0,
+            "limit": 3
+          }
+        },
+        {
+          "unit": "WU-003",
+          "base": "WU-002",
+          "state": "ready",
+          "pr": {
+            "number": 415,
+            "url": "https://github.com/demo/demo/pull/415"
+          },
+          "head": "b2c3d4e",
+          "checks": "passed",
+          "wait": {
+            "reason": "dependency",
+            "since": "2026-12-15T09:30:00Z",
+            "on": ["WU-002"]
+          },
+          "forge": null,
+          "owed": null
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "repo": "roubo",
+      "status": "open",
+      "layers": [
+        {
+          "unit": "WU-004",
+          "base": null,
+          "state": "published",
+          "pr": {
+            "number": 417,
+            "url": "https://github.com/demo/demo/pull/417"
+          },
+          "head": "c3d4e5f",
+          "checks": "pending",
+          "wait": {
+            "reason": "forge",
+            "since": "2026-12-15T09:34:00Z",
+            "on": []
+          },
+          "forge": null,
+          "owed": {
+            "kind": "forge",
+            "by": "forge",
+            "round": 0,
+            "limit": 3
+          }
+        },
+        {
+          "unit": "WU-005",
+          "base": "WU-004",
+          "state": "open",
+          "pr": null,
+          "head": null,
+          "checks": "none",
+          "wait": null,
+          "forge": null,
+          "owed": {
+            "kind": "code",
+            "by": "coder",
+            "round": 1,
+            "limit": 3
+          }
+        }
+      ]
+    }
+  ],
+  "open": {
+    "count": 4,
+    "cap": 5,
+    "units": ["WU-002", "WU-003", "WU-004", "WU-005"],
+    "ready_units": ["WU-002", "WU-003"]
+  },
+  "units": [
+    {
+      "id": "WU-001",
+      "status": "merged",
+      "attempt": 1,
+      "rounds": 0,
+      "head": "9f8e7d6",
+      "pr": {
+        "number": 410,
+        "url": "https://github.com/demo/demo/pull/410"
+      },
+      "checks": "passed",
+      "wait": null,
+      "cost_usd": 2.1,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    },
+    {
+      "id": "WU-002",
+      "status": "done",
+      "attempt": 1,
+      "rounds": 0,
+      "head": "a1b2c3d",
+      "pr": {
+        "number": 412,
+        "url": "https://github.com/demo/demo/pull/412"
+      },
+      "checks": "passed",
+      "wait": null,
+      "cost_usd": 2.4,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    },
+    {
+      "id": "WU-003",
+      "status": "done",
+      "attempt": 1,
+      "rounds": 0,
+      "head": "b2c3d4e",
+      "pr": {
+        "number": 415,
+        "url": "https://github.com/demo/demo/pull/415"
+      },
+      "checks": "passed",
+      "wait": null,
+      "cost_usd": 1.9,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    },
+    {
+      "id": "WU-004",
+      "status": "done",
+      "attempt": 1,
+      "rounds": 0,
+      "head": "c3d4e5f",
+      "pr": {
+        "number": 417,
+        "url": "https://github.com/demo/demo/pull/417"
+      },
+      "checks": "pending",
+      "wait": null,
+      "cost_usd": 2.2,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    },
+    {
+      "id": "WU-005",
+      "status": "started",
+      "attempt": 1,
+      "rounds": 1,
+      "head": null,
+      "pr": null,
+      "checks": "none",
+      "wait": null,
+      "cost_usd": 0.8,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    },
+    {
+      "id": "WU-006",
+      "status": "planned",
+      "attempt": 1,
+      "rounds": 0,
+      "head": null,
+      "pr": null,
+      "checks": "none",
+      "wait": {
+        "reason": "dependency",
+        "since": "2026-12-15T09:40:00Z",
+        "on": ["WU-005"]
+      },
+      "cost_usd": 0,
+      "phase_times": {
+        "agent": 0,
+        "checks": 0,
+        "operator_merge": 0,
+        "kernel": 0,
+        "other_wait": 0
+      }
+    }
+  ],
+  "gates": [
+    {
+      "unit": "WU-007",
+      "status": "pending",
+      "passed": 0,
+      "failed": 0,
+      "undecided": 4
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D-1",
+      "kind": "choice",
+      "unit": "WU-005",
+      "case": null,
+      "question": "Where does the bench show the reason of a refused control?",
+      "options": ["On the control", "In the talk", "In a notice"],
+      "default": "On the control",
+      "evidence": null,
+      "significant": true,
+      "status": "raised",
+      "answer": null,
+      "rationale": null,
+      "affected_units": ["WU-005"],
+      "by": null,
+      "note": null,
+      "raised_at": "2026-12-15T09:36:00Z",
+      "resolved_at": null
+    }
+  ],
+  "controls": {
+    "handled_seq": 0,
+    "refused": []
+  },
+  "directives": [],
+  "drift": [],
+  "thread": [
+    {
+      "id": "t-1",
+      "decision": null,
+      "from": "operator",
+      "text": "Why is WU-005 above WU-004?",
+      "at": "2026-12-15T09:40:00Z"
+    }
+  ],
+  "cost": {
+    "spent_usd": 9.4,
+    "soft_budget_usd": 20,
+    "by_role": {
+      "coder": 8.1,
+      "verifier": 1.3
+    }
+  },
+  "ledger": {
+    "pending": null,
+    "repairs": 0
+  },
+  "timings": {
+    "idle_share": 0.2,
+    "median_minutes_to_merged": 34,
+    "run_started_at": "2026-12-15T08:10:00Z",
+    "run_ended_at": null,
+    "est_remaining_run_minutes": 70
+  }
+}

@@ -275,6 +275,44 @@ export async function loadCommittedDeliveryRecord(
   commit: string,
   slug: string,
 ): Promise<DeliveryRecordCheck> {
+  const committed = await readCommittedRecord(repoPath, commit, slug);
+  if (committed.kind === "missing") {
+    return {
+      ok: false,
+      error: {
+        code: "DELIVERY_RECORD_MISSING",
+        error: `No delivery record: ${DELIVERY_RECORD_FILE} is not committed in the spec folder at ${commit}`,
+      },
+    };
+  }
+  if (committed.kind === "oversize") return oversizeRecord(committed.bytes);
+  return parseDeliveryRecord(committed.text);
+}
+
+/**
+ * The text of the delivery record of the spec `slug` committed at `commit`,
+ * whatever its contract, or undefined when none is committed there or it is
+ * over DELIVERY_RECORD_MAX_BYTES. A reader of another contract than the old
+ * one, such as the v3 record service, reads it this way. Throws
+ * UnsafePathError when the slug fails the allowlist.
+ */
+export async function readCommittedDeliveryRecordText(
+  repoPath: string,
+  commit: string,
+  slug: string,
+): Promise<string | undefined> {
+  const committed = await readCommittedRecord(repoPath, commit, slug);
+  return committed.kind === "text" ? committed.text : undefined;
+}
+
+type CommittedRecord =
+  { kind: "missing" } | { kind: "oversize"; bytes: number } | { kind: "text"; text: string };
+
+async function readCommittedRecord(
+  repoPath: string,
+  commit: string,
+  slug: string,
+): Promise<CommittedRecord> {
   assertSafeIdentifier(slug, SPEC_SLUG_RE, "spec slug");
   // `./` makes the path relative to repoPath, which can be a subdirectory of
   // the repository's top level.
@@ -286,16 +324,9 @@ export async function loadCommittedDeliveryRecord(
     undefined,
     GIT_READ_TIMEOUT_MS,
   );
-  const missing: DeliveryRecordCheck = {
-    ok: false,
-    error: {
-      code: "DELIVERY_RECORD_MISSING",
-      error: `No delivery record: ${DELIVERY_RECORD_FILE} is not committed in the spec folder at ${commit}`,
-    },
-  };
-  if (size.code !== 0) return missing;
+  if (size.code !== 0) return { kind: "missing" };
   const bytes = Number(size.stdout.trim());
-  if (bytes > DELIVERY_RECORD_MAX_BYTES) return oversizeRecord(bytes);
+  if (bytes > DELIVERY_RECORD_MAX_BYTES) return { kind: "oversize", bytes };
   const blob = await runCommand(
     "git",
     ["cat-file", "blob", object],
@@ -303,6 +334,6 @@ export async function loadCommittedDeliveryRecord(
     undefined,
     GIT_READ_TIMEOUT_MS,
   );
-  if (blob.code !== 0) return missing;
-  return parseDeliveryRecord(blob.stdout);
+  if (blob.code !== 0) return { kind: "missing" };
+  return { kind: "text", text: blob.stdout };
 }

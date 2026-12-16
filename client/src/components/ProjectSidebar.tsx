@@ -52,7 +52,10 @@ export default function ProjectSidebar() {
     // Icon-only rail: All Benches, Projects, an expand control, and Settings.
     // The project list is hidden to free horizontal space (#525).
     return (
-      <aside className="w-12 h-full flex flex-col items-center border-r border-border bg-bg-base shrink-0">
+      <aside
+        data-region="sidebar"
+        className="w-12 h-full flex flex-col items-center border-r border-border bg-bg-base shrink-0"
+      >
         <div className="flex-1 px-1.5 pt-3 flex flex-col items-center gap-1">
           <NavItem
             onPress={() => navigate("/")}
@@ -95,7 +98,10 @@ export default function ProjectSidebar() {
   }
 
   return (
-    <aside className="w-60 h-full flex flex-col border-r border-border bg-bg-base shrink-0">
+    <aside
+      data-region="sidebar"
+      className="w-60 h-full flex flex-col border-r border-border bg-bg-base shrink-0"
+    >
       <nav className="flex-1 px-3 pt-3 overflow-auto">
         <NavItem
           onPress={() => navigate("/")}

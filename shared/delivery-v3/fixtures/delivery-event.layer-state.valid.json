@@ -1,0 +1,44 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 43,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "layer.state",
+  "subject": "WU-002",
+  "data": {
+    "stack": "s1",
+    "layer": {
+      "unit": "WU-002",
+      "base": null,
+      "state": "ready",
+      "pr": {
+        "number": 412,
+        "url": "https://github.com/demo/demo/pull/412"
+      },
+      "head": "a1b2c3d",
+      "checks": "passed",
+      "wait": {
+        "reason": "operator_merge",
+        "since": "2026-12-15T09:28:00Z",
+        "on": []
+      },
+      "forge": {
+        "merge_state": "clean",
+        "draft": false,
+        "required": [
+          {
+            "name": "test",
+            "source": "check_run",
+            "result": "passed"
+          }
+        ]
+      },
+      "owed": {
+        "kind": "merge",
+        "by": "operator",
+        "round": 0,
+        "limit": 3
+      }
+    }
+  }
+}

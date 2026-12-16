@@ -1,0 +1,11 @@
+{
+  "contract": "3.0.0",
+  "control_seq": 1,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "settings.set",
+  "target": null,
+  "data": {
+    "open_cap": 4
+  },
+  "author": "operator@example.com"
+}

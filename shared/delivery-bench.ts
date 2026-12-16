@@ -6,6 +6,10 @@
 // It also holds the frame the notification stream carries for an accepted batch
 // of delivery events, and the named errors the event ingest gives (SB-FR-007).
 //
+// The version selector (DCB-FR-001) reads the major version of a record or an
+// event and picks its reader: the old contract here, or contract 3 in
+// ./delivery-v3/contract.ts.
+//
 // Agent-agnostic by construction (SB-NFR-001). The descriptor is data: two URLs,
 // a token, an optional resume argument and an optional decision mode. It names
 // no agent, no model and no command line; the agent launch executor decides how
@@ -19,6 +23,7 @@ import {
   type DeliveryRecord,
 } from "./delivery-observation-contract";
 import { classifyUnitStatus, type DeliverySnapshot } from "./delivery-reducer";
+import { DELIVERY_V3_MAJOR, contractMajorOf, type DeliveryV3Record } from "./delivery-v3/contract";
 import type { DeliveryTimeSplit } from "./delivery-time-split";
 import type { BenchDeliverySitting, SpecBenchDecisionMode } from "./types";
 
@@ -88,7 +93,12 @@ export function deliveryRoutePaths(projectId: string, benchId: number): Delivery
 // new event, such as after a decision answer (SB-FR-014). Its seq is the
 // current accepted seq, which the client may already hold, so the client never
 // skips it and always reads the snapshot again.
-export type DeliveryStreamChange = "snapshot" | "controls";
+//
+// `change: "record"` is sent when the record file of the bench changed, or its
+// read changed from good to bad or back (DCB-FR-003). A record of contract 3
+// can change with no event, so its seq is the record's `seq` and the client
+// never skips the frame: it reads `view` again.
+export type DeliveryStreamChange = "snapshot" | "controls" | "record";
 
 export interface DeliveryStreamFrame {
   type: "delivery";
@@ -129,6 +139,20 @@ export function summarizeSpecDelivery(record: DeliveryRecord): SpecBenchSpecDeli
     deliveryId: record.delivery_id,
     lifecycleState: record.lifecycle.state,
     unitsDone: record.units.filter((unit) => classifyUnitStatus(unit.status) === "done").length,
+    units: record.units.length,
+  };
+}
+
+/**
+ * The summary's `delivery` of a record of contract 3: its phase stands for the
+ * lifecycle state, and a unit is done once its status is `done` or `merged`.
+ */
+export function summarizeV3SpecDelivery(record: DeliveryV3Record): SpecBenchSpecDelivery {
+  return {
+    deliveryId: record.delivery_id,
+    lifecycleState: record.phase,
+    unitsDone: record.units.filter((unit) => unit.status === "done" || unit.status === "merged")
+      .length,
     units: record.units.length,
   };
 }
@@ -434,6 +458,55 @@ function versionMismatch(found: string): DeliveryRecordCheck {
   };
 }
 
+// ── Version selector (DCB-FR-001) ──
+//
+// One function reads the major version of a document and selects its reader.
+// A record of contract 3 names its version in `contract`; a record of the old
+// contract in `schemaVersion` and in the version path of its `$schema`. An
+// event does the same, and the old event contract is at major 2.
+//
+//   old      the major of the old contract
+//   v3       major 3
+//   unknown  any other major (`found` is the version the document names)
+//   invalid  no readable version, or not a JSON object
+export const OLD_RECORD_MAJOR = Number(DELIVERY_RECORD_SCHEMA_VERSION.split(".")[0]);
+export const OLD_EVENT_MAJOR = 2;
+
+export type DeliveryReaderSelection =
+  | { reader: "old"; version: string }
+  | { reader: "v3"; version: string }
+  | { reader: "unknown"; found: string }
+  | { reader: "invalid"; error: string };
+
+function selectReader(raw: unknown, oldMajor: number, noun: string): DeliveryReaderSelection {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { reader: "invalid", error: `The ${noun} must be a JSON object` };
+  }
+  const document = raw as Record<string, unknown>;
+  const schemaId = typeof document.$schema === "string" ? document.$schema : undefined;
+  const idVersion = schemaId && /\/v(\d+\.\d+\.\d+)\.json$/.exec(schemaId)?.[1];
+  const named = [document.contract, document.schemaVersion, idVersion].find(
+    (value): value is string => typeof value === "string" && contractMajorOf(value) !== undefined,
+  );
+  if (named === undefined) {
+    return { reader: "invalid", error: `The ${noun} names no contract version` };
+  }
+  const major = contractMajorOf(named);
+  if (major === DELIVERY_V3_MAJOR) return { reader: "v3", version: named };
+  if (major === oldMajor) return { reader: "old", version: named };
+  return { reader: "unknown", found: named };
+}
+
+/** The reader of a parsed delivery record, by its major version. */
+export function selectDeliveryReader(raw: unknown): DeliveryReaderSelection {
+  return selectReader(raw, OLD_RECORD_MAJOR, "delivery record");
+}
+
+/** The reader of a parsed delivery event, by its major version. */
+export function selectDeliveryEventReader(raw: unknown): DeliveryReaderSelection {
+  return selectReader(raw, OLD_EVENT_MAJOR, "delivery event");
+}
+
 // Checks a parsed record, in this order: the contract major, then the required
 // sections, then the full schema. A record at a later minor of the same major
 // is read as the version this bench knows: every object of the schema keeps an
@@ -450,6 +523,16 @@ export function checkDeliveryRecord(raw: unknown): DeliveryRecordCheck {
     };
   }
   const document = raw as Record<string, unknown>;
+  // A record of another contract, such as 3.0.0, names its version in
+  // `contract`. This reader refuses it by its major, as it does any other.
+  const contract = document.contract;
+  if (
+    typeof contract === "string" &&
+    majorOf(contract) !== undefined &&
+    majorOf(contract) !== SUPPORTED_MAJOR
+  ) {
+    return versionMismatch(contract);
+  }
   const version = document.schemaVersion;
   const schemaId = document.$schema;
   let sameMajor = false;

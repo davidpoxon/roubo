@@ -1,0 +1,23 @@
+{
+  "controls": [
+    {
+      "contract": "3.0.0",
+      "control_seq": 1,
+      "at": "2026-12-15T09:40:00Z",
+      "kind": "pause",
+      "target": null,
+      "data": {},
+      "author": "operator@example.com"
+    },
+    {
+      "contract": "3.0.0",
+      "control_seq": 2,
+      "at": "2026-12-15T09:40:00Z",
+      "kind": "resume",
+      "target": null,
+      "data": {},
+      "author": "operator@example.com"
+    }
+  ],
+  "latestSeq": 2
+}

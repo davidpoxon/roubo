@@ -36,6 +36,8 @@ import {
 } from "../services/variant-host-registry.js";
 import { revokeDeliveryToken } from "../services/delivery-token-registry.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
+import { forgetV3EventLog } from "../services/delivery-v3/event-log.js";
+import { forgetBenchDeliveryRecord } from "../services/delivery-v3/record-service.js";
 import { forgetDeliveryControls } from "../services/delivery-control-outbox.js";
 import { forgetDeliveryCrossCheck } from "../services/delivery-cross-check-loader.js";
 
@@ -146,6 +148,10 @@ export const specbenchVariantHost: VariantHost = {
     // goes.
     revokeDeliveryToken(bench);
     forgetDeliveryEventLog(bench.projectId, bench.id);
+    // The same for a delivery of contract 3: its events and the watch of its
+    // record file.
+    forgetV3EventLog(bench.projectId, bench.id);
+    forgetBenchDeliveryRecord(bench.projectId, bench.id);
     bench.deliveryLastViewedSeq = undefined;
     bench.deliveryLastViewedDeliveryId = undefined;
     forgetDeliveryControls(bench);

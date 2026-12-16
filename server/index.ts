@@ -21,6 +21,7 @@ import { isAlertExternalId } from "./services/alert-external-id.js";
 import * as processManager from "./services/process-manager.js";
 import * as terminalService from "./services/terminal.js";
 import { releaseDeliveryControlWaiters } from "./services/delivery-control-outbox.js";
+import { stopDeliveryRecordWatch } from "./services/delivery-v3/record-service.js";
 import { resumeGateSittingWatches } from "./services/gate-pin.js";
 import projectsRouter from "./routes/projects.js";
 import benchesRouter from "./routes/benches.js";
@@ -33,6 +34,7 @@ import testbenchRouter, {
 } from "./routes/testbench.js";
 import gatesRouter from "./routes/gates.js";
 import deliveryRouter from "./routes/delivery.js";
+import deliveryV3Router from "./routes/delivery-v3.js";
 import specbenchSpecsRouter from "./routes/specbench-specs.js";
 import issuesRouter from "./routes/issues.js";
 import settingsRouter from "./routes/settings.js";
@@ -136,6 +138,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   app.use("/api/projects", testbenchRouter);
   app.use("/api/projects", gatesRouter);
   app.use("/api/projects", deliveryRouter);
+  app.use("/api/projects", deliveryV3Router);
   app.use("/api/projects", specbenchSpecsRouter);
   app.use("/api/projects", issuesRouter);
   app.use("/api/projects", jigsRouter);
@@ -416,6 +419,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     // A held control read answers 200 with an empty list before its
     // connection closes (SB-FR-041).
     releaseDeliveryControlWaiters();
+    stopDeliveryRecordWatch();
     jigManager.stopAllWatchers();
     await projectRegistry.unwatchProjectConfigs();
     stopPluginSetListener();

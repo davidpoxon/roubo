@@ -7,13 +7,24 @@ import {
   checkDeliveryRecord,
   deliveryRoutePaths,
   isDeliveryReadError,
+  selectDeliveryEventReader,
+  selectDeliveryReader,
+  summarizeV3SpecDelivery,
 } from "./delivery-bench";
+import { parseDeliveryV3Record } from "./delivery-v3/contract";
 import {
   DELIVERY_RECORD_SCHEMA_VERSION,
   DeliveryRecordSchema,
 } from "./delivery-observation-contract";
 
 const FIXTURE = fileURLToPath(new URL("./__fixtures__/delivery-record.json", import.meta.url));
+const V3_FIXTURE = fileURLToPath(
+  new URL("./delivery-v3/fixtures/delivery-record.running.valid.json", import.meta.url),
+);
+
+function v3Fixture(): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(V3_FIXTURE, "utf8")) as Record<string, unknown>;
+}
 
 function fixture(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as Record<string, unknown>;
@@ -204,5 +215,89 @@ describe("checkDeliveryRecord", () => {
       const check = checkDeliveryRecord(raw);
       expect(!check.ok && check.error.code).toBe("DELIVERY_INVALID");
     }
+  });
+});
+
+describe("selectDeliveryReader (DCB-FR-001)", () => {
+  it("gives old for a record of the old major version, such as 1.4.0", () => {
+    expect(selectDeliveryReader(fixture())).toEqual({
+      reader: "old",
+      version: DELIVERY_RECORD_SCHEMA_VERSION,
+    });
+    expect(selectDeliveryReader({ ...fixture(), schemaVersion: "1.0.0" }).reader).toBe("old");
+  });
+
+  it("gives v3 for a record of major 3, of any minor", () => {
+    expect(selectDeliveryReader(v3Fixture())).toEqual({ reader: "v3", version: "3.0.0" });
+    expect(selectDeliveryReader({ ...v3Fixture(), contract: "3.4.1" })).toEqual({
+      reader: "v3",
+      version: "3.4.1",
+    });
+  });
+
+  it("gives unknown for each other major, with the version it found", () => {
+    expect(selectDeliveryReader({ ...v3Fixture(), contract: "4.0.0" })).toEqual({
+      reader: "unknown",
+      found: "4.0.0",
+    });
+    expect(selectDeliveryReader({ ...fixture(), schemaVersion: "2.0.0" })).toEqual({
+      reader: "unknown",
+      found: "2.0.0",
+    });
+    expect(selectDeliveryReader({ contract: "0.9.0" }).reader).toBe("unknown");
+  });
+
+  it("reads the major from the version path of $schema when no version field names one", () => {
+    const rest = fixture();
+    delete rest.schemaVersion;
+    expect(selectDeliveryReader(rest).reader).toBe("old");
+    expect(
+      selectDeliveryReader({ $schema: "https://roubo.dev/schema/delivery-record/v5.0.0.json" }),
+    ).toEqual({ reader: "unknown", found: "5.0.0" });
+  });
+
+  it("gives invalid with no readable version", () => {
+    expect(selectDeliveryReader({}).reader).toBe("invalid");
+    expect(selectDeliveryReader({ contract: "three" }).reader).toBe("invalid");
+    expect(selectDeliveryReader({ contract: 3 }).reader).toBe("invalid");
+    expect(selectDeliveryReader([]).reader).toBe("invalid");
+    expect(selectDeliveryReader(null).reader).toBe("invalid");
+    expect(selectDeliveryReader("3.0.0").reader).toBe("invalid");
+  });
+
+  it("selects the reader of an event by its version: old at major 2, v3 at major 3", () => {
+    expect(selectDeliveryEventReader({ schemaVersion: "2.2.0" }).reader).toBe("old");
+    expect(selectDeliveryEventReader({ contract: "3.0.0" }).reader).toBe("v3");
+    expect(selectDeliveryEventReader({ schemaVersion: "1.4.0" }).reader).toBe("unknown");
+    expect(selectDeliveryEventReader({ type: "unit.changed" }).reader).toBe("invalid");
+  });
+});
+
+describe("checkDeliveryRecord of a record of another contract", () => {
+  it("refuses a record of contract 3 with DELIVERY_VERSION_MISMATCH, so the old loader reads no v3 record", () => {
+    const result = checkDeliveryRecord(v3Fixture());
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("DELIVERY_VERSION_MISMATCH");
+      expect(result.error.found).toBe("3.0.0");
+    }
+  });
+
+  it("refuses a record of major 4 the same way", () => {
+    const result = checkDeliveryRecord({ ...v3Fixture(), contract: "4.0.0" });
+    expect(!result.ok && result.error.code).toBe("DELIVERY_VERSION_MISMATCH");
+  });
+});
+
+describe("summarizeV3SpecDelivery", () => {
+  it("names the delivery, its phase and its units done of all its units", () => {
+    const read = parseDeliveryV3Record(v3Fixture());
+    if (!read.ok) throw new Error(read.errors.join("; "));
+    expect(summarizeV3SpecDelivery(read.data)).toEqual({
+      deliveryId: "demo-delivery-3",
+      lifecycleState: "running",
+      unitsDone: 4,
+      units: 6,
+    });
   });
 });

@@ -1,0 +1,405 @@
+// The record service of a Spec Bench's delivery (DCB-FR-002, DCB-FR-003,
+// DCB-FR-010, DCB-NFR-006): it reads the record file in the bench workspace,
+// selects its reader by the major version, checks a record of contract 3, and
+// gives the view that GET .../delivery/view answers (see
+// @roubo/shared/delivery-v3/view).
+//
+// Each fact of a v3 view comes from the record file. The service reads no
+// event for it.
+//
+// The last good view. The kernel writes the record file in place, so a read
+// can find it half written. A record that cannot be read (it is not JSON,
+// names no version, or fails the v3 type) then keeps the last good view of the
+// bench, a v3 view or the old one, and the next poll reads the file again.
+// Once the record has stayed unreadable for READ_ERROR_GRACE_MS, the view is
+// the read error. A record of another contract (the old one, or a major Roubo
+// does not read) changes the reader at once: the view shows nothing of the
+// earlier delivery. A record path that is unsafe, such as a symlink out of the
+// spec folder, gives the read error at once, with no grace.
+//
+// The watch. A record can change with no event (a beat of the host moves
+// `host.run_seen_at` only), so the service polls the record file of each
+// watched bench every POLL_INTERVAL_MS: one stat of its time, its size and its
+// inode. Only a changed stat, or a bench whose record is unreadable, reads the
+// file. A changed outcome sends the delivery frame with `change: "record"`,
+// and the client reads `view` again. A bench is watched while a client has
+// read its view within WATCH_IDLE_MS and the notification stream has a
+// connected client; the client reads the view on an interval shorter than
+// that, so an open Delivery tab keeps its bench watched.
+//
+// A GET of the view reuses the last read while the stat of the file is the
+// same, so a read costs one stat until the file changes. A GET that finds a
+// change before the poll does sends the frame itself, so each other client of
+// the bench hears of the change as soon.
+import fs from "node:fs";
+import type { Bench } from "@roubo/shared";
+import { selectDeliveryReader, summarizeV3SpecDelivery } from "@roubo/shared/delivery-bench";
+import type { SpecBenchSpecDelivery } from "@roubo/shared/delivery-bench";
+import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import {
+  DELIVERY_READ_MAJORS,
+  type DeliveryV3SessionView,
+  type DeliveryView,
+  type DeliveryViewError,
+} from "@roubo/shared/delivery-v3/view";
+import {
+  DELIVERY_RECORD_MAX_BYTES,
+  deliveryRecordPath,
+  deliverySpecFolder,
+  readCommittedDeliveryRecordText,
+} from "../../lib/delivery-record-loader.js";
+import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
+import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
+import { getSession } from "../terminal.js";
+
+export const POLL_INTERVAL_MS = 1_000;
+export const READ_ERROR_GRACE_MS = 10_000;
+export const WATCH_IDLE_MS = 15_000;
+
+// The outcome of one read of the record file, before the grace of a last good
+// record applies.
+type RecordRead =
+  | { kind: "none" }
+  | { kind: "old" }
+  | { kind: "unknown"; found: string }
+  // `unsafe`: the path is unsafe, and no last good view stays.
+  | { kind: "unreadable"; error: DeliveryViewError; unsafe?: true }
+  | { kind: "v3"; record: DeliveryV3Record };
+
+interface BenchRecordState {
+  projectId: string;
+  benchId: number;
+  specFolder: string | undefined;
+  recordPath: string | undefined;
+  // The stat of the file at the last read, or "none" when it was missing.
+  signature: string | undefined;
+  read: RecordRead | undefined;
+  // The last v3 record that could be read, whether the last record that
+  // could be read was of the old contract, and when the reads began to fail.
+  lastGood: DeliveryV3Record | undefined;
+  lastOld: boolean;
+  failingSince: number | undefined;
+  // The view kind the clients were last told of: a change sends a frame.
+  told: string | undefined;
+  // When a client last read the view of the bench.
+  readAt: number;
+}
+
+const states = new Map<string, BenchRecordState>();
+let timer: NodeJS.Timeout | undefined;
+
+// What the service did, for the figures of DCB-NFR-006: the polls of the
+// watch, the stats of a record file and its reads.
+const counters = { polls: 0, stats: 0, reads: 0 };
+
+export function recordServiceCounters(): Readonly<typeof counters> {
+  return { ...counters };
+}
+
+function keyOf(projectId: string, benchId: number): string {
+  return `${projectId}\u0000${benchId}`;
+}
+
+function stateOf(bench: Pick<Bench, "projectId" | "id">): BenchRecordState {
+  const key = keyOf(bench.projectId, bench.id);
+  let state = states.get(key);
+  if (state === undefined) {
+    state = {
+      projectId: bench.projectId,
+      benchId: bench.id,
+      specFolder: undefined,
+      recordPath: undefined,
+      signature: undefined,
+      read: undefined,
+      lastGood: undefined,
+      lastOld: false,
+      failingSince: undefined,
+      told: undefined,
+      readAt: 0,
+    };
+    states.set(key, state);
+  }
+  return state;
+}
+
+function unsafe(err: UnsafePathError): RecordRead {
+  return {
+    kind: "unreadable",
+    error: { error: `The delivery record path is unsafe: ${err.message}`, errors: [err.message] },
+    unsafe: true,
+  };
+}
+
+function signatureOf(recordPath: string): string {
+  counters.stats += 1;
+  const stat = fs.statSync(recordPath, { throwIfNoEntry: false, bigint: true });
+  if (!stat?.isFile()) return "none";
+  return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+/** Reads a record from its text, by the reader its major version selects. */
+export function readDeliveryRecordText(text: string): RecordRead {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    return {
+      kind: "unreadable",
+      error: {
+        error: `The delivery record is not valid JSON: ${(err as Error).message}`,
+        errors: ["the record is not valid JSON"],
+      },
+    };
+  }
+  const selection = selectDeliveryReader(raw);
+  switch (selection.reader) {
+    case "old":
+      return { kind: "old" };
+    case "unknown":
+      return { kind: "unknown", found: selection.found };
+    case "invalid":
+      return { kind: "unreadable", error: { error: selection.error, errors: [selection.error] } };
+    case "v3": {
+      const parsed = parseDeliveryV3Record(raw);
+      if (parsed.ok) return { kind: "v3", record: parsed.data };
+      return {
+        kind: "unreadable",
+        error: {
+          error: `The delivery record of contract ${selection.version} is invalid: ${parsed.errors[0] ?? "it does not match the contract"}`,
+          errors: parsed.errors,
+        },
+      };
+    }
+  }
+}
+
+function readFile(specFolder: string, recordPath: string, signature: string): RecordRead {
+  if (signature === "none") return { kind: "none" };
+  counters.reads += 1;
+  let text: string;
+  try {
+    // The stat follows a symlink, so the check comes before each read.
+    assertRealpathWithin(specFolder, recordPath, "delivery record path");
+    const stat = fs.statSync(recordPath);
+    if (stat.size > DELIVERY_RECORD_MAX_BYTES) {
+      return {
+        kind: "unreadable",
+        error: {
+          error: `The delivery record is ${stat.size} bytes, over the ${DELIVERY_RECORD_MAX_BYTES} byte limit`,
+          errors: ["the record is too large"],
+        },
+      };
+    }
+    text = fs.readFileSync(recordPath, "utf8");
+  } catch (err) {
+    if (err instanceof UnsafePathError) return unsafe(err);
+    // The file went between the stat and the read.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
+    throw err;
+  }
+  return readDeliveryRecordText(text);
+}
+
+// Reads the bench's record file again when its stat changed, or while its
+// record is unreadable, and moves the last good record and the grace.
+function refresh(state: BenchRecordState, now: number): void {
+  if (state.specFolder === undefined || state.recordPath === undefined) return;
+  const signature = signatureOf(state.recordPath);
+  const failing = state.read?.kind === "unreadable";
+  if (signature === state.signature && state.read !== undefined && !failing) return;
+  const read = readFile(state.specFolder, state.recordPath, signature);
+  state.signature = signature;
+  settle(state, read, now);
+}
+
+// Takes a read into the state: the last good record and the grace.
+function settle(state: BenchRecordState, read: RecordRead, now: number): void {
+  state.read = read;
+  if (read.kind === "v3") {
+    state.lastGood = read.record;
+    state.lastOld = false;
+    state.failingSince = undefined;
+  } else if (read.kind === "old") {
+    state.lastGood = undefined;
+    state.lastOld = true;
+    state.failingSince = undefined;
+  } else if (read.kind === "unreadable" && read.unsafe !== true) {
+    state.failingSince ??= now;
+  } else {
+    // No record, a major Roubo does not read, or an unsafe path: nothing of
+    // the earlier delivery stays.
+    state.lastGood = undefined;
+    state.lastOld = false;
+    state.failingSince = undefined;
+  }
+}
+
+function sessionOf(bench: Pick<Bench, "deliverySessionId">): DeliveryV3SessionView {
+  const id = bench.deliverySessionId ?? null;
+  if (id === null) return { id: null, state: "none", attention: null };
+  const session = getSession(id);
+  return { id, state: session?.status === "live" ? "live" : "ended", attention: null };
+}
+
+// The view of the bench from its state at `now`, without reading anything.
+function viewOf(
+  state: BenchRecordState,
+  bench: Pick<Bench, "deliverySessionId">,
+  now: number,
+): DeliveryView {
+  const read = state.read ?? { kind: "none" };
+  switch (read.kind) {
+    case "none":
+      return { contract: "none" };
+    case "old":
+      return { contract: "old" };
+    case "unknown":
+      return { contract: "unknown", found: read.found, supported: [...DELIVERY_READ_MAJORS] };
+    case "v3":
+      return v3View(read.record, bench, now);
+    case "unreadable": {
+      const failingFor = now - (state.failingSince ?? now);
+      if (read.unsafe !== true && failingFor < READ_ERROR_GRACE_MS) {
+        if (state.lastGood !== undefined) return v3View(state.lastGood, bench, now);
+        if (state.lastOld) return { contract: "old" };
+      }
+      return { contract: "invalid", error: read.error };
+    }
+  }
+}
+
+function v3View(
+  record: DeliveryV3Record,
+  bench: Pick<Bench, "deliverySessionId">,
+  now: number,
+): DeliveryView {
+  return {
+    contract: "v3",
+    now: new Date(now).toISOString(),
+    record,
+    // Roubo has no v3 control store yet and writes no v3 control, so none
+    // waits. The view type holds the list, so the store fills it unchanged.
+    controls: [],
+    session: sessionOf(bench),
+  };
+}
+
+// What a client is told of: the kind of the view, and for a v3 view the
+// stat of the record it came from.
+function toldOf(state: BenchRecordState, view: DeliveryView): string {
+  return view.contract === "v3" && state.read?.kind === "v3"
+    ? `v3:${state.signature ?? ""}`
+    : view.contract;
+}
+
+// Sends the record frame when the view changed since the clients were last
+// told of it. The first read of a bench sends none: no client held a view.
+function tell(state: BenchRecordState, view: DeliveryView): void {
+  const told = toldOf(state, view);
+  if (told === state.told) return;
+  const first = state.told === undefined;
+  state.told = told;
+  if (first) return;
+  const seq = view.contract === "v3" ? view.record.seq : 0;
+  broadcastDeliveryFrame(state.projectId, state.benchId, seq, "record");
+}
+
+/**
+ * The view of a Spec Bench's delivery. The read also watches the bench for
+ * WATCH_IDLE_MS, so a change of its record reaches the clients as a frame.
+ */
+export function readBenchDeliveryView(
+  bench: Pick<
+    Bench,
+    "projectId" | "id" | "workspacePath" | "focusedSpecPath" | "deliverySessionId"
+  >,
+  now: number = Date.now(),
+): DeliveryView {
+  const state = stateOf(bench);
+  state.readAt = now;
+  try {
+    state.specFolder = deliverySpecFolder(bench);
+    state.recordPath = deliveryRecordPath(state.specFolder);
+  } catch (err) {
+    if (!(err instanceof UnsafePathError)) throw err;
+    state.specFolder = undefined;
+    state.recordPath = undefined;
+    state.signature = undefined;
+    settle(state, unsafe(err), now);
+  }
+  refresh(state, now);
+  const view = viewOf(state, bench, now);
+  tell(state, view);
+  ensureWatch();
+  return view;
+}
+
+// One poll of each watched bench.
+export function pollWatchedBenches(now: number = Date.now()): void {
+  counters.polls += 1;
+  for (const [key, state] of states) {
+    if (now - state.readAt > WATCH_IDLE_MS) {
+      states.delete(key);
+      continue;
+    }
+    if (state.recordPath === undefined) continue;
+    refresh(state, now);
+    tell(state, viewOf(state, { deliverySessionId: undefined }, now));
+  }
+  if (states.size === 0) stopWatch();
+}
+
+function ensureWatch(): void {
+  if (timer !== undefined) return;
+  timer = setInterval(() => {
+    // With no connected client, no frame would reach anyone.
+    if (getClientCount() === 0) return;
+    try {
+      pollWatchedBenches();
+    } catch (err) {
+      console.error("[delivery-v3] record poll failed:", err);
+    }
+  }, POLL_INTERVAL_MS);
+  timer.unref();
+}
+
+function stopWatch(): void {
+  if (timer === undefined) return;
+  clearInterval(timer);
+  timer = undefined;
+}
+
+/** Stops watching the bench, as when it goes. */
+export function forgetBenchDeliveryRecord(projectId: string, benchId: number): void {
+  states.delete(keyOf(projectId, benchId));
+  if (states.size === 0) stopWatch();
+}
+
+/** Stops the watch of every bench, as at server shutdown. */
+export function stopDeliveryRecordWatch(): void {
+  states.clear();
+  stopWatch();
+}
+
+export function _resetRecordServiceForTest(): void {
+  stopDeliveryRecordWatch();
+  counters.polls = 0;
+  counters.stats = 0;
+  counters.reads = 0;
+}
+
+/**
+ * The set-up summary's `delivery` of a record of contract 3 committed at
+ * `commit`, or undefined when the committed record is none, of another
+ * contract, or unreadable.
+ */
+export async function committedV3SpecDelivery(
+  repoPath: string,
+  commit: string,
+  slug: string,
+): Promise<SpecBenchSpecDelivery | undefined> {
+  const text = await readCommittedDeliveryRecordText(repoPath, commit, slug);
+  if (text === undefined) return undefined;
+  const read = readDeliveryRecordText(text);
+  return read.kind === "v3" ? summarizeV3SpecDelivery(read.record) : undefined;
+}

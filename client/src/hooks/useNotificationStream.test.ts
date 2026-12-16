@@ -395,6 +395,17 @@ describe("useNotificationStream", () => {
       expect(showNotification).not.toHaveBeenCalled();
     });
 
+    it("DCB-TC-012 dcb_tc_012 reads the view again for a record frame at a seq it holds, with no event", () => {
+      const queryClient = makeQueryClient();
+      queryClient.setQueryData(deliveryQueryKey("p1", 1), snapshot(9));
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+      renderHookWithProviders(() => useNotificationStream(), { queryClient });
+
+      // A beat of the host changes the record file and sends no event.
+      mockSource._fire({ type: "delivery", projectId: "p1", benchId: 1, change: "record", seq: 9 });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: deliveryQueryKey("p1", 1) });
+    });
+
     it("leaves the delivery queries alone on the first open", () => {
       const queryClient = makeQueryClient();
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");

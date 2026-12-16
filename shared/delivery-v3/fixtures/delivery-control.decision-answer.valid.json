@@ -1,0 +1,11 @@
+{
+  "contract": "3.0.0",
+  "control_seq": 1,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "decision.answer",
+  "target": "D-1",
+  "data": {
+    "option": "On the control"
+  },
+  "author": "operator@example.com"
+}
