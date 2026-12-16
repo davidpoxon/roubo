@@ -6,6 +6,9 @@ import CostTime from "./CostTime";
 // questions of the decisions that wait, then the part "Cost and time"
 // (DCB-WU-003), and the button that opens the `digest` screen with the cases,
 // the time of each unit and the digest.
+//
+// Beside the board, the rail is no taller than the board's row and scrolls
+// inside, so the tab panel grows no scrollbar of its own (DCB-TC-028).
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
@@ -24,7 +27,7 @@ export default function V3Rail({
     <aside
       data-region="rail"
       aria-label="Rail"
-      className="flex w-full shrink-0 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 lg:w-80"
+      className="flex w-full shrink-0 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 lg:max-h-full lg:w-80 lg:overflow-y-auto"
     >
       <section aria-labelledby="v3-rail-decisions-title" className="flex flex-col gap-2">
         <h3 id="v3-rail-decisions-title" className={EYEBROW}>
