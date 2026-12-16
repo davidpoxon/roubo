@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   V3_LAYER_STATES,
   V3_WAIT_REASONS,
@@ -27,6 +27,10 @@ vi.mock("../delivery/DeliveryStartup", () => ({
 }));
 
 const NOW = "2026-12-15T10:00:00.000Z";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
 const ASKS: DeliveryV3SessionView = {
   id: "s-1",
@@ -164,6 +168,29 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(ledger).toHaveTextContent(
       "ledger changedThe ledger changed outside the kernel (1 change). Accept the change for the kernel to go on.2 min ago",
     );
+  });
+});
+
+describe("DCB-TC-100 the strip shows the stopped host from the clock of the view", () => {
+  it("dcb_tc_100_counts_on_from_the_now_of_the_view_and_adds_the_stopped_host_with_no_new_read", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    const record = v3FixtureRecord();
+    const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    render(<NeedsYouStrip view={viewOf(beat)} />);
+    const kinds = () => items().map((item) => item.getAttribute("data-kind"));
+    act(() => vi.advanceTimersByTime(119_000));
+    expect(kinds()).not.toContain("stopped");
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(kinds()[0]).toBe("stopped");
+  });
+
+  it("keeps the now of the view with countOn false", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    const record = v3FixtureRecord();
+    const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    render(<NeedsYouStrip view={viewOf(beat)} countOn={false} />);
+    act(() => vi.advanceTimersByTime(600_000));
+    expect(items().map((item) => item.getAttribute("data-kind"))).not.toContain("stopped");
   });
 });
 

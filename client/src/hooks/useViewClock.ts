@@ -13,21 +13,22 @@ export const VIEW_CLOCK_TICK_MS = 1_000;
 
 /** The time of the server, counted on from `serverNow` with the clock of the client. */
 export function useViewClock(serverNow: string, countOn = true): string {
-  const [clientNow, setClientNow] = useState(() => Date.now());
-  const [anchor, setAnchor] = useState(() => ({ serverNow, receivedAt: clientNow }));
-
-  // A new `now` sets the clock again from the last tick of the client, so the
-  // clock runs ahead of the server by less than one tick.
-  if (anchor.serverNow !== serverNow) setAnchor({ serverNow, receivedAt: clientNow });
+  const [counted, setCounted] = useState({ serverNow, now: serverNow });
 
   useEffect(() => {
     if (!countOn) return;
-    const interval = setInterval(() => setClientNow(Date.now()), VIEW_CLOCK_TICK_MS);
+    const base = Date.parse(serverNow);
+    if (Number.isNaN(base)) return;
+    // The clock counts from the time this `now` arrived, not from the last
+    // tick: a tab in the background may tick far less often than each second.
+    const receivedAt = Date.now();
+    const interval = setInterval(() => {
+      const elapsed = Math.max(0, Date.now() - receivedAt);
+      setCounted({ serverNow, now: new Date(base + elapsed).toISOString() });
+    }, VIEW_CLOCK_TICK_MS);
     return () => clearInterval(interval);
-  }, [countOn]);
+  }, [serverNow, countOn]);
 
-  const base = Date.parse(serverNow);
-  // Until the clock is set for a new `now`, it shows that `now` as it is.
-  if (!countOn || anchor.serverNow !== serverNow || Number.isNaN(base)) return serverNow;
-  return new Date(base + Math.max(0, clientNow - anchor.receivedAt)).toISOString();
+  // Until the first tick of a new `now`, the clock shows that `now` as it is.
+  return countOn && counted.serverNow === serverNow ? counted.now : serverNow;
 }
