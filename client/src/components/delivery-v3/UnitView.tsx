@@ -10,7 +10,6 @@ import {
 import { ageText, type DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
-import { isWebUrl } from "../delivery/web-url";
 import Button from "../ui/Button";
 
 // The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen): the
@@ -177,20 +176,9 @@ function UnitFactsPanel({
         <Fact label="Status">{facts.status ?? "not in the record"}</Fact>
         {facts.pr !== null && (
           <Fact label="PR" testId="unit-pr">
-            {/* The URL comes from the record file, so only an http(s) URL
-                becomes a link. */}
-            {isWebUrl(facts.pr.url) ? (
-              <a
-                href={facts.pr.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent-text underline"
-              >
-                #{facts.pr.number}
-              </a>
-            ) : (
-              <>#{facts.pr.number}</>
-            )}
+            {/* The number only, as text: the URL comes from the record file, so
+                the unit view makes no link of it. */}
+            #{facts.pr.number}
           </Fact>
         )}
         {facts.checks !== null && <Fact label="Checks">{facts.checks}</Fact>}
