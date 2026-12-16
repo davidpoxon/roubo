@@ -194,3 +194,27 @@ describe("the unit view", () => {
     expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
   });
 });
+
+describe("the PR fact of the unit view", () => {
+  it("gives no link for a PR whose URL is not http or https, and names the PR as text", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const unsafe = { number: 412, url: "javascript:alert(1)" };
+    for (const stack of record.stacks) {
+      for (const layer of stack.layers) if (layer.unit === "WU-002") layer.pr = unsafe;
+    }
+    for (const unit of record.units) if (unit.id === "WU-002") unit.pr = unsafe;
+    renderWithProviders(
+      <V3DeliveryTab
+        view={{ ...v3View(), record }}
+        projectId="demo"
+        benchId={4}
+        initialUnit="WU-002"
+      />,
+    );
+    const facts = await screen.findByTestId("unit-facts");
+    expect(within(facts).getByTestId("pr-no-link")).toHaveTextContent("PR #412");
+    expect(within(facts).queryByRole("link")).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+});
