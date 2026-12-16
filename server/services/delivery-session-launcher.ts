@@ -312,13 +312,15 @@ export function deliveryKernelOf(
 /**
  * Mints a token and launches the main delivery session in the bench workspace,
  * then records the launched session's id on the bench. `resume` is the
- * record's resume argument when the session continues a delivery. Throws
+ * record's resume argument when the session continues a delivery. `kernel` is
+ * the kernel of a record that the caller already read, so a resume does not
+ * read the record a second time; absent, deliveryKernelOf decides. Throws
  * DeliveryLaunchBlockedError, launching nothing and minting nothing, when
  * deliveryLaunchBlock refuses.
  */
 export async function launchDeliverySession(
   bench: Bench,
-  options: { resume?: string } = {},
+  options: { resume?: string; kernel?: DeliveryKernel } = {},
 ): Promise<DeliveryLaunchResult> {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
@@ -338,7 +340,7 @@ export async function launchDeliverySession(
       ...(bench.deliveryAgentPluginId !== undefined && {
         agentPluginId: bench.deliveryAgentPluginId,
       }),
-      kernel: deliveryKernelOf(bench),
+      kernel: options.kernel ?? deliveryKernelOf(bench),
       ...(bench.deliveryAgentParams !== undefined && {
         agentParams: { ...bench.deliveryAgentParams },
       }),

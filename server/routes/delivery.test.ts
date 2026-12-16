@@ -919,6 +919,7 @@ describe("launch, resume and attach over a record of contract 3", () => {
     expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "session-9" });
     expect(launcher.launchDeliverySession).toHaveBeenCalledWith(bench, {
       resume: record.delivery_id,
+      kernel: "next",
     });
   });
 
