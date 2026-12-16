@@ -109,6 +109,28 @@ test("the digest screen lays out the header, the main session and the digest in 
   await expect(page.getByTestId("v3-cost-time")).toHaveCount(0);
 });
 
+// DCB-WU-008: the `setup` screen opens the Set up Spec Bench dialog of a bench
+// with no delivery, with the kernel field at the current kernel, and shows in
+// column 1 the sidebar, then the dialog.
+test("the setup screen shows the set-up dialog with the kernel field, after the sidebar", async ({
+  page,
+}) => {
+  // The dialog has a tab of its own, so the Delivery tab is named exactly.
+  const res = await page.goto(screenFixturePath("setup"));
+  expect(res?.status(), `${ENTRY}: the path of setup loads`).toBe(200);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByRole("button", { name: /delivery kernel/i })).toContainText(
+    "Current kernel · /product-dev:deliver-spec",
+  );
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-region]")].map((element) =>
+      element.getAttribute("data-region"),
+    ),
+  );
+  expect(order).toEqual(["sidebar", "dialog"]);
+});
+
 test("a screen with no fixture file is named in the tab", async ({ page }) => {
   await openScreen(page, "no-such-screen");
   await expect(page.getByRole("tabpanel")).toContainText("No fixture for no-such-screen");
