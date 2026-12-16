@@ -34,6 +34,8 @@ const hoisted = vi.hoisted(() => ({
   // The agent plugin ids the registry resolves as available; any other id
   // resolves as the real registry answers it, which is not installed.
   availableAgents: new Set<string>(),
+  // Agent manifests the registry lists beside the real ones (DCB-WU-008).
+  agentManifests: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("./agent-plugin-registry.js", async (importOriginal) => {
@@ -44,6 +46,11 @@ vi.mock("./agent-plugin-registry.js", async (importOriginal) => {
       hoisted.availableAgents.has(pluginId)
         ? { pluginId, manifest: { id: pluginId, kind: "agent" }, connection: {} }
         : actual.resolveAgent(pluginId),
+    ),
+    // The plugin manager mock of this file has no agent list, so the registry
+    // lists the manifests a test gives it (DCB-WU-008).
+    listAgents: vi.fn(
+      () => hoisted.agentManifests as unknown as ReturnType<typeof actual.listAgents>,
     ),
   };
 });
@@ -1396,5 +1403,98 @@ describe("Delivery agent at set-up", () => {
     expect(launches).toHaveLength(2);
     expect(launches[1].descriptor.resume).toBe("demo-delivery-1");
     expect(launches[1].agentPluginId).toBe("agent-two");
+  });
+
+  // DCB-WU-008: the kernel and the model and effort chosen at set-up.
+  describe("the kernel, the model and the effort", () => {
+    beforeEach(() => {
+      hoisted.availableAgents.add("agent-two");
+      hoisted.agentManifests = [
+        {
+          id: "agent-two",
+          name: "Agent Two",
+          kind: "agent",
+          configSchema: {
+            type: "object",
+            properties: {
+              model: { type: "string", enum: ["model-a", "model-b"] },
+              effort: { type: "string", enum: ["low", "medium"] },
+            },
+          },
+        },
+      ];
+    });
+
+    afterEach(() => {
+      hoisted.agentManifests = [];
+    });
+
+    it("dcb_tc_110 a launch with no kernel stores the current kernel", async () => {
+      const { res, bench } = await createWithDelivery({ mode: "launch" });
+      expect(res.status).toBe(201);
+      expect(bench?.deliveryKernel).toBe("deliver-spec");
+      expect(launches[0].kernel).toBe("deliver-spec");
+    });
+
+    it("dcb_tc_110 a launch on the new core keeps the kernel across a restart", async () => {
+      const { res, bench } = await createWithDelivery({ mode: "launch", kernel: "deliver-next" });
+      expect(res.status).toBe(201);
+      expect(res.body.deliveryKernel).toBe("deliver-next");
+      expect(launches[0].kernel).toBe("deliver-next");
+      expect(lastPersisted(res.body.id)?.deliveryKernel).toBe("deliver-next");
+      if (!bench) throw new Error("bench not created");
+      hoisted.persisted = [state.toPersistedBench(bench)];
+      benchManager.dropProjectBenches("demo");
+      benchManager.initialize();
+      expect(benchManager.getBench("demo", bench.id)?.deliveryKernel).toBe("deliver-next");
+    });
+
+    it("answers a kernel of other with 400 INVALID_KERNEL and creates no bench", async () => {
+      const { res } = await createWithDelivery({ mode: "launch", kernel: "other" });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_KERNEL");
+      expect(benchManager.getBenches("demo")).toEqual([]);
+      expect(launches).toHaveLength(0);
+    });
+
+    it("dcb_tc_112 answers a model that the agent does not declare with 400 INVALID_AGENT_PARAMS", async () => {
+      const { res } = await createWithDelivery({
+        mode: "launch",
+        agentPluginId: "agent-two",
+        agentParams: { model: "model-z" },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });
+      expect(benchManager.getBenches("demo")).toEqual([]);
+      expect(launches).toHaveLength(0);
+    });
+
+    it("dcb_tc_113 a declared model is kept and launched with, and no choice stores no key", async () => {
+      const chose = await createWithDelivery({
+        mode: "launch",
+        agentPluginId: "agent-two",
+        agentParams: { model: "model-b" },
+      });
+      expect(chose.res.status).toBe(201);
+      expect(chose.bench?.deliveryAgentParams).toEqual({ model: "model-b" });
+      expect(launches[0].agentParams).toEqual({ model: "model-b" });
+      expect(lastPersisted(chose.res.body.id)?.deliveryAgentParams).toEqual({ model: "model-b" });
+
+      const none = await createWithDelivery({ mode: "launch", agentPluginId: "agent-two" });
+      expect(none.res.status).toBe(201);
+      expect(none.bench).not.toHaveProperty("deliveryAgentParams");
+      expect(launches[1]).not.toHaveProperty("agentParams");
+    });
+
+    it("attach keeps no kernel and no model", async () => {
+      const { res, bench } = await createWithDelivery({
+        mode: "attach",
+        kernel: "deliver-next",
+        agentParams: { model: "model-z" },
+      });
+      expect(res.status).toBe(201);
+      expect(bench).not.toHaveProperty("deliveryKernel");
+      expect(bench).not.toHaveProperty("deliveryAgentParams");
+    });
   });
 });
