@@ -171,6 +171,21 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 });
 
+describe("the link of a PR in the strip", () => {
+  it("gives no link for a PR whose URL is not http or https, and still names the PR", () => {
+    const record = urgentRecord();
+    const layer = record.stacks[2]?.layers[0];
+    if (layer === undefined) throw new Error("no layer WU-006");
+    layer.pr = { number: 420, url: "javascript:alert(1)" };
+    render(<NeedsYouStrip view={viewOf(record)} />);
+    const merge = items().find((item) => item.textContent?.includes("WU-006 can merge"));
+    if (merge === undefined) throw new Error("no merge item of WU-006");
+    expect(merge).toHaveTextContent("WU-006 can merge with PR #420.");
+    expect(within(merge).queryByRole("link")).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+});
+
 describe("DCB-TC-100 the strip shows the stopped host from the clock of the view", () => {
   it("dcb_tc_100_counts_on_from_the_now_of_the_view_and_adds_the_stopped_host_with_no_new_read", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });

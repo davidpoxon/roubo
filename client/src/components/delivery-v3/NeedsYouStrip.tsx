@@ -7,6 +7,7 @@ import {
 } from "@roubo/shared/delivery-v3/selectors/strip";
 import { useViewClock } from "../../hooks/useViewClock";
 import StatusIndicator from "../ui/StatusIndicator";
+import PrLink from "./PrLink";
 import type { StatusTone } from "../ui/styles";
 
 // The strip of what needs the operator (DCB-WU-004), under the line "Main
@@ -61,17 +62,15 @@ export default function NeedsYouStrip({
               />
               <span className="min-w-0 flex-1 break-words">
                 {item.text}
-                {item.pr !== null && (
+                {/* The text names the PR; a URL that is not http or https gives no link. */}
+                {item.pr !== null && item.pr.url !== null && (
                   <>
                     {" "}
-                    <a
-                      href={item.pr.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-accent-text underline"
-                    >
-                      Open PR #{item.pr.number}
-                    </a>
+                    <PrLink
+                      number={item.pr.number}
+                      url={item.pr.url}
+                      label={`Open PR #${item.pr.number}`}
+                    />
                   </>
                 )}
               </span>

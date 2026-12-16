@@ -165,6 +165,18 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     ]);
   });
 
+  it("gives the URL of a PR only when it is an http or https URL", () => {
+    const record = urgentRecord();
+    const layer = record.stacks[2]?.layers[0];
+    if (layer === undefined) throw new Error("no layer WU-006");
+    layer.pr = { number: 420, url: "javascript:alert(1)" };
+    const merge = selectStrip(record, NO_SESSION, NOW).filter((item) => item.kind === "merge");
+    expect(merge.map((item) => item.pr)).toEqual([
+      { number: 412, url: "https://github.com/demo/demo/pull/412" },
+      { number: 420, url: null },
+    ]);
+  });
+
   it("shows no stopped host in the phase complete, however old the beat", () => {
     const record = { ...urgentRecord(), phase: "complete" as const };
     const kinds = selectStrip(record, NO_SESSION, NOW).map((item) => item.kind);

@@ -146,3 +146,21 @@ export function ageText(since: string, now: string): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   return `${Math.floor(seconds / 3600)} h ago`;
 }
+
+const HTTP_LINK_RE = /^https?:\/\/[^/?#:\s]/i;
+
+/**
+ * The URL of a link that the tab may open, or null. A URL of the record, such
+ * as the `url` of a PR, passes the contract with any scheme, so a record with
+ * `javascript:` in it would run script from the link. Only an http or https
+ * URL, written out as one, opens.
+ */
+export function safeLinkUrl(url: string): string | null {
+  if (!HTTP_LINK_RE.test(url)) return null;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
