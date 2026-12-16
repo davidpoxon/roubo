@@ -358,15 +358,13 @@ export function readBenchDeliveryView(
 
 /**
  * The delivery id of the bench's v3 record, or undefined with no readable v3
- * record. Unlike readBenchDeliveryView it watches nothing and tells no
- * client: a watched bench answers from its last good record, any other bench
- * from one read of its record file.
+ * record. Unlike readBenchDeliveryView it watches nothing, tells no client
+ * and keeps no state: each call reads the record file once, so the answer is
+ * never older than the file, whether or not a client views the bench.
  */
 export function peekBenchV3DeliveryId(
-  bench: Pick<Bench, "projectId" | "id" | "workspacePath" | "focusedSpecPath">,
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
 ): string | undefined {
-  const state = states.get(keyOf(bench.projectId, bench.id));
-  if (state !== undefined) return state.lastGood?.delivery_id;
   try {
     const specFolder = deliverySpecFolder(bench);
     const recordPath = deliveryRecordPath(specFolder);

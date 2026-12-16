@@ -303,10 +303,12 @@ describe("the watch", () => {
     const stats = recordServiceCounters().stats;
     pollWatchedBenches();
     expect(recordServiceCounters().stats).toBe(stats);
-    // A watched bench answers from its last good record.
+    // A watched bench answers from its record file too, so the answer is
+    // never older than the file, also once no client is connected.
     readBenchDeliveryView(bench);
+    vi.mocked(getClientCount).mockReturnValue(0);
     writeRecord({ ...v3Record(), delivery_id: "demo-delivery-4" });
-    expect(peekBenchV3DeliveryId(bench)).toBe(v3Record().delivery_id);
+    expect(peekBenchV3DeliveryId(bench)).toBe("demo-delivery-4");
   });
 
   it("peeks no delivery id for a record that is missing, old or unreadable", () => {
