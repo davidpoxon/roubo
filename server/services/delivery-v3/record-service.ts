@@ -370,8 +370,11 @@ export function pollWatchedBenches(now: number = Date.now()): void {
       refresh(state, now);
       tell(state, viewOf(state, { deliverySessionId: undefined }, now));
     } catch (err) {
+      // A constant format string: the project id comes from a request.
       console.error(
-        `[delivery-v3] record poll of bench ${state.benchId} of ${state.projectId} failed:`,
+        "[delivery-v3] record poll of bench %s of project %s failed:",
+        String(state.benchId),
+        state.projectId,
         err,
       );
     }
