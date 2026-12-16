@@ -196,7 +196,7 @@ describe("the unit view", () => {
 });
 
 describe("the PR fact of the unit view", () => {
-  it("gives no link for a PR whose URL is not http or https, and names the PR as text", async () => {
+  it("gives no link for a PR whose URL is not on https://github.com/, and names the PR as text", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const record = v3FixtureRecord();
     const unsafe = { number: 412, url: "javascript:alert(1)" };

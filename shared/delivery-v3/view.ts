@@ -147,20 +147,20 @@ export function ageText(since: string, now: string): string {
   return `${Math.floor(seconds / 3600)} h ago`;
 }
 
-const HTTP_LINK_RE = /^https?:\/\/[^/?#:\s]/i;
+/** The origin of each PR link the tab opens: the forge of the delivery core. */
+export const PR_LINK_ORIGIN = "https://github.com/";
 
 /**
- * The URL of a link that the tab may open, or null. A URL of the record, such
- * as the `url` of a PR, passes the contract with any scheme, so a record with
- * `javascript:` in it would run script from the link. Only an http or https
- * URL, written out as one, opens.
+ * The URL of the link of a PR of the record, or null. The record's `url` of a
+ * PR passes the contract with any scheme and any host, so a record with
+ * `javascript:` in it would run script from the link, and one with another
+ * host would send the operator there. The forge of the delivery core is
+ * GitHub, so a link opens only a path on https://github.com/; the href is
+ * that fixed origin and the path of the record's URL.
  */
-export function safeLinkUrl(url: string): string | null {
-  if (!HTTP_LINK_RE.test(url)) return null;
-  try {
-    const { protocol } = new URL(url);
-    return protocol === "http:" || protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
+export function prLinkUrl(url: string): string | null {
+  if (!url.startsWith("https://github.com/")) return null;
+  const path = url.slice(PR_LINK_ORIGIN.length);
+  if (path === "" || path.startsWith("/")) return null;
+  return "https://github.com/" + path;
 }

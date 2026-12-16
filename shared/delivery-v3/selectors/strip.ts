@@ -20,7 +20,7 @@
 
 import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
-import { ageText, safeLinkUrl } from "../view";
+import { ageText, prLinkUrl } from "../view";
 import { canMerge } from "./can-merge";
 import { hostStopped } from "./session-line";
 
@@ -58,8 +58,9 @@ export interface StripItem {
   age: string | null;
   // The unit of a merge or a decision, else null.
   unit: string | null;
-  // The PR of a merge. `url` is null when it is not an http or https URL, so
-  // the strip names the PR and gives no link.
+  // The PR of a merge. `url` is null when it is not a URL on
+  // https://github.com/ (see prLinkUrl), so the strip names the PR and gives
+  // no link.
   pr: { number: number; url: string | null } | null;
 }
 
@@ -140,9 +141,7 @@ export function selectStrip(
           {
             unit: layer.unit,
             pr:
-              layer.pr === null
-                ? null
-                : { number: layer.pr.number, url: safeLinkUrl(layer.pr.url) },
+              layer.pr === null ? null : { number: layer.pr.number, url: prLinkUrl(layer.pr.url) },
           },
         ),
       );

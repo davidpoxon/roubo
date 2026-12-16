@@ -62,7 +62,7 @@ export default function NeedsYouStrip({
               />
               <span className="min-w-0 flex-1 break-words">
                 {item.text}
-                {/* The text names the PR; a URL that is not http or https gives no link. */}
+                {/* The text names the PR; a URL off https://github.com/ gives no link. */}
                 {item.pr !== null && item.pr.url !== null && (
                   <>
                     {" "}

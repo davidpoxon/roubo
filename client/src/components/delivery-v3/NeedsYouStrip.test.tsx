@@ -172,7 +172,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
 });
 
 describe("the link of a PR in the strip", () => {
-  it("gives no link for a PR whose URL is not http or https, and still names the PR", () => {
+  it("gives no link for a PR whose URL is not on https://github.com/, and still names the PR", () => {
     const record = urgentRecord();
     const layer = record.stacks[2]?.layers[0];
     if (layer === undefined) throw new Error("no layer WU-006");
