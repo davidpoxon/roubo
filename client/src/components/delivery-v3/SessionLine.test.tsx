@@ -194,6 +194,22 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     );
   });
 
+  it("counts a new now from the time it arrived, not from the last tick of a slow tab", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    const record = v3FixtureRecord();
+    const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    const { rerender } = render(<SessionLine view={viewOf(beat, NOW)} />);
+    // A tab in the background: a minute passes and no tick fires.
+    vi.setSystemTime(Date.parse(NOW) + 60_000);
+    rerender(<SessionLine view={viewOf(beat, at(60))} />);
+    act(() => vi.advanceTimersByTime(1_000));
+    const line = screen.getByRole("region", { name: "Main session" });
+    expect(within(line).getByTestId("session-seen")).toHaveTextContent(
+      "last sign of life 1 min ago",
+    );
+    expect(line).toHaveAttribute("data-state", "running");
+  });
+
   it("dcb_tc_100_an_old_beat_in_the_phases_wound_down_and_complete_shows_no_stopped_host", () => {
     for (const phase of ["wound_down", "complete"] as const) {
       const record = v3FixtureRecord();
