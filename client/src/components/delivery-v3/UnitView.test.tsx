@@ -161,4 +161,39 @@ describe("the unit view", () => {
     );
     expect(within(screen.getByTestId("unit-rounds")).getByText("No round yet")).toBeInTheDocument();
   });
+
+  it("links the pull request of the unit only when its URL is http(s)", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const user = userEvent.setup();
+    const record = v3FixtureRecord();
+    const withUrl = (url: string): DeliveryV3View => ({
+      ...v3View(),
+      record: {
+        ...record,
+        stacks: record.stacks.map((stack) => ({
+          ...stack,
+          layers: stack.layers.map((layer) =>
+            layer.unit === "WU-002" ? { ...layer, pr: { number: 412, url } } : layer,
+          ),
+        })),
+      },
+    });
+    const { rerender } = renderWithProviders(
+      <V3DeliveryTab
+        view={withUrl("https://github.com/demo/demo/pull/412")}
+        projectId="demo"
+        benchId={4}
+      />,
+    );
+    await user.click(openLayer("WU-002"));
+    expect(
+      within(screen.getByTestId("unit-pr")).getByRole("link", { name: "#412" }),
+    ).toHaveAttribute("href", "https://github.com/demo/demo/pull/412");
+
+    // A URL of another scheme in the record file shows the number as text only.
+    rerender(<V3DeliveryTab view={withUrl("javascript:alert(1)")} projectId="demo" benchId={4} />);
+    expect(screen.getByTestId("unit-pr")).toHaveTextContent("#412");
+    expect(within(screen.getByTestId("unit-pr")).queryByRole("link")).toBeNull();
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
 });
