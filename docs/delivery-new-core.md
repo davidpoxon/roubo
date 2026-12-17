@@ -192,13 +192,11 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 1. **permission request**: the session asks for a permission
 2. **host stopped**: as in the line above
 3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
-4. **can merge**: each layer that can merge, in the order of the record, with a link to its pull request
+4. **can merge**: each layer that can merge, in the order of the record, with the note to merge one layer at a time and the button **Merge on GitHub** (see [Merge on the forge](#merge-on-the-forge))
 5. **open decision**: each decision that waits for you, the oldest first
 6. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 Each item names its kind in text, and shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you now`.
-
-The link to a pull request opens only a URL that starts with `https://github.com/`. For any other URL the strip names the pull request with no link.
 
 ## Decisions and the talk
 
@@ -247,9 +245,9 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 
 Each layer shows its unit, its state (planned, open, published, ready or conflict), the title of the unit, and then, where they apply:
 
-- `can merge`, for a ready layer that stands on the trunk
+- `can merge`, for a ready layer that stands on the trunk, with the facts of its pull request on the forge, the button **Merge on GitHub** and `Waits for the merge` with the age of the wait (see [Merge on the forge](#merge-on-the-forge))
 - its [obligation](#the-obligation-of-a-layer)
-- its [wait](#wait-reasons), with the age of the wait and what it waits on
+- its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`
 - the [layers that must merge first](#layers-that-must-merge-first)
 
 ### Wait reasons
@@ -278,11 +276,24 @@ A layer that owes something says what it owes, who discharges it and, from round
 
 ### Layers that must merge first
 
-A ready layer that does not stand on the trunk names each layer under it that has to merge before it can, lowest first, such as `merge WU-001, WU-002 first`. A layer of another stack is named with its stack. When each layer under it merged but the layer still has a base, it reads `each layer under it merged: the kernel must still move it onto the trunk`.
+A ready layer that does not stand on the trunk names each layer under it that has to merge before it can, lowest first, such as `WU-001, WU-002 must merge first`. A layer of another stack is named with its stack. When each layer under it merged but the layer still has a base, it reads `each layer under it merged: the kernel must still move it onto the trunk`.
 
 ### The unit view
 
-Press a layer to open its unit. The first panel is the timeline: the events of the unit that the bench holds, oldest first, each with its age. The second holds the facts of the unit from the record (what it owes, its layer, its wait, its status, the number of its pull request, its checks, attempt, kind, agent and cost) and its rounds against the round limit, with the result of each round that the timeline names.
+Press a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, oldest first, each with its time in UTC and its kind. The second column has two panels:
+
+- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Then come its layer, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
+- **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
+
+### Merge on the forge
+
+Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer and in its unit view.
+
+- The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host and a wound-down delivery keep it.
+- The button opens the `pr.url` of the layer only when it has the form `https://<host>/<owner>/<name>/pull/<number>`. For any other URL the bench shows `The record gives no valid pull request URL` and no button.
+- The merge view shows the facts of the forge from the record: the pull request, the merge state, the draft flag, the head and each required check with its result.
+- The note `Merge one layer at a time. The kernel moves each layer above.` shows in full in the strip, the merge view and the unit view. On the board it is the tooltip of the button.
+- The layer shows `Waits for the merge` with the age of its wait until the record shows the unit as merged. A merge queue or an automatic merge on the forge can delay the merge.
 
 ## The rail
 
