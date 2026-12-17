@@ -5,9 +5,15 @@
 // Each fact comes from the record and the session of the view, at `now`, the
 // server time of the read. The line reads no event.
 //
-//   State     The state of the host session, as text: it asks for a
-//             permission, its delivery is done, it stopped, it waits at its
-//             prompt, or it runs.
+//   State     The state of the host session, as one sentence. The first
+//             that holds: it asks for a permission, its delivery ended, it
+//             stopped, it waits for the accept of a changed ledger, it is
+//             paused, it waits for the final approval or for the confirmation
+//             of the plan, it waits at its prompt, it does the same work for
+//             too long, or it runs.
+//   Note      What the state means for the operator, such as `It can do no
+//             new work until you answer`. A state with no note of its own
+//             shows only what the kernel waits for.
 //   Stopped   The host stopped when its last sign of life (`host.run_seen_at`)
 //             is more than STOPPED_AFTER_SECONDS old, in each phase but
 //             `wound_down` and `complete`. A live host beats each 30 seconds,
@@ -21,18 +27,31 @@
 //             the wait of each layer (`layers[].wait`) by its reason. A yield
 //             open for more than YIELD_WARN_AFTER_SECONDS shows a warning,
 //             and the warning never calls the host stopped: a live host with
-//             an old yield still beats (DCB-TC-099).
+//             an old yield still beats (DCB-TC-099). One agent that runs for
+//             more than LONG_WORK_AFTER_SECONDS shows the same warning. A
+//             stopped host and an ended delivery show no wait: the record
+//             keeps the last ones, and no kernel waits.
+//   Seen      The last sign of life of the host: `alive 8 s ago` while it
+//             runs, `last sign of life 4 min ago` once it stopped, and the
+//             time it ended in a phase with no host.
 
 import type { DeliveryV3Phase, DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
-import { ageText, phaseLabel } from "../view";
+import { ageText } from "../view";
 import { selectWait } from "./board";
+import { utcClockText } from "./run-time";
 
 /** The age of the last sign of life above which the host counts as stopped. */
 export const STOPPED_AFTER_SECONDS = 120;
 
 /** The age of an open yield above which the line shows a warning. */
 export const YIELD_WARN_AFTER_SECONDS = 60 * 60;
+
+/** The time one agent runs above which the line shows a warning. */
+export const LONG_WORK_AFTER_SECONDS = 60 * 60;
+
+/** The warning of a yield or a piece of work that is open too long. */
+export const LONG_NOTE = "More than 60 min. This can be a long run or a stall.";
 
 /** The phases in which no host runs, so an old sign of life is no stop. */
 export const HOSTLESS_PHASES: readonly DeliveryV3Phase[] = ["wound_down", "complete"];
@@ -69,14 +88,29 @@ export function hostStopped(
   return age !== null && age > STOPPED_AFTER_SECONDS;
 }
 
-export type HostState = "asks" | "done" | "stopped" | "idle" | "running";
+export type HostState =
+  | "asks"
+  | "done"
+  | "stopped"
+  | "ledger"
+  | "paused"
+  | "approval"
+  | "confirmation"
+  | "idle"
+  | "long"
+  | "running";
 
 /** The tone of each state, for its status indicator. The text names it too. */
 export const HOST_STATE_TONE: Record<HostState, "active" | "preparing" | "error" | "idle"> = {
   asks: "preparing",
   done: "idle",
   stopped: "error",
-  idle: "preparing",
+  ledger: "preparing",
+  paused: "idle",
+  approval: "preparing",
+  confirmation: "preparing",
+  idle: "idle",
+  long: "preparing",
   running: "active",
 };
 
@@ -87,6 +121,8 @@ export interface SessionWork {
   kind: DeliveryV3Record["host"]["agents"][number]["kind"];
   // The agent in words: `coder of WU-007`, `verifier of the gate WU-006`.
   agent: string;
+  // True when the unit of the agent is a gate.
+  gate: boolean;
   since: string | null;
   // The time it has run: `12 min`, or null with no start time.
   age: string | null;
@@ -118,12 +154,16 @@ export interface SessionLineModel {
   stateText: string;
   tone: (typeof HOST_STATE_TONE)[HostState];
   stopped: boolean;
+  // What the state means for the operator, or null.
+  note: string | null;
   permissionMode: string | null;
   work: SessionWork[];
   yield: SessionYield | null;
   waits: SessionWaitGroup[];
   // True when the kernel waits for no yield and no layer waits.
   waitsNothing: boolean;
+  // False for a stopped host and an ended delivery: no kernel waits.
+  showsWaits: boolean;
   seen: { at: string; age: string; text: string };
 }
 
@@ -160,6 +200,7 @@ export function selectSessionWork(record: DeliveryV3Record, now: string): Sessio
         role: agent.role,
         kind: agent.kind,
         agent: name,
+        gate: agent.unit !== null && gates.has(agent.unit),
         since: agent.since,
         age,
         text: parts.join(" · "),
@@ -213,18 +254,81 @@ export function selectLayerWaits(record: DeliveryV3Record, now: string): Session
   return [...groups.values()];
 }
 
+function runsText(work: readonly SessionWork[]): string {
+  const running = work.filter((piece) => piece.kind !== "lost").length;
+  if (running === 0) return "No agent runs";
+  return running === 1 ? "Runs 1 piece of work" : `Runs ${running} pieces of work`;
+}
+
+// The longest time that one agent runs, when it is above the limit.
+function longWork(work: readonly SessionWork[], now: string): SessionWork | null {
+  let longest: { piece: SessionWork; seconds: number } | null = null;
+  for (const piece of work) {
+    if (piece.kind === "lost" || piece.since === null) continue;
+    const seconds = secondsBetween(piece.since, now);
+    if (seconds === null || seconds <= LONG_WORK_AFTER_SECONDS) continue;
+    if (longest === null || seconds > longest.seconds) longest = { piece, seconds };
+  }
+  return longest?.piece ?? null;
+}
+
 function hostState(
   record: DeliveryV3Record,
   session: DeliveryV3SessionView,
   stopped: boolean,
-): { state: HostState; text: string } {
-  if (session.attention?.kind === "asks") return { state: "asks", text: "asks for a permission" };
-  if (HOSTLESS_PHASES.includes(record.phase)) {
-    return { state: "done", text: `done · ${phaseLabel(record.phase)}` };
+  work: readonly SessionWork[],
+  hostYield: SessionYield | null,
+  now: string,
+): { state: HostState; text: string; note: string | null } {
+  if (session.attention?.kind === "asks") {
+    return {
+      state: "asks",
+      text: "Asks for a permission in the terminal",
+      note: "It can do no new work until you answer",
+    };
   }
-  if (stopped) return { state: "stopped", text: "stopped" };
-  if (session.attention?.kind === "idle") return { state: "idle", text: "waits at its prompt" };
-  return { state: "running", text: "running" };
+  if (record.phase === "wound_down") {
+    return {
+      state: "done",
+      text: "Ended after the wind-down",
+      note: "The record keeps the state of each unit",
+    };
+  }
+  if (record.phase === "complete") {
+    return { state: "done", text: "The delivery is complete", note: null };
+  }
+  if (stopped)
+    return { state: "stopped", text: "Stopped", note: "Last known work, from the record" };
+  if (record.ledger.pending !== null) {
+    return {
+      state: "ledger",
+      text:
+        record.ledger.pending.error === null
+          ? "Waits for you to accept the ledger"
+          : "Waits for you to correct the ledger",
+      note: "The work that runs can finish",
+    };
+  }
+  if (record.phase === "paused") {
+    return { state: "paused", text: "Paused", note: "The work that runs can finish" };
+  }
+  if (record.phase === "awaiting_approval") {
+    return { state: "approval", text: "Waits for your final approval", note: null };
+  }
+  if (record.phase === "awaiting_confirmation") {
+    return { state: "confirmation", text: "Waits for you to confirm the plan", note: null };
+  }
+  if (session.attention?.kind === "idle") {
+    return { state: "idle", text: "Waits at its prompt", note: null };
+  }
+  const long = longWork(work, now);
+  if (long !== null) {
+    return { state: "long", text: `Same work for ${long.age ?? "a long time"}`, note: LONG_NOTE };
+  }
+  if (hostYield?.warning != null) {
+    return { state: "long", text: `Same yield for ${hostYield.age}`, note: LONG_NOTE };
+  }
+  return { state: "running", text: runsText(work), note: null };
 }
 
 /** The line "Main session" of the record and the session at `now`. */
@@ -234,20 +338,33 @@ export function selectSessionLine(
   now: string,
 ): SessionLineModel {
   const stopped = hostStopped(record, now);
-  const { state, text } = hostState(record, session, stopped);
+  const work = selectSessionWork(record, now);
   const hostYield = selectSessionYield(record.host.yield, now);
+  const { state, text, note } = hostState(record, session, stopped, work, hostYield, now);
   const waits = selectLayerWaits(record, now);
   const seenAge = ageText(record.host.run_seen_at, now);
+  const seenText =
+    state === "done"
+      ? Number.isNaN(Date.parse(record.host.run_seen_at))
+        ? "ended at an unknown time"
+        : `ended at ${utcClockText(record.host.run_seen_at)}`
+      : stopped
+        ? `last sign of life ${seenAge}`
+        : `alive ${seenAge}`;
   return {
     state,
     stateText: text,
-    tone: HOST_STATE_TONE[state],
+    // A complete delivery keeps the dot of a delivery that works (DESIGN.md
+    // Session line).
+    tone: record.phase === "complete" ? "active" : HOST_STATE_TONE[state],
     stopped,
+    note,
     permissionMode: record.host.permission_mode,
-    work: selectSessionWork(record, now),
+    work,
     yield: hostYield,
     waits,
     waitsNothing: hostYield === null && waits.length === 0,
-    seen: { at: record.host.run_seen_at, age: seenAge, text: `last sign of life ${seenAge}` },
+    showsWaits: state !== "stopped" && state !== "done",
+    seen: { at: record.host.run_seen_at, age: seenAge, text: seenText },
   };
 }

@@ -94,33 +94,46 @@ export function ForgeFactRows({ facts, prText }: { facts: ForgeFactsModel; prTex
   );
 }
 
-/** The forge facts in two short lines, for the layer of the board. */
+/**
+ * The forge facts in two short lines, for the layer of the board: the pull
+ * request, the merge state, the draft flag, the count of the required checks
+ * that passed and the head, then each required check by its name.
+ */
 export function ForgeSummary({ facts }: { facts: ForgeFactsModel }) {
-  const parts = [
-    facts.pr === null ? null : `#${facts.pr}`,
-    facts.mergeState,
-    facts.draft === null ? null : `draft ${facts.draft}`,
-    facts.head,
-  ].filter((part): part is string => part !== null);
+  const parts: { key: string; text: string; mono: boolean }[] = [];
+  if (facts.pr !== null) parts.push({ key: "pr", text: `#${facts.pr}`, mono: true });
+  if (facts.mergeState !== null) parts.push({ key: "state", text: facts.mergeState, mono: false });
+  if (facts.draft === "yes") parts.push({ key: "draft", text: "draft", mono: false });
+  if (facts.required.length > 0) {
+    parts.push({
+      key: "required",
+      text: `${facts.passed} of ${facts.required.length} required passed`,
+      mono: false,
+    });
+  }
+  if (facts.head !== null) parts.push({ key: "head", text: facts.head, mono: true });
   return (
     <div
       data-testid="layer-forge"
-      className="flex min-w-0 flex-col gap-0.5 text-11 text-text-secondary"
+      data-draft={facts.draft ?? ""}
+      className="flex min-w-0 flex-col gap-0.5 text-12 text-text-secondary"
     >
       {parts.length > 0 && (
         <span className="flex min-w-0 flex-wrap gap-x-2">
           {parts.map((part) => (
-            <span key={part} className={part === facts.head ? "font-mono" : undefined}>
-              {part}
+            <span
+              key={part.key}
+              data-testid={`layer-forge-${part.key}`}
+              className={part.mono ? "font-mono" : undefined}
+            >
+              {part.text}
             </span>
           ))}
+          {facts.draft === "no" && <span className="sr-only">no draft</span>}
         </span>
       )}
       {facts.required.length > 0 && (
-        <ul
-          aria-label={`${facts.passed} of ${facts.required.length} required passed`}
-          className="flex min-w-0 flex-wrap gap-x-2"
-        >
+        <ul aria-label="Required checks" className="flex min-w-0 flex-wrap gap-x-2 text-11">
           {facts.required.map((context) => (
             <ContextItem key={`${context.source}:${context.name}`} context={context} />
           ))}

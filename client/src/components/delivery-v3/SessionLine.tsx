@@ -1,16 +1,25 @@
 import { useMemo } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
-import { selectSessionLine } from "@roubo/shared/delivery-v3/selectors/session-line";
+import {
+  selectSessionLine,
+  type SessionLineModel,
+} from "@roubo/shared/delivery-v3/selectors/session-line";
 import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
-import StatusIndicator from "../ui/StatusIndicator";
+import { STATUS_DOT_CLASSES } from "../ui/styles";
 
-// The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
-// the host session and its permission mode, each piece of work with its age,
-// what the kernel waits for, and the last sign of life of the host (see
+// The line "Main session" of the v3 Delivery tab (DCB-WU-004), one line: the
+// permission mode of each agent, the state of the host session as a sentence,
+// one chip for each piece of work with its unit, its role and its age, what
+// the state means and what the kernel waits for, the last sign of life of the
+// host, and the action that the bench has for the host (see
 // selectors/session-line.ts for the rules). Each state shows as text, so the
 // line reads the same with each color set to gray (DCB-TC-021).
+//
+// The note and the waits of the kernel stay on one line: a long text is cut
+// at the width of the line and keeps its full text in the `title` of the
+// line. On a narrow tab the parts wrap under each other.
 //
 // The line stays on the `unit` screen too, above the timeline of the unit.
 //
@@ -55,57 +64,106 @@ export default function SessionLine({
     [view.record, view.session, now],
   );
   const host = selectHost(view.record, view.session, now);
+  const waits = line.showsWaits ? waitsText(line) : null;
+  // The warning of a long yield is the note of the long state: the state says
+  // how long, and the full text of the warning is the `title` of the note. In
+  // another state the warning has a line of its own.
+  const yieldWarning = line.state === "long" ? (line.yield?.warning ?? null) : null;
   return (
     <section
       data-region="main-session"
       data-state={line.state}
       data-host={host.place}
       aria-label="Main session"
-      className="flex min-w-0 flex-col gap-1 rounded-control border border-border bg-bg-surface px-3 py-2 text-12"
+      className="flex min-w-0 flex-col gap-1 rounded-control border border-border bg-bg-surface px-3 py-1.5 text-12"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className={EYEBROW}>Main session</h3>
-        <StatusIndicator
-          tone={line.tone}
-          label={line.stateText}
-          pulse={line.state === "asks"}
-          data-testid="session-state"
-        />
         {line.permissionMode !== null && (
-          <span data-testid="session-permission-mode" className="font-mono text-text-secondary">
+          <span
+            data-testid="session-permission-mode"
+            title="Permission mode of each agent"
+            className="shrink-0 rounded-sm bg-bg-hover px-1.5 py-px text-11 text-text-body"
+          >
             <span className="sr-only">permission mode </span>
             {line.permissionMode}
           </span>
         )}
-        <ul aria-label="Work" className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-          {line.work.length === 0 ? (
-            <li data-testid="session-work-none" className="text-text-secondary">
-              no agent runs
-            </li>
-          ) : (
-            line.work.map((work) => (
+        <span data-testid="session-state" className="flex shrink-0 items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={`inline-block h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_CLASSES[line.tone]} ${
+              line.state === "asks" ? "animate-status-pulse" : ""
+            }`}
+          />
+          <span className="font-medium text-text-primary">{line.stateText}</span>
+        </span>
+        {line.work.length > 0 && (
+          <ul aria-label="Work" className="flex min-w-0 flex-wrap gap-x-2 gap-y-1">
+            {line.work.map((work) => (
               <li
                 key={work.dispatch}
                 data-testid="session-work"
                 data-work-unit={work.unit ?? ""}
                 data-kind={work.kind}
-                className="text-text-body"
+                title={work.agent}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-border-strong bg-bg-surface px-2 py-px text-11 text-text-body"
               >
-                <span className="font-mono">{work.agent}</span>
-                {work.kind === "lost" && <span className="text-danger-text"> · lost</span>}
+                {work.unit !== null && (
+                  <span className="font-mono">
+                    {work.gate && <span className="font-sans">gate </span>}
+                    {work.unit}
+                  </span>
+                )}{" "}
+                <span>{work.role ?? "agent"}</span>{" "}
+                {work.kind === "lost" && <span className="text-danger-text">lost </span>}
                 {work.age !== null && work.since !== null && (
-                  <>
-                    {" · "}
-                    <time dateTime={work.since} className="text-text-secondary">
-                      {work.age}
-                    </time>
-                  </>
+                  <time dateTime={work.since} className="text-text-secondary">
+                    {work.age}
+                  </time>
                 )}
               </li>
-            ))
+            ))}
+          </ul>
+        )}
+        <p
+          data-testid="session-note"
+          title={[line.note, waits].filter(Boolean).join(". ")}
+          className="min-w-0 flex-1 basis-40 truncate text-text-secondary"
+        >
+          {line.note !== null && (
+            <span
+              role={line.state === "long" ? "status" : undefined}
+              title={yieldWarning ?? undefined}
+              data-testid={
+                yieldWarning !== null
+                  ? "session-yield-warning"
+                  : line.state === "long"
+                    ? "session-long-warning"
+                    : "session-state-note"
+              }
+              className={line.state === "long" ? "text-text-body" : undefined}
+            >
+              {line.state === "long" && <span className="sr-only">warning </span>}
+              {line.note}
+            </span>
           )}
-        </ul>
-        <span data-testid="session-seen" data-seen-at={line.seen.at} className="ml-auto">
+          {waits !== null && (
+            <span data-testid="session-waits">
+              {line.note !== null && " · "}
+              {(line.yield !== null || line.waitsNothing) && "Kernel waits for "}
+              {line.waitsNothing && "nothing"}
+              {line.yield !== null && <span data-testid="session-yield">{line.yield.text}</span>}
+              {line.waits.map((wait, index) => (
+                <span key={wait.reason} data-testid="session-wait" data-reason={wait.reason}>
+                  {index > 0 || line.yield !== null ? "; " : ""}
+                  <span className="font-mono">{wait.units.join(", ")}</span> {wait.text}
+                </span>
+              ))}
+            </span>
+          )}
+        </p>
+        <span data-testid="session-seen" data-seen-at={line.seen.at} className="shrink-0">
           <time
             dateTime={line.seen.at}
             className={line.stopped ? "text-danger-text" : "text-text-secondary"}
@@ -114,45 +172,44 @@ export default function SessionLine({
           </time>
         </span>
         {host.place === "outside" && (
-          <span data-testid="session-outside" className="text-text-secondary">
+          <span data-testid="session-outside" className="shrink-0 text-text-secondary">
             runs outside Roubo
           </span>
         )}
         {host.place === "ended" && (
-          <span data-testid="session-ended" className="text-text-secondary">
+          <span data-testid="session-ended" className="shrink-0 text-text-secondary">
             the session in Roubo ended
           </span>
         )}
         {host.offersTerminal && onOpenTerminal !== undefined && (
-          <Button onPress={onOpenTerminal} data-testid="session-terminal">
+          <Button
+            onPress={onOpenTerminal}
+            data-testid="session-terminal"
+            size="sm"
+            className="shrink-0"
+          >
             Open the terminal
           </Button>
         )}
         {host.offersRelaunch && onRelaunch !== undefined && (
-          <Button onPress={onRelaunch} isDisabled={isRelaunching} data-testid="session-relaunch">
+          <Button
+            onPress={onRelaunch}
+            isDisabled={isRelaunching}
+            data-testid="session-relaunch"
+            size="sm"
+            className="shrink-0"
+          >
             Start the host again
           </Button>
         )}
       </div>
-      <p data-testid="session-waits" className="min-w-0 break-words text-text-secondary">
-        <span className="text-text-body">Kernel waits for </span>
-        {line.waitsNothing && <span>nothing</span>}
-        {line.yield !== null && <span data-testid="session-yield">{line.yield.text}</span>}
-        {line.waits.map((wait, index) => (
-          <span key={wait.reason} data-testid="session-wait" data-reason={wait.reason}>
-            {index > 0 || line.yield !== null ? "; " : ""}
-            <span className="font-mono">{wait.units.join(", ")}</span> {wait.text}
-          </span>
-        ))}
-      </p>
-      {line.yield?.warning != null && (
+      {line.yield?.warning != null && yieldWarning === null && (
         <p
           role="status"
           data-testid="session-yield-warning"
-          className="flex min-w-0 items-start gap-2 text-text-body"
+          className="min-w-0 break-words text-text-body"
         >
-          <StatusIndicator tone="preparing" label="warning" pulse={false} className="shrink-0" />
-          <span className="min-w-0 break-words">{line.yield.warning}</span>
+          {line.yield.warning}
         </p>
       )}
       {relaunchError !== null && (
@@ -162,4 +219,12 @@ export default function SessionLine({
       )}
     </section>
   );
+}
+
+// What the kernel waits for, as the line shows it, for the `title` of the line.
+function waitsText(line: SessionLineModel): string {
+  const units = line.waits.map((wait) => `${wait.units.join(", ")} ${wait.text}`);
+  if (line.yield === null)
+    return units.length === 0 ? "Kernel waits for nothing" : units.join("; ");
+  return [`Kernel waits for ${line.yield.text}`, ...units].join("; ");
 }

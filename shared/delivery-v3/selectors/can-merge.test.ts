@@ -15,6 +15,10 @@ import {
   MERGE_NOTE,
   canMerge,
   mergeButtonLabel,
+  mergeNowText,
+  mergeShortButtonLabel,
+  mergeUnitButtonLabel,
+  mergeUnitButtonText,
   selectForgeFacts,
   selectMergeOffer,
   waitAgeText,
@@ -102,6 +106,23 @@ describe("DCB-WU-029 the offer of the merge on the forge", () => {
     expect(offer?.url).toBeNull();
     expect(offer?.pr).toBe(412);
     expect(selectMergeOffer({ ...layer(), pr: null }, NOW)).toMatchObject({ pr: null, url: null });
+  });
+
+  it("names the buttons of the strip for their unit, each name starting with its text", () => {
+    expect(mergeUnitButtonText("WU-002")).toBe("Merge WU-002 on GitHub");
+    expect(mergeUnitButtonLabel("WU-002")).toBe("Merge WU-002 on GitHub, opens in the browser");
+    // The short button of a later layer shows its unit alone.
+    expect(mergeShortButtonLabel("WU-004")).toBe("WU-004: merge on GitHub, opens in the browser");
+    expect(mergeShortButtonLabel("WU-004").startsWith("WU-004")).toBe(true);
+  });
+
+  it("says that the operator can merge while no host or a changed ledger holds the layers above", () => {
+    expect(mergeNowText("host")).toBe(
+      "You can merge now. The kernel moves the layers above when a host runs again.",
+    );
+    expect(mergeNowText("ledger")).toBe(
+      "You can merge now. The kernel moves the layers above when you accept the ledger.",
+    );
   });
 
   it("names the button for its unit and keeps the note in full", () => {

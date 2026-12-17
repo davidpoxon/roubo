@@ -1,6 +1,7 @@
 // The prompt at the open cap (DCB-WU-016, DCB-TC-015, DCB-TC-016): when the
 // open layers fill the open cap, no new layer opens until a layer merges. The
-// strip then names each ready layer, with its button "Merge on GitHub".
+// strip then names each ready layer, with the button of its merge on the
+// forge, and each unit that the cap holds.
 //
 //   Shows     The record sets a cap (`open.cap` above 0; a cap of 0 is no cap
 //             and never prompts) and asks for the prompt. A record that holds
@@ -42,16 +43,27 @@ export interface OpenCapLayer {
 export interface OpenCapPrompt {
   count: number;
   cap: number;
+  // The title of the prompt: `The open cap is reached: 5 of 5 layers are open`.
   text: string;
+  // What the cap holds: `No new unit starts until a layer merges. The cap holds WU-008.`
+  note: string;
+  // The units that wait for a place under the cap, in record order.
+  held: string[];
   // The time of the oldest wait for a place under the cap, or null.
   since: string | null;
   // The ready layers, from the lowest layer up.
   layers: OpenCapLayer[];
 }
 
-/** The text of the prompt, such as `The open cap is reached: 5 of 5 layers are open. ...`. */
+/** The title of the prompt: `The open cap is reached: 5 of 5 layers are open`. */
 export function openCapText(count: number, cap: number): string {
-  return `The open cap is reached: ${count} of ${cap} layers are open. Merge a ready layer on GitHub to open the next one.`;
+  return `The open cap is reached: ${count} of ${cap} layers are open`;
+}
+
+/** What the cap holds, with each unit that waits for a place under it. */
+export function openCapNote(held: readonly string[]): string {
+  const note = "No new unit starts until a layer merges.";
+  return held.length === 0 ? note : `${note} The cap holds ${held.join(", ")}.`;
 }
 
 /** The text of a prompt with no ready layer to name. */
@@ -90,16 +102,21 @@ function heightOf(
   return height;
 }
 
-// The oldest `since` of a wait for a place under the cap, of a layer or a unit.
-function capSinceOf(record: DeliveryV3Record): string | null {
+// The waits for a place under the cap, of a layer or a unit: the oldest
+// `since`, and each unit that waits, once, in record order.
+function capWaitsOf(record: DeliveryV3Record): { since: string | null; held: string[] } {
   let oldest: string | null = null;
-  const consider = (wait: { reason: string; since: string } | null) => {
+  const held = new Set<string>();
+  const consider = (unit: string, wait: { reason: string; since: string } | null) => {
     if (wait?.reason !== "cap") return;
+    held.add(unit);
     if (oldest === null || Date.parse(wait.since) < Date.parse(oldest)) oldest = wait.since;
   };
-  for (const stack of record.stacks) for (const layer of stack.layers) consider(layer.wait);
-  for (const unit of record.units) consider(unit.wait);
-  return oldest;
+  for (const stack of record.stacks) {
+    for (const layer of stack.layers) consider(layer.unit, layer.wait);
+  }
+  for (const unit of record.units) consider(unit.id, unit.wait);
+  return { since: oldest, held: [...held] };
 }
 
 /**
@@ -150,11 +167,14 @@ export function selectOpenCapPrompt(
     return { unit, title, stack: place.stack, merge, cannot };
   });
 
+  const waits = capWaitsOf(record);
   return {
     count: open.count,
     cap: open.cap,
     text: openCapText(open.count, open.cap),
-    since: capSinceOf(record),
+    note: openCapNote(waits.held),
+    held: waits.held,
+    since: waits.since,
     layers,
   };
 }

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
-// the host session, each piece of work with its age, what the kernel waits
-// for, the last sign of life and the permission mode (DCB-TC-098, DCB-TC-099,
-// DCB-TC-100), and the `session-long` screen.
+// the host session in one sentence, each piece of work as a chip with its
+// age, what the kernel waits for, the last sign of life and the permission
+// mode (DCB-TC-098, DCB-TC-099, DCB-TC-100), and the `session-long` screen.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,15 +81,23 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
     expect(within(line).getByRole("heading")).toHaveTextContent("Main session");
     const work = within(line).getAllByTestId("session-work");
     expect(work.map((item) => item.textContent)).toEqual([
-      "coder of WU-007 · 12 min",
-      "verifier of the gate WU-006 · 3 min",
+      "WU-007 coder 12 min",
+      "gate WU-006 verifier 3 min",
     ]);
-    expect(within(line).getByTestId("session-state")).toHaveTextContent("running");
+    // The full name of each piece of work is the title of its chip.
+    expect(work.map((item) => item.getAttribute("title"))).toEqual([
+      "coder of WU-007",
+      "verifier of the gate WU-006",
+    ]);
+    expect(within(line).getByTestId("session-state")).toHaveTextContent("Runs 2 pieces of work");
     expect(within(line).getByTestId("session-waits")).toHaveTextContent(
       "Kernel waits for the host to report 2 items of yield y-9 · open 5 min; WU-002 waits for you to merge it; WU-003 waits for the units it depends on; WU-004 waits for the forge",
     );
-    expect(within(line).getByTestId("session-seen")).toHaveTextContent(
-      "last sign of life 15 s ago",
+    expect(within(line).getByTestId("session-seen")).toHaveTextContent("alive 15 s ago");
+    // The line is one row: the full text of the note is its title.
+    expect(within(line).getByTestId("session-note")).toHaveAttribute(
+      "title",
+      expect.stringContaining("WU-004 waits for the forge"),
     );
   });
 
@@ -108,7 +116,8 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
       host: { ...record.host, run_seen_at: NOW, yield: null, agents: [] },
     };
     render(<SessionLine view={viewOf(quiet)} />);
-    expect(screen.getByTestId("session-work-none")).toHaveTextContent("no agent runs");
+    expect(screen.getByTestId("session-state")).toHaveTextContent("No agent runs");
+    expect(screen.queryByTestId("session-work")).toBeNull();
     expect(screen.getByTestId("session-waits")).toHaveTextContent("Kernel waits for nothing");
   });
 });
@@ -135,13 +144,18 @@ describe("DCB-TC-099 a yield open more than 60 minutes warns, and does not call 
   it("dcb_tc_099_a_yield_of_61_minutes_shows_a_warning_with_text_and_no_stopped_host", () => {
     render(<SessionLine view={viewOf(withYield(61))} />);
     const warning = screen.getByRole("status");
+    expect(warning).toHaveAttribute("data-testid", "session-yield-warning");
     expect(warning).toHaveTextContent(
-      "warningYield y-4 is open for 1 h 1 min: the host still shows signs of life",
+      "warning More than 60 min. This can be a long run or a stall.",
+    );
+    expect(warning).toHaveAttribute(
+      "title",
+      "Yield y-4 is open for 1 h 1 min: the host still shows signs of life, but it has not reported its items",
     );
     const line = screen.getByRole("region", { name: "Main session" });
-    expect(line).toHaveAttribute("data-state", "running");
-    expect(within(line).getByTestId("session-state")).toHaveTextContent("running");
-    expect(line).not.toHaveTextContent(/stopped/);
+    expect(line).toHaveAttribute("data-state", "long");
+    expect(within(line).getByTestId("session-state")).toHaveTextContent("Same yield for 1 h 1 min");
+    expect(line).not.toHaveTextContent(/stopped/i);
   });
 });
 
@@ -154,7 +168,12 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     expect(line).toHaveAttribute("data-state", "running");
     rerender(<SessionLine view={viewOf(beat, at(150))} />);
     expect(line).toHaveAttribute("data-state", "stopped");
-    expect(within(line).getByTestId("session-state")).toHaveTextContent("stopped");
+    expect(within(line).getByTestId("session-state")).toHaveTextContent("Stopped");
+    expect(within(line).getByTestId("session-state-note")).toHaveTextContent(
+      "Last known work, from the record",
+    );
+    // A stopped host shows no wait of the kernel.
+    expect(within(line).queryByTestId("session-waits")).toBeNull();
     expect(within(line).getByTestId("session-seen")).toHaveTextContent(
       "last sign of life 2 min ago",
     );
@@ -180,15 +199,15 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     const { rerender } = render(<SessionLine view={viewOf(beat, NOW)} />);
     const seen = screen.getByTestId("session-seen");
     act(() => vi.advanceTimersByTime(30_000));
-    expect(seen).toHaveTextContent("last sign of life 30 s ago");
+    expect(seen).toHaveTextContent("alive 30 s ago");
     // A new read whose server time is behind the clock of the client wins.
     rerender(<SessionLine view={viewOf(beat, at(10))} />);
-    expect(seen).toHaveTextContent("last sign of life 10 s ago");
+    expect(seen).toHaveTextContent("alive 10 s ago");
     act(() => vi.advanceTimersByTime(5_000));
-    expect(seen).toHaveTextContent("last sign of life 15 s ago");
+    expect(seen).toHaveTextContent("alive 15 s ago");
     rerender(<SessionLine view={viewOf(beat, NOW)} countOn={false} />);
     act(() => vi.advanceTimersByTime(300_000));
-    expect(seen).toHaveTextContent("last sign of life 0 s ago");
+    expect(seen).toHaveTextContent("alive 0 s ago");
     expect(screen.getByRole("region", { name: "Main session" })).toHaveAttribute(
       "data-state",
       "running",
@@ -205,9 +224,7 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     rerender(<SessionLine view={viewOf(beat, at(60))} />);
     act(() => vi.advanceTimersByTime(1_000));
     const line = screen.getByRole("region", { name: "Main session" });
-    expect(within(line).getByTestId("session-seen")).toHaveTextContent(
-      "last sign of life 1 min ago",
-    );
+    expect(within(line).getByTestId("session-seen")).toHaveTextContent("alive 1 min ago");
     expect(line).toHaveAttribute("data-state", "running");
   });
 
@@ -218,7 +235,11 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
       const { unmount } = render(<SessionLine view={viewOf(old)} />);
       const line = screen.getByRole("region", { name: "Main session" });
       expect(line, phase).toHaveAttribute("data-state", "done");
-      expect(line, phase).not.toHaveTextContent(/stopped/);
+      expect(line, phase).not.toHaveTextContent(/stopped/i);
+      // A delivery with no host says when it ended.
+      expect(within(line).getByTestId("session-seen"), phase).toHaveTextContent(
+        "ended at 07:00 UTC",
+      );
       unmount();
     }
   });
@@ -262,20 +283,66 @@ describe("the session-long screen", () => {
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();
   });
 
-  it("shows each piece of work, the lost agent and the warning of a yield open for more than an hour", () => {
+  it("shows the one agent on the same work for 74 minutes, with the note of a long run", () => {
     openSessionLong();
     const line = screen.getByRole("region", { name: "Main session" });
     expect(
       within(line)
         .getAllByTestId("session-work")
         .map((item) => item.textContent),
-    ).toEqual([
-      "coder of WU-005 · 12 min",
-      "verifier of the gate WU-007 · 3 min",
-      "helper of WU-004 · 9 min",
-      "coder of WU-006 · lost · 48 min",
+    ).toEqual(["WU-005 coder 1 h 14 min"]);
+    expect(line).toHaveAttribute("data-state", "long");
+    expect(within(line).getByTestId("session-state")).toHaveTextContent("Same work for 1 h 14 min");
+    expect(within(line).getByRole("status")).toHaveTextContent(
+      "More than 60 min. This can be a long run or a stall.",
+    );
+    // The host still beats: the line shows no stopped host.
+    expect(line).not.toHaveTextContent(/stopped/i);
+  });
+});
+
+describe("each kind of work of the line", () => {
+  it("names a helper and a lost agent in its chip, and no agent that returned", () => {
+    const record = v3FixtureRecord();
+    const view = viewOf({
+      ...record,
+      host: {
+        ...record.host,
+        run_seen_at: NOW,
+        agents: [
+          {
+            dispatch: "d-1",
+            unit: "WU-004",
+            role: "helper",
+            kind: "running",
+            since: at(-9 * 60),
+            resumed: true,
+          },
+          {
+            dispatch: "d-2",
+            unit: "WU-006",
+            role: "coder",
+            kind: "lost",
+            since: at(-48 * 60),
+            resumed: false,
+          },
+          {
+            dispatch: "d-3",
+            unit: "WU-003",
+            role: "coder",
+            kind: "returned",
+            since: at(-50 * 60),
+            resumed: false,
+          },
+        ],
+      },
+    });
+    render(<SessionLine view={view} />);
+    expect(screen.getAllByTestId("session-work").map((item) => item.textContent)).toEqual([
+      "WU-004 helper 9 min",
+      "WU-006 coder lost 48 min",
     ]);
-    expect(within(line).getByRole("status")).toHaveTextContent("Yield y-3 is open for 1 h 9 min");
-    expect(line).toHaveAttribute("data-state", "running");
+    // A lost agent is no work that runs.
+    expect(screen.getByTestId("session-state")).toHaveTextContent("Runs 1 piece of work");
   });
 });

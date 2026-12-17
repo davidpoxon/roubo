@@ -234,7 +234,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
     });
 
     await test.step("1e. steering.note and settings.set: steer WU-003, and change the open cap", async () => {
-      await bar().getByRole("button", { name: "Steer" }).click();
+      await page.getByTestId("v3-open-steer").click();
       const steer = page.locator('[data-region="steer"]');
       await steer.getByLabel("Steering note").fill("Keep the stacks in one row");
       await steer.getByRole("button", { name: "Send the note" }).click();
@@ -249,8 +249,9 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
       await page.getByTestId("v3-steer-back").click();
     });
 
-    await test.step("1f. mode.switch, pause and resume from the bar of the header", async () => {
-      await bar().getByRole("button", { name: "Switch to auto mode" }).click();
+    await test.step("1f. mode.switch, pause and resume from the panel Delivery control of Steer", async () => {
+      await page.getByTestId("v3-open-steer").click();
+      await bar().getByRole("button", { name: "Switch to auto" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(9);
       await readOne("mode.switch", { mode: "auto" });
       await bar().getByRole("button", { name: "Pause" }).click();
@@ -265,6 +266,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
       await expect(page.getByTestId("v3-header")).toHaveAttribute("data-phase", "running", {
         timeout: 15_000,
       });
+      await page.getByTestId("v3-steer-back").click();
     });
 
     await test.step("1g. ledger.accept: accept the changed ledger from the strip", async () => {
@@ -288,9 +290,11 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
     });
 
     await test.step("1h. wind_down, then approval once the kernel waits for it", async () => {
+      await page.getByTestId("v3-open-steer").click();
       await bar().getByRole("button", { name: "Wind down" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(13);
       await readOne("wind_down", { phase: "awaiting_approval" });
+      await page.getByTestId("v3-steer-back").click();
       await page
         .getByRole("button", { name: "Give the final approval" })
         .click({ timeout: 15_000 });
@@ -462,7 +466,7 @@ test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the k
     });
 
     await test.step("3. change the open cap in Steer with the keyboard and send the change: the kernel reads one settings.set", async () => {
-      await tabTo(page, page.getByTestId("lifecycle-steer"), SETTINGS);
+      await tabTo(page, page.getByTestId("v3-open-steer"), SETTINGS);
       await page.keyboard.press("Enter");
       const settings = page.getByTestId("steer-settings");
       await expect(settings, SETTINGS).toBeVisible();

@@ -52,7 +52,7 @@ describe("the offer of the bar", () => {
     const [attended] = selectLifecycleActions({ phase: "running", mode: "attended" });
     expect(attended).toEqual({
       kind: "mode.switch",
-      label: "Switch to auto mode",
+      label: "Switch to auto",
       request: { kind: "mode.switch", target: null, data: { mode: "auto" } },
     });
     const [auto] = selectLifecycleActions({ phase: "running", mode: "auto" });

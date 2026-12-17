@@ -526,15 +526,21 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
       .find((item) => within(item).queryAllByTestId("merge-button").length > 0);
     if (firstMergeItem === undefined) throw new Error("no strip item with a merge");
     const stripButton = within(firstMergeItem).getAllByTestId("merge-button")[0];
-    expect(stripButton).toHaveAccessibleName(label("WU-002"));
+    // In the strip the button names its unit in its text.
+    const stripLabel = "Merge WU-002 on GitHub, opens in the browser";
+    expect(stripButton).toHaveAccessibleName(stripLabel);
     // The prompt has one button for WU-002 and one for WU-004.
     const prompt = within(strip).getByTestId("open-cap-prompt");
-    expect(within(prompt).getAllByRole("link", { name: label("WU-002") })).toHaveLength(1);
-    expect(within(prompt).getAllByRole("link", { name: label("WU-004") })).toHaveLength(1);
+    expect(within(prompt).getAllByRole("link", { name: stripLabel })).toHaveLength(1);
+    expect(
+      within(prompt).getAllByRole("link", {
+        name: "WU-004: merge on GitHub, opens in the browser",
+      }),
+    ).toHaveLength(1);
 
     fireEvent.click(within(board).getByRole("link", { name: label("WU-002") }));
     fireEvent.click(stripButton as HTMLElement);
-    fireEvent.click(within(prompt).getByRole("link", { name: label("WU-002") }));
+    fireEvent.click(within(prompt).getByRole("link", { name: stripLabel }));
 
     // The map: select WU-004, and its button shows in the bar.
     fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));

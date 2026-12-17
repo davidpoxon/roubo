@@ -60,7 +60,7 @@ function panel(): HTMLElement {
 
 function openSteer(view: DeliveryV3View) {
   const rendered = renderWithProviders(tab(view));
-  fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+  fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
   return rendered;
 }
 

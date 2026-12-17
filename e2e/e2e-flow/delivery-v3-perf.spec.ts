@@ -74,7 +74,7 @@ test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", asy
             (sum, column) =>
               sum +
               Number(
-                /^(\d+) more planned$/.exec(
+                /^\+(\d+) planned$/.exec(
                   column.querySelector('[data-testid="stack-fold"]')?.textContent ?? "",
                 )?.[1] ?? 0,
               ),

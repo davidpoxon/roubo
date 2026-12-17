@@ -108,6 +108,9 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     expect(prompt?.layers.every((entry) => entry.cannot === null)).toBe(true);
     // The age of the prompt is the oldest wait for a place under the cap.
     expect(prompt?.since).toBe("2026-12-15T09:38:00Z");
+    // The prompt names each unit that the cap holds.
+    expect(prompt?.held).toEqual(["WU-008"]);
+    expect(prompt?.note).toBe("No new unit starts until a layer merges. The cap holds WU-008.");
     expect(MERGE_BUTTON_TEXT).toBe("Merge on GitHub");
   });
 
@@ -118,7 +121,11 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
   it("test_dcb_tc_015_the_strip_shows_the_prompt_and_no_merge_item_for_a_layer_it_names", () => {
     const items = selectStrip(readyCap(), NO_SESSION, NOW);
     expect(items.map((item) => item.kind)).toEqual(["cap", "decision"]);
-    expect(items[0]?.label).toBe("open cap reached");
+    expect(items[0]?.title).toBe("The open cap is reached: 5 of 5 layers are open");
+    expect(items[0]?.lines).toEqual([
+      "No new unit starts until a layer merges. The cap holds WU-008.",
+      "Merge one layer at a time. The kernel moves each layer above.",
+    ]);
     expect(items[0]?.cap?.layers.map((entry) => entry.unit)).toEqual(["WU-002", "WU-004"]);
   });
 
@@ -129,8 +136,8 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     const items = selectStrip(record, NO_SESSION, NOW);
     expect(items.map((item) => item.kind)).not.toContain("cap");
     // WU-004 can still merge, so the strip keeps its merge item.
-    expect(items.filter((item) => item.kind === "merge").map((item) => item.unit)).toEqual([
-      "WU-004",
+    expect(items.filter((item) => item.kind === "merge").map((item) => item.units)).toEqual([
+      ["WU-004"],
     ]);
   });
 });

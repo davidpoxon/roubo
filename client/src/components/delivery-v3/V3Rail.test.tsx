@@ -77,7 +77,7 @@ function view(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z"): DeliveryV3Vi
 }
 
 function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
-  return render(<V3Rail record={rec} now={now} onOpenDigest={() => undefined} />);
+  return render(<V3Rail record={rec} now={now} />);
 }
 
 function planCase(id: string, title: string): Case {
@@ -207,17 +207,18 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
   });
 
   it("test_dcb_tc_018_above_the_budget_the_rail_says_so_with_text_and_the_view_shows_no_stop", () => {
-    const base = record();
+    // The host beats at the time of the view, so the header shows the phase.
+    const fixture = record();
+    const base = record({ host: { ...fixture.host, run_seen_at: "2026-12-15T12:20:00Z" } });
     const buttonNames = () =>
       screen.queryAllByRole("button").map((button) => button.textContent ?? "");
-    // The buttons of a delivery within its budget: the pause and the wind-down
-    // of the bar of the controls (DCB-WU-012) are there in each running phase.
+    // The buttons of a delivery within its budget.
     const budgeted = renderWithProviders(
       <V3DeliveryTab view={view(base)} projectId="demo" benchId={4} />,
     );
     const withinBudget = buttonNames();
     budgeted.unmount();
-    const over = record({ cost: { ...base.cost, spent_usd: 64.6 } });
+    const over = record({ host: base.host, cost: { ...base.cost, spent_usd: 64.6 } });
     renderWithProviders(<V3DeliveryTab view={view(over)} projectId="demo" benchId={4} />);
     expect(screen.getByTestId("v3-cost-over")).toHaveTextContent("USD 4.60 above the soft budget");
     // A soft budget stops nothing: above it, the tab offers no stop, pause or

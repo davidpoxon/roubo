@@ -106,13 +106,14 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
   it("dcb_tc_097 the line and the strip show the stopped host with the age of its last beat, and the relaunch starts the host once", async () => {
     renderTab(viewOf(121, ENDED));
 
-    expect(within(line()).getByTestId("session-state")).toHaveTextContent("stopped");
+    expect(within(line()).getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(within(line()).getByTestId("session-seen")).toHaveTextContent(
       "last sign of life 2 min ago",
     );
     const item = within(strip()).getAllByTestId("needs-you-item")[0];
     expect(item).toHaveAttribute("data-kind", "stopped");
-    expect(item).toHaveTextContent("The main session stopped");
+    expect(item).toHaveTextContent("The host session stopped");
+    expect(item).toHaveTextContent("No sign of life for 2 minutes.");
 
     await userEvent
       .setup()
@@ -139,7 +140,7 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
 
   it("dcb_tc_097 once the new host beats, the line shows a live session and the strip has no stopped host", () => {
     renderTab(viewOf(3, LIVE));
-    expect(within(line()).getByTestId("session-state")).toHaveTextContent("running");
+    expect(line()).toHaveAttribute("data-state", "running");
     expect(line()).toHaveAttribute("data-host", "live");
     expect(within(line()).getByRole("button", { name: "Open the terminal" })).toBeInTheDocument();
     expect(
@@ -213,7 +214,7 @@ describe("DCB-TC-104: show a host that runs outside Roubo", () => {
 
   it("dcb_tc_104 150 seconds after that host stops, the bench shows the stopped host and offers a relaunch", () => {
     renderTab(viewOf(150, NONE));
-    expect(within(line()).getByTestId("session-state")).toHaveTextContent("stopped");
+    expect(within(line()).getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(within(line()).queryByTestId("session-outside")).toBeNull();
     expect(
       within(strip()).getByRole("button", { name: "Start the host again" }),
@@ -311,13 +312,12 @@ describe("a wound-down resume that the plugin refuses", () => {
     view.record.phase = "wound_down";
     renderTab(view, { agentParams: { model: "model-gone" } });
     const user = userEvent.setup();
-    const bar = screen.getByTestId("lifecycle-bar");
-
-    await user.click(within(bar).getByRole("button", { name: "Resume" }));
+    // The strip offers the resume of a wound-down delivery.
+    await user.click(within(strip()).getByRole("button", { name: "Resume and start the host" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
-    // The dialog shows the error, so the bar does not.
-    expect(within(bar).queryByTestId("lifecycle-error")).toBeNull();
+    // The dialog shows the error, so the strip does not.
+    expect(within(strip()).queryByTestId("needs-you-resume-error")).toBeNull();
 
     await user.click(await within(dialog).findByRole("button", { name: /Model$/ }));
     await user.click(await screen.findByRole("option", { name: "Model B" }));

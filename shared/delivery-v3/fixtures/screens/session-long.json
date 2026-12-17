@@ -10,9 +10,9 @@
     "host": {
       "run_seen_at": "2026-12-15T09:40:00Z",
       "yield": {
-        "id": "y-3",
-        "issued_at": "2026-12-15T08:31:00Z",
-        "items": 4
+        "id": "y-9",
+        "issued_at": "2026-12-15T09:39:00Z",
+        "items": 1
       },
       "agents": [
         {
@@ -20,39 +20,7 @@
           "unit": "WU-005",
           "role": "coder",
           "kind": "running",
-          "since": "2026-12-15T09:28:00Z",
-          "resumed": false
-        },
-        {
-          "dispatch": "d-12",
-          "unit": "WU-007",
-          "role": "verifier",
-          "kind": "running",
-          "since": "2026-12-15T09:37:00Z",
-          "resumed": false
-        },
-        {
-          "dispatch": "d-13",
-          "unit": "WU-004",
-          "role": "helper",
-          "kind": "running",
-          "since": "2026-12-15T09:31:00Z",
-          "resumed": true
-        },
-        {
-          "dispatch": "d-10",
-          "unit": "WU-006",
-          "role": "coder",
-          "kind": "lost",
-          "since": "2026-12-15T08:52:00Z",
-          "resumed": false
-        },
-        {
-          "dispatch": "d-9",
-          "unit": "WU-003",
-          "role": "coder",
-          "kind": "returned",
-          "since": "2026-12-15T08:40:00Z",
+          "since": "2026-12-15T08:26:00Z",
           "resumed": false
         }
       ],

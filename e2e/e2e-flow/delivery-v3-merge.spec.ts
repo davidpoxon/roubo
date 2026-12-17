@@ -34,6 +34,8 @@ const NOW = "2026-12-15T09:00:00.000Z";
 const MERGE = "DCB-WU-029 merge on the forge";
 const PR_URL = "https://github.com/demo/roubo/pull/412";
 const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
+// The button of the strip item names its unit inside the text.
+const STRIP_BUTTON = "Merge WU-002 on GitHub, opens in the browser";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -126,7 +128,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
     ).toHaveText(/^Merge on GitHub/);
     const forge = wu002.getByTestId("layer-forge");
     await expect(forge, `${MERGE}: the layer shows the merge state`).toContainText("clean");
-    await expect(forge, `${MERGE}: the layer shows the draft flag`).toContainText("draft no");
+    await expect(forge, `${MERGE}: the layer shows the draft flag`).toContainText("no draft");
     await expect(forge, `${MERGE}: the layer shows the short head`).toContainText("a1b2c3d");
     await expect(forge.getByTestId("forge-context"), MERGE).toHaveText([
       "✓ test passed",
@@ -134,9 +136,9 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
       "✓ DCO passed",
     ]);
     await expect(
-      page.locator('[data-region="needs-you"]').getByRole("link", { name: BUTTON }),
+      page.locator('[data-region="needs-you"]').getByRole("link", { name: STRIP_BUTTON }),
       `${MERGE}: the strip has the button`,
-    ).toHaveText(/^Merge on GitHub/);
+    ).toHaveText(/^Merge WU-002 on GitHub/);
     await expect(
       wu002.getByTestId("layer-merge-wait"),
       `${MERGE}: the layer shows the wait for the merge with its age`,
@@ -160,9 +162,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
 
   await test.step("3. the kernel records WU-002 as merged: the trunk shows it, and the board has no button and no wait for it", async () => {
     kernel.writeStacks(stacksWith(scriptedLayer("WU-002", "merged")));
-    const trunk = page
-      .locator('[data-testid="stack-column"][data-stack="s1"]')
-      .getByTestId("stack-trunk");
+    const trunk = page.getByTestId("board-trunk");
     await expect(trunk, `${MERGE}: the trunk shows WU-002 as merged`).toHaveAttribute(
       "data-merged",
       "WU-002",
@@ -173,7 +173,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
     await expect(board.getByRole("link", { name: BUTTON }), MERGE).toHaveCount(0);
     await expect(board.getByText("Waits for the merge"), MERGE).toHaveCount(0);
     await expect(
-      page.locator('[data-region="needs-you"]').getByRole("link", { name: BUTTON }),
+      page.locator('[data-region="needs-you"]').getByTestId("merge-button"),
       `${MERGE}: the strip has no button`,
     ).toHaveCount(0);
     expect(opened, `${MERGE}: the opener has no other URL`).toEqual([PR_URL]);

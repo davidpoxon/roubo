@@ -137,7 +137,7 @@ test.describe("DCB-TC-001", () => {
       const line = page.getByRole("region", { name: "Main session" });
       await expect(line, SESSION).toBeVisible();
       await expect(line.getByRole("heading"), SESSION).toHaveText("Main session");
-      await expect(line.getByTestId("session-seen"), SESSION).toContainText("last sign of life");
+      await expect(line.getByTestId("session-seen"), SESSION).toContainText("alive");
       await expect(page.locator('[data-region="stack-board"]'), BOARD).toBeVisible();
       for (const stack of record.stacks) {
         await expect(
@@ -204,16 +204,16 @@ async function expectPlacement(page: Page, screen: string): Promise<void> {
   );
 }
 
-test("the session-long screen shows the line with each piece of work and the warning of a long yield", async ({
+test("the session-long screen shows the line with its one piece of work and the note of a long run", async ({
   page,
 }) => {
   await openScreen(page, "session-long");
   const line = page.getByRole("region", { name: "Main session" });
-  await expect(line.getByTestId("session-work"), SESSION).toHaveCount(4);
-  await expect(line.getByTestId("session-yield-warning"), SESSION).toContainText(
-    "Yield y-3 is open for 1 h 9 min",
+  await expect(line.getByTestId("session-work"), SESSION).toHaveText(["WU-005 coder 1 h 14 min"]);
+  await expect(line.getByTestId("session-long-warning"), SESSION).toContainText(
+    "More than 60 min. This can be a long run or a stall.",
   );
-  await expect(line.getByTestId("session-state"), SESSION).toHaveText("running");
+  await expect(line.getByTestId("session-state"), SESSION).toHaveText("Same work for 1 h 14 min");
   await expect(line.getByTestId("session-permission-mode"), SESSION).toContainText("acceptEdits");
   await expectPlacement(page, "session-long");
   // It holds no part of the nothing, no-delivery or version screens.
@@ -224,13 +224,17 @@ test("the session-long screen shows the line with each piece of work and the war
 
 test("the nothing screen says that nothing needs the operator", async ({ page }) => {
   await openScreen(page, "nothing");
-  await expect(page.getByRole("region", { name: "Needs you" }), SESSION).toHaveText(
-    "Nothing needs you now",
+  await expect(page.getByTestId("needs-you-nothing"), SESSION).toHaveText("Nothing needs you");
+  await expect(page.getByTestId("needs-you-nothing-note"), SESSION).toHaveText(
+    "2 agents work, 2 layers wait for checks",
   );
   await expect(page.getByTestId("needs-you-item"), SESSION).toHaveCount(0);
   await expectPlacement(page, "nothing");
   // It holds no part of the session-long, no-delivery or version screens.
-  await expect(page.getByTestId("session-yield-warning"), SCREENS).toHaveCount(0);
+  await expect(
+    page.locator('[data-region="main-session"][data-state="long"]'),
+    SCREENS,
+  ).toHaveCount(0);
   await expect(page.getByTestId("delivery-none"), SCREENS).toHaveCount(0);
   await expect(page.getByTestId("delivery-version-message"), SCREENS).toHaveCount(0);
 });

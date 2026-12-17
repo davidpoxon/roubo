@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-// The prompt at the open cap (DCB-WU-016): the strip names each ready layer,
-// from the lowest layer up, with its button "Merge on GitHub", and the header
-// counts the open layers against the cap (DCB-TC-015, DCB-TC-016). The
-// `ready-cap` screen opens from its fixture file.
+// The prompt at the open cap (DCB-WU-016): the strip has one button for each
+// ready layer, from the lowest layer up, and the header counts the open
+// layers against the cap (DCB-TC-015, DCB-TC-016). The `ready-cap` screen
+// opens from its fixture file.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import {
@@ -51,10 +51,18 @@ function strip(): HTMLElement {
   return screen.getByRole("region", { name: "Needs you" });
 }
 
+// The ready layers that the prompt names, from the lowest layer up.
 function promptLayers(): string[] {
-  return within(strip())
-    .queryAllByTestId("open-cap-layer")
-    .map((element) => element.getAttribute("data-unit") ?? "");
+  const units = within(strip()).getByTestId("open-cap-prompt").getAttribute("data-units") ?? "";
+  return units === "" ? [] : units.split(" ");
+}
+
+function capItem(): HTMLElement {
+  const item = within(strip())
+    .getAllByTestId("needs-you-item")
+    .find((element) => element.getAttribute("data-kind") === "cap");
+  if (item === undefined) throw new Error("no cap item in the strip");
+  return item;
 }
 
 function layer(unit: string, state: DeliveryV3Layer["state"], base: string | null) {
@@ -105,16 +113,24 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     expect(screen.getByTestId("v3-header-open")).toHaveTextContent("5 of 5 open · 2 ready");
 
     const prompt = within(strip()).getByTestId("open-cap-prompt");
-    expect(within(strip()).getByText("open cap reached")).toBeInTheDocument();
-    expect(strip()).toHaveTextContent("5 of 5 layers are open");
+    expect(within(capItem()).getByTestId("needs-you-title")).toHaveTextContent(
+      "The open cap is reached: 5 of 5 layers are open",
+    );
+    // The item names the unit that the cap holds, and how to merge.
+    expect(capItem()).toHaveTextContent(
+      "No new unit starts until a layer merges. The cap holds WU-008.",
+    );
+    expect(within(capItem()).getByTestId("merge-note")).toHaveTextContent(
+      "Merge one layer at a time. The kernel moves each layer above.",
+    );
     // Each layer of open.ready, from the lowest layer up.
     expect(promptLayers()).toEqual(["WU-002", "WU-004"]);
     const links = within(prompt).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
-      "Merge on GitHub: WU-002, opens in the browser",
-      "Merge on GitHub: WU-004, opens in the browser",
+      "Merge WU-002 on GitHub, opens in the browser",
+      "WU-004: merge on GitHub, opens in the browser",
     ]);
-    for (const link of links) expect(link).toHaveTextContent("Merge on GitHub");
+    expect(links.map((link) => link.textContent)).toEqual(["Merge WU-002 on GitHub↗", "WU-004↗"]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "https://github.com/demo/demo/pull/412",
       "https://github.com/demo/demo/pull/417",
@@ -147,7 +163,9 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     expect(within(strip()).queryByTestId("open-cap-prompt")).toBeNull();
     expect(screen.getByTestId("v3-header-open")).toHaveTextContent("4 of 5 open");
     // WU-004 keeps its merge item.
-    expect(within(strip()).getByText("WU-004 can merge with PR #417.")).toBeInTheDocument();
+    expect(
+      within(strip()).getByRole("link", { name: "Merge WU-004 on GitHub, opens in the browser" }),
+    ).toHaveAttribute("href", "https://github.com/demo/demo/pull/417");
   });
 });
 
@@ -177,15 +195,22 @@ describe("DCB-WU-016 the one primary button of the strip with the prompt", () =>
     expect(variants()).toEqual(["primary"]);
     expect(within(strip()).getByRole("link")).toHaveAttribute(
       "aria-label",
-      "Merge on GitHub: WU-004, opens in the browser",
+      "Merge WU-004 on GitHub, opens in the browser",
     );
   });
 
-  it("dcb_wu_016_keeps_each_merge_button_of_the_prompt_secondary_beside_the_final_approval", () => {
+  it("dcb_wu_016_keeps_the_primary_button_on_the_prompt_when_it_is_the_first_item_before_the_final_approval", () => {
     const view = readyCapView();
     renderTab(withRecord(view, { ...view.record, phase: "awaiting_approval" }));
-    expect(within(strip()).getByTestId("open-cap-prompt")).toBeInTheDocument();
-    expect(variants()).toEqual(["secondary", "secondary"]);
+    expect(capItem()).toHaveAttribute("data-first", "true");
+    expect(variants()).toEqual(["primary", "secondary"]);
+    // The final approval is a later item: its button is secondary.
+    expect(
+      screen
+        .getByRole("button", { name: "Give the final approval" })
+        .className.split(/\s+/)
+        .includes("bg-accent"),
+    ).toBe(false);
   });
 
   it("dcb_wu_016_keeps_each_merge_button_of_the_prompt_secondary_beside_a_stopped_host", () => {
@@ -201,34 +226,6 @@ describe("DCB-WU-016 the one primary button of the strip with the prompt", () =>
         .map((item) => item.getAttribute("data-kind")),
     ).toContain("stopped");
     expect(variants()).toEqual(["secondary", "secondary"]);
-  });
-});
-
-describe("DCB-WU-016 the layers of the prompt link to the board", () => {
-  it("dcb_wu_016_the_id_of_a_layer_opens_it_as_the_board_does", () => {
-    renderTab(readyCapView());
-    fireEvent.click(within(strip()).getByRole("button", { name: "Open layer WU-004" }));
-    // WU-004 can merge, so it opens its merge view, as a press on the board.
-    expect(screen.getByRole("heading", { name: "Merge on the forge" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
-  });
-
-  it("dcb_wu_016_calls_on_open_layer_with_the_unit", () => {
-    const onOpenLayer = vi.fn();
-    render(
-      <OpenCapPrompt
-        prompt={{
-          count: 1,
-          cap: 1,
-          text: "",
-          since: null,
-          layers: [{ unit: "WU-002", title: null, stack: "s1", merge: null, cannot: "it is open" }],
-        }}
-        onOpenLayer={onOpenLayer}
-      />,
-    );
-    fireEvent.click(screen.getByTestId("open-cap-open-layer"));
-    expect(onOpenLayer).toHaveBeenCalledWith("WU-002");
   });
 });
 
@@ -292,6 +289,8 @@ describe("DCB-WU-016 the layers of the prompt", () => {
     count: 3,
     cap: 3,
     text: "",
+    note: "",
+    held: [],
     since: null,
     layers: [
       {
@@ -311,22 +310,93 @@ describe("DCB-WU-016 the layers of the prompt", () => {
     ],
   };
 
-  it("dcb_wu_016_names_what_must_merge_first_and_a_pr_url_that_fails_its_check", () => {
-    render(<OpenCapPrompt prompt={PROMPT} primaryUnit={null} />);
+  it("dcb_wu_016_gives_no_button_for_a_pr_url_that_fails_its_check_and_says_so", () => {
+    render(<OpenCapPrompt prompt={PROMPT} />);
     expect(screen.queryAllByTestId("merge-button")).toHaveLength(0);
     expect(screen.getByTestId("merge-no-url")).toHaveTextContent(
       "The record gives no valid pull request URL",
     );
-    expect(screen.getByTestId("open-cap-cannot")).toHaveTextContent(
-      "Cannot merge yet: WU-002 must merge first",
-    );
-    expect(screen.getByText("Show the board")).toBeInTheDocument();
-    expect(screen.getByTestId("merge-note")).toBeInTheDocument();
+  });
+
+  it("dcb_wu_016_the_first_button_names_its_unit_in_full_and_is_primary_only_for_the_first_item", () => {
+    const prompt: OpenCapPromptModel = {
+      ...PROMPT,
+      layers: [
+        {
+          unit: "WU-002",
+          title: "Show the header",
+          stack: "s1",
+          merge: offer("WU-002", "https://github.com/demo/demo/pull/412"),
+          cannot: null,
+        },
+        {
+          unit: "WU-004",
+          title: null,
+          stack: "s2",
+          merge: offer("WU-004", "https://github.com/demo/demo/pull/417"),
+          cannot: null,
+        },
+      ],
+    };
+    const { rerender } = render(<OpenCapPrompt prompt={prompt} primary />);
+    const buttons = () => screen.getAllByTestId("merge-button");
+    expect(buttons().map((button) => button.textContent)).toEqual([
+      "Merge WU-002 on GitHub↗",
+      "WU-004↗",
+    ]);
+    expect(buttons().map((button) => button.getAttribute("data-variant"))).toEqual([
+      "primary",
+      "secondary",
+    ]);
+    rerender(<OpenCapPrompt prompt={prompt} />);
+    expect(buttons().map((button) => button.getAttribute("data-variant"))).toEqual([
+      "secondary",
+      "secondary",
+    ]);
+  });
+});
+
+describe("DCB-WU-016 the cap item of the strip says why a ready layer cannot merge", () => {
+  it("dcb_wu_016_names_what_must_merge_first_for_a_ready_layer_off_the_trunk", () => {
+    const view = readyCapView();
+    const record: DeliveryV3Record = {
+      ...view.record,
+      settings: { ...view.record.settings, open_cap: 2 },
+      stacks: [
+        {
+          id: "s1",
+          repo: "roubo",
+          status: "open",
+          layers: [layer("WU-002", "ready", null), layer("WU-003", "ready", "WU-002")],
+        },
+      ],
+      open: {
+        count: 2,
+        cap: 2,
+        units: ["WU-002", "WU-003"],
+        ready_units: ["WU-002", "WU-003"],
+        prompt: true,
+      },
+    };
+    renderTab(withRecord(view, record));
+    expect(promptLayers()).toEqual(["WU-002", "WU-003"]);
+    expect(capItem()).toHaveTextContent("WU-003 cannot merge yet: WU-002 must merge first.");
+    expect(within(capItem()).getAllByTestId("merge-button")).toHaveLength(1);
   });
 
   it("dcb_wu_016_says_that_no_layer_is_ready_when_the_prompt_names_none", () => {
-    render(<OpenCapPrompt prompt={{ ...PROMPT, layers: [] }} />);
-    expect(screen.getByTestId("open-cap-none")).toHaveTextContent(NO_READY_LAYER_TEXT);
-    expect(screen.queryByTestId("merge-note")).toBeNull();
+    const view = readyCapView();
+    const record: DeliveryV3Record = {
+      ...view.record,
+      settings: { ...view.record.settings, open_cap: 1 },
+      stacks: [
+        { id: "s1", repo: "roubo", status: "open", layers: [layer("WU-002", "open", null)] },
+      ],
+      open: { count: 1, cap: 1, units: ["WU-002"], ready_units: [], prompt: true },
+    };
+    renderTab(withRecord(view, record));
+    expect(capItem()).toHaveTextContent(NO_READY_LAYER_TEXT);
+    expect(within(capItem()).queryByTestId("merge-note")).toBeNull();
+    expect(within(capItem()).queryByTestId("merge-button")).toBeNull();
   });
 });

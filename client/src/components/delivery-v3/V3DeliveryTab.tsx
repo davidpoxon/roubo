@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
-import { RESUME_REQUEST } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import { RESUME_REQUEST, steerScreenOffers } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -10,7 +10,6 @@ import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
 import DependencyMap from "./DependencyMap";
 import LedgerChange from "./LedgerChange";
-import LifecycleBar from "./LifecycleBar";
 import MergeOnForge from "./MergeOnForge";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
@@ -34,8 +33,8 @@ import V3Summary from "./V3Summary";
 //
 // A layer of the board opens the `unit` screen in the same tab: the header and
 // the line "Main session" stay, and the timeline of the unit with its facts
-// take the place of the strip, the board and the rail. The button "Cases,
-// time and digest" of the rail opens the `digest` screen the same way
+// take the place of the strip, the board and the rail. The link "Cases,
+// time and digest" of the header opens the `digest` screen the same way
 // (DCB-WU-003): the digest, the cases and the time of each unit take their
 // place. The tab fills the height of its panel, so the board, the timeline and
 // the digest scroll inside their own panels.
@@ -72,10 +71,12 @@ import V3Summary from "./V3Summary";
 // once it applies the confirmation is in another phase, so the tab shows the
 // board again.
 //
-// The controls of the delivery (DCB-WU-012): the header holds the bar of the
-// steering, the mode, the pause, the resume and the wind-down (LifecycleBar),
-// each as the phase permits it. Its Steer button opens the `steer` screen the
-// same way as the digest. In the phase `awaiting_approval` the summary of the
+// The controls of the delivery (DCB-WU-012): the link "Steer and control" of
+// the header opens the `steer` screen the same way as the digest, with the
+// steering, the settings, the mode, the pause, the resume and the wind-down,
+// each as the phase permits it. The header has the link only while the screen
+// has something for the phase. The strip offers the resume of a paused or a
+// wound-down delivery too. In the phase `awaiting_approval` the summary of the
 // delivery takes the place of the board, and the item of the final approval in
 // the strip gives the approval. In the phase `complete` the summary stays and
 // the strip goes: nothing needs the operator, and the bench offers no control.
@@ -178,17 +179,19 @@ export default function V3DeliveryTab({
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
         <V3Header
           record={view.record}
+          now={view.now}
+          current={
+            opened?.name === "map" || opened?.name === "digest" || opened?.name === "steer"
+              ? opened.name
+              : null
+          }
           onOpenMap={() => setOpened({ name: "map", unit: null })}
+          onOpenDigest={confirming ? undefined : () => setOpened({ name: "digest" })}
+          onOpenSteer={
+            steerScreenOffers(view.record) ? () => setOpened({ name: "steer" }) : undefined
+          }
           mapLinkRef={mapLink}
-        >
-          <LifecycleBar
-            view={view}
-            projectId={projectId}
-            benchId={benchId}
-            onSteer={() => setOpened({ name: "steer" })}
-            onModelRefused={relaunch.askModel}
-          />
-        </V3Header>
+        />
         <SessionLine
           view={view}
           countOn={countOn}
@@ -237,9 +240,10 @@ export default function V3DeliveryTab({
                 benchId={benchId}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
                 onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
-                onOpenLayer={openLayer}
+                onOpenTerminal={onOpenTerminal}
                 onRelaunch={relaunch.relaunch}
                 onChangeModel={relaunch.changeModel}
+                onModelRefused={relaunch.askModel}
                 isRelaunching={relaunch.isStarting}
                 relaunchError={relaunchError}
               />
@@ -258,7 +262,6 @@ export default function V3DeliveryTab({
               <V3Rail
                 record={view.record}
                 now={view.now}
-                onOpenDigest={() => setOpened({ name: "digest" })}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
                 talk={{ controls: view.controls, projectId, benchId }}
               />
@@ -303,7 +306,13 @@ export default function V3DeliveryTab({
           />
         )}
         {opened?.name === "steer" && (
-          <SteerView view={view} projectId={projectId} benchId={benchId} onBack={back} />
+          <SteerView
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            onBack={back}
+            onModelRefused={relaunch.askModel}
+          />
         )}
         {opened?.name === "digest" && (
           <V3Digest

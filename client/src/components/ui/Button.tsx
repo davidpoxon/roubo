@@ -1,10 +1,12 @@
 import type { Ref } from "react";
 import { Button as AriaButton, type ButtonProps as AriaButtonProps } from "react-aria-components";
-import { buttonClass, type ButtonVariant } from "./styles";
+import { buttonClass, type ButtonSize, type ButtonVariant } from "./styles";
 
 export interface ButtonProps extends Omit<AriaButtonProps, "className"> {
   /** Defaults to `secondary`, the default action style. */
   variant?: ButtonVariant;
+  /** Defaults to `md`. `sm` is the button inside a compact component. */
+  size?: ButtonSize;
   /** Layout-only additions (width, margin). Colour comes from the variant. */
   className?: string;
   /** The button element, such as for a view that gives the focus back to it. */
@@ -15,6 +17,11 @@ export interface ButtonProps extends Omit<AriaButtonProps, "className"> {
  * The shared text button. `primary` is at most one per view; `danger` belongs
  * only inside a confirming dialog.
  */
-export default function Button({ variant = "secondary", className, ...props }: ButtonProps) {
-  return <AriaButton {...props} className={buttonClass(variant, className)} />;
+export default function Button({
+  variant = "secondary",
+  size = "md",
+  className,
+  ...props
+}: ButtonProps) {
+  return <AriaButton {...props} className={buttonClass(variant, className, size)} />;
 }

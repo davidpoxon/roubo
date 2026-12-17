@@ -8,8 +8,7 @@ import V3Talk from "./V3Talk";
 
 // The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): the
 // open decisions (DCB-WU-010), the talk with the agent (DCB-WU-010), then the
-// part "Cost and time" (DCB-WU-003), and the button that opens the `digest`
-// screen with the cases, the time of each unit and the digest.
+// part "Cost and time" (DCB-WU-003).
 //
 // An open decision is raised, or taken and waiting for the review of the
 // operator. Each one shows as a short card, after the Decision item of
@@ -37,14 +36,12 @@ export interface V3RailTalk {
 export default function V3Rail({
   record,
   now,
-  onOpenDigest,
   onOpenDecision,
   talk,
 }: {
   record: DeliveryV3Record;
   // The time of the server: the base of the run time.
   now: string;
-  onOpenDigest?: (() => void) | undefined;
   // Opens the `decisions` screen on the card of a decision, or on the
   // oldest open card for null.
   onOpenDecision?: ((decision: string | null) => void) | undefined;
@@ -144,11 +141,6 @@ export default function V3Rail({
         />
       )}
       <CostTime record={record} now={now} />
-      {onOpenDigest !== undefined && (
-        <Button onPress={onOpenDigest} data-testid="v3-open-digest">
-          Cases, time and digest
-        </Button>
-      )}
     </aside>
   );
 }

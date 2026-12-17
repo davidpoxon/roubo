@@ -84,7 +84,7 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-A layer of the board opens the [unit view](#the-unit-view), the button of the rail opens [Cases, time and digest](#cases-time-and-digest), **Dependencies** in the header opens [the dependency map](#the-dependency-map), and **Steer** in the header opens [the steer screen](#steer-the-delivery). Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
 
@@ -126,15 +126,14 @@ Once you confirm, the control shows as [sent or refused](#the-state-of-a-control
 
 ## The header
 
-The header shows:
+The header is one line. It shows:
 
 - the slug of the spec
-- the phase of the delivery: planning, awaiting confirmation, running, paused, winding down, wound down, verifying, awaiting approval or complete
-- the open layers against the open cap, with the count of the ready ones, such as `4 of 5 open · 2 ready`, and a meter with one segment for each place under the cap
+- the phase of the delivery, with a dot: planning, awaiting confirmation, running, paused, winding down, wound down, verifying, awaiting approval or complete. While the host gives no sign of life, it reads `host stopped` in place of the phase
+- the open layers against the open cap, with the count of the ready ones, such as `4 of 5 open · 2 ready`, and a meter with one segment for each place under the cap. The count and the meter are left out before the plan is confirmed and once the delivery is complete
 - the mode, `attended` or `auto`
 - the count of the changes of the ledger that you accepted, such as `2 repairs accepted`. It is left out when there is none
-- the controls of the delivery that its phase permits (see [Control the delivery](#control-the-delivery))
-- the link **Dependencies**, which opens [the dependency map](#the-dependency-map)
+- the links **Dependencies**, **Cases, time and digest** and **Steer and control**. **Cases, time and digest** is left out before the plan is confirmed, and **Steer and control** when the phase takes no control (see [Control the delivery](#control-the-delivery))
 
 ## The line "Main session"
 
@@ -142,15 +141,24 @@ The main session is the session of the AI coding agent that runs the delivery. I
 
 ### States
 
-The line shows one state. The first row that applies wins.
+The line is one row. It shows one state as a sentence, with a dot. The first row that applies wins.
 
-| State                 | When                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| asks for a permission | The session asks you for a permission                          |
-| done                  | The phase is wound down or complete; the line names the phase  |
-| stopped               | The last sign of life of the host is more than 120 seconds old |
-| waits at its prompt   | The session is idle at its prompt                              |
-| running               | None of the above                                              |
+| State                                 | When                                                           |
+| ------------------------------------- | -------------------------------------------------------------- |
+| Asks for a permission in the terminal | The session asks you for a permission                          |
+| Ended after the wind-down             | The phase is wound down                                        |
+| The delivery is complete              | The phase is complete                                          |
+| Stopped                               | The last sign of life of the host is more than 120 seconds old |
+| Waits for you to accept the ledger    | The ledger changed outside the kernel                          |
+| Waits for you to correct the ledger   | The kernel cannot read the changed ledger                      |
+| Paused                                | The phase is paused                                            |
+| Waits for your final approval         | The phase is awaiting approval                                 |
+| Waits for you to confirm the plan     | The phase is awaiting confirmation                             |
+| Waits at its prompt                   | The session is idle at its prompt                              |
+| Same work for `<time>`                | An agent has run the same work for more than 60 minutes        |
+| Same yield for `<time>`               | A yield has been open for more than 60 minutes                 |
+| Runs `<count>` pieces of work         | An agent runs                                                  |
+| No agent runs                         | None of the above                                              |
 
 A live host gives a sign of life each 30 seconds. The tab counts on each second from the time of the last read, so a stopped host shows with no new record.
 
@@ -158,8 +166,8 @@ A live host gives a sign of life each 30 seconds. The tab counts on each second 
 
 The line tells a permission request from an idle session by the type of the notification that the AI coding agent sends through its hook:
 
-- A permission request, a question that the agent puts to you and a call for input give the state **asks for a permission**. The dot pulses, since the host can do no new work until you answer. The strip puts the item **permission request** first, with its age and the text `The main session asks for a permission. Answer it in its terminal.` Input in the terminal, a later notification or the end of the session ends the state.
-- An idle prompt gives the state **waits at its prompt**. An idle host waits for the kernel and not for you, so it raises no alert and no item in the strip.
+- A permission request, a question that the agent puts to you and a call for input give the state **Asks for a permission in the terminal**. The dot pulses, since the host can do no new work until you answer. The strip puts the item **The main session asks for a permission** first, with its age, the text `It can do no new work until you answer in the terminal.` and the button **Open the terminal**. Input in the terminal, a later notification or the end of the session ends the state.
+- An idle prompt gives the state **Waits at its prompt**. An idle host waits for the kernel and not for you, so it raises no alert and no item in the strip.
 - A notification with no type, and a host that has sent no typed notification, give neither state, and the host keeps the alert of a quiet terminal.
 
 A permission request raises one alert. An idle host of a delivery of contract 3 raises none, from its hook or from the quiet of its terminal, once its agent has sent the type of its notifications. This holds for a host whose agent reports through the hook. A host wired another way keeps the alert of a quiet terminal. The list of types, with the idle prompt and the completed agent as the idle ones, is in [the API reference](./api.md#report-that-a-session-is-waiting-agent-hook). The host of an old delivery keeps the alerts that it had.
@@ -173,12 +181,12 @@ The line says where the host runs, and what the bench offers for it:
 | Gives signs of life, from the session that the bench launched | The state of the session                        | **Open the terminal**                                                      |
 | Gives signs of life, and the bench has no session of it       | `runs outside Roubo`                            | Nothing                                                                    |
 | Gives signs of life, and the session of the bench ended       | `the session in Roubo ended`                    | Nothing                                                                    |
-| Gives no sign of life for more than 120 seconds               | `stopped`, and the age of its last sign of life | **Start the host again**                                                   |
-| The phase is wound down or complete                           | `done`                                          | **Open the terminal** while the session of the bench is live, else nothing |
+| Gives no sign of life for more than 120 seconds               | `Stopped`, and the age of its last sign of life | **Start the host again**                                                   |
+| The phase is wound down or complete                           | The state of the phase, and when it ended       | **Open the terminal** while the session of the bench is live, else nothing |
 
 A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot open its terminal, and a relaunch would start a second host, so the bench offers neither. A host whose session in Roubo ended offers neither while its signs of life are fresh, since they can be the last ones of that session or come from a host outside Roubo, and the bench cannot tell which. Once they are old, the host counts as stopped.
 
-**Start the host again** is a resume of the delivery on the kernel of its record, from the line and from the item **host stopped** in the strip. The bench runs one host session:
+**Start the host again** is a resume of the delivery on the kernel of its record, from the line and from the item **The host session stopped** in the strip. The item also has **Change model**, which opens the dialog of the model and the effort before the start. The bench runs one host session:
 
 - While the session of the bench is still live in Roubo, the button opens **A session of this delivery is still open** and starts nothing. The session can wait for a permission or show an error. **Open the terminal** takes you to it, and the delivery continues from its record once you end that session there.
 - Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host. The dialog offers no kernel.
@@ -187,28 +195,33 @@ A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot o
 ### The permission mode, the work and the waits
 
 - **Permission mode**: the mode that the record names for the host session, as it is written. It is left out when the record names none.
-- **Work**: each agent that runs or was lost, by its role and its unit, with the time it has run, such as `coder of WU-007 · 12 min` or `verifier of the gate WU-006`. A lost agent is marked `lost`. With no agent the line reads `no agent runs`.
-- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason. With neither it reads `nothing`.
+- **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`.
+- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A stopped host shows no wait.
+- **The last sign of life**: `alive <time> ago` for a live host, `last sign of life <time> ago` for a stopped one, and `ended at <time> UTC` once the delivery is wound down or complete.
 
-A yield that has been open for more than 60 minutes adds a warning. The warning does not call the host stopped: a host with an old yield can still give a sign of life.
+The row cuts a text that is too long for it, and the full text is its tooltip.
+
+Work or a yield that is more than 60 minutes old adds the note `More than 60 min. This can be a long run or a stall.` The note does not call the host stopped: a host with old work can still give a sign of life.
 
 ## What needs you
 
-The strip under the line lists each thing that waits for you, the most urgent first:
+The strip under the line lists each thing that waits for you, the most urgent first. Each item has a number, a title and its text. The first item has the one primary button of the tab:
 
-1. **permission request**: the session asks for a permission
-2. **host stopped**: as in the line above
-3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
-4. **open cap reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
-5. **can merge**: each layer that can merge, in the order of the record, with the note to merge one layer at a time and the button **Merge on GitHub** (see [Merge on the forge](#merge-on-the-forge)). A layer that the item **open cap reached** names has no item of its own
-6. **open decision**: each decision that waits for you, the oldest first
-7. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
+1. **The main session asks for a permission**: **Open the terminal** takes you to the session
+2. **The host session stopped**: as in the line above, with **Start the host again** and **Change model**
+3. **The ledger changed outside the kernel**: the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Review the change** shows it (see [Accept a changed ledger](#accept-a-changed-ledger))
+4. **The delivery is paused**: **Resume** sends the resume
+5. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
+6. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
+7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer that the item of the open cap names is not counted again
+8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest one
+9. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
-Each item names its kind in text, and shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you now`.
+An item shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
 
 ### The open cap
 
-When the open layers fill the open cap, the strip shows the item **open cap reached**, such as `The open cap is reached: 5 of 5 layers are open. Merge a ready layer on GitHub to open the next one.`, and the header shows `5 of 5 open · 2 ready`. The item names each ready layer of the record (`open.ready_units`), from the lowest layer up, with its title and the button **Merge on GitHub**, under the note to merge one layer at a time. The id of a layer opens it as a press on the board does. A ready layer that does not stand on the trunk has no button, and names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
+When the open layers fill the open cap, the strip shows the item `The open cap is reached: 5 of 5 layers are open`, and the header shows `5 of 5 open · 2 ready`. The item says `No new unit starts until a layer merges.`, and names each unit that waits for a place under the cap. It has one button for each ready layer of the record (`open.ready_units`), from the lowest layer up: the first one reads **Merge WU-002 on GitHub**, and each later one is the id of its unit. A ready layer that does not stand on the trunk has no button, and the item names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
 
 - A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
@@ -216,7 +229,7 @@ When the open layers fill the open cap, the strip shows the item **open cap reac
 
 ## Decisions and the talk
 
-An open decision is one that is raised, or taken and waiting for your review. The strip lists each one as **open decision**, and the rail lists them with their questions. An item of either opens the decisions screen on the card of that decision. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. The screen shows the open cards first, the oldest first, then the closed ones, with the talk beside them.
+An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions. The item of the strip, or a decision of the rail, opens the decisions screen on the card of that decision. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. The screen shows the open cards first, the oldest first, then the closed ones, with the talk beside them.
 
 ### The decision card
 
@@ -254,17 +267,21 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 - A column is headed by the id of the stack and its repository, and by the status of the stack when it is not open.
 - The layers go up from the trunk in the order of the record, so the first layer stands lowest.
 - The stacks that hold a layer that can merge come first. The rest keep the order of the record.
-- A merged layer leaves its column. The foot of the column counts the merged layers and names the three newest.
-- A column shows its lowest planned layer and folds the planned layers above it under `<count> more planned`. An open fold stays open as the record changes.
+- A merged layer leaves its column. One trunk closes the board: it counts the merged units of the delivery and names the eight newest.
+- A column shows its lowest planned layer and folds the planned layers above it under `+<count> planned`. An open fold stays open as the record changes.
 
 ### A layer
 
 Each layer shows its unit, its state (planned, open, published, ready or conflict), the title of the unit, and then, where they apply:
 
-- `can merge`, for a ready layer that stands on the trunk, with the facts of its pull request on the forge, the button **Merge on GitHub** and `Waits for the merge` with the age of the wait (see [Merge on the forge](#merge-on-the-forge))
+- the model and the effort of its agent, for a layer with no pull request yet
+- the facts of its pull request on the forge: its number, its merge state, the count of the required checks that passed and its head, then each required check by its name
+- `can merge`, for a ready layer that stands on the trunk, with the button **Merge on GitHub** and `Waits for the merge` with the age of the wait (see [Merge on the forge](#merge-on-the-forge))
 - its [obligation](#the-obligation-of-a-layer)
 - its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`
 - the [layers that must merge first](#layers-that-must-merge-first)
+
+A layer whose agent runs has an accent edge and a dot that pulses.
 
 ### Wait reasons
 
@@ -296,16 +313,16 @@ A ready layer that does not stand on the trunk names each layer under it that ha
 
 ### The unit view
 
-Press a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, oldest first, each with its time in UTC and its kind. The second column has two panels:
+Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, oldest first, each with its time in UTC and its kind. The second column has two panels:
 
 - **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Then come its layer, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
 - **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
 
 ### Merge on the forge
 
-Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer, in its unit view and in the bar under the [dependency map](#the-dependency-map). Its accessible name starts with its text and names the unit, such as `Merge on GitHub: WU-002, opens in the browser`.
+Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer, in its unit view and in the bar under the [dependency map](#the-dependency-map). Its accessible name starts with its text and names the unit, such as `Merge on GitHub: WU-002, opens in the browser`. The button of a strip item names its unit in its text, such as **Merge WU-002 on GitHub**.
 
-- The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host and a wound-down delivery keep it.
+- The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host, a wound-down delivery and a changed ledger keep it. The layer then says `You can merge now. The kernel moves the layers above when a host runs again.`, or `when you accept the ledger` for a changed ledger.
 - The forge origin of the project comes from `project.repo` of `.roubo/roubo.yaml`, not from the record: `https://<host>` of a full URL such as `https://ghe.example.com/acme/app`, and `https://github.com` for `owner/name` or no repo (see [configuration](configuration.md)). The button opens the `pr.url` of the layer only when it has the form `<forge origin>/<owner>/<name>/pull/<number>` and its number is the `pr.number` of the layer. For any other URL, also one of another host, the bench shows `The record gives no valid pull request URL` and no button. The link is built from `https://`, the host of the forge origin and the owner, the name and the number of the URL: no text of the record gives its scheme or its host.
 - The merge view shows the facts of the forge from the record: the pull request, the merge state, the draft flag, the head and each required check with its result.
 - The note `Merge one layer at a time. The kernel moves each layer above.` shows in full in the strip, the merge view and the unit view. On the board it is the tooltip of the button.
@@ -322,7 +339,7 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 ## The rail
 
-The rail holds the number of decisions that wait for you with their questions, the part **Cost and time**, and the button **Cases, time and digest**. Beside the board, the rail is no taller than the board and scrolls inside.
+The rail holds the number of decisions that wait for you with their questions, the talk and the part **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
 
 ### Cost
 
@@ -347,19 +364,19 @@ The time of the units added together, split into **Agent working**, **Checks**, 
 
 ## Control the delivery
 
-Each control goes to the kernel, which reads it at its next read of the controls. The header offers only the controls that the phase of the delivery permits:
+Each control goes to the kernel, which reads it at its next read of the controls. **Steer and control** in the header opens the steer screen, whose panel **Delivery control** offers only the controls that the phase of the delivery permits:
 
 | Control                 | Open in the phases                                                                           |
 | ----------------------- | -------------------------------------------------------------------------------------------- |
-| **Steer**               | each phase but wound down and complete                                                       |
-| **Change the settings** | awaiting confirmation, running and paused, in the screen **Steer**                           |
-| **Switch to auto mode** | each phase but wound down and complete; in auto mode the button switches to the attended one |
+| steering note           | each phase but wound down and complete                                                       |
+| **Change the settings** | awaiting confirmation, running and paused                                                    |
+| **Switch to auto**      | each phase but wound down and complete; in auto mode the button reads **Switch to attended** |
 | **Pause**               | running and verifying                                                                        |
-| **Resume**              | paused and wound down                                                                        |
+| **Resume**              | paused and wound down, in the panel and as the action of the item in the strip               |
 | **Wind down**           | awaiting confirmation, running, paused and verifying                                         |
 | final approval          | awaiting approval only, as the action of the item in the strip                               |
 
-A complete delivery takes no more controls.
+A complete delivery takes no more controls, and its header has no link **Steer and control**.
 
 ### The state of a control
 
@@ -371,17 +388,17 @@ Each control that the bench sends shows its state in text, so it reads the same 
 | **applied** | The kernel handled it and wrote the result to the record        |
 | **refused** | The kernel handled it and refused it, with its reason beside it |
 
-The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The header shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
+The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
 
-The last control of the header shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the header, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The screen **Steer** lists each control that the bench sent, the newest first, each with its number and its state.
+The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The screen **Steer** lists each control that the bench sent, the newest first, each with its number and its state.
 
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
-While a delivery is paused, its layers wait with the reason `paused`. **Wind down** stops the delivery before its plan is done, and its phase becomes wound down. **Switch to auto mode**, and the **Switch to attended mode** that replaces it, change the mode of the delivery, and the kernel writes the new mode to the record.
+While a delivery is paused, its layers wait with the reason `paused`. **Wind down** stops the delivery before its plan is done, and its phase becomes wound down. **Switch to auto**, and the **Switch to attended** that replaces it, change the mode of the delivery, and the kernel writes the new mode to the record.
 
 ### Steer the delivery
 
-**Steer** opens the steer screen. Write a steering note, choose the units it is for, and press **Send the note**. With no unit chosen, the note goes to each unit. An empty note sends no control. Each note shows its state and, once the kernel applies it, the directive that the kernel wrote from it. A directive that came from no note of the bench, such as one from the session, shows on its own. The screen also lists each control that the bench sent, the newest first, with its state.
+**Steer and control** opens the steer screen. Write a steering note, choose the units it is for, and press **Send the note**. With no unit chosen, the note goes to each unit. An empty note sends no control. Each note shows its state and, once the kernel applies it, the directive that the kernel wrote from it. A directive that came from no note of the bench, such as one from the session, shows on its own. The screen also lists each control that the bench sent, the newest first, with its state.
 
 ### Change the settings of a running delivery
 
@@ -402,7 +419,7 @@ Each field shows the value of the record. Type a new value and press **Change th
 
 ### The final approval
 
-When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When the host is stopped too, the item **host stopped** with its relaunch holds the one primary button and the approval is a secondary one, since a stopped host reads no control. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
+When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
 
 ### Accept a changed ledger
 
@@ -414,7 +431,7 @@ When the kernel cannot read the changed ledger, the dialog shows its error and o
 
 ## Cases, time and digest
 
-The button of the rail opens three panels.
+**Cases, time and digest** in the header opens three panels.
 
 - **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**.
 - **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
@@ -430,10 +447,10 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed** shows, read the new plan and press **I have seen the new plan** first. See [Confirm the plan](#confirm-the-plan).
 3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
-5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **open cap reached** names the layers to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
-6. **Change the open cap or the round limit** in the panel **Settings** of **Steer**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
-7. **Accept a changed ledger.** When the strip shows the item **ledger changed**, press **Open**, read each changed path with its value before and after, and press **Accept change**. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
-8. **Start the host again.** When the line **Main session** reads `stopped` and the strip shows the item **host stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
+5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
+6. **Change the open cap or the round limit** in the panel **Settings** of **Steer and control**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
+7. **Accept a changed ledger.** When the strip shows the item **The ledger changed outside the kernel**, press **Review the change**, read each changed path with its value before and after, and press **Accept change**. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
+8. **Start the host again.** When the line **Main session** reads `Stopped` and the strip shows the item **The host session stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
 9. **Give the final approval.** When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
 
 ### The way back, step by step

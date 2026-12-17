@@ -348,3 +348,54 @@ describe("selectBoard", () => {
     expect(layerOf(four, "WU-001").owed).toBe("owes code · coder, round 2 of 4");
   });
 });
+
+describe("the live layer, the agent of a layer and the trunk of the board", () => {
+  it("marks the layer whose agent runs, and names the model and the effort of each unit of the plan", () => {
+    const board = selectBoard(read(rawFixture()), NOW);
+    // The one agent of the fixture runs for WU-005.
+    expect(layerOf(board, "WU-005").live).toBe(true);
+    expect(layerOf(board, "WU-004").live).toBe(false);
+    expect(layerOf(board, "WU-005").agent).toBe("model-a, medium");
+  });
+
+  it("marks no layer live for an agent that was lost, and gives no agent for a unit that the plan leaves open", () => {
+    const record = read(rawFixture());
+    const board = selectBoard(
+      {
+        ...record,
+        host: {
+          ...record.host,
+          agents: record.host.agents.map((agent) => ({ ...agent, kind: "lost" as const })),
+        },
+        plan: {
+          ...record.plan,
+          units: record.plan.units.map((unit) =>
+            unit.id === "WU-005" ? { ...unit, model: null, effort: null } : unit,
+          ),
+        },
+      },
+      NOW,
+    );
+    expect(layerOf(board, "WU-005").live).toBe(false);
+    expect(layerOf(board, "WU-005").agent).toBeNull();
+  });
+
+  it("gives each merged unit of the record for the one trunk of the board", () => {
+    const record = read(rawFixture());
+    expect(selectBoard(record, NOW).merged).toEqual(["WU-001"]);
+    // A merged layer that the units of the record do not name yet counts too.
+    const merged = selectBoard(
+      {
+        ...record,
+        stacks: record.stacks.map((stack) => ({
+          ...stack,
+          layers: stack.layers.map((each) =>
+            each.unit === "WU-002" ? { ...each, state: "merged" as const, wait: null } : each,
+          ),
+        })),
+      },
+      NOW,
+    );
+    expect(merged.merged).toEqual(["WU-001", "WU-002"]);
+  });
+});

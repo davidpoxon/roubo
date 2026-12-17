@@ -25,6 +25,8 @@ vi.mock("../../lib/api", async (importOriginal) => ({
 const NOW = "2026-12-15T10:00:00.000Z";
 const URL_412 = "https://github.com/demo/roubo/pull/412";
 const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
+// The button of the strip names its unit in its text.
+const STRIP_BUTTON = "Merge WU-002 on GitHub, opens in the browser";
 
 function minutesBefore(minutes: number, at = NOW): string {
   return new Date(Date.parse(at) - minutes * 60_000).toISOString();
@@ -147,8 +149,8 @@ describe("DCB-TC-122 the button shows only on a layer that is ready with no base
     expect(within(layerOf("WU-002")).getByRole("link", { name: BUTTON })).toHaveTextContent(
       "Merge on GitHub",
     );
-    expect(within(strip()).getByRole("link", { name: BUTTON })).toHaveTextContent(
-      "Merge on GitHub",
+    expect(within(strip()).getByRole("link", { name: STRIP_BUTTON })).toHaveTextContent(
+      "Merge WU-002 on GitHub",
     );
     expect(within(layerOf("WU-003")).queryByRole("link")).toBeNull();
     expect(layerOf("WU-003")).toHaveTextContent("WU-002 must merge first");
@@ -158,11 +160,17 @@ describe("DCB-TC-122 the button shows only on a layer that is ready with no base
     // The last beat of the host is 121 seconds old: the host stopped.
     const stopped = recordOf();
     write(viewOf({ ...stopped, host: { ...stopped.host, run_seen_at: minutesBefore(121 / 60) } }));
-    expect(within(strip()).getByText("host stopped")).toBeInTheDocument();
+    expect(within(strip()).getByText("The host session stopped")).toBeInTheDocument();
+    // The layer says that the operator can still merge.
+    expect(within(layerOf("WU-002")).getByTestId("layer-merge-held")).toHaveTextContent(
+      "You can merge now. The kernel moves the layers above when a host runs again.",
+    );
     expect(within(layerOf("WU-002")).getByRole("link", { name: BUTTON })).toBeInTheDocument();
 
     write(viewOf(recordOf(wu002(), { phase: "wound_down" })));
     expect(within(layerOf("WU-002")).getByRole("link", { name: BUTTON })).toBeInTheDocument();
+    expect(within(strip()).getByRole("link", { name: STRIP_BUTTON })).toBeInTheDocument();
+    expect(within(layerOf("WU-002")).getByTestId("layer-merge-held")).toBeInTheDocument();
 
     write(viewOf(recordOf(wu002({ base: "WU-001" }))));
     expect(within(layerOf("WU-002")).queryByRole("link")).toBeNull();
@@ -230,7 +238,10 @@ describe("DCB-TC-123 a URL that fails the check gives no button", () => {
     const { write } = render(ghe(recordOf(wu002({ pr: { number: 412, url: GHE_URL } }))));
     const link = within(layerOf("WU-002")).getByRole("link", { name: BUTTON });
     expect(link).toHaveAttribute("href", GHE_URL);
-    expect(within(strip()).getByRole("link", { name: BUTTON })).toHaveAttribute("href", GHE_URL);
+    expect(within(strip()).getByRole("link", { name: STRIP_BUTTON })).toHaveAttribute(
+      "href",
+      GHE_URL,
+    );
     await user.click(link);
     expect(opened).toEqual([GHE_URL]);
 
@@ -417,7 +428,7 @@ describe("DCB-TC-127 a press of the button starts no merge", () => {
     render(viewOf(recordOf()));
     fetchSpy.mockClear();
     await user.click(within(layerOf("WU-002")).getByRole("link", { name: BUTTON }));
-    await user.click(within(strip()).getByRole("link", { name: BUTTON }));
+    await user.click(within(strip()).getByRole("link", { name: STRIP_BUTTON }));
     expect(opened).toEqual([URL_412, URL_412]);
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
     // The press sends no request at all: it neither writes a control nor

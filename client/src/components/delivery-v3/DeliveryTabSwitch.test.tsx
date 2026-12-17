@@ -108,9 +108,7 @@ describe("the Delivery tab switch", () => {
   it("shows the last sign of life of the host from host.run_seen_at", async () => {
     serve(v3View());
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
-    expect(await screen.findByTestId("session-seen")).toHaveTextContent(
-      "last sign of life 8 s ago",
-    );
+    expect(await screen.findByTestId("session-seen")).toHaveTextContent("alive 8 s ago");
   });
 
   it("DCB-TC-004 dcb_tc_004 shows the old tab for a record of the old contract", async () => {

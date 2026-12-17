@@ -130,19 +130,14 @@ test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its
   await expect(page.getByTestId("v3-header-open")).toHaveText("5 of 5 open · 2 ready");
   const prompt = page.locator('[data-region="needs-you"] [data-testid="open-cap-prompt"]');
   await expect(prompt).toBeVisible();
-  await expect(prompt.getByTestId("open-cap-layer")).toHaveCount(2);
-  const units = await prompt
-    .getByTestId("open-cap-layer")
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-unit")));
-  expect(units, `${ENTRY}: the layers of the prompt, from the lowest up`).toEqual([
-    "WU-002",
-    "WU-004",
-  ]);
-  for (const unit of ["WU-002", "WU-004"]) {
-    await expect(
-      prompt.getByRole("link", { name: `Merge on GitHub: ${unit}, opens in the browser` }),
-    ).toContainText("Merge on GitHub");
-  }
+  // The layers of the prompt, from the lowest up: one button for each.
+  await expect(prompt, ENTRY).toHaveAttribute("data-units", "WU-002 WU-004");
+  await expect(
+    prompt.getByRole("link", { name: "Merge WU-002 on GitHub, opens in the browser" }),
+  ).toContainText("Merge WU-002 on GitHub");
+  await expect(
+    prompt.getByRole("link", { name: "WU-004: merge on GitHub, opens in the browser" }),
+  ).toContainText("WU-004");
 });
 
 test("DCB-TC-148 dcb_tc_148 the merge-ready screen shows the forge facts, the note and the button of WU-002", async ({
@@ -184,7 +179,7 @@ function markerOf(page: Page, screen: string): Locator | null {
     "merge-no-url": page.locator('[data-region="merge"] [data-testid="merge-no-url"]'),
     "ready-cap": page.locator('[data-testid="needs-you-item"][data-kind="cap"]'),
     "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-    "session-long": page.getByTestId("session-yield-warning"),
+    "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
     "session-outside": page.getByTestId("session-outside"),
     "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
     nothing: page.getByTestId("needs-you-nothing"),

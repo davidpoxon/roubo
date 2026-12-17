@@ -246,7 +246,8 @@ describe("DCB-WU-011 the screens of the host session", () => {
     open(`${PATH}?delivery-state=host-stopped`);
     await screen.findByTestId("v3-delivery-tab");
     expect(regions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
-    expect(screen.getByTestId("session-state")).toHaveTextContent("stopped");
+    expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
     expect(screen.getByTestId("session-seen")).toHaveTextContent("last sign of life 4 min ago");
     const stopped = screen.getAllByTestId("needs-you-item")[0];
     expect(stopped).toHaveAttribute("data-kind", "stopped");

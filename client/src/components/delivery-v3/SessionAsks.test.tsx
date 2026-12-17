@@ -53,7 +53,9 @@ describe("DCB-TC-101 the line and the strip of a host that asks", () => {
   it("dcb_tc_101 the session-asks screen shows the line in the state asks and the permission request first", () => {
     tab(screenView("session-asks"));
     expect(lineState()).toBe("asks");
-    expect(screen.getByTestId("session-state").textContent).toBe("asks for a permission");
+    expect(screen.getByTestId("session-state").textContent).toBe(
+      "Asks for a permission in the terminal",
+    );
     expect(pulses()).toBe(true);
     expect(stripKinds()[0]).toBe("permission");
     expect(screen.getAllByTestId("needs-you-item")[0]?.textContent).toContain(
@@ -82,7 +84,7 @@ describe("DCB-TC-101 the line and the strip of a host that asks", () => {
   it("dcb_tc_101 an idle host shows idle and no permission request", () => {
     tab(withSession({ id: "s-1", state: "live", attention: { kind: "idle", since: SINCE } }));
     expect(lineState()).toBe("idle");
-    expect(screen.getByTestId("session-state").textContent).toBe("waits at its prompt");
+    expect(screen.getByTestId("session-state").textContent).toBe("Waits at its prompt");
     expect(pulses()).toBe(false);
     expect(stripKinds()).not.toContain("permission");
   });
