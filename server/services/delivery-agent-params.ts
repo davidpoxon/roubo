@@ -6,7 +6,9 @@
 // keeps it (routes/delivery-v3-agent-params.ts, routes/benches.ts). The
 // launcher checks the kept choice again before each launch, since the agent
 // plugin can stop declaring a value after the bench kept it
-// (services/delivery-session-launcher.ts).
+// (services/delivery-session-launcher.ts). Each check runs after
+// freshenDeliveryAgentChoices, so a choice probe answers it with the choices of
+// now.
 //
 // The delivery agent of a bench is the agent plugin chosen at set-up, or the
 // default agent plugin, resolved as a launch resolves it.
@@ -18,7 +20,7 @@ import {
 import * as stateService from "./state.js";
 import { listAgents } from "./agent-plugin-registry.js";
 import { resolveLaunchAgentId } from "./agent-launch-pipeline.js";
-import { readChoiceProbe } from "./agent-probe-runner.js";
+import { readChoiceProbe, refreshChoiceProbes } from "./agent-probe-runner.js";
 import { materializeChoices } from "./choice-materializer.js";
 
 /**
@@ -89,11 +91,26 @@ export function declaredAgentParamChoices(
 }
 
 /**
+ * Runs the choice probes of the delivery agent and waits for their outcomes, so
+ * that a check after it reads the choices of now (DCB-TC-107). Without it, a
+ * probe that no screen read in the last minute has no answer, and the check
+ * would skip its field. Never rejects; resolves at once for an agent that
+ * declares no probe or does not resolve.
+ */
+export async function freshenDeliveryAgentChoices(
+  agentPluginId: string | undefined,
+): Promise<void> {
+  if (agentPluginId === undefined) return;
+  const manifest = listAgents().find((m) => m.id === agentPluginId);
+  if (manifest?.choiceProbes === undefined) return;
+  await refreshChoiceProbes(manifest.id, manifest.choiceProbes, manifest.agentInstallLocations);
+}
+
+/**
  * The fields of the model and the effort whose choices come from a choice
- * probe of the agent plugin that has no fresh answer now: it has not run since
- * the server started, its answer is older than the TTL of the probe, or it
- * failed. The values of such a field are not known, so no value of it counts
- * as undeclared.
+ * probe of the agent plugin that has no answer to read: its run failed, or it
+ * has not run (see freshenDeliveryAgentChoices). The values of such a field are
+ * not known, so no value of it counts as undeclared.
  */
 export function unresolvedProbeFields(
   agentPluginId: string | undefined,
@@ -117,11 +134,10 @@ export type DeliveryAgentParamsCheck =
 /**
  * Checks a body of {model?, effort?} against the values that the delivery agent
  * declares. Each key that is given must be a non-empty string and one of the
- * declared values of its field; no other key is taken. A field whose choice
- * probe has no fresh answer takes any non-empty string (see
- * unresolvedProbeFields), since its values are not known. The launcher checks
- * the kept value against a fresh answer of the probe at a later launch; a launch
- * while the probe has no fresh answer skips the check of that field.
+ * declared values of its field; no other key is taken. A caller runs
+ * freshenDeliveryAgentChoices first. A field whose choice probe failed then
+ * takes any non-empty string (see unresolvedProbeFields), since its values are
+ * not known, and the launcher checks the kept value again at each launch.
  */
 export function checkDeliveryAgentParams(
   raw: unknown,
@@ -197,9 +213,9 @@ export interface UndeclaredAgentParam {
  * start the session with a model or an effort that the agent cannot run, or
  * would let the agent fall back to another one, so the launcher refuses it
  * (DCB-TC-107). An agent that no longer resolves is the launch's own error.
- * A field whose choice probe has no fresh answer is not checked (see
- * unresolvedProbeFields): its kept value may still be declared, and a refusal
- * would stop a valid relaunch.
+ * The caller runs freshenDeliveryAgentChoices first. A field whose choice probe
+ * failed is not checked (see unresolvedProbeFields): its kept value may still
+ * be declared, and a refusal would stop a valid relaunch.
  */
 export function findUndeclaredAgentParam(
   params: DeliveryAgentParams | undefined,

@@ -15,8 +15,9 @@
 //        400 INVALID_AGENT_PARAMS + field: the delivery agent of the bench does
 //            not declare the value in its configSchema, or declares no choice
 //            for the field (see checkDeliveryAgentParams in
-//            services/delivery-agent-params.ts). A field whose choice probe
-//            has no fresh answer takes any non-empty string.
+//            services/delivery-agent-params.ts). The choice probes of the
+//            agent run first; a field whose probe fails takes any non-empty
+//            string.
 //        404 NOT_FOUND: no such bench. 404 NOT_SPEC_BENCH: not a Spec Bench
 //
 // The delivery agent of a bench is the agent plugin chosen at set-up, or the
@@ -25,7 +26,11 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import * as benchManager from "../services/bench-manager.js";
 import * as stateService from "../services/state.js";
-import { checkDeliveryAgentParams, deliveryAgentIdOf } from "../services/delivery-agent-params.js";
+import {
+  checkDeliveryAgentParams,
+  deliveryAgentIdOf,
+  freshenDeliveryAgentChoices,
+} from "../services/delivery-agent-params.js";
 import { specBenchOf } from "./delivery-v3.js";
 
 export {
@@ -46,22 +51,25 @@ const agentParamsRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-router.put("/:projectId/benches/:id/delivery/agent-params", agentParamsRateLimiter, (req, res) => {
-  const bench = specBenchOf(req, res);
-  if (!bench) return;
-  const checked = checkDeliveryAgentParams(
-    req.body,
-    deliveryAgentIdOf(bench.deliveryAgentPluginId),
-  );
-  if (!checked.ok) {
-    res.status(400).json({ error: checked.error, code: checked.code, field: checked.field });
-    return;
-  }
-  bench.deliveryAgentParams = checked.params;
-  if (benchManager.isBenchLive(bench.projectId, bench.id)) {
-    stateService.updateBench(stateService.toPersistedBench(bench));
-  }
-  res.json({ agentParams: checked.params });
-});
+router.put(
+  "/:projectId/benches/:id/delivery/agent-params",
+  agentParamsRateLimiter,
+  async (req, res) => {
+    const bench = specBenchOf(req, res);
+    if (!bench) return;
+    const agentId = deliveryAgentIdOf(bench.deliveryAgentPluginId);
+    await freshenDeliveryAgentChoices(agentId);
+    const checked = checkDeliveryAgentParams(req.body, agentId);
+    if (!checked.ok) {
+      res.status(400).json({ error: checked.error, code: checked.code, field: checked.field });
+      return;
+    }
+    bench.deliveryAgentParams = checked.params;
+    if (benchManager.isBenchLive(bench.projectId, bench.id)) {
+      stateService.updateBench(stateService.toPersistedBench(bench));
+    }
+    res.json({ agentParams: checked.params });
+  },
+);
 
 export default router;

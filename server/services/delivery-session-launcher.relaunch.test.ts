@@ -24,6 +24,10 @@ const hoisted = vi.hoisted(() => ({
   bench: undefined as Bench | undefined,
   live: new Set<string>(),
   agents: [] as PluginManifest[],
+  // The outcome that the choice probe keeps, which readChoiceProbe gives, and
+  // the answer that a run of the probe gives. A run replaces the kept outcome.
+  probeKept: undefined as unknown,
+  probeRun: undefined as unknown,
 }));
 
 vi.mock("./bench-manager.js", () => ({
@@ -63,10 +67,15 @@ vi.mock("./agent-plugin-registry.js", () => ({
   isAgentNotAvailable: (value: object) => "reason" in value,
   describeAgentNotAvailable: () => "not available",
 }));
-vi.mock("./agent-probe-runner.js", () => ({ readChoiceProbe: vi.fn(() => undefined) }));
+vi.mock("./agent-probe-runner.js", () => ({
+  readChoiceProbe: vi.fn(() => hoisted.probeKept),
+  refreshChoiceProbes: vi.fn(async () => {
+    hoisted.probeKept = hoisted.probeRun;
+  }),
+}));
 
 import * as stateService from "./state.js";
-import { readChoiceProbe } from "./agent-probe-runner.js";
+import { refreshChoiceProbes } from "./agent-probe-runner.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import { makeBench } from "../test/fixtures.js";
 import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
@@ -152,7 +161,8 @@ beforeEach(() => {
   hoisted.live = new Set();
   hoisted.agents = [AGENT];
   vi.clearAllMocks();
-  vi.mocked(readChoiceProbe).mockReturnValue(undefined);
+  hoisted.probeKept = undefined;
+  hoisted.probeRun = undefined;
   setDeliveryLaunchExecutor({
     launch: async (req) => {
       launches.push(req);
@@ -340,10 +350,44 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
       choiceProbes: { model: { command: "agent-cli", args: ["--list-models"], parse: "lines" } },
     } as unknown as PluginManifest;
 
-    it("dcb_tc_107 a kept model still starts the host while the probe has no fresh answer", async () => {
+    const FAILED = { status: "failed", reason: "the command exited with 1", at: Date.now() };
+    const LISTS_GPT_6 = {
+      status: "ok",
+      value: [
+        { value: "gpt-6", label: "GPT 6" },
+        { value: "gpt-6-mini", label: "GPT 6 mini" },
+      ],
+      at: Date.now(),
+    };
+
+    it("dcb_tc_107 the launch runs the probe, so a model that no screen read for a minute still refuses the start", async () => {
       hoisted.agents = [PROBED];
-      // No probe ran since the start, or its answer is older than its TTL.
-      vi.mocked(readChoiceProbe).mockReturnValue(undefined);
+      // No screen read the agents list in the last minute, so the probe keeps
+      // no answer, and a run of it lists other models now.
+      hoisted.probeKept = undefined;
+      hoisted.probeRun = LISTS_GPT_6;
+      specBench({ deliveryAgentPluginId: PROBED.id, deliveryAgentParams: { model: "gpt-5" } });
+      writeRecord(121);
+
+      const res = await request(app).post(`${base}/resume`);
+
+      expect(vi.mocked(refreshChoiceProbes)).toHaveBeenCalledWith(
+        PROBED.id,
+        PROBED.choiceProbes,
+        undefined,
+      );
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({
+        code: "AGENT_PARAM_UNDECLARED",
+        value: "gpt-5",
+        declared: ["gpt-6", "gpt-6-mini"],
+      });
+      expect(launches).toHaveLength(0);
+    });
+
+    it("dcb_tc_107 a kept model still starts the host while a run of the probe fails", async () => {
+      hoisted.agents = [PROBED];
+      hoisted.probeRun = FAILED;
       specBench({ deliveryAgentPluginId: PROBED.id, deliveryAgentParams: { model: "gpt-5" } });
       writeRecord(121);
 
@@ -355,11 +399,7 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
 
     it("dcb_tc_106 the dialog writes the kept model of a failed probe and the host starts with it", async () => {
       hoisted.agents = [PROBED];
-      vi.mocked(readChoiceProbe).mockReturnValue({
-        status: "failed",
-        reason: "the command exited with 1",
-        at: Date.now(),
-      } as unknown as ReturnType<typeof readChoiceProbe>);
+      hoisted.probeRun = FAILED;
       specBench({ deliveryAgentPluginId: PROBED.id, deliveryAgentParams: { model: "gpt-5" } });
       writeRecord(121);
 
@@ -371,16 +411,23 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
       expect(launches.at(-1)?.agentParams).toEqual({ model: "gpt-5" });
     });
 
+    it("dcb_tc_106 the dialog cannot keep a model that a run of the probe does not list", async () => {
+      hoisted.agents = [PROBED];
+      hoisted.probeKept = undefined;
+      hoisted.probeRun = LISTS_GPT_6;
+      specBench({ deliveryAgentPluginId: PROBED.id });
+      writeRecord(121);
+
+      const put = await request(app).put(`${base}/agent-params`).send({ model: "gpt-5" });
+
+      expect(put.status).toBe(400);
+      expect(put.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });
+    });
+
     it("dcb_tc_107 a fresh answer of the probe that no longer lists the kept model refuses the start", async () => {
       hoisted.agents = [PROBED];
-      vi.mocked(readChoiceProbe).mockReturnValue({
-        status: "ok",
-        value: [
-          { value: "gpt-6", label: "GPT 6" },
-          { value: "gpt-6-mini", label: "GPT 6 mini" },
-        ],
-        at: Date.now(),
-      } as unknown as ReturnType<typeof readChoiceProbe>);
+      hoisted.probeKept = LISTS_GPT_6;
+      hoisted.probeRun = LISTS_GPT_6;
       specBench({ deliveryAgentPluginId: PROBED.id, deliveryAgentParams: { model: "gpt-5" } });
       writeRecord(121);
 

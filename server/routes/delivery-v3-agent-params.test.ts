@@ -38,9 +38,11 @@ vi.mock("../services/agent-plugin-registry.js", () => ({
 vi.mock("../services/terminal.js", () => ({ getSession: vi.fn() }));
 vi.mock("../services/agent-probe-runner.js", () => ({
   readChoiceProbe: vi.fn(() => undefined),
+  // A run of the probe that leaves the outcome that readChoiceProbe gives.
+  refreshChoiceProbes: vi.fn(async () => undefined),
 }));
 
-import { readChoiceProbe } from "../services/agent-probe-runner.js";
+import { readChoiceProbe, refreshChoiceProbes } from "../services/agent-probe-runner.js";
 import { findUndeclaredAgentParam } from "../services/delivery-agent-params.js";
 import * as benchManager from "../services/bench-manager.js";
 import * as stateService from "../services/state.js";
@@ -215,8 +217,13 @@ describe("DCB-TC-106: a model that comes from a choice probe", () => {
     bench.deliveryAgentPluginId = PROBED.id;
   });
 
-  it("dcb_tc_106 answers 200 and keeps the model while the probe has no answer", async () => {
+  it("dcb_tc_106 runs the probe first, and keeps the model when the run gives no answer", async () => {
     const res = await request(app).put(BASE).send({ model: "gpt-5", effort: "high" });
+    expect(vi.mocked(refreshChoiceProbes)).toHaveBeenCalledWith(
+      PROBED.id,
+      PROBED.choiceProbes,
+      undefined,
+    );
     expect(res.status).toBe(200);
     expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5", effort: "high" });
   });
