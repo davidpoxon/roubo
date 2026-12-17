@@ -47,7 +47,7 @@ The delivery core can be writing the file as Roubo reads it. A record that canno
 
 ## A bench with no delivery
 
-With no record file, the tab shows **No delivery on this bench** above the delivery start-up: the phase of the start-up, the time since the session started, the number of units and gates in the spec, and each start-up step. While the session waits for your answer, **Open the terminal** takes you to it. On a bench that launches its own delivery, **Launch the delivery session** shows when the launch failed or stalled, or when the session ended with no record. This is a wait and not a fault, so it shows no error.
+With no record file, the tab shows **No delivery on this bench** above the delivery start-up: the phase of the start-up, the time since the session started, the number of units and gates in the spec, and each start-up step. While the session waits for your answer, **Open the terminal** takes you to it. On a bench that launches its own delivery, **Launch the delivery session** shows when the launch failed or stalled, or when the session ended with no record. A missing record is a wait and not a fault, so the tab shows no read error. The start-up itself still shows as an error a launch that failed or a session that ended with no record.
 
 ## The layout of the tab
 
@@ -179,7 +179,7 @@ The run time against the estimate of the plan, such as `3 h 40 min of 9 h 30 min
 | Has ended       | How far it was over or under the estimate                                                        |
 | Was wound down  | Nothing: the run time shows alone, since the delivery stopped before its plan was done           |
 
-With no estimate in the plan, or no remaining time in the record, the rail says so where it would compare.
+While the run goes on, the rail also says when the plan has no estimate or the record has no remaining time. A run that ended with no estimate in the plan shows its run time alone.
 
 ### Time split
 
@@ -189,7 +189,7 @@ The time of the units added together, split into **Agent working**, **Checks**, 
 
 The button of the rail opens three panels.
 
-- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A digest with nothing to list marks itself seen.
+- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**.
 - **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 - **Time of each unit**: each unit of the plan with its status, time and cost. **Open** takes you to the unit view.
 
