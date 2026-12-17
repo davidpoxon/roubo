@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { RESUME_REQUEST } from "@roubo/shared/delivery-v3/selectors/lifecycle";
@@ -8,6 +8,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
+import DependencyMap from "./DependencyMap";
 import LedgerChange from "./LedgerChange";
 import LifecycleBar from "./LifecycleBar";
 import MergeOnForge from "./MergeOnForge";
@@ -54,8 +55,14 @@ import V3Summary from "./V3Summary";
 // changes, so a layer that can no longer merge shows its facts with no
 // button. Its button "Timeline of the unit" opens the unit view.
 //
+// The link "Dependencies" of the header opens the dependency map (DCB-WU-020,
+// the `map` screen) the same way: the map takes the place of the strip, the
+// board and the rail, or of the plan before its confirmation. Once the map
+// closes, the focus goes back to the link.
+//
 // `initialView` opens the tab on the `unit`, the `merge`, the `digest`, the
-// `decisions` or the `steer` screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
+// `decisions`, the `steer` or the `map` screen, as the fixture of that screen
+// asks (DCB-WU-028). `countOn` false
 // keeps the clock of the line "Main session" and the strip at the `now` of
 // the view, as a screen fixture needs (see useViewClock).
 //
@@ -93,7 +100,9 @@ export type V3TabView =
   | { name: "merge"; unit: string }
   | { name: "digest" }
   | { name: "decisions"; decision: string | null }
-  | { name: "steer" };
+  | { name: "steer" }
+  // The unit that the map opens on, or null.
+  | { name: "map"; unit: string | null };
 
 export default function V3DeliveryTab({
   view,
@@ -130,6 +139,19 @@ export default function V3DeliveryTab({
     setOpenedLedger(null);
   }
   const back = () => setOpened(null);
+  // The link of the header that opens the map takes the focus back once the
+  // map closes.
+  const mapLink = useRef<HTMLButtonElement>(null);
+  const mapClosed = useRef(false);
+  const closeMap = () => {
+    mapClosed.current = true;
+    setOpened(null);
+  };
+  useEffect(() => {
+    if (opened !== null || !mapClosed.current) return;
+    mapClosed.current = false;
+    mapLink.current?.focus();
+  }, [opened]);
   // A layer opens the merge view when it can merge, else the unit view.
   const openLayer = (unit: string) =>
     setOpened(
@@ -154,7 +176,11 @@ export default function V3DeliveryTab({
   return (
     <V3SentControlsProvider key={view.record.delivery_id}>
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
-        <V3Header record={view.record}>
+        <V3Header
+          record={view.record}
+          onOpenMap={() => setOpened({ name: "map", unit: null })}
+          mapLinkRef={mapLink}
+        >
           <LifecycleBar
             view={view}
             projectId={projectId}
@@ -194,8 +220,12 @@ export default function V3DeliveryTab({
             onClose={() => setOpenedLedger(null)}
           />
         )}
-        {opened === null && confirming && (
-          <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+        {/* The map hides the plan and keeps it mounted, so the edits, the
+            plan that the operator saw and the sent confirmation stay. */}
+        {confirming && (opened === null || opened.name === "map") && (
+          <div className={opened === null ? "contents" : "hidden"}>
+            <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+          </div>
         )}
         {opened === null && !confirming && (
           <>
@@ -260,6 +290,16 @@ export default function V3DeliveryTab({
             benchId={benchId}
             decision={opened.decision}
             onBack={back}
+          />
+        )}
+        {opened?.name === "map" && (
+          <DependencyMap
+            record={view.record}
+            now={view.now}
+            forgeOrigin={view.forgeOrigin}
+            initialUnit={opened.unit}
+            backLabel={confirming ? "Back to the plan" : "Back to the board"}
+            onBack={closeMap}
           />
         )}
         {opened?.name === "steer" && (

@@ -156,3 +156,49 @@ export async function auditPageBothThemes(page: Page, state: string): Promise<vo
   }
   await setTheme(page, "light");
 }
+
+/** The tags of the rules of WCAG 2.1 A and AA in axe. */
+export const WCAG_21_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+
+/**
+ * Run the rules of WCAG 2.1 A and AA over the whole document and assert zero
+ * violations of any impact (DCB-TC-020, DCB-TC-128). `incomplete` results are
+ * ignored as in {@link expectNoContrastViolations}. axe must already be
+ * injected on the page.
+ */
+export async function expectNoWcagAaViolations(page: Page, label: string): Promise<void> {
+  const violations = await page.evaluate(async (tags) => {
+    const globalAxe = (
+      window as unknown as { axe: { run: (...args: unknown[]) => Promise<unknown> } }
+    ).axe;
+    const results = (await globalAxe.run(document, {
+      runOnly: { type: "tag", values: tags },
+      resultTypes: ["violations"],
+    })) as {
+      violations: Array<{
+        id: string;
+        impact?: string | null;
+        nodes: Array<{ target: unknown[]; html?: string; failureSummary?: string }>;
+      }>;
+    };
+    return results.violations.map((v) => ({
+      rule: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => ({
+        target: n.target.map(String).join(" "),
+        html: n.html,
+        summary: n.failureSummary,
+      })),
+    }));
+  }, WCAG_21_AA_TAGS);
+  expect(violations, `${label}: axe WCAG 2.1 AA violations`).toEqual([]);
+}
+
+/** {@link expectNoWcagAaViolations} in the light and the dark theme, then light again. */
+export async function expectNoWcagAaViolationsBothThemes(page: Page, label: string): Promise<void> {
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(page, theme);
+    await expectNoWcagAaViolations(page, `${label} (${theme})`);
+  }
+  await setTheme(page, "light");
+}

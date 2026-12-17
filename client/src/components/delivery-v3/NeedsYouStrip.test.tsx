@@ -119,7 +119,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(nth(texts, 4)).toContain("WU-006 can merge");
     expect(
       within(nth(items(), 4)).getByRole("link", {
-        name: "Merge WU-006 on GitHub, opens in the browser",
+        name: "Merge on GitHub: WU-006, opens in the browser",
       }),
     ).toHaveAttribute("href", "https://github.com/demo/demo/pull/420");
     // The open decisions, the oldest first.

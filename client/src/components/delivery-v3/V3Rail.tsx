@@ -114,7 +114,9 @@ export default function V3Rail({
                   <div>
                     <Button
                       onPress={() => onOpenDecision(decision.id)}
-                      aria-label={`Open decision ${decision.id}`}
+                      // The name starts with the text of the button (WCAG 2.1
+                      // SC 2.5.3).
+                      aria-label={`${decision.status === "taken" ? "Review" : "Answer"} decision ${decision.id}`}
                       data-testid="v3-rail-open-decision"
                     >
                       {decision.status === "taken" ? "Review" : "Answer"}

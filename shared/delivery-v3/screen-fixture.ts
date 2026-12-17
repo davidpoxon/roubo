@@ -116,6 +116,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `merge-ready` and `merge-no-url` screens: the merge of one layer on
   // the forge (DCB-WU-029). The subject is the unit of the layer.
   { kind: "view", name: "merge", needsSubject: true },
+  // The `map` screen: the dependency map (DCB-WU-020). The subject is the
+  // unit that the map opens on, or null.
+  { kind: "view", name: "map", needsSubject: false },
 ];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */

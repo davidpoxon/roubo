@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // DCB-TC-002, step 3: the Delivery tab of the record of the feed of a real
 // delivery of the new core (DCB-WU-010). Each stack, layer state, wait reason,
-// decision and cost equals the record. The reader and the endpoint half of the
+// decision and cost equals the record. The feed is the recorded feed of the
+// delivery 20261215-8e1f (DCB-WU-020). The reader and the endpoint half of the
 // case runs in server/routes/delivery-v3-real-feed.test.ts, which also says
-// why the feed is a stand-in for now.
+// how the feed was recorded.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,5 +109,23 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         .map((card) => [card.getAttribute("data-decision"), card.getAttribute("data-status")])
         .sort(),
     ).toEqual(record.decisions.map((decision) => [decision.id, decision.status]).sort());
+  });
+
+  it("test_dcb_tc_002_the_map_has_a_lane_for_each_stack_and_a_node_for_each_unit_of_the_plan", () => {
+    const record = feedRecord();
+    renderWithProviders(
+      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    const lanes = screen.getAllByTestId("map-lane").map((lane) => lane.getAttribute("data-lane"));
+    for (const stack of record.stacks) expect(lanes).toContain(stack.id);
+    // Each unit of the plan is a node, or a unit of a fold.
+    const shown = new Set([
+      ...screen.getAllByTestId("map-node").map((node) => node.getAttribute("data-unit")),
+      ...screen
+        .queryAllByTestId("map-fold")
+        .flatMap((fold) => (fold.getAttribute("data-units") ?? "").split(" ")),
+    ]);
+    for (const unit of record.plan.units) expect(shown).toContain(unit.id);
   });
 });

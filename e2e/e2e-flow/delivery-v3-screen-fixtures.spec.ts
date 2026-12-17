@@ -140,7 +140,7 @@ test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its
   ]);
   for (const unit of ["WU-002", "WU-004"]) {
     await expect(
-      prompt.getByRole("link", { name: `Merge ${unit} on GitHub, opens in the browser` }),
+      prompt.getByRole("link", { name: `Merge on GitHub: ${unit}, opens in the browser` }),
     ).toContainText("Merge on GitHub");
   }
 });
@@ -156,7 +156,7 @@ test("DCB-TC-148 dcb_tc_148 the merge-ready screen shows the forge facts, the no
   await expect(merge.getByTestId("merge-note")).toHaveText(
     "Merge one layer at a time. The kernel moves each layer above.",
   );
-  const button = merge.getByRole("link", { name: "Merge WU-002 on GitHub, opens in the browser" });
+  const button = merge.getByRole("link", { name: "Merge on GitHub: WU-002, opens in the browser" });
   await expect(button).toHaveAttribute("href", "https://github.com/demo/demo/pull/412");
   await expect(button).toHaveAttribute("rel", "noopener noreferrer");
   await expect(merge.getByTestId("merge-queue")).toContainText("A merge queue");

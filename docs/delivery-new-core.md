@@ -78,7 +78,7 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-A layer of the board opens the [unit view](#the-unit-view), the button of the rail opens [Cases, time and digest](#cases-time-and-digest), and **Steer** in the header opens [the steer screen](#steer-the-delivery). Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+A layer of the board opens the [unit view](#the-unit-view), the button of the rail opens [Cases, time and digest](#cases-time-and-digest), **Dependencies** in the header opens [the dependency map](#the-dependency-map), and **Steer** in the header opens [the steer screen](#steer-the-delivery). Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
 
@@ -128,6 +128,7 @@ The header shows:
 - the mode, `attended` or `auto`
 - the count of the changes of the ledger that you accepted, such as `2 repairs accepted`. It is left out when there is none
 - the controls of the delivery that its phase permits (see [Control the delivery](#control-the-delivery))
+- the link **Dependencies**, which opens [the dependency map](#the-dependency-map)
 
 ## The line "Main session"
 
@@ -296,13 +297,22 @@ Press a layer to open its unit. A layer that can merge opens [its merge](#merge-
 
 ### Merge on the forge
 
-Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer and in its unit view.
+Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer, in its unit view and in the side panel of the [dependency map](#the-dependency-map). Its accessible name starts with its text and names the unit, such as `Merge on GitHub: WU-002, opens in the browser`.
 
 - The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host and a wound-down delivery keep it.
 - The forge origin of the project comes from `project.repo` of `.roubo/roubo.yaml`, not from the record: `https://<host>` of a full URL such as `https://ghe.example.com/acme/app`, and `https://github.com` for `owner/name` or no repo (see [configuration](configuration.md)). The button opens the `pr.url` of the layer only when it has the form `<forge origin>/<owner>/<name>/pull/<number>` and its number is the `pr.number` of the layer. For any other URL, also one of another host, the bench shows `The record gives no valid pull request URL` and no button. The link is built from `https://`, the host of the forge origin and the owner, the name and the number of the URL: no text of the record gives its scheme or its host.
 - The merge view shows the facts of the forge from the record: the pull request, the merge state, the draft flag, the head and each required check with its result.
 - The note `Merge one layer at a time. The kernel moves each layer above.` shows in full in the strip, the merge view and the unit view. On the board it is the tooltip of the button.
 - The layer shows `Waits for the merge` with the age of its wait until the record shows the unit as merged. A merge queue or an automatic merge on the forge can delay the merge. When the record shows the unit as merged, the layer shows no `can merge`, and an open merge view says `The record shows <unit> as merged.`
+
+### The dependency map
+
+The map shows why a unit waits. **Dependencies** in the header opens it in place of the strip, the board and the rail, or in place of the plan before you confirm it. It has one lane for each stack, in the order of the record, and a last lane `no stack` for a unit with no stack. The work goes from left to right: a unit stands to the right of each unit that it needs. A line joins a unit to each unit that it needs.
+
+- A run of two or more planned units in a row of one lane, with no unit of another lane that they need or that needs them, is one node, such as `WU-024 to WU-027` with `4 planned units`. Press it to show its units, and **Fold** beside the name of the lane to fold them again.
+- Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The side panel names the unit, its state and its title, the open units that it needs, and each unit that needs it with the count of those in other stacks.
+- For a unit whose layer can merge, the side panel shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
+- Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node or opens a fold. Escape or **Back to the board** (**Back to the plan** before you confirm the plan) closes the map, and the focus goes back to **Dependencies**.
 
 ## The rail
 
@@ -410,6 +420,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `session-long`    | The line "Main session" with a lot of work |
 | `nothing`         | A delivery where nothing needs you         |
 | `unit`            | The unit view                              |
+| `map`             | The dependency map, with 42 units          |
 | `digest`          | Cases, time and digest                     |
 | `steer`           | The steer screen                           |
 | `setup`           | The **Set up Spec Bench** dialog           |
@@ -437,7 +448,7 @@ A fixture file holds four keys, and may hold a fifth, `history`:
 - `controls`: the controls of the view that the kernel has not handled
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"` or `"steer"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the decision that the decisions screen opens on, or `null` for the rest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"` or `"map"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen opens on, or `null` for the rest
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

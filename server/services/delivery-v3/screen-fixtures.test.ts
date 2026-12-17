@@ -46,6 +46,7 @@ const PROTOTYPE_SCREENS = [
   "ledger-changed",
   "ledger-error",
   "ledger-home",
+  "map",
   "merge-no-url",
   "merge-ready",
   "no-delivery",

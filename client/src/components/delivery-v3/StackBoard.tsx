@@ -69,6 +69,7 @@ export default function StackBoard({
           ref={scroller}
           data-testid="stack-board-scroll"
           tabIndex={0}
+          role="group"
           aria-label="Stacks on the trunk"
           className={`min-h-0 flex-1 overflow-auto ${focusRing}`}
         >

@@ -2,11 +2,16 @@
 // as the kernel gives it (DCB-WU-010). The record file goes to the v3 reader,
 // and each event of the feed goes to the event endpoint in order.
 //
-// The feed is shared/delivery-v3/fixtures/real-feed: record.json and
-// events.json. Until a recorded feed of a real delivery exists, a stand-in
-// built from the fixtures of contract 3.0.0 in shared/delivery-v3/fixtures
-// takes its place, and events.json says so in `source`. DCB-TC-002 stays
-// open while it does.
+// The feed is shared/delivery-v3/fixtures/real-feed: the recorded feed of
+// the delivery 20261215-8e1f of the spec delivery-core-bench on the new core
+// (DCB-WU-020). record.json is its delivery-observation.json, and events.json
+// holds the lines of its outbox, with `source` set to `recorded`. Each path of
+// a home folder, name of a user, e-mail address and name of a host in it is
+// replaced. A fault of the reader that the feed shows gets a fix in the
+// reader, and the feed stays as it was recorded.
+//
+// The kernel posts its outbox in batches, so the test does too: one event at
+// a time would pass the rate limit of the event endpoint.
 //
 // The Delivery tab half of the case (each stack, layer state, wait reason,
 // decision and cost equals the record) runs in
@@ -66,6 +71,8 @@ import deliveryV3Router from "./delivery-v3.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FEED = path.resolve(here, "../../shared/delivery-v3/fixtures/real-feed");
 const TOKEN = "delivery-token-for-the-real-feed";
+// The events of one POST to the event endpoint.
+const BATCH = 100;
 
 interface Feed {
   source: "stand-in" | "recorded";
@@ -120,9 +127,35 @@ afterEach(() => {
 });
 
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
-  it("test_dcb_tc_002_names_whether_the_feed_is_recorded_or_a_stand_in", () => {
-    // A stand-in keeps DCB-TC-002 open; a recorded feed closes it.
-    expect(["stand-in", "recorded"]).toContain(feed().source);
+  it("test_dcb_tc_002_the_feed_is_recorded", () => {
+    expect(feed().source).toBe("recorded");
+  });
+
+  it("test_dcb_tc_002_the_recorded_feed_holds_no_private_name", () => {
+    const text = [
+      fs.readFileSync(path.join(FEED, "record.json"), "utf8"),
+      fs.readFileSync(path.join(FEED, "events.json"), "utf8"),
+    ].join("\n");
+    // No path of a home folder, no e-mail address and no name of a host of
+    // the local network.
+    expect(text).not.toMatch(/(?:^|[\s"'(])(?:\/Users|\/home|\/root)\//);
+    expect(text).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/);
+    expect(text).not.toMatch(/\b[A-Za-z0-9-]+\.(?:local|lan|internal)\b/);
+    // The name of the user, also as the owner of each pull request, is
+    // replaced: each pull request is on the owner `demo`.
+    const owners = new Set(
+      [...text.matchAll(/https:\/\/github\.com\/([^/\s"]+)\//g)].map((match) => match[1]),
+    );
+    expect([...owners]).toEqual(["demo"]);
+  });
+
+  it("test_dcb_tc_002_the_events_are_the_outbox_of_the_delivery_of_the_record_up_to_its_seq", () => {
+    const record = feedRecord() as { delivery_id: string; seq: number };
+    const events = feed().events as DeliveryV3Event[];
+    expect(events.every((event) => event.delivery_id === record.delivery_id)).toBe(true);
+    expect(events.map((event) => event.seq)).toEqual(
+      Array.from({ length: record.seq }, (_, index) => index + 1),
+    );
   });
 
   it("test_dcb_tc_002_the_v3_reader_accepts_the_record_with_no_error", () => {
@@ -140,13 +173,15 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     for (const raw of events) {
       const parsed = parseDeliveryV3Event(raw);
       expect(parsed.ok, parsed.ok ? "" : parsed.errors.join("; ")).toBe(true);
-      if (!parsed.ok) return;
+    }
+    for (let start = 0; start < events.length; start += BATCH) {
+      const batch = events.slice(start, start + BATCH);
       const res = await request(app)
         .post(`${DELIVERY_EVENT_HOOK_PATH}?projectId=demo&benchId=1`)
         .set("Authorization", `Bearer ${TOKEN}`)
-        .send({ events: [raw] });
+        .send({ events: batch });
       expect(res.status, JSON.stringify(res.body)).toBe(202);
-      expect(res.body).toEqual({ acceptedSeq: parsed.data.seq });
+      expect(res.body).toEqual({ acceptedSeq: (batch.at(-1) as DeliveryV3Event).seq });
     }
     const timeline = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline");
     expect(timeline.status).toBe(200);

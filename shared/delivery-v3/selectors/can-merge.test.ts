@@ -105,7 +105,7 @@ describe("DCB-WU-029 the offer of the merge on the forge", () => {
   });
 
   it("names the button for its unit and keeps the note in full", () => {
-    expect(mergeButtonLabel("WU-002")).toBe("Merge WU-002 on GitHub, opens in the browser");
+    expect(mergeButtonLabel("WU-002")).toBe("Merge on GitHub: WU-002, opens in the browser");
     expect(MERGE_NOTE).toBe("Merge one layer at a time. The kernel moves each layer above.");
     expect(waitAgeText("2026-12-15T09:59:30Z", NOW)).toBe("30 s");
   });

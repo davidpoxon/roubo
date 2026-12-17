@@ -402,7 +402,8 @@ export default function PlanConfirmation({
                       />
                       <Button
                         data-testid="plan-role-change"
-                        aria-label={`Change the role ${role.role}`}
+                        // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
+                        aria-label={`Change role: ${role.role}`}
                         isDisabled={!drafted || editsWaiting || !phase.available}
                         onPress={() => void changeRole(role)}
                       >
