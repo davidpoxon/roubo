@@ -27,7 +27,11 @@ import {
   isAgentNotAvailable,
   resolveAgent,
 } from "../services/agent-plugin-registry.js";
-import { checkDeliveryAgentParams, deliveryAgentIdOf } from "./delivery-v3-agent-params.js";
+import {
+  checkDeliveryAgentParams,
+  deliveryAgentIdOf,
+  freshenDeliveryAgentChoices,
+} from "../services/delivery-agent-params.js";
 import {
   BENCH_VARIANTS,
   DEFAULT_DELIVERY_KERNEL,
@@ -212,10 +216,9 @@ router.post("/:projectId/benches", async (req, res) => {
       const rawAgentParams = (delivery as { agentParams?: unknown }).agentParams;
       let agentParams: DeliveryAgentParams | undefined;
       if (rawAgentParams !== undefined) {
-        const checked = checkDeliveryAgentParams(
-          rawAgentParams,
-          deliveryAgentIdOf(agentPluginId as string | undefined),
-        );
+        const deliveryAgentId = deliveryAgentIdOf(agentPluginId as string | undefined);
+        const fresh = await freshenDeliveryAgentChoices(deliveryAgentId);
+        const checked = checkDeliveryAgentParams(rawAgentParams, deliveryAgentId, fresh);
         if (!checked.ok) {
           res.status(400).json({
             error: checked.error,

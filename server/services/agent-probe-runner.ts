@@ -285,21 +285,46 @@ export function warmChoiceProbes(
   probes: ChoiceProbes | undefined,
   installLocations?: readonly string[],
 ): void {
-  if (!probes) return;
-  for (const [field, directive] of Object.entries(probes)) {
-    void runProbe({
-      command: directive.command,
-      args: directive.args,
-      parse: directive.parse,
-      failurePolicy: "discard",
-      installLocations,
-      timeoutMs: CHOICE_PROBE_TIMEOUT_MS,
-    })
-      .then(({ result }) => {
-        choiceOutcomes.set(choiceKey(pluginId, field), result);
+  void refreshChoiceProbes(pluginId, probes, installLocations);
+}
+
+/** The outcome of a run of each choice probe of a plugin, by field name. */
+export type ChoiceProbeOutcomes = Readonly<Record<string, ProbeResult<ProbeChoice[]>>>;
+
+/**
+ * Run every choice probe a plugin's manifest declares, and resolve once each one
+ * has an outcome, as `warmChoiceProbes` does but awaited. For a check that must
+ * read the choices of now, such as the check of a kept model before a launch
+ * (DCB-TC-107). Resolves to the outcome of each field: a check reads these, not
+ * `readChoiceProbe`, since a success that this run took from the cache can pass
+ * the TTL while a slower field of the same run spawns. Never rejects, and waits
+ * at most `CHOICE_PROBE_TIMEOUT_MS` for a probe that must spawn.
+ */
+export async function refreshChoiceProbes(
+  pluginId: string,
+  probes: ChoiceProbes | undefined,
+  installLocations?: readonly string[],
+): Promise<ChoiceProbeOutcomes> {
+  const outcomes: Record<string, ProbeResult<ProbeChoice[]>> = {};
+  if (!probes) return outcomes;
+  await Promise.all(
+    Object.entries(probes).map(([field, directive]) =>
+      runProbe({
+        command: directive.command,
+        args: directive.args,
+        parse: directive.parse,
+        failurePolicy: "discard",
+        installLocations,
+        timeoutMs: CHOICE_PROBE_TIMEOUT_MS,
       })
-      .catch(() => undefined);
-  }
+        .then(({ result }) => {
+          choiceOutcomes.set(choiceKey(pluginId, field), result);
+          outcomes[field] = result;
+        })
+        .catch(() => undefined),
+    ),
+  );
+  return outcomes;
 }
 
 /**

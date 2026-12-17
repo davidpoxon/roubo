@@ -46,6 +46,7 @@
     "./delivery-v3/selectors/controls": "./delivery-v3/selectors/controls.ts",
     "./delivery-v3/selectors/cost-time": "./delivery-v3/selectors/cost-time.ts",
     "./delivery-v3/selectors/decisions": "./delivery-v3/selectors/decisions.ts",
+    "./delivery-v3/selectors/host": "./delivery-v3/selectors/host.ts",
     "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
     "./delivery-v3/selectors/plan": "./delivery-v3/selectors/plan.ts",
     "./delivery-v3/selectors/run-time": "./delivery-v3/selectors/run-time.ts",

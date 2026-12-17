@@ -15,7 +15,8 @@
 //           failed can be tried again.
 //
 // One main session per bench: the bench keeps the id of the session it last
-// launched as `deliverySessionId`, and no launch again, resume or attach handout
+// launched as `deliverySessionId`, until an attach handout gives the delivery
+// to a host outside Roubo, and no launch again, resume or attach handout
 // goes ahead while that session is live, while a launch is in flight, or while
 // the bench is clearing or in error (deliveryLaunchBlock). A new mint revokes
 // the token before it, so going ahead then would cut off the live session.
@@ -35,6 +36,17 @@
 // the current one. Once a record exists, its major version decides, and the
 // stored kernel is not read: a record of contract 3 is the new core's, and a
 // record of the old contract is the current kernel's.
+//
+// The relaunch (DCB-WU-011). A relaunch of a stopped host is a resume: one
+// host session for each bench, so deliveryLaunchBlock refuses it while the
+// session of the bench is live in Roubo, and the bench offers the terminal of
+// that session instead (DCB-TC-103). Before each launch the launcher checks
+// the model and the effort that the bench keeps against the values that the
+// agent plugin declares now. A value that the plugin no longer declares
+// refuses the launch with DeliveryAgentParamUndeclaredError, which names the
+// value and the values of the plugin: no session starts with a model that the
+// operator did not choose, and the bench opens the choice of the model
+// (DCB-TC-107).
 import type {
   Bench,
   DeliveryAgentParams,
@@ -64,6 +76,13 @@ import {
 import { toLaunchPermissions } from "./agent-permissions.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import { forgetDeliveryEventLog } from "./delivery-event-log.js";
+import {
+  deliveryAgentIdOf,
+  findUndeclaredAgentParam,
+  freshenDeliveryAgentChoices,
+  undeclaredAgentParamText,
+  type UndeclaredAgentParam,
+} from "./delivery-agent-params.js";
 import {
   readBenchDeliveryRecordContract,
   type BenchDeliveryRecordContract,
@@ -312,13 +331,26 @@ export function deliveryKernelOf(
 }
 
 /**
+ * Thrown by launchDeliverySession when the bench keeps a model or an effort
+ * that its agent plugin no longer declares (DCB-TC-107). The launch mints
+ * nothing and starts nothing.
+ */
+export class DeliveryAgentParamUndeclaredError extends Error {
+  constructor(readonly undeclared: UndeclaredAgentParam) {
+    super(undeclaredAgentParamText(undeclared));
+    this.name = "DeliveryAgentParamUndeclaredError";
+  }
+}
+
+/**
  * Mints a token and launches the main delivery session in the bench workspace,
  * then records the launched session's id on the bench. `resume` is the
  * record's resume argument when the session continues a delivery. `kernel` is
  * the kernel of a record that the caller already read, so a resume does not
  * read the record a second time; absent, deliveryKernelOf decides. Throws
  * DeliveryLaunchBlockedError, launching nothing and minting nothing, when
- * deliveryLaunchBlock refuses.
+ * deliveryLaunchBlock refuses, and DeliveryAgentParamUndeclaredError the same
+ * way when the agent plugin no longer declares the kept model or effort.
  */
 export async function launchDeliverySession(
   bench: Bench,
@@ -326,9 +358,26 @@ export async function launchDeliverySession(
 ): Promise<DeliveryLaunchResult> {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
+  // The mark comes before the first await, so a second launch or an attach
+  // handout is refused while this launch runs the probes below.
   const k = bindingKey(bench.projectId, bench.id);
   launching.add(k);
   try {
+    // The agent is resolved only for a bench that keeps a model or an effort.
+    // Its choice probes run first, so the check of the kept values reads the
+    // choices of now.
+    const agentId = perLaunchParams(bench.deliveryAgentParams)
+      ? deliveryAgentIdOf(bench.deliveryAgentPluginId)
+      : undefined;
+    const undeclared =
+      agentId !== undefined
+        ? findUndeclaredAgentParam(
+            bench.deliveryAgentParams,
+            agentId,
+            await freshenDeliveryAgentChoices(agentId),
+          )
+        : undefined;
+    if (undeclared !== undefined) throw new DeliveryAgentParamUndeclaredError(undeclared);
     const token = mintDeliveryToken(bench);
     const result = await executor.launch({
       projectId: bench.projectId,
@@ -364,7 +413,13 @@ export async function launchDeliverySession(
 export function handOutDeliveryToken(bench: Bench): DeliveryLaunchDescriptor {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
-  return descriptorFor(bench, mintDeliveryToken(bench));
+  const descriptor = descriptorFor(bench, mintDeliveryToken(bench));
+  // The new token revokes the token of the session the bench last launched,
+  // which is not live, so that session hosts the delivery no more. The bench
+  // forgets it: the host that takes this token runs outside Roubo, and the
+  // Delivery tab shows it so (DCB-TC-104).
+  delete bench.deliverySessionId;
+  return descriptor;
 }
 
 const bindings = new Map<string, Promise<void>>();

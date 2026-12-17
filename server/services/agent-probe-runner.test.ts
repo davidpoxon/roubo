@@ -16,6 +16,7 @@ import {
   DETECTION_TTL_MS,
   readChoiceProbe,
   readProbe,
+  refreshChoiceProbes,
   resetProbeRunnerCache,
   runProbe,
   warmChoiceProbes,
@@ -358,6 +359,61 @@ describe("warmChoiceProbes / readChoiceProbe (APCC-TC-024)", () => {
     // A failure stays readable past the window: it is the latest answer, and
     // aging it out would leave the field loading on every poll.
     vi.setSystemTime(Date.now() + DETECTION_TTL_MS + 1000);
+    expect(readChoiceProbe("example", "model")?.status).toBe("failed");
+  });
+});
+
+describe("refreshChoiceProbes (DCB-TC-107)", () => {
+  it("dcb_tc_107 gives the outcome of a field that the run took from the cache, even past its TTL", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    spawnReturns("a - Alpha");
+    const PROBES = {
+      model: { command: NODE, args: ["--list"], parse: "dash-line-pairs" as const },
+    };
+    await refreshChoiceProbes("example", PROBES);
+
+    // The next run answers from the cache, and the answer passes its TTL
+    // before the caller reads it.
+    vi.setSystemTime(Date.now() + DETECTION_TTL_MS - 10);
+    const outcomes = await refreshChoiceProbes("example", PROBES);
+    vi.setSystemTime(Date.now() + 20);
+
+    expect(readChoiceProbe("example", "model")).toBeUndefined();
+    expect(outcomes.model?.status).toBe("ok");
+    expect(spawnProbe).toHaveBeenCalledTimes(1);
+  });
+
+  const PROBES = { model: { command: NODE, args: ["--list"], parse: "dash-line-pairs" as const } };
+
+  it("dcb_tc_107 resolves once the probe has an outcome, so an expired success is read fresh", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    spawnReturns("a - Alpha");
+    warmChoiceProbes("example", PROBES);
+    await vi.waitFor(() => expect(readChoiceProbe("example", "model")?.status).toBe("ok"));
+
+    // No screen read the agents list for longer than the TTL, and the agent now
+    // lists another model.
+    vi.setSystemTime(Date.now() + DETECTION_TTL_MS + 1000);
+    expect(readChoiceProbe("example", "model")).toBeUndefined();
+    spawnReturns("b - Beta");
+
+    const outcomes = await refreshChoiceProbes("example", PROBES);
+
+    // No wait: the outcome is there as soon as the refresh resolves.
+    expect(outcomes.model).toMatchObject({ status: "ok", value: [{ value: "b", label: "Beta" }] });
+    expect(readChoiceProbe("example", "model")).toMatchObject({
+      status: "ok",
+      value: [{ value: "b", label: "Beta" }],
+    });
+    expect(spawnProbe).toHaveBeenCalledTimes(2);
+  });
+
+  it("dcb_tc_107 resolves with the failure of a run, and never rejects", async () => {
+    vi.mocked(spawnProbe).mockResolvedValue({ code: 1, stdout: "", stderr: "offline" });
+
+    const outcomes = await refreshChoiceProbes("example", PROBES);
+
+    expect(outcomes.model?.status).toBe("failed");
     expect(readChoiceProbe("example", "model")?.status).toBe("failed");
   });
 });

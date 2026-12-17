@@ -4,16 +4,25 @@ import {
   SCREEN_FIXTURE_BENCH,
   SCREEN_FIXTURE_PROJECT_ID,
   noFixtureText,
+  type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { useScreenFixture } from "../../hooks/useScreenFixture";
 import Callout from "../ui/Callout";
 import { TAB_CLASS } from "../ui/Tabs";
 import VariantBadge from "../VariantBadge";
 import SpecBenchSetupModal from "../delivery/SpecBenchSetupModal";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
+import RelaunchDialog from "./RelaunchDialog";
 import { openedDialogOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
 
 function noop(): void {}
+
+// How long the host of the fixture's record gives no sign of life, at the time
+// of the record.
+function fixtureSilence(view: Extract<ScreenFixtureResponse, { found: true }>["view"]): string {
+  return view.contract === "v3" ? silenceText(view.record.host.run_seen_at, view.now) : "";
+}
 
 // The bench `fixture` of the project `demo` (DCB-WU-028): with ROUBO_E2E=1,
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery
@@ -23,7 +32,9 @@ function noop(): void {}
 //
 // A fixture that opens the `setup` dialog (DCB-WU-008) shows the Set up Spec
 // Bench dialog of a bench with no delivery, over the tab, in place of the
-// view: the dialog is the screen. It creates no bench.
+// view: the dialog is the screen. It creates no bench. A fixture that opens the
+// `relaunch` or the `relaunch-model` dialog (DCB-WU-011) shows the dialog of
+// the relaunch of the host of its record the same way. It starts no session.
 //
 // The fixture bench has no workspace, no session and no other tab. Without a
 // fixture bench on the server, or with no `delivery-state`, the page shows
@@ -76,6 +87,23 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                 onConfirm={noop}
               />
             )}
+            {state.state === "found" &&
+              (openedDialogOf(state.fixture) === "relaunch" ||
+                openedDialogOf(state.fixture) === "relaunch-model") && (
+                <RelaunchDialog
+                  kind={openedDialogOf(state.fixture) === "relaunch" ? "live" : "model"}
+                  silence={fixtureSilence(state.view)}
+                  onOpenTerminal={noop}
+                  projectId={SCREEN_FIXTURE_PROJECT_ID}
+                  agentPluginId={undefined}
+                  savedParams={undefined}
+                  pluginError={null}
+                  error={null}
+                  isStarting={false}
+                  onClose={noop}
+                  onStart={noop}
+                />
+              )}
             {state.state === "found" && openedDialogOf(state.fixture) === null && (
               <DeliveryViewTab
                 key={state.screen}

@@ -1,8 +1,12 @@
 import { useState } from "react";
+import type { DeliveryAgentParams } from "@roubo/shared";
+import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
+import RelaunchDialog from "./RelaunchDialog";
 import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
 import UnitView from "./UnitView";
@@ -43,6 +47,13 @@ import V3Rail from "./V3Rail";
 // the tab, with the confirmation beside it. The record that the kernel writes
 // once it applies the confirmation is in another phase, so the tab shows the
 // board again.
+//
+// The host session (DCB-WU-011): the line "Main session" and the item of a
+// stopped host in the strip offer the relaunch (see selectors/host.ts). The
+// relaunch opens a dialog over the tab when the session of the bench is still
+// live, or when the agent plugin no longer declares the kept model (see
+// useHostRelaunch). The strip shows the error of a relaunch; the line shows
+// it while the strip is not on the tab.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -56,21 +67,55 @@ export default function V3DeliveryTab({
   benchId,
   initialView = null,
   countOn = true,
+  agentPluginId,
+  agentParams,
+  onOpenTerminal,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
   initialView?: V3TabView | null;
   countOn?: boolean;
+  // The agent plugin chosen at set-up (undefined for the default one), and
+  // the model and the effort that the bench keeps, for the relaunch.
+  agentPluginId?: string | undefined;
+  agentParams?: DeliveryAgentParams | undefined;
+  // Opens the terminal of the session of the bench.
+  onOpenTerminal?: (() => void) | undefined;
 }) {
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
+  const relaunch = useHostRelaunch(projectId, benchId, view.session.state === "live");
+  const stripShown = opened === null && !confirming;
+  const relaunchError = relaunch.dialog === null ? relaunch.error : null;
   return (
     <V3SentControlsProvider>
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
         <V3Header record={view.record} />
-        <SessionLine view={view} countOn={countOn} />
+        <SessionLine
+          view={view}
+          countOn={countOn}
+          onOpenTerminal={onOpenTerminal}
+          onRelaunch={relaunch.relaunch}
+          isRelaunching={relaunch.isStarting}
+          relaunchError={stripShown ? null : relaunchError}
+        />
+        {relaunch.dialog !== null && (
+          <RelaunchDialog
+            kind={relaunch.dialog}
+            silence={silenceText(view.record.host.run_seen_at, view.now)}
+            onOpenTerminal={onOpenTerminal}
+            projectId={projectId}
+            agentPluginId={agentPluginId}
+            savedParams={agentParams}
+            pluginError={relaunch.pluginError}
+            error={relaunch.error}
+            isStarting={relaunch.isStarting}
+            onClose={relaunch.close}
+            onStart={relaunch.startWith}
+          />
+        )}
         {opened === null && confirming && (
           <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
         )}
@@ -80,6 +125,10 @@ export default function V3DeliveryTab({
               view={view}
               countOn={countOn}
               onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+              onRelaunch={relaunch.relaunch}
+              onChangeModel={relaunch.changeModel}
+              isRelaunching={relaunch.isStarting}
+              relaunchError={relaunchError}
             />
             <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
               <StackBoard

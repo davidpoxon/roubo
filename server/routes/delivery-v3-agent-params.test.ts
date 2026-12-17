@@ -38,8 +38,12 @@ vi.mock("../services/agent-plugin-registry.js", () => ({
 vi.mock("../services/terminal.js", () => ({ getSession: vi.fn() }));
 vi.mock("../services/agent-probe-runner.js", () => ({
   readChoiceProbe: vi.fn(() => undefined),
+  // A run of the probe that leaves the outcome that readChoiceProbe gives.
+  refreshChoiceProbes: vi.fn(async () => ({})),
 }));
 
+import { readChoiceProbe, refreshChoiceProbes } from "../services/agent-probe-runner.js";
+import { findUndeclaredAgentParam } from "../services/delivery-agent-params.js";
 import * as benchManager from "../services/bench-manager.js";
 import * as stateService from "../services/state.js";
 import { makeBench } from "../test/fixtures.js";
@@ -105,6 +109,8 @@ beforeEach(() => {
     projectId === "demo" && benchId === 1 ? bench : undefined,
   );
   vi.mocked(stateService.updateBench).mockClear();
+  vi.mocked(readChoiceProbe).mockReset();
+  vi.mocked(readChoiceProbe).mockReturnValue(undefined);
   app = express();
   app.use(express.json());
   app.use("/api/projects", router);
@@ -193,5 +199,72 @@ describe("DCB-TC-113: no choice stores no key", () => {
 
   it("dcb_tc_113 the check of a body with no choice gives params with no key", () => {
     expect(checkDeliveryAgentParams({}, "agent-both")).toEqual({ ok: true, params: {} });
+  });
+});
+
+describe("DCB-TC-106: a model that comes from a choice probe", () => {
+  // The models of this agent come from a probe; its schema has a free-text model.
+  const PROBED = {
+    ...manifest("agent-probed", {
+      type: "object",
+      properties: { model: { type: "string" }, effort: { type: "string", enum: ["high"] } },
+    }),
+    choiceProbes: { model: { command: "agent-cli", args: ["--list-models"], parse: "lines" } },
+  } as unknown as PluginManifest;
+
+  beforeEach(() => {
+    hoisted.agents = [PROBED];
+    bench.deliveryAgentPluginId = PROBED.id;
+  });
+
+  it("dcb_tc_106 runs the probe first, and keeps the model when the run gives no answer", async () => {
+    const res = await request(app).put(BASE).send({ model: "gpt-5", effort: "high" });
+    expect(vi.mocked(refreshChoiceProbes)).toHaveBeenCalledWith(
+      PROBED.id,
+      PROBED.choiceProbes,
+      undefined,
+    );
+    expect(res.status).toBe(200);
+    expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5", effort: "high" });
+  });
+
+  it("dcb_tc_106 answers 200 and keeps the model when the probe failed", async () => {
+    vi.mocked(readChoiceProbe).mockReturnValue({
+      status: "failed",
+      reason: "the command exited with 1",
+      at: Date.now(),
+    } as unknown as ReturnType<typeof readChoiceProbe>);
+    const res = await request(app).put(BASE).send({ model: "gpt-5" });
+    expect(res.status).toBe(200);
+    expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5" });
+  });
+
+  it("dcb_tc_106 answers 400 for a model that a fresh answer of the probe does not list", async () => {
+    vi.mocked(readChoiceProbe).mockReturnValue({
+      status: "ok",
+      value: [{ value: "gpt-6", label: "GPT 6" }],
+      at: Date.now(),
+    } as unknown as ReturnType<typeof readChoiceProbe>);
+    const res = await request(app).put(BASE).send({ model: "gpt-5" });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });
+    expect(res.body.error).toMatch(/gpt-6/);
+  });
+});
+
+describe("DCB-TC-107: the check of a kept value at a launch", () => {
+  it("dcb_tc_107 names the kept model that the agent plugin no longer declares", () => {
+    expect(findUndeclaredAgentParam({ model: "opus" }, "agent-other")).toEqual({
+      agentPluginId: "agent-other",
+      agentName: "agent-other",
+      field: "model",
+      value: "opus",
+      declared: ["gpt-5", "gpt-5-mini"],
+    });
+    expect(findUndeclaredAgentParam({ model: "gpt-5" }, "agent-other")).toBeUndefined();
+  });
+
+  it("dcb_tc_107 leaves an agent plugin that is not installed to the error of the launch", () => {
+    expect(findUndeclaredAgentParam({ model: "opus" }, "agent-gone")).toBeUndefined();
   });
 });

@@ -16,6 +16,7 @@ import {
   parseScreenFixture,
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import screenFixturesRouter from "../../routes/screen-fixtures.js";
 import {
   ScreenFixtureError,
@@ -37,12 +38,16 @@ const PROTOTYPE_SCREENS = [
   "decisions",
   "delivery",
   "digest",
+  "host-stopped",
   "no-delivery",
   "nothing",
   "plan",
   "plan-changed",
+  "relaunch",
+  "relaunch-model",
   "session-asks",
   "session-long",
+  "session-outside",
   "setup",
   "unit",
   "version",
@@ -386,6 +391,32 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(read.fixture.record).toBeNull();
     expect(read.view).toEqual({ contract: "none" });
     expect(read.fixture.open).toEqual({ kind: "dialog", name: "setup", subject: null });
+  });
+
+  it("dcb_wu_011_the_host_files_show_a_stopped_host_and_a_host_outside_roubo", () => {
+    for (const screen of ["host-stopped", "relaunch", "relaunch-model"]) {
+      const read = found(SCREENS, screen);
+      if (read.view.contract !== "v3") throw new Error(`${screen} is not a v3 view`);
+      expect(hostStopped(read.view.record, read.view.now), screen).toBe(true);
+    }
+    const stopped = found(SCREENS, "host-stopped");
+    expect(stopped.fixture.session.state).toBe("ended");
+    expect(stopped.fixture.open).toBeNull();
+
+    const outside = found(SCREENS, "session-outside");
+    if (outside.view.contract !== "v3") throw new Error("session-outside is not a v3 view");
+    expect(hostStopped(outside.view.record, outside.view.now)).toBe(false);
+    expect(outside.fixture.session.state).toBe("none");
+    expect(outside.fixture.open).toBeNull();
+  });
+
+  it("dcb_wu_011_the_relaunch_files_open_the_dialogs_of_the_relaunch", () => {
+    const live = found(SCREENS, "relaunch");
+    expect(live.fixture.session.state).toBe("live");
+    expect(live.fixture.open).toEqual({ kind: "dialog", name: "relaunch", subject: null });
+    const model = found(SCREENS, "relaunch-model");
+    expect(model.fixture.session.state).toBe("ended");
+    expect(model.fixture.open).toEqual({ kind: "dialog", name: "relaunch-model", subject: null });
   });
 
   it("dcb_wu_028_answers_500_for_a_fixture_that_fails_its_check", async () => {

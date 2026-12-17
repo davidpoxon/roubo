@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
 import { selectSessionLine } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { useViewClock } from "../../hooks/useViewClock";
+import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
@@ -19,25 +21,45 @@ import StatusIndicator from "../ui/StatusIndicator";
 // The line counts on from the `now` of the view each second (see
 // useViewClock), so a host that stops beating shows as stopped between two
 // reads of the view. `countOn` false keeps the `now` of the view.
+//
+// The line offers what the bench can do for the host (DCB-WU-011, see
+// selectors/host.ts): the terminal of a live session in Roubo, or the relaunch
+// of a stopped host in place of the terminal. A host outside Roubo shows as
+// such, with no terminal and no relaunch, and so does a host whose session in
+// Roubo ended while its beats are still fresh. The error of a relaunch shows here
+// while the strip, which shows it otherwise, is not on the tab.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
 export default function SessionLine({
   view,
   countOn = true,
+  onOpenTerminal,
+  onRelaunch,
+  isRelaunching = false,
+  relaunchError = null,
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
+  // Opens the terminal of the session of the bench.
+  onOpenTerminal?: (() => void) | undefined;
+  // Starts the host again (see useHostRelaunch).
+  onRelaunch?: (() => void) | undefined;
+  isRelaunching?: boolean;
+  // The error of the last relaunch, when no other region of the tab shows it.
+  relaunchError?: string | null;
 }) {
   const now = useViewClock(view.now, countOn);
   const line = useMemo(
     () => selectSessionLine(view.record, view.session, now),
     [view.record, view.session, now],
   );
+  const host = selectHost(view.record, view.session, now);
   return (
     <section
       data-region="main-session"
       data-state={line.state}
+      data-host={host.place}
       aria-label="Main session"
       className="flex min-w-0 flex-col gap-1 rounded-control border border-border bg-bg-surface px-3 py-2 text-12"
     >
@@ -91,6 +113,26 @@ export default function SessionLine({
             {line.seen.text}
           </time>
         </span>
+        {host.place === "outside" && (
+          <span data-testid="session-outside" className="text-text-secondary">
+            runs outside Roubo
+          </span>
+        )}
+        {host.place === "ended" && (
+          <span data-testid="session-ended" className="text-text-secondary">
+            the session in Roubo ended
+          </span>
+        )}
+        {host.offersTerminal && onOpenTerminal !== undefined && (
+          <Button onPress={onOpenTerminal} data-testid="session-terminal">
+            Open the terminal
+          </Button>
+        )}
+        {host.offersRelaunch && onRelaunch !== undefined && (
+          <Button onPress={onRelaunch} isDisabled={isRelaunching} data-testid="session-relaunch">
+            Start the host again
+          </Button>
+        )}
       </div>
       <p data-testid="session-waits" className="min-w-0 break-words text-text-secondary">
         <span className="text-text-body">Kernel waits for </span>
@@ -111,6 +153,11 @@ export default function SessionLine({
         >
           <StatusIndicator tone="preparing" label="warning" pulse={false} className="shrink-0" />
           <span className="min-w-0 break-words">{line.yield.warning}</span>
+        </p>
+      )}
+      {relaunchError !== null && (
+        <p role="alert" data-testid="session-relaunch-error" className="text-danger-text">
+          {relaunchError}
         </p>
       )}
     </section>

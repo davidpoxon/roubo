@@ -117,8 +117,9 @@
 //                                                        delivery
 //                                                    409 a DeliveryReadError other than
 //                                                        DELIVERY_RECORD_MISSING
-//                                                    409 DELIVERY_SESSION_LIVE and
-//                                                        BENCH_UNAVAILABLE, as resume
+//                                                    409 DELIVERY_SESSION_LIVE,
+//                                                        BENCH_UNAVAILABLE and
+//                                                        AGENT_PARAM_UNDECLARED, as resume
 //   POST /:projectId/benches/:id/delivery/resume  -> 202 the session launched again with
 //                                                    the record's resume argument, from a
 //                                                    paused, wound down or running
@@ -142,9 +143,19 @@
 //                                                    409 DELIVERY_SESSION_LIVE + state: the
 //                                                        session the bench launched still
 //                                                        runs or is starting; `state` and
-//                                                        the error name the lifecycle state
+//                                                        the error name the lifecycle state.
+//                                                        The relaunch of a stopped host is
+//                                                        this resume, so the bench runs one
+//                                                        host session (DCB-TC-103)
 //                                                    409 BENCH_UNAVAILABLE: the bench is
 //                                                        clearing or in error
+//                                                    409 AGENT_PARAM_UNDECLARED + field,
+//                                                        value, declared, agentPluginId: the
+//                                                        agent plugin no longer declares the
+//                                                        model or the effort that the bench
+//                                                        keeps; no session starts, and the
+//                                                        error is the plugin's choices
+//                                                        (DCB-TC-107). Launch answers it too
 //   POST /:projectId/benches/:id/delivery/attach  -> 201 attach mode's token handout: a
 //                                                    fresh token in the launch descriptor,
 //                                                    for the session that already runs the
@@ -641,6 +652,7 @@ import {
 import { broadcastDeliveryFrame } from "../services/sse.js";
 import { getSession } from "../services/terminal.js";
 import {
+  DeliveryAgentParamUndeclaredError,
   DeliveryLaunchBlockedError,
   deliveryLaunchBlock,
   handOutDeliveryToken,
@@ -1911,6 +1923,20 @@ function sendIfInvalidV3Record(res: Response, contract: BenchDeliveryRecordContr
 }
 
 function sendLaunchFailed(res: Response, err: unknown): void {
+  // The bench keeps a model or an effort that its agent plugin no longer
+  // declares: no session starts, and the bench opens the choice of the model.
+  if (err instanceof DeliveryAgentParamUndeclaredError) {
+    const { agentPluginId, field, value, declared } = err.undeclared;
+    res.status(409).json({
+      error: err.message,
+      code: "AGENT_PARAM_UNDECLARED",
+      agentPluginId,
+      field,
+      value,
+      declared,
+    });
+    return;
+  }
   const reason = err instanceof Error && err.message ? err.message : String(err);
   res.status(502).json({
     error: `The delivery session did not start: ${reason}`,
