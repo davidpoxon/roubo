@@ -199,7 +199,10 @@ function costText(facts: UnitFacts): string {
 }
 
 function UnitPanel({ facts }: { facts: UnitFacts }) {
-  const agent = [facts.role, facts.model, facts.effort].filter((part) => part !== null).join(" · ");
+  // The model and the effort of the unit. The role shows with what the unit
+  // owes, so it shows here only when the plan names no model and no effort.
+  const params = [facts.model, facts.effort].filter((part) => part !== null).join(", ");
+  const agent = params === "" ? (facts.role ?? "") : params;
   return (
     <section aria-labelledby="unit-facts-title" className={PANEL}>
       <header className={PANEL_HEADER}>

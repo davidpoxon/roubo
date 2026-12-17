@@ -128,6 +128,8 @@ test("DCB-TC-147 dcb_tc_147 the built unit screen has the placement map and the 
     await page.getByTestId("unit-facts").locator("dt").allTextContents(),
     `${VISUAL}: the facts of the unit`,
   ).toEqual(["State", "Waits for", "Owes", "Stack", "Agent", "Cost", "Needs", "Needed by"]);
+  // The agent of the unit is its model and its effort.
+  await expect(page.getByTestId("unit-agent"), VISUAL).toContainText("model-a, medium");
 
   // The timeline lists the events of the fixture, the newest first, each
   // with a word for its kind and a sentence.
@@ -197,6 +199,12 @@ test("DCB-TC-150 dcb_tc_150 the built digest screen has the placement map and th
     "The agent raised a decision on WU-015",
     "Spec change: One requirement amended",
   ]);
+
+  // The id of a unit in a line is a small button that opens the unit.
+  await expect(since.getByRole("button", { name: "Open unit WU-014" }), VISUAL).toHaveAttribute(
+    "data-variant",
+    "secondary",
+  );
 
   // "Time split": a bar and four rows, each with its share.
   const rows = split.locator("dl > div");
@@ -307,11 +315,21 @@ test("DCB-TC-145 dcb_tc_145 the built decisions screen has the placement map and
   const gate = card("D-5");
   await expect(gate.getByTestId("decision-kind"), VISUAL).toHaveText("gate case");
   await expect(gate.getByTestId("decision-affected"), VISUAL).toHaveText(
-    "D-5 · WU-007, case DCB-TC-013",
+    "D-5 · WU-007, case TC-013",
+  );
+  // The case shows with its title, its step and what the step expects.
+  await expect(gate.getByTestId("decision-case-title"), VISUAL).toHaveText(
+    "Sends a changed model for one unit",
+  );
+  await expect(gate.getByTestId("decision-case-steps"), VISUAL).toContainText(
+    "Expected: The kernel reads one confirmation that changes WU-003 only.",
   );
   await expect(gate.getByTestId("decision-evidence"), VISUAL).toHaveText(
-    "Evidence, a screenshot: screenshots/dcb-tc-013-strip.png",
+    "Evidence, a screenshot: screenshots/tc-013-plan.png",
   );
+  // A gate case and a decision with no option have no "Ask about this decision".
+  await expect(gate.getByTestId("decision-ask"), VISUAL).toHaveCount(0);
+  await expect(text.getByTestId("decision-ask"), VISUAL).toHaveCount(0);
   await expect(gate.getByLabel("Reason, needed for Not met"), VISUAL).toBeVisible();
   await expect(gate.getByTestId("decision-answer-option"), VISUAL).toHaveText(["Met", "Not met"]);
 
@@ -327,6 +345,18 @@ test("DCB-TC-145 dcb_tc_145 the built decisions screen has the placement map and
     "Overturn",
     "Ask about this decision",
   ]);
+  // Only the opened card can hold the primary button of the view (DESIGN.md
+  // Decision item and Review card). The screen opens on the fix rounds, which
+  // have no recorded default, so each button of the screen is a secondary one.
+  await expect(view.locator('[data-opened="true"] [data-decision="D-2"]'), VISUAL).toHaveCount(1);
+  await expect(
+    view.locator('button[data-variant="primary"]'),
+    `${VISUAL}: the primary buttons of decisions`,
+  ).toHaveCount(0);
+  await expect(
+    view.locator('button[data-variant="secondary"]').first(),
+    `${VISUAL}: a button names its variant`,
+  ).toBeVisible();
 
   // The talk is under the review, with its field and the button Send.
   await expect(
@@ -334,12 +364,6 @@ test("DCB-TC-145 dcb_tc_145 the built decisions screen has the placement map and
     VISUAL,
   ).toBeVisible();
   await expect(talk.getByLabel("Message", { exact: true }), VISUAL).toBeVisible();
-
-  // One primary button on the view at most (DESIGN.md Attention item).
-  expect(
-    await view.locator('button[data-variant="primary"]').count(),
-    `${VISUAL}: the primary buttons of decisions`,
-  ).toBeLessThanOrEqual(1);
 });
 
 test("DCB-TC-146 dcb_tc_146 the built steer screen has the placement map and the parts of its prototype screen", async ({
@@ -430,6 +454,10 @@ test("DCB-TC-146 dcb_tc_146 the built steer screen has the placement map and the
     settings.getByRole("button", { name: "Change the settings" }),
     VISUAL,
   ).toBeDisabled();
+  await expect(settings, VISUAL).toContainText("Open cap: 0 or more. At 0 the cap is off.");
+  await expect(settings, VISUAL).toContainText(
+    "Round limit: 1 or more. Roubo sends no change with 0.",
+  );
   await expect(page.getByTestId("steer-settings-now"), VISUAL).toHaveText(
     "Now: open cap 5, round limit 3. The other settings stay as init set them.",
   );
@@ -526,6 +554,23 @@ test("DCB-TC-144 dcb_tc_144 the built map screen has the placement map and the p
   expect(buttonBox.y, `${VISUAL}: the button is on the first line`).toBeLessThan(
     lineBox.y + lineBox.height,
   );
+  expect(
+    Math.abs(buttonBox.y + buttonBox.height / 2 - (lineBox.y + lineBox.height / 2)),
+    `${VISUAL}: the button is at the centre of the line`,
+  ).toBeLessThanOrEqual(1);
+  // The lanes s1 to s6 show above the bar, and the map scrolls to the lanes
+  // under them: the page of a bench has its title and its tabs above the
+  // Delivery tab, which the prototype screen leaves out.
+  const sixth = await boxOf(page.locator('[data-testid="map-lane"][data-lane="s6"]'));
+  expect(sixth.y + sixth.height, `${VISUAL}: the lane s6 is above the bar`).toBeLessThanOrEqual(
+    barBox.y + 0.5,
+  );
+  expect(
+    await page
+      .getByTestId("map-scroll")
+      .evaluate((element) => element.scrollHeight > element.clientHeight),
+    `${VISUAL}: the map scrolls to its other lanes`,
+  ).toBe(true);
   expect(lineBox.x + lineBox.width - (buttonBox.x + buttonBox.width), VISUAL).toBeLessThan(2);
   await expect(bar.getByTestId("merge-button"), VISUAL).toHaveText(/^Merge on GitHub/);
   const note = bar.getByTestId("map-merge-note");

@@ -70,7 +70,10 @@ export default function SteerView({
   const steer = selectSteer(view.record, entries);
   const availability = controlAvailability(view.record.phase, "steering.note");
   const [note, setNote] = useState("");
-  const [units, setUnits] = useState<string[]>([]);
+  const [chosen, setUnits] = useState<string[]>([]);
+  // A unit that merged, or left the delivery, after the operator chose it has
+  // no box any more, and a note cannot reach it: it is not chosen any more.
+  const units = chosen.filter((id) => steer.units.some((unit) => unit.id === id));
   const noteId = useId();
   const errorId = useId();
 

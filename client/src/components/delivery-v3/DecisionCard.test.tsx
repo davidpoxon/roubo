@@ -215,6 +215,18 @@ describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
     );
   });
 
+  it("makes Accept the review the primary button of the opened card, and Overturn a secondary one", () => {
+    renderWithProviders(card(taken));
+    expect(screen.getByRole("button", { name: "Accept the review" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    expect(screen.getByRole("button", { name: "Overturn" })).toHaveAttribute(
+      "data-variant",
+      "secondary",
+    );
+  });
+
   it("test_dcb_tc_083_once_the_kernel_writes_answered_the_card_shows_the_same_answer_and_author", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     const { rerender } = renderWithProviders(card(taken));
@@ -418,11 +430,80 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     );
   });
 
+  it("test_dcb_tc_085_an_overturn_of_a_taken_gate_case_to_not_met_names_the_reason_that_it_needs", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    const taken = { ...second, status: "taken" as const, by: "judge" as const, answer: "Met" };
+    renderWithProviders(card(taken, recordWith([taken])));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    // The label says that Not met needs the reason, as the kernel does.
+    const reason = screen.getByLabelText("Reason, needed for Not met");
+    expect(screen.queryByLabelText("Reason for the overturn, if any")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
+    expect(await screen.findByTestId("decision-error")).toHaveTextContent(
+      "Not met needs a reason.",
+    );
+    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: "The strip has no decision item" } });
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          kind: "decision.overturn",
+          target: "D-6",
+          data: { option: "Not met", reason: "The strip has no decision item" },
+        },
+      ]),
+    );
+  });
+
   it("says so when the test plan has no such case", async () => {
     renderWithProviders(card(first));
     expect(await screen.findByTestId("decision-case-unread")).toHaveTextContent(
       "The test plan of the workspace has no case DCB-TC-013.",
     );
+  });
+});
+
+describe("Ask about this decision", () => {
+  function asked(d: DeliveryV3Decision) {
+    const onAsk = vi.fn();
+    renderWithProviders(
+      <DecisionCard
+        card={selectDecisionCard(d)}
+        record={recordWith([d])}
+        controls={[]}
+        projectId="demo"
+        benchId={4}
+        onAsk={onAsk}
+      />,
+    );
+    return onAsk;
+  }
+
+  it("stands on a decision with options and on a decision for review, and names the decision", () => {
+    const onAsk = asked(decision());
+    fireEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
+    expect(onAsk).toHaveBeenCalledWith("D-7");
+  });
+
+  it("stands on a decision that an agent took", () => {
+    asked(decision({ status: "taken", by: "agent", answer: "unit_id" }));
+    expect(screen.getByRole("button", { name: "Ask about this decision" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "a gate case",
+      { kind: "gate_case" as const, case: "DCB-TC-013", options: ["Met", "Not met"] },
+    ],
+    ["a decision with no option", { options: [], default: null }],
+    [
+      "an answered decision",
+      { status: "answered" as const, by: "operator" as const, answer: "unit" },
+    ],
+  ])("does not stand on %s", (_name, patch) => {
+    asked(decision(patch));
+    expect(screen.queryByRole("button", { name: "Ask about this decision" })).toBeNull();
   });
 });
 
@@ -785,11 +866,13 @@ describe("the decisions screen and the ways to it", () => {
     const opened = container.querySelectorAll('[data-opened="true"]');
     expect(opened).toHaveLength(1);
     expect(opened[0]?.querySelector("[data-decision]")).toHaveAttribute("data-decision", oldest.id);
-    // Only the recorded default of the opened card is a primary button, so
-    // the card of another decision with a default holds none.
+    // Only the action of the opened card is a primary button (its recorded
+    // default, "Send the answer" or "Accept the review"), so the card of
+    // another decision with a default holds none.
     const primaries = [...container.querySelectorAll('[data-region="decisions"] button')].filter(
       (button) => button.className.split(/\s+/).includes("bg-accent"),
     );
+    expect(primaries).toHaveLength(1);
     expect(primaries.every((button) => opened[0]?.contains(button))).toBe(true);
     const withDefault = selectDecisionCards(view.record).open.find(
       (card) => card.defaultOption !== null && card.id !== oldest.id,

@@ -23,5 +23,13 @@ export default function Button({
   className,
   ...props
 }: ButtonProps) {
-  return <AriaButton {...props} className={buttonClass(variant, className, size)} />;
+  // `data-variant` names the variant, so a test can find the one primary
+  // button of a view without reading its colour classes.
+  return (
+    <AriaButton
+      data-variant={variant}
+      {...props}
+      className={buttonClass(variant, className, size)}
+    />
+  );
 }

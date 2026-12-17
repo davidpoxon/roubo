@@ -545,6 +545,45 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   });
 });
 
+describe("the digest line of a decision with no unit", () => {
+  it("names each decision by its id and its question, so two such lines stay apart", async () => {
+    const base = record();
+    const decision = at(base.decisions, 0);
+    const entry = at(DIGEST.entries, 2);
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      ...DIGEST,
+      entries: [
+        { ...entry, id: "D-8", label: "Which name does the record use?", status: "answered" },
+        { ...entry, id: "D-9", label: "Where does the reason show?", status: "raised" },
+      ],
+    });
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view(
+          record({
+            decisions: [
+              { ...decision, id: "D-8", unit: null },
+              { ...decision, id: "D-9", unit: null },
+            ],
+          }),
+        )}
+        projectId="demo"
+        benchId={4}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    expect(await screen.findByTestId("v3-digest-entry-decision-D-8")).toHaveTextContent(
+      /^The decision D-8 is answered: Which name does the record use\?$/,
+    );
+    const raised = screen.getByTestId("v3-digest-entry-decision-D-9");
+    expect(raised).toHaveTextContent(
+      /^The agent raised a decision D-9: Where does the reason show\?$/,
+    );
+    // A decision with no unit has no unit to open.
+    expect(within(raised).queryByRole("button")).toBeNull();
+  });
+});
+
 describe("DCB-TC-019: the new core leaves out the old views", () => {
   it("test_dcb_tc_019_no_view_has_the_cross_check_the_gate_sitting_or_the_force_layout", async () => {
     const base = record();

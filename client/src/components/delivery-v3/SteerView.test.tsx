@@ -182,6 +182,44 @@ describe("the steer view (the demonstration)", () => {
   });
 });
 
+describe("a chosen unit that a note cannot reach any more", () => {
+  it("drops a chosen unit once it merges: Each unit is on again, and the note goes to each unit", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const before = record();
+    const { rerender } = renderWithProviders(tab(viewOf(before)));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    chooseUnit("WU-003");
+    chooseUnit("WU-004");
+    expect(boxOf(EACH)).not.toBeChecked();
+
+    // WU-003 merges on the next frame of the record: its box goes, and
+    // WU-004 stays chosen.
+    const merged = (ids: string[]) =>
+      record({
+        units: before.units.map((unit) =>
+          ids.includes(unit.id) ? { ...unit, status: "merged" as const } : unit,
+        ),
+      });
+    rerender(tab(viewOf(merged(["WU-003"]))));
+    expect(document.querySelector('[data-unit="WU-003"]')).toBeNull();
+    expect(boxOf("WU-004")).toBeChecked();
+    expect(boxOf(EACH)).not.toBeChecked();
+
+    // WU-004 merges too: no chosen unit is left, so Each unit is on, and the
+    // note names no unit that the kernel would refuse.
+    rerender(tab(viewOf(merged(["WU-003", "WU-004"]))));
+    expect(boxOf(EACH)).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Name each layer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    await waitFor(() => expect(sentRequests()).toHaveLength(1));
+    expect(sentRequests()[0]).toEqual({
+      kind: "steering.note",
+      target: null,
+      data: { note: "Name each layer", units: [] },
+    });
+  });
+});
+
 describe("DCB-TC-086: send a steering note to chosen units and to each unit", () => {
   it("test_dcb_tc_086_a_note_to_two_units_and_a_note_to_each_unit_each_show_their_directive", async () => {
     vi.mocked(api.sendDeliveryV3Control)

@@ -130,7 +130,18 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
 ];
 
 const ScreenFixtureCaseSchema = z
-  .object({ id: z.string().min(1), title: z.string().min(1), status: CaseStatusSchema })
+  .object({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    status: CaseStatusSchema,
+    // The steps of the case, each with what it expects. The card of a gate
+    // case shows them.
+    steps: z
+      .array(
+        z.object({ instruction: z.string().min(1), expected: z.array(z.string().min(1)) }).strict(),
+      )
+      .optional(),
+  })
   .strict();
 
 /** A case of the test plan of the fixture bench, with its status. */

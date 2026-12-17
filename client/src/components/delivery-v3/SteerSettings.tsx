@@ -39,8 +39,8 @@ import ControlState from "./ControlState";
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
 const HINTS: Readonly<Record<DeliveryV3SettableSetting, string>> = {
-  open_cap: "The layers open at one time. 0 is no cap.",
-  round_limit: "The rounds of review of a layer.",
+  open_cap: "Open cap: 0 or more. At 0 the cap is off.",
+  round_limit: "Round limit: 1 or more. Roubo sends no change with 0.",
 };
 
 const TEST_IDS: Readonly<Record<DeliveryV3SettableSetting, string>> = {

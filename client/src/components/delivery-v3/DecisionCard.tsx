@@ -38,14 +38,18 @@ import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles"
 //               shows its case, and has Met and Not met with the field of
 //               the reason that Not met needs
 //   taken       "Accept the review" for a decision of the agent
-//               (review.accept), and "Overturn", which opens the choice of
-//               another option with a reason (decision.overturn)
+//               (review.accept), the primary of the opened card, and
+//               "Overturn", which opens the choice of another option with a
+//               reason (decision.overturn); the reason is needed for an
+//               overturn to Not met
 //   closed      the answer and its author
 //
 // An empty answer or a Not met with no reason sends no control. The last
 // control of the card shows as sent, then as applied or refused with the
 // reason of the kernel; a refused control leaves the answer of the record as
-// it was. "Ask about this decision" points the talk at the decision.
+// it was. "Ask about this decision" points the talk at the decision. It
+// stands on a decision with options and on a decision for review; a gate
+// case and a decision with no option have none.
 
 // DESIGN.md Count badge colours, for the mark of a decision that waits.
 const MARK =
@@ -124,6 +128,11 @@ export default function DecisionCard({
   const needsReason = card.answerMode === "options" && card.reasonRequired.length > 0;
   const skipNote = card.answerMode === "options" ? fixRoundsNote(card) : null;
   const describedBy = error !== null ? errorId : undefined;
+  // The talk takes a question about a decision with options and about a
+  // decision for review.
+  const asks =
+    card.status === "taken" ||
+    (card.answerMode === "options" && card.kind !== "gate_case" && card.options.length > 0);
 
   return (
     <article
@@ -247,6 +256,7 @@ export default function DecisionCard({
           {card.answerMode === "text" && (
             <Button
               size="sm"
+              variant={primary ? "primary" : "secondary"}
               isDisabled={disabled}
               data-testid="decision-answer-text"
               onPress={() => void sendBuilt(answerRequest(card, { text }))}
@@ -257,6 +267,7 @@ export default function DecisionCard({
           {card.canAcceptReview && (
             <Button
               size="sm"
+              variant={primary ? "primary" : "secondary"}
               isDisabled={disabled || availabilityOf("review.accept") !== null}
               data-testid="decision-accept"
               onPress={() => void sendBuilt(reviewAcceptRequest(card))}
@@ -307,7 +318,9 @@ export default function DecisionCard({
           )}
           <div className="flex flex-col">
             <label htmlFor={reasonId} className={FIELD_LABEL_CLASS}>
-              Reason for the overturn, if any
+              {card.reasonRequired.length > 0
+                ? `Reason, needed for ${card.reasonRequired.join(" and ")}`
+                : "Reason for the overturn, if any"}
             </label>
             <textarea
               id={reasonId}
@@ -348,7 +361,7 @@ export default function DecisionCard({
         </div>
       )}
 
-      {onAsk !== undefined && card.open && (
+      {onAsk !== undefined && asks && (
         <Button size="sm" data-testid="decision-ask" onPress={() => onAsk(card.id)}>
           Ask about this decision
         </Button>
@@ -424,7 +437,7 @@ function GateCaseSteps({
             {step.observations.length > 0 && (
               <ul className="text-12 text-text-secondary">
                 {step.observations.map((observation) => (
-                  <li key={observation.id}>Expect: {observation.expected}</li>
+                  <li key={observation.id}>Expected: {observation.expected}</li>
                 ))}
               </ul>
             )}

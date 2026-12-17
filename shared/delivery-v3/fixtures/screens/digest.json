@@ -1133,7 +1133,13 @@
     {
       "id": "TC-013",
       "title": "Sends a changed model for one unit",
-      "status": "failed"
+      "status": "failed",
+      "steps": [
+        {
+          "instruction": "Set the model of WU-003 to another model, then confirm the plan.",
+          "expected": ["The kernel reads one confirmation that changes WU-003 only."]
+        }
+      ]
     },
     {
       "id": "TC-014",

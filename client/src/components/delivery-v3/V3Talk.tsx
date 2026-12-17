@@ -25,7 +25,7 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // handles it, the message shows as sent under the thread; a refused one shows
 // the reason.
 //
-// `target` comes from the Discuss action of a decision card, and the talk
+// `target` comes from "Ask about this decision" on a decision card, and the talk
 // names that decision above the field. An empty message sends no control. In
 // a phase that takes no message, the field is off and the talk says so.
 

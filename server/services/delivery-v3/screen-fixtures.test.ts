@@ -27,6 +27,7 @@ import {
   registerScreenFixtures,
   registerScreenFixturesAtStart,
   resolveScreenFixturesDir,
+  screenFixturePlan,
   screenFixtureRegistration,
   screenFixtureTimeline,
   unregisterScreenFixtures,
@@ -529,6 +530,30 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(body.results.caseResults["TC-013"]?.derivedStatus).toBe("failed");
     expect(body.results.caseResults["TC-015"]).toBeUndefined();
     expect(BenchResultsSchema.safeParse(body.results).success).toBe(true);
+  });
+
+  it("test_dcb_tc_085_the_gate_case_of_the_decisions_file_is_a_case_of_the_plan_with_a_step", () => {
+    const decisions = found(SCREENS, "decisions");
+    if (decisions.view.contract !== "v3") throw new Error("not v3");
+    const gate = decisions.view.record.decisions.find((item) => item.kind === "gate_case");
+    const plan = screenFixturePlan(SCREENS)?.plan;
+    const planCase = plan?.cases.find((item) => item.id === gate?.case);
+    // The card of the gate case reads its case from the plan of the fixture
+    // bench, so the case is in it, with a step and what the step expects.
+    expect(planCase?.steps).toEqual([
+      {
+        id: "TC-013-S1",
+        instruction: "Set the model of WU-003 to another model, then confirm the plan.",
+        observations: [
+          {
+            id: "TC-013-S1-O1",
+            expected: "The kernel reads one confirmation that changes WU-003 only.",
+          },
+        ],
+      },
+    ]);
+    // A case with no step in its file has none in the plan.
+    expect(plan?.cases.find((item) => item.id === "TC-001")?.steps).toEqual([]);
   });
 
   it("passes the read of the test plan on when the folder has no case", async () => {

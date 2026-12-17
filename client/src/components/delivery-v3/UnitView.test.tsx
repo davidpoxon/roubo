@@ -295,6 +295,9 @@ describe("the unit view", () => {
       "Needed by",
     ]);
     expect(screen.getByTestId("unit-stack")).toHaveTextContent("s2, above WU-004");
+    // The model and the effort of the unit; its role shows with what it owes.
+    expect(screen.getByTestId("unit-agent")).toHaveTextContent(/^\S+, \S+$/);
+    expect(screen.getByTestId("unit-agent")).not.toHaveTextContent("coder");
     expect(screen.getByTestId("unit-needs")).toHaveTextContent("WU-004");
   });
 });

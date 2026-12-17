@@ -5,7 +5,6 @@ import { keyText } from "@roubo/shared/delivery-v3/selectors/owed";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Digest } from "../../hooks/useV3Digest";
 import Button from "../ui/Button";
-import { focusRing } from "../ui/focus-ring";
 import { STATUS_DOT_CLASSES, type StatusTone } from "../ui/styles";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import TimeSplit from "./TimeSplit";
@@ -50,7 +49,9 @@ export default function V3Digest({
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto"
     >
       <div>
-        <Button onPress={onBack}>Back to the board</Button>
+        <Button size="sm" onPress={onBack}>
+          Back to the board
+        </Button>
       </div>
       <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">
@@ -167,14 +168,14 @@ function DigestEntry({
   onOpenUnit: (unit: string) => void;
 }) {
   const open = (unit: string) => (
-    <button
-      type="button"
-      onClick={() => onOpenUnit(unit)}
+    <Button
+      size="sm"
+      onPress={() => onOpenUnit(unit)}
       aria-label={`Open unit ${unit}`}
-      className={`font-mono text-12 text-accent-text underline ${focusRing}`}
+      className="font-mono"
     >
       {unit}
-    </button>
+    </Button>
   );
   const state = entry.status === null ? "changed" : `is ${keyText(entry.status)}`;
   let line: ReactNode;
@@ -197,15 +198,29 @@ function DigestEntry({
       );
       break;
     case "decision": {
-      // A decision opens the unit that it is about.
+      // A decision opens the unit that it is about. A decision with no unit
+      // shows its id and its question, so two such lines stay apart.
       const unit = unitOf(entry.id);
-      const about = unit === null ? null : <> on {open(unit)}</>;
+      const about =
+        unit === null ? (
+          <>
+            {" "}
+            <span className="font-mono text-12">{entry.id}</span>
+          </>
+        ) : (
+          <> on {open(unit)}</>
+        );
+      const question = unit === null ? <>: {entry.label}</> : null;
       line =
         entry.status === "raised" ? (
-          <>The agent raised a decision{about}</>
+          <>
+            The agent raised a decision{about}
+            {question}
+          </>
         ) : (
           <>
             The decision{about} {state}
+            {question}
           </>
         );
       break;

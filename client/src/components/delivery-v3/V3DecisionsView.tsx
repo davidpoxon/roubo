@@ -28,9 +28,9 @@ const COUNT =
 //
 // The decision item of the strip and the decision of the rail open this
 // screen on their decision: its card comes into view and holds the one
-// primary action of the view. With no decision named, the oldest open card
-// holds it. "Ask about this decision" on a card points the talk at that
-// decision. The panels are as high as their content, and the region scrolls.
+// primary action of the view (its recorded default, "Send the answer" or
+// "Accept the review"). With no decision named, the oldest open card holds
+// it. "Ask about this decision" on a card points the talk at that decision. The panels are as high as their content, and the region scrolls.
 
 const ITEMS = "flex min-w-0 flex-col divide-y divide-border";
 const ITEM = "py-3 first:pt-0 last:pb-0";
@@ -91,7 +91,7 @@ export default function V3DecisionsView({
   return (
     <section
       data-region="decisions"
-      aria-label="Decisions"
+      aria-label="Decisions and gate cases"
       tabIndex={0}
       className={`flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto rounded-control ${focusRing}`}
     >

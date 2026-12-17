@@ -222,7 +222,8 @@ export function screenFixtureDigest(dir: string): V3Digest {
 /**
  * The test plan of the fixture bench with its results, as the plan route of a
  * real bench answers it: one case for each of the `cases` of the `digest`
- * file, and a result for each case that has a status. With no `digest` file,
+ * file, with its steps when the file gives them, and a result for each case
+ * that has a status. With no `digest` file,
  * or a file that holds no case, the fixture bench has no test plan, and the
  * answer is null.
  */
@@ -247,7 +248,14 @@ export function screenFixturePlan(dir: string): PlanAndResults | null {
         area: "delivery",
         level: 1,
         type: "functional",
-        steps: [],
+        steps: (item.steps ?? []).map((step, index) => ({
+          id: `${item.id}-S${String(index + 1)}`,
+          instruction: step.instruction,
+          observations: step.expected.map((expected, at) => ({
+            id: `${item.id}-S${String(index + 1)}-O${String(at + 1)}`,
+            expected,
+          })),
+        })),
         tags: [],
         linked_requirement_ids: [item.id],
         linked_user_story_ids: [],

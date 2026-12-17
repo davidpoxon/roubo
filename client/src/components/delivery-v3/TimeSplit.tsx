@@ -27,7 +27,7 @@ const ROWS: ReadonlyArray<{
   fill: string;
 }> = [
   { key: "agent", label: "Agents and review", parts: ["agent"], fill: STATUS_DOT_CLASSES.active },
-  { key: "checks", label: "Checks", parts: ["checks"], fill: "bg-accent" },
+  { key: "checks", label: "Checks", parts: ["checks"], fill: "bg-border-control" },
   {
     key: "operator_merge",
     label: "Your merges",

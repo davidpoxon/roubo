@@ -562,7 +562,7 @@ function MapBar({ model, node }: { model: DependencyMapModel; node: MapNode | nu
           )}
         </div>
         {node.merge !== null && (
-          <div className="ml-auto shrink-0">
+          <div className="ml-auto shrink-0 self-center">
             <MergeAction offer={node.merge} variant="primary" />
           </div>
         )}
