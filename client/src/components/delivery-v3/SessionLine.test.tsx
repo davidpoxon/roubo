@@ -348,20 +348,23 @@ describe("each kind of work of the line", () => {
 });
 
 describe("the note of the line and the waits of the kernel", () => {
-  it("shows the waits with no note, and the note alone in a state that has one", () => {
+  it("dcb_fr_053_shows_what_the_kernel_waits_for_in_each_state, after the note of a state that has one", () => {
     const record = tc098Record();
     const { rerender } = render(<SessionLine view={viewOf(record)} countOn={false} />);
     expect(screen.getByTestId("session-waits")).toHaveTextContent("Kernel waits for");
     expect(screen.queryByTestId("session-state-note")).toBeNull();
 
-    // A paused delivery: the note alone. The waits stay in the title of the line.
+    // A paused delivery: the note, then the waits. The title of the row
+    // holds both, since the row cuts a long text.
     rerender(<SessionLine view={viewOf({ ...record, phase: "paused" })} countOn={false} />);
     expect(screen.getByTestId("session-state-note")).toHaveTextContent(
       "The work that runs can finish",
     );
-    expect(screen.queryByTestId("session-waits")).toBeNull();
+    expect(screen.getByTestId("session-note")).toHaveTextContent(
+      "The work that runs can finish · Kernel waits for the host to report 2 items of yield y-9",
+    );
     expect(screen.getByTestId("session-note").getAttribute("title")).toContain(
-      "Kernel waits for the host to report 2 items of yield y-9",
+      "The work that runs can finish. Kernel waits for the host to report 2 items of yield y-9",
     );
   });
 

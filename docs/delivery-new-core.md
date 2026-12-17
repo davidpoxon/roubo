@@ -196,8 +196,8 @@ A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot o
 
 - **Permission mode**: the mode that the record names for the host session, as it is written. It is left out when the record names none.
 - **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`.
-- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A state that has a note of its own, such as `Paused`, shows the note in their place, and the waits are in the tooltip of the row. A stopped host shows no wait.
-- **The open cap**: while the open cap holds a unit, a host that runs says so, such as `The open cap holds WU-008` (see [The open cap](#the-open-cap)).
+- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A state that has a note of its own, such as `Paused`, shows the note first and then the waits (DCB-FR-053). A stopped host shows no wait.
+- **The open cap**: while the strip shows the item of the open cap, a host that runs and has no other state names the units that the cap holds, such as `The open cap holds WU-008` (see [The open cap](#the-open-cap)).
 - **The last sign of life**: `alive <time> ago` for a live host, `last sign of life <time> ago` for a stopped one, and `ended at <time> UTC` once the delivery is wound down or complete.
 
 The row cuts a text that is too long for it, and the full text is its tooltip.

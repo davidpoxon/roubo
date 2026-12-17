@@ -274,11 +274,11 @@ test("dcb_wu_030 the ledger-home screen lays out the held delivery in two column
   expect(rail.x, "the rail is right of the board").toBeGreaterThanOrEqual(board.x + board.width);
   await expect(page.getByTestId("needs-you-item").first()).toHaveAttribute("data-kind", "ledger");
   await expect(page.getByTestId("v3-header-repairs")).toHaveText("2 repairs accepted");
-  // The line says what the session waits for, and each waiting unit of the
-  // board names the wait.
-  await expect(page.getByRole("region", { name: "Main session" })).toContainText(
-    "Waits for you to accept the ledger",
-  );
+  // The line says what the session waits for and names the wait of the
+  // units, and each waiting unit of the board names it too.
+  const line = page.getByRole("region", { name: "Main session" });
+  await expect(line).toContainText("Waits for you to accept the ledger");
+  await expect(line).toContainText("waits for you to accept a change of the ledger");
   await expect(page.getByTestId("layer-wait").first()).toContainText(
     "waits for you to accept a change of the ledger",
   );

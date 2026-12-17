@@ -33,8 +33,9 @@
 //             state: a paused delivery says that it is paused. A stopped
 //             host and an ended delivery show no wait: the record keeps the
 //             last ones, and no kernel waits.
-//   Cap       While the open cap holds a unit (see ./open-cap), a host that
-//             runs says so: `The open cap holds WU-008`.
+//   Cap       While the strip shows the item of the open cap (see ./open-cap),
+//             a host that runs and has no other state names the units that
+//             the cap holds: `The open cap holds WU-008`.
 //   Seen      The last sign of life of the host: `alive 8 s ago` while it
 //             runs, `last sign of life 4 min ago` once it stopped, and the
 //             time it ended in a phase with no host.
