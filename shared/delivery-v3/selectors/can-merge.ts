@@ -27,9 +27,13 @@ export function canMerge(layer: Pick<DeliveryV3Layer, "state" | "base">): boolea
 /** The text of the button. */
 export const MERGE_BUTTON_TEXT = "Merge on GitHub";
 
-/** The accessible name of the button of a unit. */
+/**
+ * The accessible name of the button of a unit. It starts with the text of the
+ * button, so a person who speaks the visible label names the button (WCAG 2.1
+ * SC 2.5.3, the axe rule `label-content-name-mismatch`).
+ */
 export function mergeButtonLabel(unit: string): string {
-  return `Merge ${unit} on GitHub, opens in the browser`;
+  return `Merge on GitHub: ${unit}, opens in the browser`;
 }
 
 /** The note beside the button: in full in the strip and the unit view, the tooltip on the board. */

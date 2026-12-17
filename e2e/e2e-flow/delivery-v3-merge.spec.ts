@@ -33,7 +33,7 @@ const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
 const MERGE = "DCB-WU-029 merge on the forge";
 const PR_URL = "https://github.com/demo/roubo/pull/412";
-const BUTTON = "Merge WU-002 on GitHub, opens in the browser";
+const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 

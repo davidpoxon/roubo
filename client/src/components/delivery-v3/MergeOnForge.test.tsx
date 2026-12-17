@@ -24,7 +24,7 @@ vi.mock("../../lib/api", async (importOriginal) => ({
 
 const NOW = "2026-12-15T10:00:00.000Z";
 const URL_412 = "https://github.com/demo/roubo/pull/412";
-const BUTTON = "Merge WU-002 on GitHub, opens in the browser";
+const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
 
 function minutesBefore(minutes: number, at = NOW): string {
   return new Date(Date.parse(at) - minutes * 60_000).toISOString();

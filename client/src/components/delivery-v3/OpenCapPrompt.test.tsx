@@ -111,8 +111,8 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     expect(promptLayers()).toEqual(["WU-002", "WU-004"]);
     const links = within(prompt).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
-      "Merge WU-002 on GitHub, opens in the browser",
-      "Merge WU-004 on GitHub, opens in the browser",
+      "Merge on GitHub: WU-002, opens in the browser",
+      "Merge on GitHub: WU-004, opens in the browser",
     ]);
     for (const link of links) expect(link).toHaveTextContent("Merge on GitHub");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
@@ -177,7 +177,7 @@ describe("DCB-WU-016 the one primary button of the strip with the prompt", () =>
     expect(variants()).toEqual(["primary"]);
     expect(within(strip()).getByRole("link")).toHaveAttribute(
       "aria-label",
-      "Merge WU-004 on GitHub, opens in the browser",
+      "Merge on GitHub: WU-004, opens in the browser",
     );
   });
 
