@@ -14,12 +14,15 @@ function note(seq: number, text: string, units: string[], status: V3ControlEntry
     target: null,
     data: { note: text, units },
     summary: "steering.note",
+    title: "Steering note",
+    at: AT,
     status,
     reason: null,
   } satisfies V3ControlEntry;
 }
 
-const RECORD: Pick<DeliveryV3Record, "plan" | "directives"> = {
+const RECORD: Pick<DeliveryV3Record, "plan" | "directives" | "units"> = {
+  units: [],
   plan: {
     hash: "h",
     confirmed: true,
@@ -93,5 +96,37 @@ describe("DCB-TC-086: a steering note to chosen units and to each unit", () => {
     ]);
     // A directive of the session has the same seq as a note, but no note of the bench.
     expect(model.directives.map((directive) => directive.id)).toEqual(["dir-3"]);
+    // Each directive says where it came from, with its units.
+    expect(model.notes.map((entry) => entry.directive?.fromText ?? null)).toEqual([
+      null,
+      "from your note of 09:40 UTC, each unit",
+      "from your note of 09:40 UTC, WU-003, WU-004",
+    ]);
+    expect(model.directives.map((directive) => directive.fromText)).toEqual([
+      "from the session, each unit",
+    ]);
+  });
+
+  it("names no time for the directive of a note that only this page knows", () => {
+    const own = { ...note(1, "Share the layer", ["WU-003", "WU-004"], "applied"), at: null };
+    expect(selectSteer(RECORD, [own]).notes[0]?.directive?.fromText).toBe(
+      "from your note, WU-003, WU-004",
+    );
+  });
+
+  it("offers only the units that a note can reach", () => {
+    const status = (id: string, value: DeliveryV3Record["units"][number]["status"]) =>
+      ({ id, status: value }) as DeliveryV3Record["units"][number];
+    for (const closed of ["merged", "skipped", "retired"] as const) {
+      const model = selectSteer(
+        { ...RECORD, units: [status("WU-003", closed), status("WU-004", "started")] },
+        [],
+      );
+      expect(model.units.map((unit) => unit.id)).toEqual(["WU-004"]);
+    }
+    for (const open of ["planned", "started", "done"] as const) {
+      const model = selectSteer({ ...RECORD, units: [status("WU-003", open)] }, []);
+      expect(model.units.map((unit) => unit.id)).toEqual(["WU-003", "WU-004"]);
+    }
   });
 });

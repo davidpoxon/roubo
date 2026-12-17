@@ -237,7 +237,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
     await test.step("1e. steering.note and settings.set: steer WU-003, and change the open cap", async () => {
       await page.getByTestId("v3-open-steer").click();
       const steer = page.locator('[data-region="steer"]');
-      await steer.getByLabel("Steering note").fill("Keep the stacks in one row");
+      await steer.getByLabel("Note", { exact: true }).fill("Keep the stacks in one row");
       await steer.getByRole("button", { name: "Send the note" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(7);
       await readOne("steering.note");

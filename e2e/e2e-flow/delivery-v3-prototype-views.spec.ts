@@ -3,8 +3,8 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 
 // The check of each built view of the Delivery tab against its prototype
 // screen, in the BUILT app: DCB-TC-145 (the decisions and the gate cases),
-// DCB-TC-147 (the unit view) and DCB-TC-150 (the cases, the time and the
-// digest). Each test opens the screen from its
+// DCB-TC-146 (the steer screen), DCB-TC-147 (the unit view) and DCB-TC-150
+// (the cases, the time and the digest). Each test opens the screen from its
 // fixture file at 1440 by 900, as the recipe of the screen says, and compares
 // two things with the prototype screen:
 //
@@ -339,4 +339,131 @@ test("DCB-TC-145 dcb_tc_145 the built decisions screen has the placement map and
     await view.locator('button[data-variant="primary"]').count(),
     `${VISUAL}: the primary buttons of decisions`,
   ).toBeLessThanOrEqual(1);
+});
+
+test("DCB-TC-146 dcb_tc_146 the built steer screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "steer", "steer");
+  expect(await regionsOf(page), `${VISUAL}: the regions of steer`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "steer",
+  ]);
+  await expectDown(page, "steer", ["header", "main-session", "steer"]);
+
+  // The control that goes back to the board stands above two columns: the
+  // steering note, the delivery control and the settings, then the controls
+  // that the operator sent.
+  const view = region(page, "steer");
+  expect(await panelHeads(view), `${VISUAL}: the panels of steer`).toEqual([
+    "Steering note",
+    "Delivery control",
+    "Settings",
+    "Controls that you sent",
+  ]);
+  const note = view.locator("section", {
+    has: page.getByRole("heading", { name: "Steering note" }),
+  });
+  const control = page.getByTestId("lifecycle-bar");
+  const settings = page.getByTestId("steer-settings");
+  const sent = page.getByTestId("v3-control-list");
+  const back = await boxOf(view.getByRole("button", { name: "Back to the board" }));
+  const [noteBox, controlBox, settingsBox, sentBox] = [
+    await boxOf(note),
+    await boxOf(control),
+    await boxOf(settings),
+    await boxOf(sent),
+  ];
+  expect(back.y + back.height, VISUAL).toBeLessThanOrEqual(noteBox.y + 0.5);
+  expect(controlBox.y, VISUAL).toBeGreaterThanOrEqual(noteBox.y + noteBox.height - 0.5);
+  expect(settingsBox.y, VISUAL).toBeGreaterThanOrEqual(controlBox.y + controlBox.height - 0.5);
+  expect(Math.abs(controlBox.x - noteBox.x), VISUAL).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(settingsBox.x - noteBox.x), VISUAL).toBeLessThanOrEqual(0.5);
+  expect(sentBox.x, VISUAL).toBeGreaterThanOrEqual(noteBox.x + noteBox.width);
+  expect(Math.abs(sentBox.y - noteBox.y), VISUAL).toBeLessThanOrEqual(0.5);
+
+  // The steering note: the units first, as one row of checkboxes with "Each
+  // unit" and only the units that a note can reach, then the note.
+  const units = page.getByTestId("steer-units");
+  const boxes = units.getByRole("checkbox");
+  expect(
+    await units
+      .locator("[data-unit]")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("data-unit"))),
+    `${VISUAL}: the units of the note`,
+  ).toEqual(["*", "WU-002", "WU-003", "WU-004", "WU-005", "WU-006"]);
+  await expect(page.getByTestId("steer-each-unit"), VISUAL).toHaveText("Each unit");
+  await expect(boxes.first(), VISUAL).toBeChecked();
+  const first = await boxOf(units.locator("[data-unit]").first());
+  const last = await boxOf(units.locator("[data-unit]").last());
+  expect(Math.abs(last.y - first.y), `${VISUAL}: the units are one row`).toBeLessThanOrEqual(0.5);
+  const field = view.getByLabel("Note", { exact: true });
+  expect((await boxOf(field)).y, VISUAL).toBeGreaterThanOrEqual(first.y + first.height);
+  await expect(view.getByRole("button", { name: "Send the note" }), VISUAL).toBeVisible();
+  // Under the note: each note with the directive that came from it.
+  const directive = page.getByTestId("steer-directive").first();
+  await expect(directive, VISUAL).toContainText("directive");
+  await expect(page.getByTestId("steer-directive-from").first(), VISUAL).toHaveText(
+    /^from (your note of \d\d:\d\d UTC|the session), /,
+  );
+
+  // The delivery control: the mode with its switch, then the pause and the
+  // wind-down, each with a line of text.
+  await expect(control.getByTestId("lifecycle-mode"), VISUAL).toHaveText("attended");
+  await expect(control.getByRole("button"), VISUAL).toHaveText([
+    "Switch to auto",
+    "Pause",
+    "Wind down",
+  ]);
+  await expect(control, VISUAL).toContainText("In auto mode the judge decides");
+  await expect(control, VISUAL).toContainText("A pause starts no new work.");
+
+  // The settings: the two fields, the button, and the line with the values
+  // of the record.
+  await expect(settings, VISUAL).toContainText("the kernel applies a change at its next pass");
+  await expect(settings.getByLabel("Open cap"), VISUAL).toHaveValue("5");
+  await expect(settings.getByLabel("Round limit"), VISUAL).toHaveValue("3");
+  await expect(
+    settings.getByRole("button", { name: "Change the settings" }),
+    VISUAL,
+  ).toBeDisabled();
+  await expect(page.getByTestId("steer-settings-now"), VISUAL).toHaveText(
+    "Now: open cap 5, round limit 3. The other settings stay as init set them.",
+  );
+
+  // The controls that the operator sent: the number of the last one that the
+  // kernel handled in the head, then a row for each control, the newest
+  // first, with its number, its title, and its state at the right. A refused
+  // control shows the reason of the kernel.
+  await expect(page.getByTestId("v3-control-handled"), VISUAL).toHaveText(
+    "the kernel has handled 3",
+  );
+  const rows = sent.getByTestId("v3-control-entry");
+  expect(
+    await rows.evaluateAll((items) =>
+      items.map((item) => [
+        item.getAttribute("data-control-seq"),
+        item.getAttribute("data-control-status"),
+      ]),
+    ),
+    `${VISUAL}: the controls of steer`,
+  ).toEqual([
+    ["4", "sent"],
+    ["3", "refused"],
+    ["2", "applied"],
+    ["1", "applied"],
+  ]);
+  await expect(rows.nth(0).getByTestId("v3-control-title"), VISUAL).toHaveText(
+    "Steering note to WU-004, WU-005",
+  );
+  await expect(rows.nth(1).getByTestId("v3-control-reason"), VISUAL).toHaveText(
+    "WU-001 is merged, so a note cannot reach it.",
+  );
+  const title = await boxOf(rows.nth(0).getByTestId("v3-control-title"));
+  const state = await boxOf(rows.nth(0).getByTestId("v3-control-state"));
+  expect(state.x, `${VISUAL}: the state is at the right`).toBeGreaterThanOrEqual(
+    title.x + title.width,
+  );
 });

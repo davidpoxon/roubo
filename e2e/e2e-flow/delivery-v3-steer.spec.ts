@@ -110,14 +110,17 @@ test.describe("the screens of the controls of the delivery", () => {
     });
     // The notes of WU-003 and of each unit show the directive that came from them.
     const entries = page.getByTestId("steer-entry");
-    await expect(entries).toHaveCount(3);
+    await expect(entries).toHaveCount(4);
     await expect(entries.nth(0)).toHaveAttribute("data-status", "sent");
-    await expect(entries.nth(2)).toContainText("Note #1 to WU-003");
-    await expect(entries.nth(2).getByTestId("steer-directive")).toContainText(
+    await expect(entries.nth(1)).toHaveAttribute("data-status", "refused");
+    await expect(entries.nth(3).getByTestId("steer-directive-from")).toHaveText(
+      "from your note of 09:20 UTC, WU-003",
+    );
+    await expect(entries.nth(3).getByTestId("steer-directive")).toContainText(
       "WU-003 lays out the stacks in one row at 1440 px.",
     );
-    await expect(entries.nth(1).getByTestId("steer-directive")).toContainText(
-      "Directive dir-3 to each unit",
+    await expect(entries.nth(2).getByTestId("steer-directive-from")).toHaveText(
+      "from your note of 09:30 UTC, each unit",
     );
   });
 
@@ -380,13 +383,16 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
       await page.getByTestId("v3-open-steer").click();
       const steer = page.locator('[data-region="steer"]');
       await expect(steer, STEER).toBeVisible();
-      await steer.getByLabel("Steering note").fill(NOTE);
+      await steer.getByLabel("Note", { exact: true }).fill(NOTE);
       // force: React Aria renders the checkbox as a visually-hidden input
       // inside its label, as in cut-list-flow.spec.ts.
       const unit = steer.locator('[data-testid="steer-unit"][data-unit="WU-003"]');
       await unit.getByRole("checkbox").click({ force: true });
       await expect(unit.getByRole("checkbox"), STEER).toBeChecked();
-      await expect(steer.getByTestId("steer-to"), STEER).toHaveText("To WU-003");
+      await expect(
+        steer.getByTestId("steer-each-unit").getByRole("checkbox"),
+        STEER,
+      ).not.toBeChecked();
       const sent = postedControl(page);
       await steer.getByRole("button", { name: "Send the note" }).click();
       expect((await sent).status(), `${STORE}: the note is written`).toBe(201);
@@ -415,7 +421,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
         ],
       });
       await expect(entry, STEER).toHaveAttribute("data-status", "applied", { timeout: 15_000 });
-      await expect(entry.getByTestId("steer-entry-note"), STEER).toHaveText(NOTE);
+      await expect(entry.getByTestId("steer-entry-note"), STEER).toHaveText(`Note: ${NOTE}`);
       await expect(entry.getByTestId("steer-directive"), STEER).toContainText(
         "WU-003 lays out the stacks of the board in one row.",
       );

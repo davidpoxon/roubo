@@ -405,8 +405,16 @@
       }
     ],
     "controls": {
-      "handled_seq": 2,
-      "refused": []
+      "handled_seq": 3,
+      "refused": [
+        {
+          "source": "bench",
+          "seq": 3,
+          "kind": "steering.note",
+          "reason": "WU-001 is merged, so a note cannot reach it.",
+          "at": "2026-12-15T09:35:00Z"
+        }
+      ]
     },
     "directives": [
       {
@@ -467,7 +475,7 @@
   "controls": [
     {
       "contract": "3.0.0",
-      "control_seq": 3,
+      "control_seq": 4,
       "at": "2026-12-15T09:38:00Z",
       "kind": "steering.note",
       "target": null,
@@ -506,6 +514,18 @@
     {
       "contract": "3.0.0",
       "control_seq": 3,
+      "at": "2026-12-15T09:34:00Z",
+      "kind": "steering.note",
+      "target": null,
+      "data": {
+        "note": "Rename the trunk line of WU-001.",
+        "units": ["WU-001"]
+      },
+      "author": "Ada Operator"
+    },
+    {
+      "contract": "3.0.0",
+      "control_seq": 4,
       "at": "2026-12-15T09:38:00Z",
       "kind": "steering.note",
       "target": null,

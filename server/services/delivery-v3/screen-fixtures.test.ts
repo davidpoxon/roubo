@@ -580,10 +580,13 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
       "steering.note",
       "steering.note",
       "steering.note",
+      "steering.note",
     ]);
-    // The first two notes are handled, and each has the directive of its number.
-    expect(steer.view.record.controls.handled_seq).toBe(2);
-    expect(steer.view.controls.map((control) => control.control_seq)).toEqual([3]);
+    // The first two notes are handled, and each has the directive of its
+    // number. The kernel refused the third, and the fourth waits.
+    expect(steer.view.record.controls.handled_seq).toBe(3);
+    expect(steer.view.record.controls.refused.map((refused) => refused.seq)).toEqual([3]);
+    expect(steer.view.controls.map((control) => control.control_seq)).toEqual([4]);
     const fromBench = steer.view.record.directives.filter((d) => d.source === "bench");
     expect(fromBench.map((d) => d.seq)).toEqual([1, 2]);
   });

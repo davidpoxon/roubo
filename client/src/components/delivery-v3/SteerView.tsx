@@ -11,35 +11,44 @@ import {
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
+import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
-import ControlState, { ControlList } from "./ControlState";
+import { ControlList } from "./ControlState";
 import LifecycleBar from "./LifecycleBar";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import SteerSettings from "./SteerSettings";
 
 // The `steer` screen of the v3 Delivery tab (DCB-WU-012, DCB-TC-086), in the
 // place of the strip, the board and the rail. The header and the line "Main
-// session" stay above it. One region holds:
+// session" stay above it. The control that goes back to the board stands
+// above two columns of panels (see ./panel-classes):
 //
-//   the note     a steering note for the units that the operator chooses, or
-//                for each unit when none is chosen. It goes to the kernel as a
-//                `steering.note` with those units, or with an empty `units`.
-//   the notes    each note that the bench sent, the newest first, with its
-//                state and the directive that the kernel wrote from it (the
-//                directive of the source `bench` whose `seq` is the number of
-//                the note)
-//   directives   each directive that came from no note of the bench
-//   control      the mode, the pause, the resume and the wind-down of the
-//                delivery (see LifecycleBar.tsx)
-//   settings     the open cap and the round limit of the record, which the
-//                operator changes with one `settings.set` (DCB-WU-031, see
-//                SteerSettings.tsx)
-//   controls     each control that the bench sent, with its state
-//                (DCB-TC-093)
+//   Steering note      the units that a note can reach, as one row of
+//                      checkboxes with "Each unit" first, then the note. It
+//                      goes to the kernel as a `steering.note` with the
+//                      chosen units, or with an empty `units` for each unit.
+//                      Under the form: each note that the bench sent, the
+//                      newest first, with the directive that the kernel wrote
+//                      from it (the directive of the source `bench` whose
+//                      `seq` is the number of the note), then each directive
+//                      that came from no note of the bench
+//   Delivery control   the mode, the pause, the resume and the wind-down of
+//                      the delivery (see LifecycleBar.tsx)
+//   Settings           the open cap and the round limit of the record, which
+//                      the operator changes with one `settings.set`
+//                      (DCB-WU-031, see SteerSettings.tsx)
+//   Controls that you sent
+//                      the second column: each control that the bench sent,
+//                      with its state (DCB-TC-093, see ControlState.tsx)
 //
 // An empty note sends no control.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const PANEL = "flex min-w-0 flex-col gap-2 rounded-control border border-border bg-bg-base p-3";
+const BADGE = "rounded-sm px-1.5 py-px text-11";
+
+// The value of the checkbox "Each unit" in the group of the units. No unit
+// has this id.
+const EACH_UNIT = "*";
 
 export default function SteerView({
   view,
@@ -77,78 +86,118 @@ export default function SteerView({
     setUnits([]);
   }
 
+  // With no unit chosen the note goes to each unit, so "Each unit" is on.
+  // A press on it drops the chosen units, and a chosen unit turns it off.
+  function choose(next: string[]) {
+    const each = next.includes(EACH_UNIT) && units.length > 0;
+    setUnits(each ? [] : next.filter((value) => value !== EACH_UNIT));
+  }
+
   return (
     <section
       data-region="steer"
-      aria-labelledby="v3-steer-title"
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto rounded-control border border-border bg-bg-surface p-3"
+      aria-label="Steer and control"
+      tabIndex={0}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto rounded-control ${focusRing}`}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <Button onPress={onBack} data-testid="v3-steer-back">
+      <div>
+        <Button size="sm" onPress={onBack} data-testid="v3-steer-back">
           Back to the board
         </Button>
-        <h3 id="v3-steer-title" className={EYEBROW}>
-          Steer the delivery
-        </h3>
       </div>
-      <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
-          <form
-            className={PANEL}
-            data-testid="v3-steer-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
-            <label htmlFor={noteId} className={FIELD_LABEL_CLASS}>
-              Steering note
-            </label>
-            <textarea
-              id={noteId}
-              data-testid="steer-note"
-              rows={3}
-              value={note}
-              disabled={!availability.available}
-              aria-describedby={error !== null ? errorId : undefined}
-              onChange={(event) => setNote(event.target.value)}
-              className={INPUT_CLASS}
-            />
-            <CheckboxGroup
-              value={units}
-              onChange={setUnits}
-              isDisabled={!availability.available}
-              data-testid="steer-units"
-              className="flex min-w-0 flex-col gap-1"
-            >
-              <Label className={FIELD_LABEL_CLASS}>
-                Units. With none chosen, the note goes to each unit.
-              </Label>
-              {steer.units.map((unit) => (
-                <UnitChoice key={unit.id} id={unit.id} title={unit.title} />
-              ))}
-            </CheckboxGroup>
-            <p data-testid="steer-to" className="text-12 text-text-secondary">
-              To {units.length === 0 ? "each unit" : units.join(", ")}
-            </p>
-            <div>
-              <Button
-                type="submit"
-                data-testid="steer-send"
-                isDisabled={sending || !availability.available}
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
+          <section aria-labelledby="v3-steer-note-title" className={RAIL_PANEL}>
+            <header className={RAIL_PANEL_HEADER}>
+              <h3 id="v3-steer-note-title" className={EYEBROW}>
+                Steering note
+              </h3>
+            </header>
+            <div className={`${RAIL_PANEL_BODY} gap-3`}>
+              <form
+                className="flex min-w-0 flex-col gap-3"
+                data-testid="v3-steer-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submit();
+                }}
               >
-                Send the note
-              </Button>
+                <CheckboxGroup
+                  value={units.length === 0 ? [EACH_UNIT] : units}
+                  onChange={choose}
+                  isDisabled={!availability.available}
+                  data-testid="steer-units"
+                  className="flex min-w-0 flex-col gap-1"
+                >
+                  <Label className={FIELD_LABEL_CLASS}>Units</Label>
+                  <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
+                    <UnitChoice id={EACH_UNIT} text="Each unit" testId="steer-each-unit" />
+                    {steer.units.map((unit) => (
+                      <UnitChoice key={unit.id} id={unit.id} text={unit.id} title={unit.title} />
+                    ))}
+                  </div>
+                </CheckboxGroup>
+                <div className="flex min-w-0 flex-col">
+                  <label htmlFor={noteId} className={FIELD_LABEL_CLASS}>
+                    Note
+                  </label>
+                  <textarea
+                    id={noteId}
+                    data-testid="steer-note"
+                    rows={3}
+                    value={note}
+                    disabled={!availability.available}
+                    aria-describedby={error !== null ? errorId : undefined}
+                    onChange={(event) => setNote(event.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    data-testid="steer-send"
+                    isDisabled={sending || !availability.available}
+                  >
+                    Send the note
+                  </Button>
+                </div>
+                {!availability.available && (
+                  <p className="text-12 text-text-secondary">{availability.reason}</p>
+                )}
+                {error !== null && (
+                  <p
+                    id={errorId}
+                    role="alert"
+                    data-testid="steer-error"
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {error}
+                  </p>
+                )}
+              </form>
+              {(steer.notes.length > 0 || steer.directives.length > 0) && (
+                <ol
+                  aria-label="Steering notes and their directives"
+                  data-testid="steer-notes"
+                  className="flex min-w-0 flex-col gap-3 border-t border-border pt-3"
+                >
+                  {steer.notes.map((entry) => (
+                    <NoteItem key={entry.seq} note={entry} />
+                  ))}
+                  {steer.directives.map((directive) => (
+                    <li
+                      key={directive.id}
+                      data-testid="steer-directive-only"
+                      className="flex min-w-0 flex-col gap-1"
+                    >
+                      <Directive directive={directive} />
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
-            {!availability.available && (
-              <p className="text-12 text-text-secondary">{availability.reason}</p>
-            )}
-            {error !== null && (
-              <p id={errorId} role="alert" data-testid="steer-error" className={FIELD_ERROR_CLASS}>
-                {error}
-              </p>
-            )}
-          </form>
+          </section>
           <LifecycleBar
             view={view}
             projectId={projectId}
@@ -157,56 +206,41 @@ export default function SteerView({
           />
           <SteerSettings view={view} projectId={projectId} benchId={benchId} />
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
-          <section aria-labelledby="v3-steer-notes-title" className={PANEL}>
-            <h3 id="v3-steer-notes-title" className={EYEBROW}>
-              Notes and their directives
-            </h3>
-            {steer.notes.length === 0 && steer.directives.length === 0 ? (
-              <p className="text-13 text-text-secondary">No steering note yet.</p>
-            ) : (
-              <ol aria-label="Steering notes" className="flex min-w-0 flex-col gap-2">
-                {steer.notes.map((entry) => (
-                  <NoteItem key={entry.seq} note={entry} />
-                ))}
-                {steer.directives.map((directive) => (
-                  <li
-                    key={directive.id}
-                    data-testid="steer-directive-only"
-                    className="flex min-w-0 flex-col gap-1 rounded-control border border-border bg-bg-surface px-2 py-1.5"
-                  >
-                    <Directive directive={directive} />
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-          <div className={PANEL}>
-            <ControlList entries={entries} />
-          </div>
-        </div>
+        <ControlList entries={entries} handled={view.record.controls.handled_seq} />
       </div>
     </section>
   );
 }
 
-function UnitChoice({ id, title }: { id: string; title: string }) {
+function UnitChoice({
+  id,
+  text,
+  title,
+  testId = "steer-unit",
+}: {
+  id: string;
+  text: string;
+  // The title of the unit, for a reader that does not see the board.
+  title?: string;
+  testId?: string;
+}) {
   return (
-    <CheckboxField value={id} data-testid="steer-unit" data-unit={id} className="min-w-0">
-      <CheckboxButton className="group flex min-w-0 cursor-pointer items-start gap-2 text-13 text-text-body outline-none focus-visible:ring-2 focus-visible:ring-focus-ring data-[disabled]:cursor-default">
+    <CheckboxField value={id} data-testid={testId} data-unit={id} className="min-w-0">
+      <CheckboxButton
+        className={`group flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-12 text-text-body ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`}
+      >
         {({ isSelected }) => (
           <>
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                 isSelected ? "border-accent bg-accent" : "border-border-control bg-bg-field"
               }`}
             >
               {isSelected && <Check size={12} className="text-on-accent" />}
             </span>
-            <span className="min-w-0 break-words">
-              <span className="font-mono text-12">{id}</span> {title}
-            </span>
+            <span className={title === undefined ? undefined : "font-mono"}>{text}</span>
+            {title !== undefined && <span className="sr-only">, {title}</span>}
           </>
         )}
       </CheckboxButton>
@@ -214,36 +248,46 @@ function UnitChoice({ id, title }: { id: string; title: string }) {
   );
 }
 
+const NOTE_TONE = {
+  sent: "bg-bg-inset text-text-secondary",
+  applied: "bg-bg-inset text-text-secondary",
+  refused: "bg-danger-surface text-danger-text",
+} as const;
+
+// A note that the bench sent. With a directive, the item shows the directive
+// first, as the prototype screen does, then the note that it came from. With
+// none, it shows the state of the note, and the reason of a refusal.
 function NoteItem({ note }: { note: SteerNote }) {
   return (
     <li
       data-testid="steer-entry"
       data-seq={note.seq}
       data-status={note.status}
-      className="flex min-w-0 flex-col gap-1 rounded-control border border-border bg-bg-surface px-2 py-1.5"
+      className="flex min-w-0 flex-col gap-1"
     >
-      <p className="font-mono text-11 text-text-secondary">
-        Note #{note.seq} to {note.unitsText}
-      </p>
+      {note.directive !== null ? (
+        <Directive directive={note.directive} />
+      ) : (
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span data-testid="steer-entry-state" className={`${BADGE} ${NOTE_TONE[note.status]}`}>
+            {note.status}
+          </span>
+          <span className="font-mono text-11 text-text-secondary">
+            your note to {note.unitsText}
+          </span>
+        </p>
+      )}
       <p
         data-testid="steer-entry-note"
-        className="whitespace-pre-wrap break-words text-13 text-text-body"
+        className="whitespace-pre-wrap break-words text-12 text-text-secondary"
       >
-        {note.note}
+        Note: {note.note}
       </p>
-      <ControlState
-        entry={{
-          seq: note.seq,
-          kind: "steering.note",
-          target: null,
-          data: {},
-          summary: `steering.note to ${note.unitsText}`,
-          status: note.status,
-          reason: note.reason,
-        }}
-        testId="steer-entry-state"
-      />
-      {note.directive !== null && <Directive directive={note.directive} />}
+      {note.status === "refused" && (
+        <p data-testid="steer-entry-reason" className="break-words text-12 text-danger-text">
+          {note.reason ?? "The kernel gave no reason."}
+        </p>
+      )}
     </li>
   );
 }
@@ -253,10 +297,13 @@ function Directive({ directive }: { directive: SteerDirective }) {
     <div
       data-testid="steer-directive"
       data-directive={directive.id}
-      className="flex min-w-0 flex-col gap-0.5 border-l-2 border-l-accent pl-2"
+      className="flex min-w-0 flex-col gap-1"
     >
-      <p className="font-mono text-11 text-text-secondary">
-        Directive {directive.id} to {directive.unitsText}
+      <p className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <span className={`${BADGE} bg-success-surface text-success-text`}>directive</span>
+        <span data-testid="steer-directive-from" className="font-mono text-11 text-text-secondary">
+          {directive.fromText}
+        </span>
       </p>
       <p className="whitespace-pre-wrap break-words text-13 text-text-primary">{directive.text}</p>
     </div>
