@@ -134,6 +134,10 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
       "✓ DCO passed",
     ]);
     await expect(
+      page.locator('[data-region="needs-you"]').getByRole("link", { name: BUTTON }),
+      `${MERGE}: the strip has the button`,
+    ).toHaveText(/^Merge on GitHub/);
+    await expect(
       wu002.getByTestId("layer-merge-wait"),
       `${MERGE}: the layer shows the wait for the merge with its age`,
     ).toHaveText(/^Waits for the merge · 1[23] min$/);
@@ -168,6 +172,10 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
     const board = page.locator('[data-region="stack-board"]');
     await expect(board.getByRole("link", { name: BUTTON }), MERGE).toHaveCount(0);
     await expect(board.getByText("Waits for the merge"), MERGE).toHaveCount(0);
+    await expect(
+      page.locator('[data-region="needs-you"]').getByRole("link", { name: BUTTON }),
+      `${MERGE}: the strip has no button`,
+    ).toHaveCount(0);
     expect(opened, `${MERGE}: the opener has no other URL`).toEqual([PR_URL]);
     expect(readCapturedArgv(), `${MERGE}: the fake program has 0 starts`).toBeNull();
   });

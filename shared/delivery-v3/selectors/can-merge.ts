@@ -94,6 +94,8 @@ export function selectMergeOffer(
 
 export interface ForgeContext {
   name: string;
+  // `check_run` or `status`: the forge can report a check and a status of one name.
+  source: string;
   result: string;
 }
 
@@ -119,6 +121,7 @@ export function selectForgeFacts(
   const forge = layer.forge;
   const required = (forge?.required ?? []).map((context) => ({
     name: context.name,
+    source: context.source,
     result: context.result,
   }));
   return {

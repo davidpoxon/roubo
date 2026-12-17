@@ -87,7 +87,9 @@ export default function UnitView({
             <h3 id="unit-timeline-title" className={EYEBROW}>
               Timeline <span className="sr-only">of {unit}</span>
             </h3>
-            <span className="text-12 text-text-secondary">from the events, oldest first</span>
+            <span className="text-12 text-text-secondary">
+              from the events, oldest first, times in UTC
+            </span>
           </header>
           <Timeline
             events={events}
@@ -155,7 +157,7 @@ function Timeline({
             title={ageText(event.at, now)}
             className="w-11 shrink-0 font-mono text-11 text-text-secondary"
           >
-            {event.at.slice(11, 16)}
+            {utcTime(event.at)}
           </time>
           <span
             className="max-w-32 shrink-0 truncate rounded-control border border-border px-1.5 text-11 text-text-body"
@@ -168,6 +170,12 @@ function Timeline({
       ))}
     </ol>
   );
+}
+
+// The hour and the minute of a time in UTC, whatever offset the record gives.
+function utcTime(at: string): string {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? at : new Date(time).toISOString().slice(11, 16);
 }
 
 function stackText(facts: UnitFacts): string {
@@ -238,8 +246,16 @@ function UnitPanel({ facts }: { facts: UnitFacts }) {
             </FactRow>
           )}
           {facts.attempt !== null && <FactRow label="Attempt">{facts.attempt}</FactRow>}
+          {facts.kind !== null && <FactRow label="Kind">{facts.kind}</FactRow>}
           {facts.checks !== null && <FactRow label="Checks">{facts.checks}</FactRow>}
           {facts.forge !== null && <ForgeFactRows facts={facts.forge} />}
+          {/* A unit with no layer, such as a merged one, keeps the number of
+              its pull request from the record. */}
+          {facts.forge === null && facts.pr !== null && (
+            <FactRow label="Pull request" testId="unit-pr">
+              <span className="font-mono">#{facts.pr.number}</span>
+            </FactRow>
+          )}
         </dl>
         {offer !== null && (
           <div data-testid="unit-merge" className="flex flex-col items-start gap-2">

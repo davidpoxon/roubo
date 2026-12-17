@@ -130,9 +130,9 @@ describe("DCB-WU-029 the offer of the merge on the forge", () => {
       draft: "no",
       head: "a1b2c3d",
       required: [
-        { name: "test", result: "passed" },
-        { name: "lint", result: "failed" },
-        { name: "DCO", result: "passed" },
+        { name: "test", source: "check_run", result: "passed" },
+        { name: "lint", source: "check_run", result: "failed" },
+        { name: "DCO", source: "status", result: "passed" },
       ],
       passed: 2,
     });

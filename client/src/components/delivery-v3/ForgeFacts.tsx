@@ -85,7 +85,7 @@ export function ForgeFactRows({ facts, prText }: { facts: ForgeFactsModel; prTex
         ) : (
           <ul className="flex flex-col">
             {facts.required.map((context) => (
-              <ContextItem key={context.name} context={context} />
+              <ContextItem key={`${context.source}:${context.name}`} context={context} />
             ))}
           </ul>
         )}
@@ -122,7 +122,7 @@ export function ForgeSummary({ facts }: { facts: ForgeFactsModel }) {
           className="flex min-w-0 flex-wrap gap-x-2"
         >
           {facts.required.map((context) => (
-            <ContextItem key={context.name} context={context} />
+            <ContextItem key={`${context.source}:${context.name}`} context={context} />
           ))}
         </ul>
       )}

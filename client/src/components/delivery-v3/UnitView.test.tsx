@@ -164,6 +164,40 @@ describe("the unit view", () => {
     expect(within(screen.getByTestId("unit-rounds")).getByText("No round yet")).toBeInTheDocument();
   });
 
+  it("dcb_wu_029_keeps_the_pull_request_of_a_unit_with_no_layer_and_shows_each_time_in_utc", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({
+      events: [{ ...(EVENTS[0] as DeliveryV3Event), at: "2026-12-15T11:31:00+02:00" }],
+    });
+    const record = v3FixtureRecord();
+    const view: DeliveryV3View = {
+      ...v3View(),
+      record: {
+        ...record,
+        // The layer of WU-005 left its stack; its unit still names its PR.
+        stacks: record.stacks.map((stack) => ({
+          ...stack,
+          layers: stack.layers.filter((layer) => layer.unit !== "WU-005"),
+        })),
+        units: record.units.map((unit) =>
+          unit.id === "WU-005"
+            ? { ...unit, pr: { number: 420, url: "https://github.com/demo/roubo/pull/420" } }
+            : unit,
+        ),
+      },
+    };
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: "WU-005" }}
+      />,
+    );
+    expect(screen.getByTestId("unit-pr")).toHaveTextContent("#420");
+    const timeline = await screen.findByTestId("unit-timeline");
+    expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent("09:31");
+  });
+
   it("dcb_wu_029_shows_the_back_control_and_the_id_and_title_of_the_unit_above_the_two_columns", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
