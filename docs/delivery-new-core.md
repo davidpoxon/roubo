@@ -162,7 +162,7 @@ Press a layer to open its unit. The first panel is the timeline: the events of t
 
 ## The rail
 
-The rail holds the number of decisions that wait for you with their questions, the part **Cost and time**, and the button **Cases, time and digest**.
+The rail holds the number of decisions that wait for you with their questions, the part **Cost and time**, and the button **Cases, time and digest**. Beside the board, the rail is no taller than the board and scrolls inside.
 
 ### Cost
 
@@ -189,7 +189,7 @@ The time of the units added together, split into **Agent working**, **Checks**, 
 
 The button of the rail opens three panels.
 
-- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. **Mark seen** clears the list, and a digest with nothing to list marks itself seen.
+- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A digest with nothing to list marks itself seen.
 - **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 - **Time of each unit**: each unit of the plan with its status, time and cost. **Open** takes you to the unit view.
 
