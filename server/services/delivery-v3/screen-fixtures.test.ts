@@ -34,6 +34,7 @@ const SCREENS = path.join(REPO, "shared/delivery-v3/fixtures/screens");
 const SCHEMAS = path.join(REPO, "shared/delivery-v3/schemas");
 
 const PROTOTYPE_SCREENS = [
+  "decisions",
   "delivery",
   "digest",
   "no-delivery",
@@ -124,6 +125,15 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     // The time of the record is the base of each age, so the screen is stable.
     expect(read.view.now).toBe(read.view.record.updated_at);
     expect(read.fixture.open).toBeNull();
+  });
+
+  it("dcb_wu_010_the_decisions_screen_opens_the_decisions_view_on_the_fix_rounds_decision", () => {
+    const read = found(SCREENS, "decisions");
+    expect(read.fixture.open).toEqual({ kind: "view", name: "decisions", subject: "D-2" });
+    expect(read.view.contract).toBe("v3");
+    if (read.view.contract !== "v3") return;
+    const kinds = read.view.record.decisions.map((decision) => decision.kind);
+    expect(kinds).toEqual(expect.arrayContaining(["choice", "fix_rounds", "gate_case"]));
   });
 
   it("dcb_wu_028_the_no_delivery_screen_has_no_record", () => {

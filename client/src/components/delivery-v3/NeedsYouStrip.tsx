@@ -6,6 +6,7 @@ import {
   type StripKind,
 } from "@roubo/shared/delivery-v3/selectors/strip";
 import { useViewClock } from "../../hooks/useViewClock";
+import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 import PrLink from "./PrLink";
 import type { StatusTone } from "../ui/styles";
@@ -15,6 +16,8 @@ import type { StatusTone } from "../ui/styles";
 // that names its kind in text (see selectors/strip.ts for the order). With no
 // item, the strip says that nothing needs the operator. Like the line "Main
 // session", it counts on from the `now` of the view (see useViewClock).
+//
+// The action of a decision item opens the card of its decision (DCB-WU-010).
 
 const KIND_TONE: Record<StripKind, StatusTone> = {
   permission: "error",
@@ -28,9 +31,12 @@ const KIND_TONE: Record<StripKind, StatusTone> = {
 export default function NeedsYouStrip({
   view,
   countOn = true,
+  onOpenDecision,
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
+  // Opens the card of a decision.
+  onOpenDecision?: ((decision: string) => void) | undefined;
 }) {
   const now = useViewClock(view.now, countOn);
   const items = useMemo(
@@ -79,10 +85,35 @@ export default function NeedsYouStrip({
                   {item.age}
                 </time>
               )}
+              {item.decision !== null && onOpenDecision !== undefined && (
+                <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
+              )}
             </li>
           ))}
         </ol>
       )}
     </section>
+  );
+}
+
+// The action of a decision item: it opens the card of the decision, where the
+// operator answers it. It is a secondary button, so the card on the
+// `decisions` screen keeps the primary action of the answer.
+function DecisionAction({
+  decision,
+  onOpen,
+}: {
+  decision: string;
+  onOpen: (decision: string) => void;
+}) {
+  return (
+    <Button
+      className="shrink-0"
+      aria-label={`Open decision ${decision}`}
+      data-testid="needs-you-open-decision"
+      onPress={() => onOpen(decision)}
+    >
+      Open
+    </Button>
   );
 }

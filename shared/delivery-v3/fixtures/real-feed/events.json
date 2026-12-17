@@ -1,0 +1,647 @@
+{
+  "source": "stand-in",
+  "note": "A stand-in for the feed of a real delivery of the new core, built from the S3 fixtures of contract 3.0.0. A recorded feed, with each private name replaced, takes its place, and sets source to recorded. Until then DCB-TC-002 stays open.",
+  "events": [
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 1,
+      "at": "2026-12-15T08:00:00Z",
+      "kind": "plan.proposed",
+      "subject": null,
+      "data": {
+        "plan_hash": "plan-7f3a"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 2,
+      "at": "2026-12-15T08:02:00Z",
+      "kind": "plan.confirmed",
+      "subject": null,
+      "data": {
+        "plan_hash": "plan-7f3a"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 3,
+      "at": "2026-12-15T08:02:30Z",
+      "kind": "phase.changed",
+      "subject": null,
+      "data": {
+        "phase": "running"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 4,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-001",
+      "data": {
+        "id": "WU-001",
+        "status": "merged",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "9f8e7d6",
+        "pr": {
+          "number": 410,
+          "url": "https://github.com/demo/demo/pull/410"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.1,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 5,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-002",
+      "data": {
+        "id": "WU-002",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "a1b2c3d",
+        "pr": {
+          "number": 412,
+          "url": "https://github.com/demo/demo/pull/412"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.4,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 6,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-003",
+      "data": {
+        "id": "WU-003",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "b2c3d4e",
+        "pr": {
+          "number": 415,
+          "url": "https://github.com/demo/demo/pull/415"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 1.9,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 7,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-004",
+      "data": {
+        "id": "WU-004",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "c3d4e5f",
+        "pr": {
+          "number": 417,
+          "url": "https://github.com/demo/demo/pull/417"
+        },
+        "checks": "pending",
+        "wait": null,
+        "cost_usd": 2.2,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 8,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-005",
+      "data": {
+        "id": "WU-005",
+        "status": "started",
+        "attempt": 1,
+        "rounds": 3,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": null,
+        "cost_usd": 0.8,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 9,
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "unit.status",
+      "subject": "WU-006",
+      "data": {
+        "id": "WU-006",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T09:40:00Z",
+          "on": ["WU-005"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 10,
+      "at": "2026-12-15T09:05:00Z",
+      "kind": "layer.state",
+      "subject": "WU-001",
+      "data": {
+        "stack": "s3",
+        "layer": {
+          "unit": "WU-001",
+          "base": null,
+          "state": "merged",
+          "pr": {
+            "number": 410,
+            "url": "https://github.com/demo/demo/pull/410"
+          },
+          "head": "9f8e7d6",
+          "checks": "passed",
+          "wait": null,
+          "forge": null,
+          "owed": null
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 11,
+      "at": "2026-12-15T09:10:00Z",
+      "kind": "decision.raised",
+      "subject": "D-6",
+      "data": {
+        "id": "D-6",
+        "kind": "choice",
+        "unit": "WU-002",
+        "case": null,
+        "question": "Does the header name the mode in words or with an icon?",
+        "options": ["In words", "With an icon"],
+        "default": null,
+        "evidence": null,
+        "significant": false,
+        "status": "raised",
+        "answer": null,
+        "rationale": null,
+        "affected_units": ["WU-002"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:10:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 12,
+      "at": "2026-12-15T09:12:00Z",
+      "kind": "decision.resolved",
+      "subject": "D-6",
+      "data": {
+        "id": "D-6",
+        "kind": "choice",
+        "unit": "WU-002",
+        "case": null,
+        "question": "Does the header name the mode in words or with an icon?",
+        "options": ["In words", "With an icon"],
+        "default": null,
+        "evidence": null,
+        "significant": false,
+        "status": "answered",
+        "answer": "In words",
+        "rationale": null,
+        "affected_units": ["WU-002"],
+        "by": "operator",
+        "note": null,
+        "raised_at": "2026-12-15T09:10:00Z",
+        "resolved_at": "2026-12-15T09:12:00Z"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 13,
+      "at": "2026-12-15T09:20:00Z",
+      "kind": "decision.raised",
+      "subject": "D-4",
+      "data": {
+        "id": "D-4",
+        "kind": "choice",
+        "unit": "WU-003",
+        "case": null,
+        "question": "Does the board show a merged layer under the trunk?",
+        "options": ["Show it", "Leave it out"],
+        "default": null,
+        "evidence": null,
+        "significant": false,
+        "status": "raised",
+        "answer": null,
+        "rationale": "The trunk counts the merged layers, so the board keeps its height.",
+        "affected_units": ["WU-003"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:20:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 14,
+      "at": "2026-12-15T09:21:00Z",
+      "kind": "decision.resolved",
+      "subject": "D-4",
+      "data": {
+        "id": "D-4",
+        "kind": "choice",
+        "unit": "WU-003",
+        "case": null,
+        "question": "Does the board show a merged layer under the trunk?",
+        "options": ["Show it", "Leave it out"],
+        "default": null,
+        "evidence": null,
+        "significant": false,
+        "status": "taken",
+        "answer": "Leave it out",
+        "rationale": "The trunk counts the merged layers, so the board keeps its height.",
+        "affected_units": ["WU-003"],
+        "by": "agent",
+        "note": null,
+        "raised_at": "2026-12-15T09:20:00Z",
+        "resolved_at": "2026-12-15T09:21:00Z"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 15,
+      "at": "2026-12-15T09:28:00Z",
+      "kind": "layer.state",
+      "subject": "WU-002",
+      "data": {
+        "stack": "s1",
+        "layer": {
+          "unit": "WU-002",
+          "base": null,
+          "state": "ready",
+          "pr": {
+            "number": 412,
+            "url": "https://github.com/demo/demo/pull/412"
+          },
+          "head": "a1b2c3d",
+          "checks": "passed",
+          "wait": {
+            "reason": "operator_merge",
+            "since": "2026-12-15T09:28:00Z",
+            "on": []
+          },
+          "forge": {
+            "merge_state": "clean",
+            "draft": false,
+            "required": [
+              {
+                "name": "test",
+                "source": "check_run",
+                "result": "passed"
+              }
+            ]
+          },
+          "owed": {
+            "kind": "merge",
+            "by": "operator",
+            "round": 0,
+            "limit": 3
+          }
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 16,
+      "at": "2026-12-15T09:30:00Z",
+      "kind": "layer.state",
+      "subject": "WU-003",
+      "data": {
+        "stack": "s1",
+        "layer": {
+          "unit": "WU-003",
+          "base": "WU-002",
+          "state": "ready",
+          "pr": {
+            "number": 415,
+            "url": "https://github.com/demo/demo/pull/415"
+          },
+          "head": "b2c3d4e",
+          "checks": "passed",
+          "wait": {
+            "reason": "dependency",
+            "since": "2026-12-15T09:30:00Z",
+            "on": ["WU-002"]
+          },
+          "forge": null,
+          "owed": null
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 17,
+      "at": "2026-12-15T09:31:00Z",
+      "kind": "decision.raised",
+      "subject": "D-1",
+      "data": {
+        "id": "D-1",
+        "kind": "choice",
+        "unit": "WU-005",
+        "case": null,
+        "question": "Where does the bench show the reason of a refused control?",
+        "options": ["On the control", "In the talk", "In a notice"],
+        "default": "On the control",
+        "evidence": "The prototype shows the refusal on the control of the plan confirmation.",
+        "significant": true,
+        "status": "raised",
+        "answer": null,
+        "rationale": "The operator reads the refusal where the control was sent.",
+        "affected_units": ["WU-005", "WU-006"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:31:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 18,
+      "at": "2026-12-15T09:32:00Z",
+      "kind": "layer.state",
+      "subject": "WU-006",
+      "data": {
+        "stack": "s3",
+        "layer": {
+          "unit": "WU-006",
+          "base": "WU-001",
+          "state": "planned",
+          "pr": null,
+          "head": null,
+          "checks": "none",
+          "wait": {
+            "reason": "cap",
+            "since": "2026-12-15T09:32:00Z",
+            "on": []
+          },
+          "forge": null,
+          "owed": null
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 19,
+      "at": "2026-12-15T09:33:00Z",
+      "kind": "decision.raised",
+      "subject": "D-3",
+      "data": {
+        "id": "D-3",
+        "kind": "choice",
+        "unit": "WU-004",
+        "case": null,
+        "question": "Which name does the strip use for an item that waits for a merge?",
+        "options": [],
+        "default": null,
+        "evidence": null,
+        "significant": false,
+        "status": "raised",
+        "answer": null,
+        "rationale": null,
+        "affected_units": ["WU-004"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:33:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 20,
+      "at": "2026-12-15T09:34:00Z",
+      "kind": "layer.state",
+      "subject": "WU-004",
+      "data": {
+        "stack": "s2",
+        "layer": {
+          "unit": "WU-004",
+          "base": null,
+          "state": "published",
+          "pr": {
+            "number": 417,
+            "url": "https://github.com/demo/demo/pull/417"
+          },
+          "head": "c3d4e5f",
+          "checks": "pending",
+          "wait": {
+            "reason": "forge",
+            "since": "2026-12-15T09:34:00Z",
+            "on": []
+          },
+          "forge": null,
+          "owed": {
+            "kind": "forge",
+            "by": "forge",
+            "round": 0,
+            "limit": 3
+          }
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 21,
+      "at": "2026-12-15T09:35:00Z",
+      "kind": "decision.raised",
+      "subject": "D-5",
+      "data": {
+        "id": "D-5",
+        "kind": "gate_case",
+        "unit": "WU-007",
+        "case": "DCB-TC-013",
+        "question": "Is DCB-TC-013 met?",
+        "options": ["Met", "Not met"],
+        "default": null,
+        "evidence": "screenshots/dcb-tc-013-strip.png",
+        "significant": false,
+        "status": "raised",
+        "answer": null,
+        "rationale": null,
+        "affected_units": ["WU-007"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:35:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 22,
+      "at": "2026-12-15T09:37:00Z",
+      "kind": "layer.state",
+      "subject": "WU-005",
+      "data": {
+        "stack": "s2",
+        "layer": {
+          "unit": "WU-005",
+          "base": "WU-004",
+          "state": "published",
+          "pr": null,
+          "head": null,
+          "checks": "failed",
+          "wait": {
+            "reason": "operator_decision",
+            "since": "2026-12-15T09:37:00Z",
+            "on": []
+          },
+          "forge": null,
+          "owed": {
+            "kind": "decide",
+            "by": "operator",
+            "round": 3,
+            "limit": 3
+          }
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 23,
+      "at": "2026-12-15T09:37:00Z",
+      "kind": "decision.raised",
+      "subject": "D-2",
+      "data": {
+        "id": "D-2",
+        "kind": "fix_rounds",
+        "unit": "WU-005",
+        "case": null,
+        "question": "WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?",
+        "options": ["more rounds", "skip"],
+        "default": null,
+        "evidence": "Round 3: the check unit-tests failed on client/src/components/delivery-v3/V3Rail.test.tsx.",
+        "significant": false,
+        "status": "raised",
+        "answer": null,
+        "rationale": null,
+        "affected_units": ["WU-005", "WU-008"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:37:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 24,
+      "at": "2026-12-15T09:39:00Z",
+      "kind": "thread.reply",
+      "subject": "t-2",
+      "data": {
+        "id": "t-2",
+        "decision": null,
+        "from": "agent",
+        "text": "WU-005 builds on the rail of WU-004, so it stands above it in the stack s2.",
+        "at": "2026-12-15T09:39:00Z"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-feed",
+      "seq": 25,
+      "at": "2026-12-15T09:40:00Z",
+      "kind": "cost.changed",
+      "subject": null,
+      "data": {
+        "spent_usd": 9.4,
+        "soft_budget_usd": 20,
+        "by_role": {
+          "coder": 8.1,
+          "verifier": 1.3
+        }
+      }
+    }
+  ]
+}

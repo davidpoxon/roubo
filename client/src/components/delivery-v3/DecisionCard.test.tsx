@@ -1,0 +1,495 @@
+// @vitest-environment jsdom
+// The decision cards of the v3 Delivery tab (DCB-WU-010): the card of each
+// decision with its answer, its review and its overturn, the `decisions`
+// screen, and the open action of the strip and the rail (DCB-TC-081,
+// DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085, DCB-TC-136).
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  DeliveryV3Control,
+  DeliveryV3Decision,
+  DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
+import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
+import { selectDecisionCard } from "@roubo/shared/delivery-v3/selectors/decisions";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import * as api from "../../lib/api";
+import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import DecisionCard from "./DecisionCard";
+import { screenFixtureBench } from "./screen-fixture-bench";
+import { DeliveryViewTab } from "./DeliveryTabSwitch";
+import V3DeliveryTab from "./V3DeliveryTab";
+
+vi.mock("../../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api")>()),
+  sendDeliveryV3Control: vi.fn(),
+  fetchTestbenchPlan: vi.fn(),
+}));
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
+
+beforeEach(() => {
+  vi.mocked(api.sendDeliveryV3Control).mockReset();
+  vi.mocked(api.fetchTestbenchPlan).mockReset();
+  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+});
+
+function decision(patch: Partial<DeliveryV3Decision> = {}): DeliveryV3Decision {
+  return {
+    id: "D-7",
+    kind: "choice",
+    unit: "WU-005",
+    case: null,
+    question: "Which name does the record use for its unit?",
+    options: ["unit", "unit_id", "subject"],
+    default: "unit",
+    evidence: "The other records name it unit.",
+    significant: true,
+    status: "raised",
+    answer: null,
+    rationale: "One name in each record.",
+    affected_units: ["WU-005", "WU-006"],
+    by: null,
+    note: null,
+    raised_at: "2026-12-15T09:36:00Z",
+    resolved_at: null,
+    ...patch,
+  };
+}
+
+function recordWith(
+  decisions: DeliveryV3Decision[],
+  handledSeq = 0,
+  refused: DeliveryV3Record["controls"]["refused"] = [],
+): DeliveryV3Record {
+  return {
+    ...v3FixtureRecord(),
+    decisions,
+    controls: { handled_seq: handledSeq, refused },
+  };
+}
+
+function card(
+  d: DeliveryV3Decision,
+  record: DeliveryV3Record = recordWith([d]),
+  controls: DeliveryV3Control[] = [],
+) {
+  return (
+    <DecisionCard
+      card={selectDecisionCard(d)}
+      record={record}
+      controls={controls}
+      projectId="demo"
+      benchId={4}
+      primary
+    />
+  );
+}
+
+function sent(): Array<{ kind: string; target: string | null; data: Record<string, unknown> }> {
+  return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , control]) => control);
+}
+
+function screenView(name: string): DeliveryV3View {
+  const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, `${name}.json`), "utf8"));
+  const parsed = parseScreenFixture(raw);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const view = screenFixtureView(parsed.fixture);
+  if (view.contract !== "v3") throw new Error("not v3");
+  return view;
+}
+
+describe("DCB-TC-081: answer a decision card with an option", () => {
+  it("test_dcb_tc_081_the_card_shows_the_question_the_options_the_evidence_the_rationale_and_the_affected_units", () => {
+    renderWithProviders(card(decision()));
+    const article = screen.getByTestId("decision-card");
+    expect(within(article).getByRole("heading")).toHaveTextContent(
+      "Which name does the record use for its unit?",
+    );
+    expect(screen.getAllByTestId("decision-option").map((o) => o.textContent)).toEqual([
+      "unit (default)",
+      "unit_id",
+      "subject",
+    ]);
+    expect(screen.getByTestId("decision-evidence")).toHaveTextContent(
+      "The other records name it unit.",
+    );
+    expect(screen.getByTestId("decision-rationale")).toHaveTextContent("One name in each record.");
+    expect(screen.getByTestId("decision-affected")).toHaveTextContent("WU-005, WU-006");
+  });
+
+  it("test_dcb_tc_081_choosing_the_second_option_sends_decision_answer_with_that_option", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    renderWithProviders(card(decision()));
+    fireEvent.click(screen.getByRole("button", { name: "unit_id" }));
+    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
+    expect(sent()).toEqual([
+      { kind: "decision.answer", target: "D-7", data: { option: "unit_id" } },
+    ]);
+    expect(await screen.findByTestId("decision-control")).toHaveAttribute(
+      "data-control-status",
+      "sent",
+    );
+  });
+
+  it("makes the recorded default the primary button of the card", () => {
+    renderWithProviders(card(decision()));
+    expect(screen.getByRole("button", { name: "unit" }).className).toContain("bg-accent");
+    expect(screen.getByRole("button", { name: "subject" }).className).not.toContain("bg-accent ");
+  });
+
+  it("sends no control in a phase that does not permit an answer, and says why", () => {
+    const d = decision();
+    renderWithProviders(card(d, { ...recordWith([d]), phase: "complete" }));
+    expect(screen.getByRole("button", { name: "unit_id" })).toBeDisabled();
+    expect(screen.getByTestId("decision-blocked")).toHaveTextContent(
+      "The phase complete does not permit decision.answer",
+    );
+  });
+});
+
+describe("DCB-TC-082: answer a decision with no options with text", () => {
+  const noOptions = decision({ options: [], default: null, rationale: null });
+
+  it("test_dcb_tc_082_the_card_shows_a_text_field_no_option_and_no_empty_rationale", () => {
+    renderWithProviders(card(noOptions));
+    expect(screen.getByLabelText("Your answer")).toBeInTheDocument();
+    expect(screen.queryByTestId("decision-options")).toBeNull();
+    expect(screen.queryByTestId("decision-answer-option")).toBeNull();
+    expect(screen.queryByTestId("decision-rationale")).toBeNull();
+  });
+
+  it("test_dcb_tc_082_an_empty_text_sends_no_control", async () => {
+    renderWithProviders(card(noOptions));
+    fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+    expect(await screen.findByTestId("decision-error")).toHaveTextContent("Write an answer first.");
+    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+  });
+
+  it("test_dcb_tc_082_the_text_goes_as_decision_answer", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    renderWithProviders(card(noOptions));
+    fireEvent.change(screen.getByLabelText("Your answer"), {
+      target: { value: "Use the old name" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        { kind: "decision.answer", target: "D-7", data: { text: "Use the old name" } },
+      ]),
+    );
+  });
+});
+
+describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
+  const taken = decision({ status: "taken", by: "agent", answer: "unit_id" });
+
+  it("test_dcb_tc_083_accept_sends_review_accept_with_the_decision_id", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
+    renderWithProviders(card(taken));
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by the agent");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([{ kind: "review.accept", target: "D-7", data: {} }]),
+    );
+  });
+
+  it("test_dcb_tc_083_once_the_kernel_writes_answered_the_card_shows_the_same_answer_and_author", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
+    const { rerender } = renderWithProviders(card(taken));
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalled());
+    const answered = { ...taken, status: "answered" as const };
+    rerender(card(answered, recordWith([answered], 3)));
+    expect(screen.getByTestId("decision-card")).toHaveAttribute("data-status", "answered");
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by the agent");
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.getByTestId("decision-control")).toHaveAttribute(
+      "data-control-status",
+      "applied",
+    );
+  });
+});
+
+describe("DCB-TC-084: overturn a decision that the judge took", () => {
+  const taken = decision({
+    status: "taken",
+    by: "judge",
+    options: ["unit", "unit_id"],
+    default: null,
+    answer: "unit",
+  });
+
+  it("test_dcb_tc_084_the_other_option_with_a_reason_sends_decision_overturn_shown_as_sent_then_applied", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 4 });
+    const { rerender } = renderWithProviders(card(taken));
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Reason for an overturn"), {
+      target: { value: "The API says unit_id" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Overturn: unit_id" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          kind: "decision.overturn",
+          target: "D-7",
+          data: { option: "unit_id", reason: "The API says unit_id" },
+        },
+      ]),
+    );
+    expect(await screen.findByTestId("decision-control")).toHaveAttribute(
+      "data-control-status",
+      "sent",
+    );
+    // The kernel applies the overturn and writes the new answer by the operator.
+    const overturned = {
+      ...taken,
+      status: "overturned" as const,
+      answer: "unit_id",
+      by: "operator" as const,
+    };
+    rerender(card(overturned, recordWith([overturned], 4)));
+    expect(screen.getByTestId("decision-control")).toHaveAttribute(
+      "data-control-status",
+      "applied",
+    );
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by you");
+  });
+
+  it("test_dcb_tc_084_a_refused_overturn_shows_the_reason_and_the_old_answer", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 5 });
+    const { rerender } = renderWithProviders(card(taken));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn: unit_id" }));
+    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalled());
+    rerender(
+      card(
+        taken,
+        recordWith([taken], 5, [
+          {
+            source: "bench",
+            seq: 5,
+            kind: "decision.overturn",
+            reason: "The gate of the decision is closed",
+            at: "2026-12-15T09:42:00Z",
+          },
+        ]),
+      ),
+    );
+    const control = screen.getByTestId("decision-control");
+    expect(control).toHaveAttribute("data-control-status", "refused");
+    expect(control).toHaveTextContent("The gate of the decision is closed");
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit · by the judge");
+  });
+
+  it("shows a control of the view that waits for the kernel as sent", () => {
+    const control: DeliveryV3Control = {
+      contract: "3.0.0",
+      control_seq: 7,
+      at: "2026-12-15T09:41:00Z",
+      author: "Ada",
+      kind: "decision.overturn",
+      target: "D-7",
+      data: { option: "unit_id" },
+    };
+    renderWithProviders(card(taken, recordWith([taken], 6), [control]));
+    expect(screen.getByTestId("decision-control")).toHaveAttribute("data-control-status", "sent");
+    expect(screen.getByRole("button", { name: "Overturn: unit_id" })).toBeDisabled();
+  });
+});
+
+describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
+  const first = decision({
+    id: "D-5",
+    kind: "gate_case",
+    case: "DCB-TC-013",
+    unit: "WU-007",
+    question: "Is DCB-TC-013 met?",
+    options: ["Met", "Not met"],
+    default: null,
+    rationale: null,
+    evidence: "screenshots/dcb-tc-013-strip.png",
+  });
+  const second = { ...first, id: "D-6", case: "DCB-TC-014", evidence: "The strip lists 5 items." };
+
+  function planWithCase() {
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+      plan: {
+        $schema: "x",
+        schemaVersion: "1.2.0",
+        specSlug: "demo-spec",
+        cases: [
+          {
+            id: "DCB-TC-013",
+            title: "Find what needs the operator and act on it from the strip",
+            area: "strip",
+            level: 1,
+            type: "e2e_flow",
+            tags: [],
+            linked_requirement_ids: ["DCB-FR-007"],
+            linked_user_story_ids: [],
+            steps: [
+              {
+                id: "S1",
+                instruction: "Open the Delivery tab",
+                observations: [{ id: "O1", expected: "The strip has the layer first" }],
+              },
+            ],
+          },
+        ],
+      },
+      results: null,
+      stale: false,
+      planHash: "h",
+      recovered: false,
+    } as api.TestbenchPlanResponse);
+  }
+
+  it("test_dcb_tc_085_the_card_shows_the_case_with_its_steps_the_evidence_and_met_and_not_met", async () => {
+    planWithCase();
+    renderWithProviders(card(first));
+    expect(screen.getByTestId("decision-case")).toHaveTextContent("DCB-TC-013");
+    expect(await screen.findByTestId("decision-case-steps")).toHaveTextContent(
+      "Open the Delivery tab",
+    );
+    const evidence = screen.getByTestId("decision-evidence");
+    expect(evidence).toHaveTextContent("Evidence, a screenshot");
+    expect(evidence).toHaveTextContent("screenshots/dcb-tc-013-strip.png");
+    expect(
+      screen.getAllByTestId("decision-answer-option").map((button) => button.textContent),
+    ).toEqual(["Met", "Not met"]);
+  });
+
+  it("test_dcb_tc_085_met_sends_decision_answer_with_the_option_met", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    renderWithProviders(card(first));
+    fireEvent.click(screen.getByRole("button", { name: "Met" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([{ kind: "decision.answer", target: "D-5", data: { option: "Met" } }]),
+    );
+  });
+
+  it("test_dcb_tc_085_not_met_needs_a_reason_and_sends_it", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    renderWithProviders(card(second, recordWith([first, second])));
+    fireEvent.click(screen.getByRole("button", { name: "Not met" }));
+    expect(await screen.findByTestId("decision-error")).toHaveTextContent(
+      "Not met needs a reason.",
+    );
+    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Reason, needed for Not met"), {
+      target: { value: "The strip has no decision item" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Not met" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          kind: "decision.answer",
+          target: "D-6",
+          data: { option: "Not met", reason: "The strip has no decision item" },
+        },
+      ]),
+    );
+  });
+
+  it("says so when the test plan has no such case", async () => {
+    renderWithProviders(card(first));
+    expect(await screen.findByTestId("decision-case-unread")).toHaveTextContent(
+      "The test plan of the workspace has no case DCB-TC-013.",
+    );
+  });
+});
+
+describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
+  it("test_dcb_tc_136_the_decisions_screen_shows_the_fix_rounds_card_and_skip_sends_one_answer", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const view = screenView("decisions");
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "decisions", decision: "D-2" }}
+        countOn={false}
+      />,
+    );
+    const fix = screen
+      .getAllByTestId("decision-card")
+      .find((element) => element.getAttribute("data-decision") === "D-2");
+    if (fix === undefined) throw new Error("no card D-2");
+    expect(fix).toHaveAttribute("data-kind", "fix_rounds");
+    expect(fix).toHaveTextContent("D-2 · fix rounds");
+    expect(within(fix).getByRole("heading")).toHaveTextContent("WU-005 used 3 of 3 fix rounds");
+    expect(
+      within(fix)
+        .getAllByTestId("decision-option")
+        .map((option) => option.textContent),
+    ).toEqual(["more rounds", "skip"]);
+    expect(within(fix).getByTestId("decision-evidence")).toHaveTextContent("Round 3");
+    expect(within(fix).getByTestId("decision-affected")).toHaveTextContent("WU-005, WU-008");
+    fireEvent.click(within(fix).getByRole("button", { name: "skip" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
+      ]),
+    );
+  });
+
+  it("test_dcb_tc_136_the_layer_of_wu_005_owes_decide_you_round_3_of_3", () => {
+    const view = screenView("decisions");
+    renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);
+    const layer = screen
+      .getAllByTestId("stack-layer")
+      .find((element) => element.getAttribute("data-unit") === "WU-005");
+    if (layer === undefined) throw new Error("no layer WU-005");
+    expect(within(layer).getByTestId("layer-owed")).toHaveTextContent(
+      "owes decide · you, round 3 of 3",
+    );
+  });
+});
+
+describe("the decisions screen and the ways to it", () => {
+  it("opens from the fixture of the decisions screen with header, main session and decisions in column 1", () => {
+    const view = screenView("decisions");
+    const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, "decisions.json"), "utf8"));
+    const parsed = parseScreenFixture(raw);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const { container } = renderWithProviders(
+      <DeliveryViewTab
+        view={view}
+        bench={screenFixtureBench(parsed.fixture)}
+        initialView={{ name: "decisions", decision: "D-2" }}
+        countOn={false}
+      />,
+    );
+    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
+      element.getAttribute("data-region"),
+    );
+    expect(regions).toEqual(["header", "main-session", "decisions", "talk"]);
+    // The card the screen opens on holds the primary action.
+    const opened = container.querySelector('[data-opened="true"]');
+    expect(opened?.querySelector("[data-decision]")).toHaveAttribute("data-decision", "D-2");
+  });
+
+  it("opens the card of a decision from the strip and from the rail, and goes back to the stacks", () => {
+    const record = v3FixtureRecord();
+    const view: DeliveryV3View = {
+      contract: "v3",
+      now: record.updated_at,
+      record,
+      controls: [],
+      session: { id: null, state: "none", attention: null },
+    };
+    renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);
+    fireEvent.click(screen.getByTestId("needs-you-open-decision"));
+    expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
+    expect(screen.queryByTestId("needs-you-item")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
+  });
+});

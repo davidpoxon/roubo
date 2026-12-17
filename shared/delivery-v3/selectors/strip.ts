@@ -58,6 +58,9 @@ export interface StripItem {
   age: string | null;
   // The unit of a merge or a decision, else null.
   unit: string | null;
+  // The id of the decision of a decision item, else null: its action opens
+  // the card of the decision (DCB-WU-010).
+  decision: string | null;
   // The PR of a merge. `url` is null when it is not a URL on
   // https://github.com/ (see prLinkUrl), so the strip names the PR and gives
   // no link.
@@ -70,7 +73,7 @@ function item(
   text: string,
   since: string | null,
   now: string,
-  extra: Partial<Pick<StripItem, "unit" | "pr">> = {},
+  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision">> = {},
 ): StripItem {
   return {
     kind,
@@ -80,6 +83,7 @@ function item(
     since,
     age: since === null ? null : ageText(since, now),
     unit: extra.unit ?? null,
+    decision: extra.decision ?? null,
     pr: extra.pr ?? null,
   };
 }
@@ -160,7 +164,7 @@ export function selectStrip(
         `${subject}: ${decision.question}`,
         decision.raised_at,
         now,
-        { unit: decision.unit },
+        { unit: decision.unit, decision: decision.id },
       ),
     );
   }

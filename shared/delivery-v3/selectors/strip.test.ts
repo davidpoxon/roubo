@@ -184,6 +184,17 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 });
 
+describe("DCB-TC-013 the decision item opens the card of its decision", () => {
+  it("dcb_tc_013_a_decision_item_carries_the_id_of_its_decision_and_no_other_item_does", () => {
+    const items = selectStrip(fixture(), NO_SESSION, NOW);
+    const decision = items.find((entry) => entry.kind === "decision");
+    expect(decision?.decision).toBe("D-1");
+    for (const entry of items.filter((other) => other.kind !== "decision")) {
+      expect(entry.decision).toBeNull();
+    }
+  });
+});
+
 describe("DCB-TC-021 each item of the strip has a text that names it", () => {
   it("dcb_tc_021_each_kind_has_a_label_and_each_item_carries_it", () => {
     for (const kind of STRIP_KINDS) expect(STRIP_LABEL[kind].length, kind).toBeGreaterThan(0);
