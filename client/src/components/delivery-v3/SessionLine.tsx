@@ -148,9 +148,8 @@ export default function SessionLine({
               {line.note}
             </span>
           )}
-          {waits !== null && (
+          {waits !== null && line.note === null && (
             <span data-testid="session-waits">
-              {line.note !== null && " · "}
               {(line.yield !== null || line.waitsNothing) && "Kernel waits for "}
               {line.waitsNothing && "nothing"}
               {line.yield !== null && <span data-testid="session-yield">{line.yield.text}</span>}
@@ -203,7 +202,7 @@ export default function SessionLine({
           </Button>
         )}
       </div>
-      {line.yield?.warning != null && yieldWarning === null && (
+      {line.showsWaits && line.yield?.warning != null && yieldWarning === null && (
         <p
           role="status"
           data-testid="session-yield-warning"

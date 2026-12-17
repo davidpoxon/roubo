@@ -180,6 +180,7 @@ export default function V3DeliveryTab({
         <V3Header
           record={view.record}
           now={view.now}
+          countOn={countOn}
           current={
             opened?.name === "map" || opened?.name === "digest" || opened?.name === "steer"
               ? opened.name
@@ -223,9 +224,10 @@ export default function V3DeliveryTab({
             onClose={() => setOpenedLedger(null)}
           />
         )}
-        {/* The map hides the plan and keeps it mounted, so the edits, the
-            plan that the operator saw and the sent confirmation stay. */}
-        {confirming && (opened === null || opened.name === "map") && (
+        {/* The map and the steer screen hide the plan and keep it mounted, so
+            the edits, the plan that the operator saw and the sent
+            confirmation stay. */}
+        {confirming && (opened === null || opened.name === "map" || opened.name === "steer") && (
           <div className={opened === null ? "contents" : "hidden"}>
             <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
           </div>
@@ -256,6 +258,7 @@ export default function V3DeliveryTab({
                   record={view.record}
                   now={view.now}
                   forgeOrigin={view.forgeOrigin}
+                  countOn={countOn}
                   onSelect={openLayer}
                 />
               )}

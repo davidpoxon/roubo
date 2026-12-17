@@ -111,9 +111,11 @@ export function MergeNote({ className = "" }: { className?: string }) {
 }
 
 /** The text in place of the button when the record gives no valid URL. */
-export function NoValidPrUrl() {
+export function NoValidPrUrl({ units }: { units?: readonly string[] | undefined }) {
   return (
     <p data-testid="merge-no-url" className="text-12 text-danger-text">
+      {/* Beside the buttons of other layers, the text names its layers. */}
+      {units !== undefined && <span className="font-mono">{units.join(", ")}: </span>}
       {NO_VALID_PR_URL_TEXT}
     </p>
   );

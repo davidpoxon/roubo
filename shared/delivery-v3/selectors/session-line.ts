@@ -28,9 +28,13 @@
 //             open for more than YIELD_WARN_AFTER_SECONDS shows a warning,
 //             and the warning never calls the host stopped: a live host with
 //             an old yield still beats (DCB-TC-099). One agent that runs for
-//             more than LONG_WORK_AFTER_SECONDS shows the same warning. A
-//             stopped host and an ended delivery show no wait: the record
-//             keeps the last ones, and no kernel waits.
+//             more than LONG_WORK_AFTER_SECONDS shows the same warning. Each
+//             of the two is the state of a host that runs and has no other
+//             state: a paused delivery says that it is paused. A stopped
+//             host and an ended delivery show no wait: the record keeps the
+//             last ones, and no kernel waits.
+//   Cap       While the open cap holds a unit (see ./open-cap), a host that
+//             runs says so: `The open cap holds WU-008`.
 //   Seen      The last sign of life of the host: `alive 8 s ago` while it
 //             runs, `last sign of life 4 min ago` once it stopped, and the
 //             time it ended in a phase with no host.
@@ -39,6 +43,7 @@ import type { DeliveryV3Phase, DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText } from "../view";
 import { selectWait } from "./board";
+import { selectOpenCapPrompt } from "./open-cap";
 import { utcClockText } from "./run-time";
 
 /** The age of the last sign of life above which the host counts as stopped. */
@@ -328,7 +333,13 @@ function hostState(
   if (hostYield?.warning != null) {
     return { state: "long", text: `Same yield for ${hostYield.age}`, note: LONG_NOTE };
   }
-  return { state: "running", text: runsText(work), note: null };
+  return { state: "running", text: runsText(work), note: capNote(record, now) };
+}
+
+/** What the open cap holds, `The open cap holds WU-008`, or null with no unit under it. */
+function capNote(record: DeliveryV3Record, now: string): string | null {
+  const held = selectOpenCapPrompt(record, now)?.held ?? [];
+  return held.length === 0 ? null : `The open cap holds ${held.join(", ")}`;
 }
 
 /** The line "Main session" of the record and the session at `now`. */

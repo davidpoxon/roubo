@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 // The header of the v3 Delivery tab (DCB-FR-007): the demonstration of
 // DCB-WU-001 over the record fixture of contract 3.0.0.
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3Header from "./V3Header";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("V3Header", () => {
   it("shows the slug, the phase, the open and ready layers and the mode of the record fixture of contract 3.0.0", () => {
@@ -62,6 +66,24 @@ describe("V3Header", () => {
     // 120 seconds is not yet a stop.
     const before = new Date(Date.parse(record.host.run_seen_at) + 120_000).toISOString();
     rerender(<V3Header record={record} now={before} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+  });
+
+  it("DCB-FR-056 counts on from the time of the view, and names the stop with no new read", () => {
+    const record = v3FixtureRecord();
+    const seen = Date.parse(record.host.run_seen_at);
+    vi.useFakeTimers({ now: seen });
+    const now = new Date(seen + 100_000).toISOString();
+    const { rerender } = render(<V3Header record={record} now={now} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    // 121 seconds after the last beat, with the same view.
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
+
+    // A screen fixture keeps the time of its view.
+    rerender(<V3Header record={record} now={now} countOn={false} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    act(() => vi.advanceTimersByTime(60_000));
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
   });
 

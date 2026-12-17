@@ -266,6 +266,19 @@ describe("the map before the confirmation of the plan", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Soft budget (USD)").value).toBe("60");
   });
 
+  it("keeps the edits of the plan while the steer screen is open in its place", () => {
+    renderTab(fixtureView("plan"));
+    fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-b" } });
+    fireEvent.change(screen.getByLabelText("Soft budget (USD)"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    expect(planHidden()).toBe(true);
+    expect(screen.getByTestId("lifecycle-bar")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("v3-steer-back"));
+    expect(planHidden()).toBe(false);
+    expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
+    expect(screen.getByLabelText<HTMLInputElement>("Soft budget (USD)").value).toBe("60");
+  });
+
   it("shows the change of a plan that changed while the map was open", () => {
     const view = fixtureView("plan");
     const { rerender } = renderTab(view);

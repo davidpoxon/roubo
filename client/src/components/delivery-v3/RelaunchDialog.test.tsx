@@ -493,4 +493,29 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
     );
     expect(within(line()).queryByRole("alert")).toBeNull();
   });
+
+  it("dcb_wu_012 a resume from the panel Delivery control of the steer screen opens the model dialog too", async () => {
+    const ERROR =
+      "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
+    vi.mocked(api.sendDeliveryV3Control).mockRejectedValueOnce(
+      new ApiError(ERROR, 409, "AGENT_PARAM_UNDECLARED"),
+    );
+    const view = viewOf(0, NONE);
+    view.record.phase = "wound_down";
+    renderTab(view, { agentParams: { model: "model-gone" } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Steer and control" }));
+    const panel = screen.getByTestId("lifecycle-bar");
+    await user.click(within(panel).getByRole("button", { name: "Resume" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
+    // The dialog shows the error, so the panel does not.
+    expect(screen.queryByTestId("lifecycle-error")).toBeNull();
+    expect(api.sendDeliveryV3Control).toHaveBeenCalledWith("demo", 4, {
+      kind: "resume",
+      target: null,
+      data: {},
+    });
+  });
 });

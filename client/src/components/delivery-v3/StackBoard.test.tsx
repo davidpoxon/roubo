@@ -5,7 +5,7 @@
 // DCB-TC-027, DCB-TC-028, DCB-TC-029, DCB-TC-030, DCB-TC-120). The layout at
 // 1440 by 900 pixels is checked in the built app by
 // e2e/e2e-flow/delivery-v3-board.spec.ts.
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -406,5 +406,22 @@ describe("StackBoard", () => {
       "You can merge now. The kernel moves the layers above when you accept the ledger.",
     );
     expect(within(layerItem("WU-002")).getByTestId("merge-button")).toBeInTheDocument();
+  });
+
+  it("dcb_fr_056_counts_on_from_the_time_of_the_view_and_names_the_stop_with_no_new_read", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    try {
+      const record = v3FixtureRecord();
+      // The last beat is 100 seconds before the time of the view.
+      const seen = new Date(Date.parse(NOW) - 100_000).toISOString();
+      board({ ...record, host: { ...record.host, run_seen_at: seen } });
+      expect(screen.queryByTestId("layer-merge-held")).toBeNull();
+      act(() => vi.advanceTimersByTime(21_000));
+      expect(within(layerItem("WU-002")).getByTestId("layer-merge-held")).toHaveTextContent(
+        "when a host runs again",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

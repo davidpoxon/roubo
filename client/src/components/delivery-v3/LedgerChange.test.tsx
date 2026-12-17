@@ -257,7 +257,7 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
     );
   });
 
-  it("test_dcb_tc_131_the_line_main_session_names_the_wait_ledger_change_as_text", () => {
+  it("test_dcb_tc_131_the_waiting_units_and_the_line_main_session_name_the_wait_ledger_change_as_text", () => {
     const base = recordOf(changed(ERROR));
     const wait = { reason: "ledger_change", since: SINCE, on: [] };
     const record: DeliveryV3Record = {
@@ -270,7 +270,17 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
       })),
     };
     renderWithProviders(tab(viewOf(record)));
-    expect(screen.getByRole("region", { name: "Main session" })).toHaveTextContent(
+    // Each waiting unit shows the reason as text on its layer.
+    const waits = screen.getAllByTestId("layer-wait");
+    expect(waits.length).toBeGreaterThan(0);
+    for (const each of waits) {
+      expect(each).toHaveTextContent("waits for you to accept a change of the ledger");
+    }
+    // The line says what the session waits for, and keeps the waits of the
+    // kernel in its title.
+    const line = screen.getByRole("region", { name: "Main session" });
+    expect(line).toHaveTextContent("Waits for you to correct the ledger");
+    expect(within(line).getByTestId("session-note").getAttribute("title")).toContain(
       "waits for you to accept a change of the ledger",
     );
   });

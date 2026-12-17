@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectBoard, type BoardStack } from "@roubo/shared/delivery-v3/selectors/board";
 import { selectMergeHeld } from "@roubo/shared/delivery-v3/selectors/host";
+import { useViewClock } from "../../hooks/useViewClock";
 import { focusRing } from "../ui/focus-ring";
 import { STATUS_DOT_CLASSES } from "../ui/styles";
 import StackLayer from "./StackLayer";
@@ -27,16 +28,22 @@ export default function StackBoard({
   record,
   now,
   forgeOrigin,
+  countOn = true,
   onSelect,
 }: {
   record: DeliveryV3Record;
   now: string;
+  // False keeps the time of the view (a screen fixture).
+  countOn?: boolean;
   // The forge origin of the project (see DeliveryV3View.forgeOrigin).
   forgeOrigin?: string | undefined;
   onSelect: (unit: string) => void;
 }) {
   const board = useMemo(() => selectBoard(record, now, forgeOrigin), [record, now, forgeOrigin]);
-  const mergeHeld = selectMergeHeld(record, now);
+  // The stop of the host counts on each second, as the line "Main session"
+  // does, so the card says that the operator can merge as soon as the line
+  // names the stop. The ages of the board stay at the time of the view.
+  const mergeHeld = selectMergeHeld(record, useViewClock(now, countOn));
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const opened = useRef(false);

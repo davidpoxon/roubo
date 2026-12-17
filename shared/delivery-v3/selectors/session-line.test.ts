@@ -396,3 +396,47 @@ describe("durationText", () => {
     expect(durationText("not a time", NOW)).toBe("an unknown time");
   });
 });
+
+describe("the open cap on the line of a host that runs", () => {
+  function capped(): DeliveryV3Record {
+    const record = hostRecord(at(-8));
+    const unit = nth(record.units, 0);
+    return {
+      ...record,
+      open: { ...record.open, cap: 2, count: 2, ready_units: ["WU-002"] },
+      units: [
+        ...record.units,
+        {
+          ...unit,
+          id: "WU-008",
+          status: "planned",
+          wait: { reason: "cap", since: at(-300), on: [] },
+        },
+        {
+          ...unit,
+          id: "WU-009",
+          status: "planned",
+          wait: { reason: "cap", since: at(-200), on: [] },
+        },
+      ],
+    };
+  }
+
+  it("names each unit that the open cap holds", () => {
+    const line = selectSessionLine(capped(), NO_SESSION, NOW);
+    expect(line.state).toBe("running");
+    expect(line.note).toBe("The open cap holds WU-008, WU-009");
+  });
+
+  it("says nothing of the cap with no unit under it, below the cap, or in another state", () => {
+    const record = capped();
+    const none = { ...record, units: record.units.filter((unit) => unit.wait?.reason !== "cap") };
+    expect(selectSessionLine(none, NO_SESSION, NOW).note).toBeNull();
+    const below = { ...record, open: { ...record.open, count: 1 } };
+    expect(selectSessionLine(below, NO_SESSION, NOW).note).toBeNull();
+    // A paused delivery says that it is paused.
+    const paused = selectSessionLine({ ...record, phase: "paused" }, NO_SESSION, NOW);
+    expect(paused.state).toBe("paused");
+    expect(paused.note).toBe("The work that runs can finish");
+  });
+});

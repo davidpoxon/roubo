@@ -346,3 +346,71 @@ describe("each kind of work of the line", () => {
     expect(screen.getByTestId("session-state")).toHaveTextContent("Runs 1 piece of work");
   });
 });
+
+describe("the note of the line and the waits of the kernel", () => {
+  it("shows the waits with no note, and the note alone in a state that has one", () => {
+    const record = tc098Record();
+    const { rerender } = render(<SessionLine view={viewOf(record)} countOn={false} />);
+    expect(screen.getByTestId("session-waits")).toHaveTextContent("Kernel waits for");
+    expect(screen.queryByTestId("session-state-note")).toBeNull();
+
+    // A paused delivery: the note alone. The waits stay in the title of the line.
+    rerender(<SessionLine view={viewOf({ ...record, phase: "paused" })} countOn={false} />);
+    expect(screen.getByTestId("session-state-note")).toHaveTextContent(
+      "The work that runs can finish",
+    );
+    expect(screen.queryByTestId("session-waits")).toBeNull();
+    expect(screen.getByTestId("session-note").getAttribute("title")).toContain(
+      "Kernel waits for the host to report 2 items of yield y-9",
+    );
+  });
+
+  it("says which units the open cap holds, on a host that runs", () => {
+    const record = tc098Record();
+    const unit = record.units[0];
+    if (unit === undefined) throw new Error("the fixture has no unit");
+    const capped: DeliveryV3Record = {
+      ...record,
+      open: { ...record.open, cap: 2, count: 2, ready_units: ["WU-002"] },
+      units: [
+        ...record.units,
+        {
+          ...unit,
+          id: "WU-008",
+          status: "planned",
+          wait: { reason: "cap", since: at(-300), on: [] },
+        },
+      ],
+    };
+    render(<SessionLine view={viewOf(capped)} countOn={false} />);
+    expect(screen.getByTestId("session-state")).toHaveTextContent("Runs 2 pieces of work");
+    expect(screen.getByTestId("session-state-note")).toHaveTextContent("The open cap holds WU-008");
+  });
+
+  it("shows no warning of an old yield for a stopped host, whose waits the line hides", () => {
+    const record = tc098Record();
+    const old: DeliveryV3Record = {
+      ...record,
+      host: {
+        ...record.host,
+        run_seen_at: at(-5 * 60),
+        yield: { id: "y-3", issued_at: at(-2 * 60 * 60), items: 2 },
+      },
+    };
+    const { rerender } = render(<SessionLine view={viewOf(old)} countOn={false} />);
+    expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
+    expect(screen.queryByTestId("session-yield-warning")).toBeNull();
+    expect(screen.queryByText(/still shows signs of life/)).toBeNull();
+
+    // The same yield under a paused delivery with a live host keeps its warning.
+    rerender(
+      <SessionLine
+        view={viewOf({ ...old, phase: "paused", host: { ...old.host, run_seen_at: at(-8) } })}
+        countOn={false}
+      />,
+    );
+    expect(screen.getByTestId("session-yield-warning")).toHaveTextContent(
+      "Yield y-3 is open for 2 h: the host still shows signs of life",
+    );
+  });
+});

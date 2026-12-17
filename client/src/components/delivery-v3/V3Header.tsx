@@ -3,6 +3,7 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
+import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 
@@ -14,7 +15,9 @@ import StatusIndicator from "../ui/StatusIndicator";
 //
 // A host that stopped (see hostStopped) shows as `host stopped` in place of
 // the phase, with the error dot: the record keeps the phase of the last
-// write, and no host moves it (DCB-FR-056). `now` is the time of the view.
+// write, and no host moves it (DCB-FR-056). `now` is the time of the view,
+// which the header counts on each second as the line "Main session" does, so
+// the two name the stop at the same time.
 //
 // A delivery that waits for the confirmation of its plan has no open layer
 // yet, and a complete one has none left, so neither shows the count.
@@ -37,6 +40,7 @@ export default function V3Header({
   record,
   now,
   current = null,
+  countOn = true,
   onOpenMap,
   onOpenDigest,
   onOpenSteer,
@@ -46,6 +50,8 @@ export default function V3Header({
   // The time of the view, for the stop of the host; with none, the header
   // shows the phase.
   now?: string | undefined;
+  // False keeps the time of the view (a screen fixture).
+  countOn?: boolean;
   // The view that is open, or null for the board.
   current?: V3HeaderLink | null;
   // Opens the dependency map, or undefined for a header with no link to it.
@@ -56,7 +62,8 @@ export default function V3Header({
 }) {
   const header = selectV3Header(record);
   const repairs = repairsText(record);
-  const stopped = now !== undefined && hostStopped(record, now);
+  const counted = useViewClock(now ?? "", countOn);
+  const stopped = now !== undefined && hostStopped(record, counted);
   const counts = record.phase !== "awaiting_confirmation" && record.phase !== "complete";
   const links = onOpenMap !== undefined || onOpenDigest !== undefined || onOpenSteer !== undefined;
   return (

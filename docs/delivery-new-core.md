@@ -166,7 +166,7 @@ A live host gives a sign of life each 30 seconds. The tab counts on each second 
 
 The line tells a permission request from an idle session by the type of the notification that the AI coding agent sends through its hook:
 
-- A permission request, a question that the agent puts to you and a call for input give the state **Asks for a permission in the terminal**. The dot pulses, since the host can do no new work until you answer. The strip puts the item **The main session asks for a permission** first, with its age, the text `It can do no new work until you answer in the terminal.` and the button **Open the terminal**. Input in the terminal, a later notification or the end of the session ends the state.
+- A permission request, a question that the agent puts to you and a call for input give the state **Asks for a permission in the terminal**. The dot pulses, since the host can do no new work until you answer. The strip puts the item **The main session asks for a permission** first, with the text `It can do no new work until you answer in the terminal.` and the button **Open the terminal**. Input in the terminal, a later notification or the end of the session ends the state.
 - An idle prompt gives the state **Waits at its prompt**. An idle host waits for the kernel and not for you, so it raises no alert and no item in the strip.
 - A notification with no type, and a host that has sent no typed notification, give neither state, and the host keeps the alert of a quiet terminal.
 
@@ -196,12 +196,13 @@ A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot o
 
 - **Permission mode**: the mode that the record names for the host session, as it is written. It is left out when the record names none.
 - **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`.
-- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A stopped host shows no wait.
+- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A state that has a note of its own, such as `Paused`, shows the note in their place, and the waits are in the tooltip of the row. A stopped host shows no wait.
+- **The open cap**: while the open cap holds a unit, a host that runs says so, such as `The open cap holds WU-008` (see [The open cap](#the-open-cap)).
 - **The last sign of life**: `alive <time> ago` for a live host, `last sign of life <time> ago` for a stopped one, and `ended at <time> UTC` once the delivery is wound down or complete.
 
 The row cuts a text that is too long for it, and the full text is its tooltip.
 
-Work or a yield that is more than 60 minutes old adds the note `More than 60 min. This can be a long run or a stall.` The note does not call the host stopped: a host with old work can still give a sign of life.
+For a host that runs and has no other state, work or a yield that is more than 60 minutes old gives the state `Same work for <time>` or `Same yield for <time>`, with the note `More than 60 min. This can be a long run or a stall.` The note does not call the host stopped: a host with old work can still give a sign of life. In another state of a live host, such as `Paused`, a yield that is more than 60 minutes old shows a warning of its own under the row.
 
 ## What needs you
 
@@ -217,11 +218,11 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest one
 9. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
-An item shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
+With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
 
 ### The open cap
 
-When the open layers fill the open cap, the strip shows the item `The open cap is reached: 5 of 5 layers are open`, and the header shows `5 of 5 open · 2 ready`. The item says `No new unit starts until a layer merges.`, and names each unit that waits for a place under the cap. It has one button for each ready layer of the record (`open.ready_units`), from the lowest layer up: the first one reads **Merge WU-002 on GitHub**, and each later one is the id of its unit. A ready layer that does not stand on the trunk has no button, and the item names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
+When the open layers fill the open cap, the strip shows the item `The open cap is reached: 5 of 5 layers are open`, and the header shows `5 of 5 open · 2 ready`. The item says `No new unit starts until a layer merges.`, and names each unit that waits for a place under the cap. It has one button for each ready layer of the record (`open.ready_units`), from the lowest layer up: the first one reads **Merge WU-002 on GitHub**, and each later one is the id of its unit. A ready layer that does not stand on the trunk has no button, and the item names the layers that must merge first. A ready layer whose pull request URL fails its check has no button either, and the item names it with the text that the record gives no valid pull request URL.
 
 - A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.

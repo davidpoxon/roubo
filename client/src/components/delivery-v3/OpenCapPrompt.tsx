@@ -11,8 +11,8 @@ import { MergeButton, NoValidPrUrl } from "./MergeOnForge";
 // The prompt has no region of its own: it is part of the strip, the region
 // `needs-you`. `primary` gives the first button the primary style when the
 // item is the first of the strip (see NeedsYouStrip), so the strip keeps one
-// primary button. A URL that fails its check gives no button, and the text
-// that the record gives no valid URL.
+// primary button. A URL that fails its check gives no button: the prompt names
+// each such layer, with the text that the record gives no valid URL.
 
 export default function OpenCapPrompt({
   prompt,
@@ -23,6 +23,7 @@ export default function OpenCapPrompt({
 }) {
   const offers = prompt.layers.flatMap((layer) => (layer.merge === null ? [] : [layer.merge]));
   const withUrl = offers.filter((offer) => offer.url !== null);
+  const withoutUrl = offers.filter((offer) => offer.url === null).map((offer) => offer.unit);
   return (
     <div
       data-testid="open-cap-prompt"
@@ -43,7 +44,7 @@ export default function OpenCapPrompt({
           />
         ),
       )}
-      {offers.length > withUrl.length && <NoValidPrUrl />}
+      {withoutUrl.length > 0 && <NoValidPrUrl units={withoutUrl} />}
     </div>
   );
 }

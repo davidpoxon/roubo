@@ -313,8 +313,46 @@ describe("DCB-WU-016 the layers of the prompt", () => {
   it("dcb_wu_016_gives_no_button_for_a_pr_url_that_fails_its_check_and_says_so", () => {
     render(<OpenCapPrompt prompt={PROMPT} />);
     expect(screen.queryAllByTestId("merge-button")).toHaveLength(0);
+    // The text names the layer, which has no button to name it.
     expect(screen.getByTestId("merge-no-url")).toHaveTextContent(
-      "The record gives no valid pull request URL",
+      "WU-002: The record gives no valid pull request URL",
+    );
+  });
+
+  it("dcb_tc_015_names_each_ready_layer_whose_pr_url_fails_its_check_beside_the_button_of_another", () => {
+    const prompt: OpenCapPromptModel = {
+      ...PROMPT,
+      layers: [
+        {
+          unit: "WU-002",
+          title: "Read the record",
+          stack: "s1",
+          merge: offer("WU-002", "https://github.com/demo/roubo/pull/412"),
+          cannot: null,
+        },
+        {
+          unit: "WU-004",
+          title: "Show the rail",
+          stack: "s2",
+          merge: offer("WU-004", null),
+          cannot: null,
+        },
+        {
+          unit: "WU-006",
+          title: "Show the digest",
+          stack: "s3",
+          merge: offer("WU-006", null),
+          cannot: null,
+        },
+      ],
+    };
+    render(<OpenCapPrompt prompt={prompt} />);
+    // One button, for the layer with a valid URL, which names its unit.
+    expect(screen.getAllByTestId("merge-button")).toHaveLength(1);
+    expect(screen.getByTestId("merge-button")).toHaveTextContent("Merge WU-002 on GitHub");
+    // The two other ready layers show by name too.
+    expect(screen.getByTestId("merge-no-url")).toHaveTextContent(
+      "WU-004, WU-006: The record gives no valid pull request URL",
     );
   });
 

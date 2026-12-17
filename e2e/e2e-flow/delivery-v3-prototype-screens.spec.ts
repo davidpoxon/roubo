@@ -140,7 +140,10 @@ function items(page: Page): Locator {
   return strip(page).getByTestId("needs-you-item");
 }
 
-/** The strip has its items in this order, numbered, and one primary button. */
+/**
+ * The strip has its items in this order, numbered, and one primary button,
+ * which is in the first item.
+ */
 async function expectStrip(page: Page, kinds: string[]): Promise<void> {
   await expect(items(page), VISUAL).toHaveCount(kinds.length);
   for (const [index, kind] of kinds.entries()) {
@@ -149,13 +152,18 @@ async function expectStrip(page: Page, kinds: string[]): Promise<void> {
     await expect(item, VISUAL).toHaveAttribute("data-first", index === 0 ? "true" : "false");
     await expect(item.locator(":scope > :first-child"), VISUAL).toHaveText(String(index + 1));
   }
-  const primaries = await strip(page).evaluate(
-    (element) =>
-      [...element.querySelectorAll("button, a")].filter((control) =>
-        control.classList.contains("bg-accent"),
-      ).length,
-  );
-  expect(primaries, `${VISUAL}: the strip has one primary button`).toBeLessThanOrEqual(1);
+  const primaries = (scope: Locator) =>
+    scope.evaluate(
+      (element) =>
+        [...element.querySelectorAll("button, a")].filter((control) =>
+          control.classList.contains("bg-accent"),
+        ).length,
+    );
+  expect(await primaries(strip(page)), `${VISUAL}: the strip has one primary button`).toBe(1);
+  expect(
+    await primaries(items(page).first()),
+    `${VISUAL}: the primary button is in the first item`,
+  ).toBe(1);
 }
 
 function title(item: Locator): Locator {
@@ -168,12 +176,9 @@ test("DCB-TC-137 dcb_tc_137 the built delivery screen has the placement map and 
   await openScreen(page, "delivery");
   await expectHomePlacement(page, "delivery");
   await expectHomeParts(page, "delivery");
-  // Each item of the strip has a number and a title, as in the prototype.
-  const kinds = await items(page).evaluateAll((all) =>
-    all.map((item) => item.getAttribute("data-kind") ?? ""),
-  );
-  expect(kinds.length, VISUAL).toBeGreaterThan(0);
-  await expectStrip(page, kinds);
+  // Each item of the strip has a number and a title, as in the prototype:
+  // the layers that can merge, then the decisions.
+  await expectStrip(page, ["merge", "decision"]);
   // A layer is a card whose title opens it, with the facts of the forge.
   const board = page.getByRole("region", { name: "Stacks" });
   const layer = board.locator('[data-testid="stack-layer"][data-can-merge="true"]').first();
@@ -194,6 +199,10 @@ test("DCB-TC-138 dcb_tc_138 the built ready-cap screen has the placement map and
   await expect(title(cap), VISUAL).toHaveText("The open cap is reached: 5 of 5 layers are open");
   await expect(cap, VISUAL).toContainText(
     "No new unit starts until a layer merges. The cap holds WU-008.",
+  );
+  // The line "Main session" says what the cap holds.
+  await expect(page.getByTestId("session-state-note"), VISUAL).toHaveText(
+    "The open cap holds WU-008",
   );
   // One primary button for the lowest ready layer, and a small one for each
   // other, on one line.
