@@ -23,11 +23,11 @@ The dialog also offers the **Model** and the **Effort** of the main session. Eac
 
 ### The way back to the old kernel
 
-The choice of the kernel holds while the bench has no record of a delivery. Once a record exists, its major version decides, and the stored kernel is not read:
+The choice of the kernel holds while the bench has no record of a delivery. Once a record of a major that Roubo reads exists, its major version decides, and the stored kernel is not read:
 
 1. A record of contract 3 belongs to the new core. Each relaunch and each resume names `/product-dev:deliver-next`.
 2. A record of the old contract (major 1) belongs to the current kernel. Each relaunch and each resume names `/product-dev:deliver-spec`, and the tab is the old Delivery tab.
-3. A record of a major that Roubo does not read starts neither. See [An unknown version](#an-unknown-version).
+3. A record of a major that Roubo does not read has no kernel here: a resume or a relaunch of it is refused. See [An unknown version](#an-unknown-version).
 
 To run a spec on the old kernel, set up the bench with **Current kernel**. It is the default, so a bench set up with no change to the field, and a bench from before the choice, runs on the old kernel. A delivery that already has a record of contract 3 does not change kernel: it continues on the new core, and the dialog of a relaunch offers no kernel.
 
@@ -116,7 +116,7 @@ The kernel can write another plan while you read the first one. The tab keeps th
 
 The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice as `The kernel refused the confirmation:` and the reason.
 
-Once you confirm, the control shows as [sent, applied or refused](#the-state-of-a-control). The delivery starts when the kernel applies it, and the tab shows the board.
+Once you confirm, the control shows as [sent or refused](#the-state-of-a-control). The delivery starts when the kernel applies it, and the tab shows the board in its place.
 
 ## The header
 
@@ -154,19 +154,19 @@ The line tells a permission request from an idle session by the type of the noti
 - An idle prompt gives the state **waits at its prompt**. An idle host waits for the kernel and not for you, so it raises no alert and no item in the strip.
 - A notification with no type, and a host that has sent no typed notification, give neither state, and the host keeps the alert of a quiet terminal.
 
-A permission request raises one alert. An idle host of a delivery of contract 3 raises none, from its hook or from the quiet of its terminal, once its agent has sent the type of its notifications. The table of types is in [the API reference](./api.md). The host of an old delivery keeps the alerts that it had.
+A permission request raises one alert. An idle host of a delivery of contract 3 raises none, from its hook or from the quiet of its terminal, once its agent has sent the type of its notifications. This holds for a host whose agent reports through the hook. A host wired another way keeps the alert of a quiet terminal. The list of types, with the idle prompt and the completed agent as the idle ones, is in [the API reference](./api.md#report-that-a-session-is-waiting-agent-hook). The host of an old delivery keeps the alerts that it had.
 
 ### The host session
 
 The line says where the host runs, and what the bench offers for it:
 
-| The host                                                      | The line                                        | Offered                  |
-| ------------------------------------------------------------- | ----------------------------------------------- | ------------------------ |
-| Gives signs of life, from the session that the bench launched | The state of the session                        | **Open the terminal**    |
-| Gives signs of life, and the bench has no session of it       | `runs outside Roubo`                            | Nothing                  |
-| Gives signs of life, and the session of the bench ended       | `the session in Roubo ended`                    | Nothing                  |
-| Gives no sign of life for more than 120 seconds               | `stopped`, and the age of its last sign of life | **Start the host again** |
-| The phase is wound down or complete                           | `done`                                          | Nothing                  |
+| The host                                                      | The line                                        | Offered                                                                    |
+| ------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
+| Gives signs of life, from the session that the bench launched | The state of the session                        | **Open the terminal**                                                      |
+| Gives signs of life, and the bench has no session of it       | `runs outside Roubo`                            | Nothing                                                                    |
+| Gives signs of life, and the session of the bench ended       | `the session in Roubo ended`                    | Nothing                                                                    |
+| Gives no sign of life for more than 120 seconds               | `stopped`, and the age of its last sign of life | **Start the host again**                                                   |
+| The phase is wound down or complete                           | `done`                                          | **Open the terminal** while the session of the bench is live, else nothing |
 
 A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot open its terminal, and a relaunch would start a second host, so the bench offers neither. A host whose session in Roubo ended offers neither while its signs of life are fresh, since they can be the last ones of that session or come from a host outside Roubo, and the bench cannot tell which. Once they are old, the host counts as stopped.
 
@@ -333,9 +333,9 @@ Each control that the bench sends shows its state in text, so it reads the same 
 | **applied** | The kernel handled it and wrote the result to the record        |
 | **refused** | The kernel handled it and refused it, with its reason beside it |
 
-The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The buttons that send it are therefore disabled in that phase, and say why.
+The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The header shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
 
-The last control of the header shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button waits while the last control of its kind is sent, so one press writes one control. The screen **Steer** lists each control that the bench sent, the newest first, each with its number and its state.
+The last control of the header shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the header, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The screen **Steer** lists each control that the bench sent, the newest first, each with its number and its state.
 
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
@@ -347,7 +347,7 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 
 ### The final approval
 
-When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, applied or refused. When the host is stopped too, the item **host stopped** with its relaunch holds the one primary button and the approval is a secondary one, since a stopped host reads no control. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
+When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When the host is stopped too, the item **host stopped** with its relaunch holds the one primary button and the approval is a secondary one, since a stopped host reads no control. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
 
 ## Cases, time and digest
 
@@ -405,7 +405,7 @@ A fixture file holds four keys, and may hold a fifth, `history`:
 - `controls`: the controls of the view that the kernel has not handled
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"`), `name` (such as `"unit"`, `"digest"` or `"steer"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, or `null` for the digest and the steer screen
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"` or `"steer"`, or a dialog: `"setup"`, `"relaunch"` or `"relaunch-model"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the decision that the decisions screen opens on, or `null` for the rest
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 
