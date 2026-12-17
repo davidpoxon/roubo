@@ -151,6 +151,59 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
   });
 });
 
+describe("DCB-WU-016 the one primary button of the strip with the prompt", () => {
+  function variants(): Array<string | null> {
+    return within(strip())
+      .getAllByTestId("merge-button")
+      .map((button) => button.getAttribute("data-variant"));
+  }
+
+  it("dcb_wu_016_gives_the_primary_button_to_the_next_layer_when_the_first_has_no_valid_url", () => {
+    const view = readyCapView();
+    const record: DeliveryV3Record = {
+      ...view.record,
+      stacks: view.record.stacks.map((stack) => ({
+        ...stack,
+        layers: stack.layers.map((entry) =>
+          entry.unit === "WU-002" && entry.pr !== null
+            ? { ...entry, pr: { ...entry.pr, url: "https://example.com/not/a/pull" } }
+            : entry,
+        ),
+      })),
+    };
+    renderTab(withRecord(view, record));
+    expect(promptLayers()).toEqual(["WU-002", "WU-004"]);
+    expect(within(strip()).getByTestId("merge-no-url")).toBeInTheDocument();
+    expect(variants()).toEqual(["primary"]);
+    expect(within(strip()).getByRole("link")).toHaveAttribute(
+      "aria-label",
+      "Merge WU-004 on GitHub, opens in the browser",
+    );
+  });
+
+  it("dcb_wu_016_keeps_each_merge_button_of_the_prompt_secondary_beside_the_final_approval", () => {
+    const view = readyCapView();
+    renderTab(withRecord(view, { ...view.record, phase: "awaiting_approval" }));
+    expect(within(strip()).getByTestId("open-cap-prompt")).toBeInTheDocument();
+    expect(variants()).toEqual(["secondary", "secondary"]);
+  });
+
+  it("dcb_wu_016_keeps_each_merge_button_of_the_prompt_secondary_beside_a_stopped_host", () => {
+    const view = readyCapView();
+    const record: DeliveryV3Record = {
+      ...view.record,
+      host: { ...view.record.host, run_seen_at: "2026-12-15T09:00:00Z" },
+    };
+    renderTab(withRecord(view, record));
+    expect(
+      within(strip())
+        .getAllByTestId("needs-you-item")
+        .map((item) => item.getAttribute("data-kind")),
+    ).toContain("stopped");
+    expect(variants()).toEqual(["secondary", "secondary"]);
+  });
+});
+
 describe("DCB-WU-016 the layers of the prompt link to the board", () => {
   it("dcb_wu_016_the_id_of_a_layer_opens_it_as_the_board_does", () => {
     renderTab(readyCapView());
