@@ -1,0 +1,385 @@
+// POST .../delivery/v3/controls and the control read of the kernel over a
+// bench workspace on disk (DCB-WU-009; DCB-TC-091, DCB-TC-094).
+//
+// What runs for real: the v3 control route, the view route, the control read
+// of the delivery hooks, the record service, the v3 control store and the old
+// control outbox. The bench manager, the state file write, the terminal
+// service and the operator's git identity are stand-ins.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bench, PersistedBench } from "@roubo/shared";
+import {
+  V3_CONTROL_KINDS,
+  V3_PHASES,
+  type DeliveryV3ControlKind,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
+import { V3_CONTROL_PHASES } from "@roubo/shared/delivery-v3/selectors/controls";
+
+const persisted: PersistedBench[] = [];
+
+vi.mock("../services/bench-manager.js", () => ({
+  getBench: vi.fn(),
+  isBenchLive: vi.fn(() => true),
+  whenWorkspaceProvisioned: vi.fn(async () => undefined),
+}));
+vi.mock("../services/state.js", async (importOriginal) => ({
+  updateBench: vi.fn((bench: PersistedBench) => {
+    persisted.push(structuredClone(bench));
+  }),
+  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
+    .toPersistedBench,
+}));
+vi.mock("../services/terminal.js", () => ({
+  getSession: vi.fn(),
+}));
+vi.mock("../services/git-helpers.js", () => ({
+  resolveGitIdentity: vi.fn(),
+}));
+
+import * as benchManager from "../services/bench-manager.js";
+import { getSession } from "../services/terminal.js";
+import { resolveGitIdentity } from "../services/git-helpers.js";
+import {
+  forgetDeliveryControlMemory,
+  issueDeliveryControl,
+} from "../services/delivery-control-outbox.js";
+import { hashDeliveryToken } from "../services/delivery-token-registry.js";
+import { _resetClientsForTest } from "../services/sse.js";
+import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
+import { makeBench } from "../test/fixtures.js";
+import deliveryHooksRouter from "./delivery-hooks.js";
+import deliveryV3Router from "./delivery-v3.js";
+import deliveryV3ControlsRouter from "./delivery-v3-controls.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const V3_RECORD = path.resolve(
+  here,
+  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
+);
+const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
+const TOKEN = "delivery-token-for-the-v3-controls";
+const BASE = "/api/projects/demo/benches/1/delivery";
+
+function v3Record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
+  return {
+    ...(JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record),
+    ...patch,
+  };
+}
+
+let tmp: string;
+let specFolder: string;
+let bench: Bench;
+let app: express.Express;
+let written = 0;
+
+function writeRecord(record: unknown): void {
+  // A new seq each time, so the stat of the file changes.
+  written += 1;
+  const file = path.join(specFolder, "delivery-observation.json");
+  fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
+  const time = new Date(Date.now() + written * 1000);
+  fs.utimesSync(file, time, time);
+}
+
+function appOf(): express.Express {
+  const server = express();
+  server.use(express.json());
+  server.use("/api/projects", deliveryV3Router);
+  server.use("/api/projects", deliveryV3ControlsRouter);
+  server.use("/api/hooks", deliveryHooksRouter);
+  return server;
+}
+
+function postControl(body: unknown) {
+  return request(app)
+    .post(`${BASE}/v3/controls`)
+    .send(body as object);
+}
+
+function kernelRead(after: number, wait?: number) {
+  const query = wait === undefined ? "" : `&wait=${wait}`;
+  return request(app)
+    .get(`/api/hooks/delivery-controls?projectId=demo&benchId=1&after=${after}${query}`)
+    .set("Authorization", `Bearer ${TOKEN}`);
+}
+
+function storedCount(): number {
+  return bench.deliveryV3Controls?.controls.length ?? 0;
+}
+
+// A control of each kind that its own data makes valid.
+const SAMPLE: Record<DeliveryV3ControlKind, { target: string | null; data: object }> = {
+  "plan.confirm": {
+    target: null,
+    data: { plan_hash: "plan-7f3a", overrides: [], soft_budget_usd: 0, mode: "auto" },
+  },
+  "plan.edit": { target: null, data: { role: "coder", model: "model-b", effort: "high" } },
+  "decision.answer": { target: "D-1", data: { option: "yes" } },
+  "decision.overturn": { target: "D-1", data: { option: "no" } },
+  "review.accept": { target: "D-1", data: {} },
+  "thread.message": { target: null, data: { text: "Hello" } },
+  "steering.note": { target: null, data: { note: "Keep it small", units: [] } },
+  "mode.switch": { target: null, data: { mode: "auto" } },
+  "ledger.accept": { target: null, data: { digest: "d" } },
+  "settings.set": { target: null, data: { open_cap: 4 } },
+  pause: { target: null, data: {} },
+  resume: { target: null, data: {} },
+  wind_down: { target: null, data: {} },
+  approval: { target: null, data: {} },
+};
+
+beforeEach(() => {
+  persisted.length = 0;
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-controls-"));
+  specFolder = path.join(tmp, ".specifications", "demo-spec");
+  fs.mkdirSync(specFolder, { recursive: true });
+  bench = makeBench({
+    id: 1,
+    projectId: "demo",
+    workspacePath: tmp,
+    variant: "specbench",
+    focusedSpecPath: path.join(tmp, ".specifications", "demo-spec"),
+    deliveryBindMode: "launch",
+    deliveryTokenHash: hashDeliveryToken(TOKEN),
+  });
+  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
+    projectId === "demo" && id === 1 ? bench : undefined,
+  );
+  vi.mocked(getSession).mockReturnValue(undefined);
+  vi.mocked(resolveGitIdentity).mockResolvedValue({
+    name: "Ada Operator",
+    email: "ada@example.test",
+  });
+  forgetDeliveryControlMemory();
+  _resetClientsForTest();
+  _resetRecordServiceForTest();
+  app = appOf();
+});
+
+afterEach(() => {
+  forgetDeliveryControlMemory();
+  _resetRecordServiceForTest();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("POST /v3/controls", () => {
+  it("dcb_tc_091_answers_201_with_the_control_seq_and_the_kernel_reads_the_control", async () => {
+    writeRecord(v3Record());
+    const res = await postControl({ kind: "pause", target: null, data: { reason: "lunch" } });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ control_seq: 1 });
+    const read = await kernelRead(0);
+    expect(read.status).toBe(200);
+    expect(read.body.latestSeq).toBe(1);
+    expect(read.body.controls).toEqual([
+      expect.objectContaining({
+        contract: "3.0.0",
+        control_seq: 1,
+        kind: "pause",
+        target: null,
+        data: { reason: "lunch" },
+        author: "Ada Operator",
+      }),
+    ]);
+  });
+
+  it.each([
+    ["a list", [{ kind: "pause", target: null, data: {} }], "body"],
+    ["another key", { kind: "pause", target: null, data: {}, seq: 1 }, "seq"],
+    ["no kind", { target: null, data: {} }, "kind"],
+    ["an empty target", { kind: "pause", target: "", data: {} }, "target"],
+    ["no target", { kind: "pause", data: {} }, "target"],
+    ["data that is not an object", { kind: "pause", target: null, data: [] }, "data"],
+  ])("dcb_tc_091_answers_400_for_a_wrong_shape_%s", async (_name, body, field) => {
+    writeRecord(v3Record());
+    const res = await postControl(body);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "INVALID_BODY", field });
+    expect(storedCount()).toBe(0);
+  });
+
+  it.each(["plan.confirm", "ledger.accept"])(
+    "dcb_wu_009_refuses_%s_with_400_because_it_has_its_own_route",
+    async (kind) => {
+      writeRecord(v3Record({ phase: "awaiting_confirmation" }));
+      const sample = SAMPLE[kind as DeliveryV3ControlKind];
+      const res = await postControl({ kind, ...sample });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: "OWN_ROUTE", kind });
+      expect(storedCount()).toBe(0);
+    },
+  );
+
+  it.each(["merge.request", "merge.cancel", "policy.accept", "no.such"])(
+    "dcb_wu_009_refuses_%s_with_400_because_contract_3_0_0_has_no_such_kind",
+    async (kind) => {
+      writeRecord(v3Record());
+      const res = await postControl({ kind, target: null, data: {} });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: "UNKNOWN_KIND", kind });
+      expect(storedCount()).toBe(0);
+    },
+  );
+
+  it("dcb_wu_009_answers_400_for_a_control_that_fails_the_control_type", async () => {
+    writeRecord(v3Record());
+    const res = await postControl({ kind: "pause", target: null, data: { reason: 3 } });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_CONTROL");
+    expect(storedCount()).toBe(0);
+  });
+
+  it("dcb_wu_009_answers_409_for_a_bench_whose_record_is_not_of_contract_3", async () => {
+    writeRecord(JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")));
+    const res = await postControl({ kind: "pause", target: null, data: {} });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
+  });
+
+  it("dcb_wu_009_answers_404_for_a_bench_that_is_not_there", async () => {
+    const res = await request(app)
+      .post("/api/projects/demo/benches/9/delivery/v3/controls")
+      .send({ kind: "pause", target: null, data: {} });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("DCB-TC-091: refuse a control in a phase that does not permit it", () => {
+  // Each phase in turn, with one kind it permits and one it refuses. The
+  // whole table is in shared/delivery-v3/selectors/controls.test.ts; the
+  // route holds the operator to the rate limit of its presses.
+  it("test_dcb_tc_091_each_phase_permits_its_kinds_and_refuses_another_with_409", async () => {
+    const own = new Set<string>(["plan.confirm", "ledger.accept"]);
+    for (const phase of V3_PHASES) {
+      writeRecord(v3Record({ phase }));
+      const sendable = V3_CONTROL_KINDS.filter((kind) => !own.has(kind));
+      const permitted = sendable.find((kind) => V3_CONTROL_PHASES[kind].includes(phase));
+      const refused = sendable.find((kind) => !V3_CONTROL_PHASES[kind].includes(phase));
+      if (permitted !== undefined) {
+        const res = await postControl({ kind: permitted, ...SAMPLE[permitted] });
+        expect(res.status, `${permitted} in ${phase}`).toBe(201);
+      }
+      if (refused !== undefined) {
+        const before = storedCount();
+        const res = await postControl({ kind: refused, ...SAMPLE[refused] });
+        expect(res.status, `${refused} in ${phase}`).toBe(409);
+        expect(res.body).toMatchObject({ code: "PHASE_REFUSES", phase, kind: refused });
+        expect(res.body.error).toContain(`does not permit ${refused}`);
+        expect(storedCount()).toBe(before);
+      }
+    }
+  });
+
+  it("test_dcb_tc_091_a_pause_in_the_phase_complete_answers_409_and_writes_no_control", async () => {
+    writeRecord(v3Record({ phase: "complete" }));
+    const res = await postControl({ kind: "pause", target: null, data: {} });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("PHASE_REFUSES");
+    expect(storedCount()).toBe(0);
+    expect(persisted).toEqual([]);
+    expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
+  });
+});
+
+describe("the control read of the delivery hooks", () => {
+  it("dcb_wu_009_selects_the_v3_store_for_a_record_of_contract_3", async () => {
+    writeRecord(v3Record());
+    await postControl({ kind: "pause", target: null, data: {} });
+    const read = await kernelRead(0);
+    expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual(["pause"]);
+    expect(Object.keys(read.body).sort()).toEqual(["controls", "latestSeq"]);
+  });
+
+  it("dcb_wu_009_an_old_delivery_reads_the_old_outbox_as_today", async () => {
+    const old = JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")) as { delivery_id: string };
+    writeRecord(old);
+    const issued = issueDeliveryControl(bench, {
+      deliveryId: old.delivery_id,
+      kind: "pause",
+      body: {},
+      author: { name: "Ada Operator", email: "ada@example.test" },
+    });
+    expect(issued.ok).toBe(true);
+    const read = await kernelRead(0);
+    expect(read.status).toBe(200);
+    expect(read.body.controls).toHaveLength(1);
+    expect(read.body.controls[0]).toMatchObject({ kind: "pause", status: "delivered" });
+    expect(bench.deliveryV3Controls).toBeUndefined();
+  });
+
+  it("dcb_wu_009_serves_the_controls_of_the_delivery_of_the_record_only", async () => {
+    writeRecord(v3Record({ delivery_id: "earlier-delivery" }));
+    await postControl({ kind: "pause", target: null, data: {} });
+    writeRecord(v3Record());
+    expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
+    const res = await postControl({ kind: "pause", target: null, data: {} });
+    expect(res.body).toEqual({ control_seq: 1 });
+  });
+
+  it("dcb_wu_009_a_held_read_wakes_with_the_control_written", async () => {
+    writeRecord(v3Record());
+    const held = kernelRead(0, 5_000).then((res) => res);
+    // Let the read reach its hold first.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await postControl({ kind: "pause", target: null, data: {} });
+    const res = await held;
+    expect(res.status).toBe(200);
+    expect(res.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([1]);
+  });
+
+  it("dcb_wu_009_the_view_lists_the_controls_the_kernel_has_not_handled", async () => {
+    writeRecord(v3Record());
+    await postControl({ kind: "pause", target: null, data: {} });
+    await postControl({ kind: "thread.message", target: null, data: { text: "Hi" } });
+    let view = await request(app).get(`${BASE}/view`);
+    expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([1, 2]);
+    writeRecord(v3Record({ controls: { handled_seq: 1, refused: [] } }));
+    view = await request(app).get(`${BASE}/view`);
+    expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([2]);
+  });
+});
+
+describe("DCB-TC-094: each control one time and in order over a restart", () => {
+  it("test_dcb_tc_094_the_kernel_reads_1_2_3_then_2_3_and_the_next_control_is_4", async () => {
+    writeRecord(v3Record());
+    // 1. Write three controls, and stop the server before the kernel reads them.
+    for (const text of ["one", "two", "three"]) {
+      const res = await postControl({ kind: "thread.message", target: null, data: { text } });
+      expect(res.status).toBe(201);
+    }
+    const saved = persisted.at(-1)?.deliveryV3Controls;
+    expect(saved?.controls).toHaveLength(3);
+    // The restart: the memory goes, and the bench comes back from state.json.
+    forgetDeliveryControlMemory();
+    _resetRecordServiceForTest();
+    bench = { ...bench, deliveryV3Controls: structuredClone(saved) };
+    app = appOf();
+    // 2. Read the controls above 0.
+    const first = await kernelRead(0);
+    expect(first.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(first.body.controls.map((c: { data: { text: string } }) => c.data.text)).toEqual([
+      "one",
+      "two",
+      "three",
+    ]);
+    // 3. Read again above 1.
+    const second = await kernelRead(1);
+    expect(second.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([2, 3]);
+    // 4. Write handled_seq 3 and send one more control.
+    writeRecord(v3Record({ controls: { handled_seq: 3, refused: [] } }));
+    const next = await postControl({ kind: "thread.message", target: null, data: { text: "4" } });
+    expect(next.body).toEqual({ control_seq: 4 });
+    const last = await kernelRead(3);
+    expect(last.body).toMatchObject({ latestSeq: 4 });
+    expect(last.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([4]);
+  });
+});

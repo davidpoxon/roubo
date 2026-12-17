@@ -17,8 +17,8 @@
 //                            a record of contract 3: each fact of the view
 //                            comes from the record file, never from an event
 //
-// The whole v3 view is defined here, so that a later unit fills `controls`
-// and `session` with no change of the type.
+// The `controls` of a v3 view come from the v3 control store of the bench
+// (DCB-WU-009): the controls that the kernel has not handled yet.
 
 import type { DeliveryV3Control, DeliveryV3Phase, DeliveryV3Record } from "./contract";
 

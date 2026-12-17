@@ -1,0 +1,136 @@
+// The controls of a delivery of contract 3 (DCB-WU-009): which kind each phase
+// permits, and what became of a control that the bench sent.
+//
+// The phase table. A control that the phase of the record does not permit is
+// not available on the bench, and POST .../delivery/v3/controls answers 409
+// for it, so no control goes to the kernel that it would refuse for its phase:
+//
+//   plan.confirm, plan.edit            awaiting_confirmation
+//   decision.answer, decision.overturn,
+//   review.accept                      running, paused, winding_down,
+//                                      verifying, awaiting_approval
+//   thread.message, steering.note,
+//   mode.switch, ledger.accept         each phase but wound_down and complete
+//   settings.set                       awaiting_confirmation, running, paused
+//   pause                              running, verifying
+//   resume                             paused
+//   wind_down                          awaiting_confirmation, running, paused,
+//                                      verifying
+//   approval                           awaiting_approval
+//
+// The status of a control. The kernel handles the controls in the order of
+// their numbers and writes the number of the last one it handled as
+// `controls.handled_seq`. A control above it is `sent`. At or below it, a
+// control is `refused` when `controls.refused` holds it, with the reason of
+// the kernel, and `applied` otherwise.
+
+import {
+  V3_CONTROL_KINDS,
+  type DeliveryV3ControlKind,
+  type DeliveryV3Phase,
+  type DeliveryV3Record,
+} from "../contract";
+import { phaseLabel } from "../view";
+
+const ALL_PHASES: readonly DeliveryV3Phase[] = [
+  "planning",
+  "awaiting_confirmation",
+  "running",
+  "paused",
+  "winding_down",
+  "wound_down",
+  "verifying",
+  "awaiting_approval",
+  "complete",
+];
+
+const LIVE_PHASES = ALL_PHASES.filter((phase) => phase !== "wound_down" && phase !== "complete");
+
+const DECISION_PHASES: readonly DeliveryV3Phase[] = [
+  "running",
+  "paused",
+  "winding_down",
+  "verifying",
+  "awaiting_approval",
+];
+
+/** The phases that permit each kind of control. */
+export const V3_CONTROL_PHASES: Readonly<
+  Record<DeliveryV3ControlKind, readonly DeliveryV3Phase[]>
+> = {
+  "plan.confirm": ["awaiting_confirmation"],
+  "plan.edit": ["awaiting_confirmation"],
+  "decision.answer": DECISION_PHASES,
+  "decision.overturn": DECISION_PHASES,
+  "review.accept": DECISION_PHASES,
+  "thread.message": LIVE_PHASES,
+  "steering.note": LIVE_PHASES,
+  "mode.switch": LIVE_PHASES,
+  "ledger.accept": LIVE_PHASES,
+  "settings.set": ["awaiting_confirmation", "running", "paused"],
+  pause: ["running", "verifying"],
+  resume: ["paused"],
+  wind_down: ["awaiting_confirmation", "running", "paused", "verifying"],
+  approval: ["awaiting_approval"],
+};
+
+/** Whether `kind` is a kind of control of contract 3.0.0. */
+export function isV3ControlKind(kind: unknown): kind is DeliveryV3ControlKind {
+  return typeof kind === "string" && (V3_CONTROL_KINDS as readonly string[]).includes(kind);
+}
+
+export type V3ControlAvailability = { available: true } | { available: false; reason: string };
+
+/** A list of phases in words: `running, paused or verifying`. */
+function phasesText(phases: readonly DeliveryV3Phase[]): string {
+  const words = phases.map(phaseLabel);
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} or ${String(words.at(-1))}`;
+}
+
+/**
+ * Whether the phase of the record permits a control of `kind`, and when it
+ * does not, why: `The phase complete does not permit pause. Pause is open in
+ * the phases running or verifying.`
+ */
+export function controlAvailability(
+  phase: DeliveryV3Phase,
+  kind: DeliveryV3ControlKind,
+): V3ControlAvailability {
+  const phases = V3_CONTROL_PHASES[kind];
+  if (phases.includes(phase)) return { available: true };
+  return {
+    available: false,
+    reason: `The phase ${phaseLabel(phase)} does not permit ${kind}. It is open in the phase${phases.length === 1 ? "" : "s"} ${phasesText(phases)}.`,
+  };
+}
+
+/** The availability of each kind of control in the phase of the record. */
+export function controlsAvailability(
+  record: Pick<DeliveryV3Record, "phase">,
+): Record<DeliveryV3ControlKind, V3ControlAvailability> {
+  return Object.fromEntries(
+    V3_CONTROL_KINDS.map((kind) => [kind, controlAvailability(record.phase, kind)]),
+  ) as Record<DeliveryV3ControlKind, V3ControlAvailability>;
+}
+
+export type V3ControlStatus =
+  { status: "sent" } | { status: "applied" } | { status: "refused"; reason: string };
+
+/**
+ * What became of the control `controlSeq` that the bench sent: `sent` until
+ * `controls.handled_seq` reaches it, then `refused` with the reason of
+ * `controls.refused`, or `applied`.
+ */
+export function controlStatus(
+  record: Pick<DeliveryV3Record, "controls">,
+  controlSeq: number,
+): V3ControlStatus {
+  if (controlSeq > record.controls.handled_seq) return { status: "sent" };
+  const refused = record.controls.refused.find(
+    (entry) => entry.source === "bench" && entry.seq === controlSeq,
+  );
+  return refused === undefined
+    ? { status: "applied" }
+    : { status: "refused", reason: refused.reason };
+}

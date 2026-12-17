@@ -1,0 +1,2090 @@
+{
+  "record": {
+    "contract": "3.0.0",
+    "delivery_id": "demo-delivery-3",
+    "spec_slug": "demo-spec",
+    "seq": 3,
+    "updated_at": "2026-12-15T09:05:00Z",
+    "mode": "attended",
+    "phase": "awaiting_confirmation",
+    "host": {
+      "run_seen_at": "2026-12-15T09:05:00Z",
+      "yield": null,
+      "agents": [],
+      "permission_mode": "acceptEdits"
+    },
+    "kernel": {
+      "version": "2.1.1",
+      "pinned": true
+    },
+    "plan": {
+      "hash": "plan-a1",
+      "confirmed": false,
+      "parallel_limit": 3,
+      "est_cost_usd": 64.5,
+      "est_minutes": 860,
+      "est_run_minutes": 287,
+      "roles": {
+        "coder": {
+          "model": "model-a",
+          "effort": "medium"
+        },
+        "verifier": {
+          "model": "model-b",
+          "effort": "high"
+        }
+      },
+      "units": [
+        {
+          "id": "WU-001",
+          "title": "Read the record of part 1",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-002",
+          "title": "Show the strip of part 2",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-003",
+          "title": "Check the timeline of part 3",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-004",
+          "title": "Write the plan of part 4",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-001"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-005",
+          "title": "Store the header of part 5",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-002"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-006",
+          "title": "Serve the rail of part 6",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-003"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-007",
+          "title": "Read the record of each delivery and keep the last good view for a grace time",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-004"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-008",
+          "title": "Draw the settings of part 8",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-005"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-009",
+          "title": "Keep the board of part 9",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-006"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-010",
+          "title": "Send the digest of part 10",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-007"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-011",
+          "title": "Test the controls of part 11",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-008"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-012",
+          "title": "Read the record of part 12",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-009"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-013",
+          "title": "Show the strip of part 13",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-010"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-014",
+          "title": "Check the timeline of part 14",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-011"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-015",
+          "title": "Write the plan of part 15",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-012"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-016",
+          "title": "Store the header of part 16",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-013"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-017",
+          "title": "Serve the rail of part 17",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-014"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-018",
+          "title": "Mark the cases of part 18",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-015"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-019",
+          "title": "Draw the settings of part 19",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-016"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-020",
+          "title": "Keep the board of part 20",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-017"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-021",
+          "title": "Send the digest of part 21",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-018"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-022",
+          "title": "Test the controls of part 22",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-019"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-023",
+          "title": "Read the record of part 23",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-020"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-024",
+          "title": "Show the strip of part 24",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-021"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-025",
+          "title": "Check the timeline of part 25",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-022"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-026",
+          "title": "Write the plan of part 26",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-023"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-027",
+          "title": "Store the header of part 27",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-024"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-028",
+          "title": "Serve the rail of part 28",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-025"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-029",
+          "title": "Mark the cases of part 29",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-026"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-030",
+          "title": "Draw the settings of part 30",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-027"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-031",
+          "title": "Keep the board of part 31",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-028"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-032",
+          "title": "Send the digest of part 32",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-029"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-033",
+          "title": "Test the controls of part 33",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-030"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-034",
+          "title": "Read the record of part 34",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-031"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-035",
+          "title": "Show the strip of part 35",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-032"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-036",
+          "title": "Check the timeline of part 36",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-033"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-037",
+          "title": "Write the plan of part 37",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-034"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-038",
+          "title": "Store the header of part 38",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-035"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-039",
+          "title": "Serve the rail of part 39",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-036"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-040",
+          "title": "Mark the cases of part 40",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-037"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-041",
+          "title": "Draw the settings of part 41",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-038"],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-042",
+          "title": "Keep the board of part 42",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-039"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        },
+        {
+          "id": "WU-043",
+          "title": "Send the digest of part 43",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-040"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "est_cost_usd": 1.5,
+          "est_minutes": 20
+        }
+      ]
+    },
+    "settings": {
+      "open_cap": 5,
+      "round_limit": 3,
+      "branch_prefix": "delivery/dcb/",
+      "tracker": "github",
+      "tracker_key_field": "number",
+      "allow_api_key": false
+    },
+    "stacks": [
+      {
+        "id": "s1",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-001",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-004",
+            "base": "WU-001",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-007",
+            "base": "WU-004",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-010",
+            "base": "WU-007",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-013",
+            "base": "WU-010",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-016",
+            "base": "WU-013",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-019",
+            "base": "WU-016",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-022",
+            "base": "WU-019",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-025",
+            "base": "WU-022",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-028",
+            "base": "WU-025",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-031",
+            "base": "WU-028",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-034",
+            "base": "WU-031",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-037",
+            "base": "WU-034",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-040",
+            "base": "WU-037",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-043",
+            "base": "WU-040",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-002",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-005",
+            "base": "WU-002",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-008",
+            "base": "WU-005",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-011",
+            "base": "WU-008",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-014",
+            "base": "WU-011",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-017",
+            "base": "WU-014",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-020",
+            "base": "WU-017",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-023",
+            "base": "WU-020",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-026",
+            "base": "WU-023",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-029",
+            "base": "WU-026",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-032",
+            "base": "WU-029",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-035",
+            "base": "WU-032",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-038",
+            "base": "WU-035",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-041",
+            "base": "WU-038",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-003",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-006",
+            "base": "WU-003",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-009",
+            "base": "WU-006",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-012",
+            "base": "WU-009",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-015",
+            "base": "WU-012",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-018",
+            "base": "WU-015",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-021",
+            "base": "WU-018",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-024",
+            "base": "WU-021",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-027",
+            "base": "WU-024",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-030",
+            "base": "WU-027",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-033",
+            "base": "WU-030",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-036",
+            "base": "WU-033",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-039",
+            "base": "WU-036",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-042",
+            "base": "WU-039",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      }
+    ],
+    "open": {
+      "count": 0,
+      "cap": 5,
+      "units": [],
+      "ready_units": []
+    },
+    "units": [
+      {
+        "id": "WU-001",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-002",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-003",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-004",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-005",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-006",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-007",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-008",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-009",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-010",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-011",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-012",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-013",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-014",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-015",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-016",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-017",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-018",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-019",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-020",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-021",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-022",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-023",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-024",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-025",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-026",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-027",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-028",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-029",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-030",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-031",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-032",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-033",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-034",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-035",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-036",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-037",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-038",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-039",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-040",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-041",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-042",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-043",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    ],
+    "gates": [],
+    "decisions": [],
+    "controls": {
+      "handled_seq": 0,
+      "refused": []
+    },
+    "directives": [],
+    "drift": [],
+    "thread": [],
+    "cost": {
+      "spent_usd": 0,
+      "soft_budget_usd": 0,
+      "by_role": {}
+    },
+    "ledger": {
+      "pending": null,
+      "repairs": 0
+    },
+    "timings": {
+      "idle_share": null,
+      "median_minutes_to_merged": null,
+      "run_started_at": null,
+      "run_ended_at": null,
+      "est_remaining_run_minutes": null
+    }
+  },
+  "controls": [],
+  "session": {
+    "id": "fixture-main-session",
+    "state": "live",
+    "attention": null
+  },
+  "open": null
+}

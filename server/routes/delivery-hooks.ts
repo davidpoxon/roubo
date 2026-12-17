@@ -94,6 +94,19 @@
 //     The query is open to more keys: a key this route does not know is
 //     ignored.
 //
+//     The version of the bench's record selects the store (DCB-WU-009). For a
+//     record of contract 3 the read serves the v3 control store
+//     (services/delivery-v3/control-store.ts):
+//     -> 200 DeliveryV3ControlReadResponse {controls, latestSeq}: each control
+//            of the delivery of the record above `after`, in control_seq
+//            order, and the last control_seq of that delivery (0 before
+//            any). A read removes no control: one leaves only once the
+//            `controls.handled_seq` of the record has reached it. The wait
+//            holds as above, and a write to the v3 store ends it. A second
+//            held read ends this one with {controls: [], latestSeq}
+//        401, 400 INVALID_QUERY and 400 INVALID_WAIT as above
+//     Any other record, or none, reads the old outbox as above.
+//
 // An accepted event that reads a control back (one whose payload names the
 // control's control_seq, a decision.answered for the decision an answer
 // control targets, a decision.overturned for the decision an overturn
@@ -119,7 +132,11 @@ import {
   DELIVERY_EVENT_LOG_MAX,
   selectDeliveryEventReader,
 } from "@roubo/shared/delivery-bench";
-import { parseDeliveryV3Event, type DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import {
+  parseDeliveryV3Event,
+  type DeliveryV3Event,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryControlReadSuperseded } from "@roubo/shared/delivery-control-contract";
 import {
   validateDeliveryEvent,
@@ -147,7 +164,15 @@ import { applyDeliverySittingPreparation } from "../services/delivery-sitting.js
 import { applyFixUnitBlockerClearing } from "../lib/specbench-testbench-adapter.js";
 import { refreshDeliveryCrossCheckOnEvents } from "../services/delivery-cross-check-loader.js";
 import { ingestV3Events } from "../services/delivery-v3/event-log.js";
-import { peekBenchV3DeliveryId } from "../services/delivery-v3/record-service.js";
+import {
+  peekBenchV3DeliveryId,
+  readBenchDeliveryView,
+} from "../services/delivery-v3/record-service.js";
+import {
+  hasServableV3Control,
+  readV3Controls,
+  v3ControlLatestSeq,
+} from "../services/delivery-v3/control-store.js";
 import { broadcastBenchDecisionMode, broadcastDeliveryFrame } from "../services/sse.js";
 
 const router = Router();
@@ -386,6 +411,51 @@ const deliveryControlsRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// The record of contract 3 of the bench, or undefined for any other record or
+// none. A record that cannot be read keeps the last good view for its grace,
+// so a v3 delivery keeps its store while the kernel writes the file.
+function v3RecordOf(bench: Bench): DeliveryV3Record | undefined {
+  try {
+    const view = readBenchDeliveryView(bench);
+    return view.contract === "v3" ? view.record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// A read of the v3 control store, held as the read of the old outbox is.
+function readV3ControlsHeld(
+  bench: Bench,
+  record: DeliveryV3Record,
+  after: number,
+  wait: number,
+  req: Request,
+  res: Response,
+): void {
+  if (wait === 0 || hasServableV3Control(bench, record, after)) {
+    res.json(readV3Controls(bench, record, after));
+    return;
+  }
+  const held = waitForDeliveryControl(bench, wait);
+  res.on("close", () => {
+    if (!res.writableEnded) held.cancel();
+  });
+  void held.done.then((reason) => {
+    if (reason === "closed" || res.writableEnded) return;
+    if (reason === "revoked" || !verifyDeliveryToken(bench, bearerToken(req))) {
+      res.status(401).json({ error: "A valid delivery token is required", code: "UNAUTHORIZED" });
+      return;
+    }
+    // The record of now: the kernel may have written it while the read waited.
+    const now = v3RecordOf(bench) ?? record;
+    if (reason === "superseded" || reason === "shutdown") {
+      res.json({ controls: [], latestSeq: v3ControlLatestSeq(bench, now) });
+      return;
+    }
+    res.json(readV3Controls(bench, now, after));
+  });
+}
+
 router.get("/delivery-controls", deliveryControlsRateLimiter, (req, res) => {
   const bench = queriedSpecBench(req);
   // The token is checked before the query, so a caller without it learns
@@ -419,6 +489,14 @@ router.get("/delivery-controls", deliveryControlsRateLimiter, (req, res) => {
       });
       return;
     }
+  }
+
+  // The version of the record selects the store: the v3 control store for a
+  // record of contract 3, the old outbox for any other (DCB-WU-009).
+  const v3 = v3RecordOf(bench);
+  if (v3 !== undefined) {
+    readV3ControlsHeld(bench, v3, after, wait, req, res);
+    return;
   }
 
   // A control to serve is above `after`, or the read does not wait: answer

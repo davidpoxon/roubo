@@ -38,6 +38,8 @@ const PROTOTYPE_SCREENS = [
   "digest",
   "no-delivery",
   "nothing",
+  "plan",
+  "plan-changed",
   "session-long",
   "setup",
   "unit",
@@ -144,6 +146,42 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     if (read.view.contract !== "v3") return;
     const layers = read.view.record.stacks.flatMap((stack) => stack.layers.map((l) => l.unit));
     expect(layers).toContain(read.fixture.open?.subject);
+  });
+});
+
+describe("DCB-WU-009: the fixtures of the plan screens", () => {
+  it("test_dcb_tc_046_the_plan_file_holds_43_items_and_a_label_of_77_characters", () => {
+    const read = found(SCREENS, "plan");
+    expect(read.fixture.open).toBeNull();
+    if (read.view.contract !== "v3") throw new Error("not v3");
+    expect(read.view.record.phase).toBe("awaiting_confirmation");
+    const titles = read.view.record.plan.units.map((unit) => unit.title);
+    expect(titles).toHaveLength(43);
+    expect(Math.max(...titles.map((title) => title.length))).toBe(77);
+  });
+
+  it("test_dcb_tc_132_the_plan_file_holds_the_settings_of_the_case", () => {
+    const read = found(SCREENS, "plan");
+    if (read.view.contract !== "v3") throw new Error("not v3");
+    expect(read.view.record.settings).toMatchObject({
+      open_cap: 5,
+      round_limit: 3,
+      branch_prefix: "delivery/dcb/",
+      tracker: "github",
+      allow_api_key: false,
+    });
+  });
+
+  it("dcb_wu_009_the_plan_changed_file_holds_a_refused_confirmation_of_an_old_plan", () => {
+    const read = found(SCREENS, "plan-changed");
+    if (read.view.contract !== "v3") throw new Error("not v3");
+    expect(read.view.record.phase).toBe("awaiting_confirmation");
+    expect(read.view.record.controls.refused).toEqual([
+      expect.objectContaining({ source: "bench", kind: "plan.confirm" }),
+    ]);
+    const first = found(SCREENS, "plan").view;
+    if (first.contract !== "v3") throw new Error("not v3");
+    expect(read.view.record.plan.hash).not.toBe(first.record.plan.hash);
   });
 });
 

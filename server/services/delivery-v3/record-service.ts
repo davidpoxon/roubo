@@ -52,6 +52,7 @@ import {
 import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
 import { getSession } from "../terminal.js";
+import { pendingV3Controls } from "./control-store.js";
 
 export const POLL_INTERVAL_MS = 1_000;
 export const READ_ERROR_GRACE_MS = 10_000;
@@ -266,7 +267,7 @@ function sessionOf(bench: Pick<Bench, "deliverySessionId">): DeliveryV3SessionVi
 // The view of the bench from its state at `now`, without reading anything.
 function viewOf(
   state: BenchRecordState,
-  bench: Pick<Bench, "deliverySessionId">,
+  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   const read = state.read ?? { kind: "none" };
@@ -292,16 +293,16 @@ function viewOf(
 
 function v3View(
   record: DeliveryV3Record,
-  bench: Pick<Bench, "deliverySessionId">,
+  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   return {
     contract: "v3",
     now: new Date(now).toISOString(),
     record,
-    // Roubo has no v3 control store yet and writes no v3 control, so none
-    // waits. The view type holds the list, so the store fills it unchanged.
-    controls: [],
+    // The controls of the v3 control store that the kernel has not handled
+    // yet (see control-store.ts).
+    controls: pendingV3Controls(bench, record),
     session: sessionOf(bench),
   };
 }
@@ -333,7 +334,12 @@ function tell(state: BenchRecordState, view: DeliveryView): void {
 export function readBenchDeliveryView(
   bench: Pick<
     Bench,
-    "projectId" | "id" | "workspacePath" | "focusedSpecPath" | "deliverySessionId"
+    | "projectId"
+    | "id"
+    | "workspacePath"
+    | "focusedSpecPath"
+    | "deliverySessionId"
+    | "deliveryV3Controls"
   >,
   now: number = Date.now(),
 ): DeliveryView {

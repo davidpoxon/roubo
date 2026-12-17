@@ -1,0 +1,184 @@
+// The control store of a delivery of contract 3 on a Spec Bench (DCB-WU-009).
+//
+// Each control of the operator for the kernel goes through `issueV3Control`:
+// the store gives it the next `control_seq` of the delivery of the record,
+// checks it against the control type of contract 3.0.0 (the zod mirror of the
+// copied control schema, which the contract test holds to one verdict with
+// it), and refuses a control that fails it. A refused control takes no number.
+//
+// The numbers. The number starts at 1 for each `delivery_id` and goes up by
+// one. The store keeps the last number of each delivery apart from the
+// controls, so a number is never used two times, also after its control left
+// the store. A number never goes below what the record shows the kernel had:
+// its `controls.handled_seq` and the bench controls it refused.
+//
+// The order of a write. The store writes the control to state.json (the
+// bench's `deliveryV3Controls`) and only then wakes a held read of the
+// controls. So a server that stops between the write and the read loses no
+// control: the next read serves it (DCB-TC-094).
+//
+// The read. The kernel reads the controls above its cursor (`after`) through
+// GET /api/hooks/delivery-controls, which selects this store by the version of
+// the record. The read serves each control of the delivery of the record above
+// `after`, in the order of the numbers, and a control of another delivery
+// never. A read removes nothing: a control leaves the store only when the
+// `controls.handled_seq` of the record of its delivery has reached it.
+//
+// The held read is the one of the old outbox (see delivery-control-outbox.ts):
+// one per bench, ended by a write here, by a new token, or at shutdown.
+import type { Bench, DeliveryV3ControlStore } from "@roubo/shared";
+import {
+  DELIVERY_V3_CONTRACT,
+  validateDeliveryV3Control,
+  type DeliveryV3Control,
+  type DeliveryV3ControlReadResponse,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
+import { releaseDeliveryControlWaiter } from "../delivery-control-outbox.js";
+import * as stateService from "../state.js";
+
+/** What the store reads of a record: its delivery and the controls it handled. */
+export type V3StoreRecord = Pick<DeliveryV3Record, "delivery_id" | "controls">;
+
+function storeOf(bench: Pick<Bench, "deliveryV3Controls">): DeliveryV3ControlStore {
+  return bench.deliveryV3Controls ?? { seqs: {}, controls: [] };
+}
+
+function persist(bench: Bench): void {
+  stateService.updateBench(stateService.toPersistedBench(bench));
+}
+
+// The controls of the store for one delivery, in the order of their numbers.
+function controlsOf(store: DeliveryV3ControlStore, deliveryId: string): DeliveryV3Control[] {
+  return store.controls
+    .filter((entry) => entry.delivery_id === deliveryId)
+    .map((entry) => entry.control)
+    .sort((a, b) => a.control_seq - b.control_seq);
+}
+
+/**
+ * The last control_seq of the delivery of the record, 0 before any: the
+ * highest of the number the store keeps, the controls it holds, the
+ * `handled_seq` of the record and the bench controls the record refused.
+ */
+export function v3ControlLatestSeq(
+  bench: Pick<Bench, "deliveryV3Controls">,
+  record: V3StoreRecord,
+): number {
+  const store = storeOf(bench);
+  const held = controlsOf(store, record.delivery_id).reduce(
+    (max, control) => Math.max(max, control.control_seq),
+    0,
+  );
+  const refused = record.controls.refused
+    .filter((entry) => entry.source === "bench")
+    .reduce((max, entry) => Math.max(max, entry.seq), 0);
+  return Math.max(store.seqs[record.delivery_id] ?? 0, held, record.controls.handled_seq, refused);
+}
+
+/**
+ * Removes each control of the delivery of the record that its
+ * `controls.handled_seq` has reached, and writes the store when one left.
+ */
+export function pruneV3Controls(bench: Bench, record: V3StoreRecord): void {
+  const store = bench.deliveryV3Controls;
+  if (store === undefined) return;
+  const kept = store.controls.filter(
+    (entry) =>
+      entry.delivery_id !== record.delivery_id ||
+      entry.control.control_seq > record.controls.handled_seq,
+  );
+  if (kept.length === store.controls.length) return;
+  bench.deliveryV3Controls = { seqs: { ...store.seqs }, controls: kept };
+  persist(bench);
+}
+
+/** A control as the operator sends it: the store adds the rest. */
+export interface V3ControlInput {
+  kind: string;
+  target: string | null;
+  data: unknown;
+}
+
+export type IssueV3ControlResult =
+  { ok: true; control: DeliveryV3Control } | { ok: false; errors: string[] };
+
+/**
+ * Writes a control for the delivery of the record with the next control_seq,
+ * then wakes a held read. A control that fails the control type of contract
+ * 3.0.0 takes no number and is kept nowhere.
+ */
+export function issueV3Control(
+  bench: Bench,
+  record: V3StoreRecord,
+  input: V3ControlInput,
+  author: string,
+  at: string = new Date().toISOString(),
+): IssueV3ControlResult {
+  pruneV3Controls(bench, record);
+  const controlSeq = v3ControlLatestSeq(bench, record) + 1;
+  const checked = validateDeliveryV3Control({
+    contract: DELIVERY_V3_CONTRACT,
+    control_seq: controlSeq,
+    at,
+    kind: input.kind,
+    target: input.target,
+    data: input.data,
+    author,
+  });
+  if (!checked.ok) return { ok: false, errors: checked.errors };
+  const store = storeOf(bench);
+  bench.deliveryV3Controls = {
+    seqs: { ...store.seqs, [record.delivery_id]: controlSeq },
+    controls: [...store.controls, { delivery_id: record.delivery_id, control: checked.data }],
+  };
+  // The write comes before the wake, so a read never misses the control.
+  persist(bench);
+  releaseDeliveryControlWaiter(bench, "control");
+  return { ok: true, control: checked.data };
+}
+
+/** The controls of the delivery of the record that the kernel has not handled yet. */
+export function pendingV3Controls(
+  bench: Pick<Bench, "deliveryV3Controls">,
+  record: V3StoreRecord,
+): DeliveryV3Control[] {
+  return controlsOf(storeOf(bench), record.delivery_id).filter(
+    (control) => control.control_seq > record.controls.handled_seq,
+  );
+}
+
+/** Whether a read with the cursor `after` serves any control of the delivery of the record. */
+export function hasServableV3Control(
+  bench: Pick<Bench, "deliveryV3Controls">,
+  record: V3StoreRecord,
+  after: number,
+): boolean {
+  return controlsOf(storeOf(bench), record.delivery_id).some(
+    (control) => control.control_seq > after,
+  );
+}
+
+/**
+ * The read of the kernel: each control of the delivery of the record above
+ * `after`, in order, and the last control_seq of that delivery.
+ */
+export function readV3Controls(
+  bench: Bench,
+  record: V3StoreRecord,
+  after: number,
+): DeliveryV3ControlReadResponse {
+  pruneV3Controls(bench, record);
+  const controls = controlsOf(storeOf(bench), record.delivery_id).filter(
+    (control) => control.control_seq > after,
+  );
+  return { controls, latestSeq: v3ControlLatestSeq(bench, record) };
+}
+
+/**
+ * Drops the bench's v3 control store. The caller persists the bench, as Clear
+ * bench does once the teardown of the variant is done.
+ */
+export function forgetV3Controls(bench: Bench): void {
+  bench.deliveryV3Controls = undefined;
+}

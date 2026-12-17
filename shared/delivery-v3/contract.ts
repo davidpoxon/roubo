@@ -399,6 +399,10 @@ export const DeliveryV3RecordSchema = z
       yield: V3YieldSchema.nullable(),
       agents: z.array(AgentSchema),
       permission_mode: IdOrNullSchema,
+      // Where the permission mode comes from, such as `option` for the option
+      // of init. Contract 3.0.0 has no such key: a later minor adds it, and
+      // the reader takes a record with it or without it (DCB-TC-132).
+      permission_mode_source: IdOrNullSchema.optional(),
     }),
     kernel: z.object({ version: IdOrNullSchema, pinned: z.boolean() }),
     plan: z.object({
@@ -442,6 +446,9 @@ export type DeliveryV3Stack = z.infer<typeof V3StackSchema>;
 export type DeliveryV3Layer = z.infer<typeof V3LayerSchema>;
 export type DeliveryV3Unit = z.infer<typeof V3UnitSchema>;
 export type DeliveryV3Decision = z.infer<typeof V3DecisionSchema>;
+export type DeliveryV3Plan = DeliveryV3Record["plan"];
+export type DeliveryV3PlanUnit = DeliveryV3Plan["units"][number];
+export type DeliveryV3Settings = z.infer<typeof V3SettingsSchema>;
 
 // ── The events ──
 //

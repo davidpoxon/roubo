@@ -13,6 +13,7 @@ import type {
 import type { AgentPosture } from "./agent-launch-descriptor-schema.js";
 import type { DeliveryControl } from "./delivery-control-contract.js";
 import type { DeliveryCrossCheckDisagreement } from "./delivery-bench.js";
+import type { DeliveryV3Control } from "./delivery-v3/contract.js";
 import type { Author } from "./testbench-contracts.js";
 import type {
   AgentCliStep,
@@ -1740,6 +1741,22 @@ export interface DeliveryAgentParams {
   effort?: string;
 }
 
+/**
+ * The v3 control store of a Spec Bench (DCB-WU-009): the controls of contract
+ * 3 that the bench wrote for the kernel, each with the delivery it is for.
+ *
+ *   seqs      the last control_seq written for each delivery_id. The number
+ *             starts at 1 for each delivery and goes up by one, so it stays
+ *             after the control itself leaves the store.
+ *   controls  the controls that the kernel has not handled yet, in the order
+ *             of their control_seq for each delivery. A control leaves only
+ *             when the `controls.handled_seq` of the record has reached it.
+ */
+export interface DeliveryV3ControlStore {
+  seqs: Record<string, number>;
+  controls: Array<{ delivery_id: string; control: DeliveryV3Control }>;
+}
+
 /** The fields of DeliveryAgentParams, in the order the set-up dialog shows them. */
 export const DELIVERY_AGENT_PARAM_FIELDS = ["model", "effort"] as const;
 export type DeliveryAgentParamField = (typeof DELIVERY_AGENT_PARAM_FIELDS)[number];
@@ -2020,6 +2037,12 @@ export interface Bench {
    * volatile and is in no queue; goes with the bench.
    */
   deliveryControlSeq?: number;
+  /**
+   * Spec Bench only: the v3 control store (DCB-WU-009). Written to state.json
+   * before a read of the controls wakes, so a control and its number survive a
+   * restart; goes with the bench.
+   */
+  deliveryV3Controls?: DeliveryV3ControlStore;
   /**
    * Spec Bench only: the terminal session of the main delivery session that
    * this bench last launched, at set-up, at a launch again or at resume.
@@ -2484,6 +2507,8 @@ export interface PersistedBench {
   deliveryControlQueue?: DeliveryOutboxControl[];
   /** Persisted mirror of Bench.deliveryControlSeq. Spec Bench only. */
   deliveryControlSeq?: number;
+  /** Persisted mirror of Bench.deliveryV3Controls. Spec Bench only. */
+  deliveryV3Controls?: DeliveryV3ControlStore;
   /** Persisted mirror of Bench.deliverySitting. Spec Bench only. */
   deliverySitting?: BenchDeliverySitting;
   /** Persisted mirror of Bench.deliveryLastViewedSeq. Spec Bench only. */
