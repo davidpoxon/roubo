@@ -16,7 +16,7 @@ import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
-import PrLink from "./PrLink";
+import { MergeAction, MergeNote } from "./MergeOnForge";
 import type { StatusTone } from "../ui/styles";
 
 // The strip of what needs the operator (DCB-WU-004), under the line "Main
@@ -32,6 +32,13 @@ import type { StatusTone } from "../ui/styles";
 // The item of a stopped host has the relaunch, the one primary button of the
 // strip, with the change of the model beside it (DCB-WU-011, see
 // useHostRelaunch). The error of a relaunch shows under it.
+//
+// The item of a layer that can merge has the button "Merge on GitHub", which
+// opens the pull request of the layer in the browser, with the note to merge
+// one layer at a time in full (DCB-WU-029). The button of the first such item
+// is the primary button of the strip when no stopped host and no final
+// approval shows, so the strip keeps one primary button. A URL that fails its
+// check gives no button, and the text that the record gives no valid URL.
 //
 // The item of the final approval has the approval, the one primary button of
 // the strip (DCB-WU-012, DCB-TC-092): an `approval` with a target of null. It
@@ -81,6 +88,12 @@ export default function NeedsYouStrip({
     () => selectStrip(view.record, view.session, now),
     [view.record, view.session, now],
   );
+  // The first merge item has the primary button, unless a relaunch or the
+  // final approval has it.
+  const otherPrimary = items.some((item) => item.kind === "stopped" || item.kind === "approval");
+  const primaryMerge = otherPrimary
+    ? null
+    : (items.find((item) => item.kind === "merge")?.key ?? null);
   return (
     <section
       data-region="needs-you"
@@ -104,24 +117,24 @@ export default function NeedsYouStrip({
                 pulse={false}
                 className="w-36 shrink-0"
               />
-              <span className="min-w-0 flex-1 break-words">
-                {item.text}
-                {/* The text names the PR; a URL off https://github.com/ gives no link. */}
-                {item.pr !== null && item.pr.url !== null && (
-                  <>
-                    {" "}
-                    <PrLink
-                      number={item.pr.number}
-                      url={item.pr.url}
-                      label={`Open PR #${item.pr.number}`}
-                    />
-                  </>
-                )}
-              </span>
+              {/* The text of a merge item names the PR, and its button opens it. */}
+              <span className="min-w-0 flex-1 break-words">{item.text}</span>
               {item.age !== null && item.since !== null && (
                 <time dateTime={item.since} className="shrink-0 text-12 text-text-secondary">
                   {item.age}
                 </time>
+              )}
+              {item.merge !== null && (
+                <div
+                  data-testid="needs-you-merge"
+                  className="flex w-full flex-col items-start gap-1"
+                >
+                  <MergeNote />
+                  <MergeAction
+                    offer={item.merge}
+                    variant={item.key === primaryMerge ? "primary" : "secondary"}
+                  />
+                </div>
               )}
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />

@@ -503,7 +503,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     openDigest();
     const row = await screen.findByTestId("v3-unit-time-WU-003");
     fireEvent.click(within(row).getByRole("button", { name: "Open unit WU-003" }));
-    expect(await screen.findByText(/Timeline of/)).toHaveTextContent("Timeline of WU-003");
+    expect(await screen.findByRole("heading", { name: "Timeline of WU-003" })).toBeInTheDocument();
   });
 });
 

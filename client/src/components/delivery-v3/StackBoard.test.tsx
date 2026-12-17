@@ -120,10 +120,10 @@ describe("StackBoard", () => {
       ]),
     );
     expect(within(layerItem("WU-003")).getByTestId("layer-merge-first")).toHaveTextContent(
-      "merge WU-002 first",
+      "WU-002 must merge first",
     );
     expect(within(layerItem("WU-008")).getByTestId("layer-merge-first")).toHaveTextContent(
-      "merge WU-007 of s2 first",
+      "WU-007 of s2 must merge first",
     );
     rerender(
       <StackBoard

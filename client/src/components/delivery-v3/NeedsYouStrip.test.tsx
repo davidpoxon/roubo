@@ -117,10 +117,11 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(nth(texts, 2)).toContain("The ledger changed outside the kernel");
     expect(nth(texts, 3)).toContain("WU-002 can merge");
     expect(nth(texts, 4)).toContain("WU-006 can merge");
-    expect(within(nth(items(), 4)).getByRole("link", { name: "Open PR #420" })).toHaveAttribute(
-      "href",
-      "https://github.com/demo/demo/pull/420",
-    );
+    expect(
+      within(nth(items(), 4)).getByRole("link", {
+        name: "Merge WU-006 on GitHub, opens in the browser",
+      }),
+    ).toHaveAttribute("href", "https://github.com/demo/demo/pull/420");
     // The open decisions, the oldest first.
     expect(nth(texts, 5)).toContain("WU-005: Where does the bench show the reason");
     expect(nth(texts, 6)).toContain("WU-004: Which name does the strip use?");
@@ -172,7 +173,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
 });
 
 describe("the link of a PR in the strip", () => {
-  it("gives no link for a PR whose URL is not on https://github.com/, and still names the PR", () => {
+  it("gives no link for a PR whose URL fails the check, and still names the PR", () => {
     const record = urgentRecord();
     const layer = record.stacks[2]?.layers[0];
     if (layer === undefined) throw new Error("no layer WU-006");

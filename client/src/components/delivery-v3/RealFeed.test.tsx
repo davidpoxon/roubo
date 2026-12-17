@@ -74,9 +74,18 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
           .find((element) => element.getAttribute("data-unit") === layer.unit);
         if (shown === undefined) throw new Error(`no layer ${layer.unit}`);
         expect(shown).toHaveAttribute("data-state", layer.state);
+        // A layer that can merge shows the wait for the merge in place of a
+        // wait for the operator's merge (DCB-WU-029).
+        const merges = layer.state === "ready" && layer.base === null;
+        if (merges) {
+          expect(within(shown).getByTestId("layer-merge-wait")).toHaveTextContent(
+            "Waits for the merge",
+          );
+        }
         const wait = within(shown).queryByTestId("layer-wait");
-        if (layer.wait === null) expect(wait).toBeNull();
-        else expect(wait).toHaveAttribute("data-reason", layer.wait.reason);
+        if (layer.wait === null || (merges && layer.wait.reason === "operator_merge")) {
+          expect(wait).toBeNull();
+        } else expect(wait).toHaveAttribute("data-reason", layer.wait.reason);
       }
     }
 
