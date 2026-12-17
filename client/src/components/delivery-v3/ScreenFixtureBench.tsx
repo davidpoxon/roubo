@@ -1,18 +1,29 @@
 import type { ReactNode } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
-import { SCREEN_FIXTURE_BENCH, noFixtureText } from "@roubo/shared/delivery-v3/screen-fixture";
+import {
+  SCREEN_FIXTURE_BENCH,
+  SCREEN_FIXTURE_PROJECT_ID,
+  noFixtureText,
+} from "@roubo/shared/delivery-v3/screen-fixture";
 import { useScreenFixture } from "../../hooks/useScreenFixture";
 import Callout from "../ui/Callout";
 import { TAB_CLASS } from "../ui/Tabs";
 import VariantBadge from "../VariantBadge";
+import SpecBenchSetupModal from "../delivery/SpecBenchSetupModal";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
-import { openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
+import { openedDialogOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
+
+function noop(): void {}
 
 // The bench `fixture` of the project `demo` (DCB-WU-028): with ROUBO_E2E=1,
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery
 // tab with the fixture of that screen, so the visual check of each prototype
 // screen reaches the built screen. The tab draws the fixture with the
 // components of the bench page, through the view of the fixture.
+//
+// A fixture that opens the `setup` dialog (DCB-WU-008) shows the Set up Spec
+// Bench dialog of a bench with no delivery, over the tab, in place of the
+// view: the dialog is the screen. It creates no bench.
 //
 // The fixture bench has no workspace, no session and no other tab. Without a
 // fixture bench on the server, or with no `delivery-state`, the page shows
@@ -57,7 +68,15 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                 <p>{state.error}</p>
               </Callout>
             )}
-            {state.state === "found" && (
+            {state.state === "found" && openedDialogOf(state.fixture) === "setup" && (
+              <SpecBenchSetupModal
+                isOpen
+                onClose={noop}
+                projectId={SCREEN_FIXTURE_PROJECT_ID}
+                onConfirm={noop}
+              />
+            )}
+            {state.state === "found" && openedDialogOf(state.fixture) === null && (
               <DeliveryViewTab
                 key={state.screen}
                 view={state.view}

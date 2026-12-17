@@ -27,10 +27,13 @@ import type {
 } from "@roubo/shared";
 import {
   COMPONENT_STEP_PREFIX,
+  DEFAULT_DELIVERY_KERNEL,
   DEFAULT_SPEC_BENCH_DECISION_MODE,
+  DELIVERY_KERNELS,
   FIRST_PARTY_SOURCE_ID,
   SPEC_BENCH_DECISION_MODES,
   declaredCategories,
+  isDeliveryKernel,
   isSpecBenchDecisionMode,
 } from "@roubo/shared";
 import type { PermissionCategory } from "@roubo/shared";
@@ -348,6 +351,10 @@ export function initialize() {
       }),
       ...(ps.deliveryAgentPluginId !== undefined && {
         deliveryAgentPluginId: ps.deliveryAgentPluginId,
+      }),
+      ...(isDeliveryKernel(ps.deliveryKernel) && { deliveryKernel: ps.deliveryKernel }),
+      ...(ps.deliveryAgentParams !== undefined && {
+        deliveryAgentParams: { ...ps.deliveryAgentParams },
       }),
       ...(ps.gatePin !== undefined && { gatePin: ps.gatePin }),
       ...(ps.deliveryTokenHash !== undefined && { deliveryTokenHash: ps.deliveryTokenHash }),
@@ -1399,6 +1406,16 @@ export function createBench(
         "INVALID_DECISION_MODE",
       );
     }
+    if (
+      options.delivery.mode === "launch" &&
+      options.delivery.kernel !== undefined &&
+      !isDeliveryKernel(options.delivery.kernel)
+    ) {
+      throw new BenchError(
+        `delivery.kernel must be one of ${DELIVERY_KERNELS.join(", ")}`,
+        "INVALID_KERNEL",
+      );
+    }
     if (options.focusedSpecPath === undefined) {
       throw new BenchError("focusedSpecPath is required for a specbench variant", "INVALID_FOCUS");
     }
@@ -1490,6 +1507,18 @@ export function createBench(
       options.delivery?.mode === "launch" &&
       options.delivery.agentPluginId !== undefined && {
         deliveryAgentPluginId: options.delivery.agentPluginId,
+      }),
+    // The kernel and the model and effort of the main session, chosen at
+    // set-up for a launch-mode bench. An attached bench launches nothing at
+    // set-up, so it holds neither: a relaunch reads the kernel from its record.
+    ...(options.variant === "specbench" &&
+      options.delivery?.mode === "launch" && {
+        deliveryKernel: options.delivery.kernel ?? DEFAULT_DELIVERY_KERNEL,
+      }),
+    ...(options.variant === "specbench" &&
+      options.delivery?.mode === "launch" &&
+      options.delivery.agentParams !== undefined && {
+        deliveryAgentParams: { ...options.delivery.agentParams },
       }),
     // Seeded false even when the project defines no `benches.setup`, so that a
     // setup command added to roubo.yaml later still runs once on this bench

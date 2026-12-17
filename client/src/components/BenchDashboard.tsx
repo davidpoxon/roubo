@@ -32,7 +32,7 @@ import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { useSettings } from "../hooks/useSettings";
 import { DEFAULT_TESTBENCH_SETTINGS } from "@roubo/shared";
 import SpecPickerModal from "./testbench/SpecPickerModal";
-import SpecBenchSetupModal from "./delivery/SpecBenchSetupModal";
+import SpecBenchSetupModal, { type SpecBenchLaunchChoice } from "./delivery/SpecBenchSetupModal";
 import { setBenchActiveTab } from "../hooks/useBenchViewState";
 
 export type ProjectOutletContext = {
@@ -346,7 +346,8 @@ export default function BenchDashboard() {
   }, []);
 
   // Create a Spec Bench bound to the picked spec folder, delivery mode and
-  // decision mode (SB-FR-001, SB-FR-031). The dialog closes on success and the
+  // decision mode (SB-FR-001, SB-FR-031), and on a launch the kernel and the
+  // model and effort of the session (DCB-WU-008). The dialog closes on success and the
   // Benches page shows the new bench's card while it prepares; the bench opens
   // on its Delivery tab.
   const handleSpecBenchConfirm = useCallback(
@@ -355,6 +356,7 @@ export default function BenchDashboard() {
       deliveryMode: SpecBenchBindMode,
       decisionMode: SpecBenchDecisionMode,
       agentPluginId: string | null,
+      launch: SpecBenchLaunchChoice | null,
     ) => {
       if (!projectId) return;
       setSpecBenchSetupError(null);
@@ -366,6 +368,7 @@ export default function BenchDashboard() {
           deliveryMode,
           decisionMode,
           ...(agentPluginId !== null && { agentPluginId }),
+          ...(launch !== null && { kernel: launch.kernel, agentParams: launch.agentParams }),
         },
         {
           onSuccess: () => {

@@ -24,9 +24,28 @@
 // through the terminal service with the descriptor in its environment; a test,
 // or a later launch path, swaps it with setDeliveryLaunchExecutor. Every launch
 // of a bench runs the agent plugin chosen at set-up, when one was (#1616), and
-// otherwise the default agent plugin, resolved at that launch.
-import type { Bench, SpecBenchDecisionMode } from "@roubo/shared";
-import { DEFAULT_SPEC_BENCH_DECISION_MODE } from "@roubo/shared";
+// otherwise the default agent plugin, resolved at that launch. The model and
+// the effort chosen at set-up reach the agent as per-launch settings, above the
+// settings of the project and of Roubo; with no choice, those settings hold.
+//
+// The kernel (DCB-WU-008). The launch prompt names the skill of the kernel
+// that runs the delivery: /product-dev:deliver-spec for the current kernel, or
+// /product-dev:deliver-next for the new core. While the bench has no record,
+// the kernel chosen at set-up decides, and a bench with no stored kernel runs
+// the current one. Once a record exists, its major version decides, and the
+// stored kernel is not read: a record of contract 3 is the new core's, and a
+// record of the old contract is the current kernel's.
+import type {
+  Bench,
+  DeliveryAgentParams,
+  DeliveryKernel,
+  SpecBenchDecisionMode,
+} from "@roubo/shared";
+import {
+  DEFAULT_DELIVERY_KERNEL,
+  DEFAULT_SPEC_BENCH_DECISION_MODE,
+  deliveryKernelSkill,
+} from "@roubo/shared";
 import {
   buildDeliveryLaunchDescriptor,
   type DeliveryLaunchDescriptor,
@@ -45,6 +64,10 @@ import {
 import { toLaunchPermissions } from "./agent-permissions.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import { forgetDeliveryEventLog } from "./delivery-event-log.js";
+import {
+  readBenchDeliveryRecordContract,
+  type BenchDeliveryRecordContract,
+} from "../lib/delivery-record-loader.js";
 
 const DEFAULT_ROUBO_PORT = "3335";
 
@@ -58,6 +81,11 @@ export interface DeliveryLaunchRequest {
   descriptor: DeliveryLaunchDescriptor;
   // The agent plugin chosen at set-up. Absent means the default agent plugin.
   agentPluginId?: string;
+  // The kernel that runs the delivery. Absent means the current kernel.
+  kernel?: DeliveryKernel;
+  // The model and the effort chosen for the session. Absent, or a key that is
+  // absent, leaves the settings of the project or of Roubo in effect.
+  agentParams?: DeliveryAgentParams;
 }
 
 export interface DeliveryLaunchResult {
@@ -101,13 +129,15 @@ export function deliveryLaunchEnv(descriptor: DeliveryLaunchDescriptor): Record<
   };
 }
 
-// The opening instruction of the session. It names the env keys, never the
-// token itself: the prompt may be shown in a terminal or a process list.
+// The opening instruction of the session. It starts with the skill of the
+// kernel, and names the env keys, never the token itself: the prompt may be
+// shown in a terminal or a process list.
 export function deliveryLaunchPrompt(request: DeliveryLaunchRequest): string {
+  const skill = deliveryKernelSkill(request.kernel ?? DEFAULT_DELIVERY_KERNEL);
   const lines = [
     request.descriptor.resume === undefined
-      ? `Deliver the spec ${request.specSlug}.`
-      : `Resume the delivery ${request.descriptor.resume} of the spec ${request.specSlug}.`,
+      ? `Use the skill ${skill} to deliver the spec ${request.specSlug}.`
+      : `Use the skill ${skill} to resume the delivery ${request.descriptor.resume} of the spec ${request.specSlug}.`,
     `Post each delivery event to $${DELIVERY_ENV_KEYS.eventUrl} with $${DELIVERY_ENV_KEYS.token} as the bearer token, and read the operator's controls from $${DELIVERY_ENV_KEYS.controlsUrl}.`,
   ];
   if (request.descriptor.decisionMode !== undefined) {
@@ -138,6 +168,13 @@ function deliveryAgentPluginId(request: DeliveryLaunchRequest): string | undefin
   });
 }
 
+// Whether the session has a model or an effort of its own to launch with. With
+// none, the launch passes no per-launch layer, so the settings of the project
+// and of Roubo decide each field.
+function perLaunchParams(params: DeliveryAgentParams | undefined): boolean {
+  return params !== undefined && Object.values(params).some((value) => value !== undefined);
+}
+
 export const defaultDeliveryLaunchExecutor: DeliveryLaunchExecutor = {
   async launch(request) {
     const project = projectRegistry.getProject(request.projectId);
@@ -154,6 +191,9 @@ export const defaultDeliveryLaunchExecutor: DeliveryLaunchExecutor = {
       projectName: project?.config?.project?.displayName ?? request.projectId,
       agentPluginId,
       initialInput: deliveryLaunchPrompt(request),
+      ...(perLaunchParams(request.agentParams) && {
+        layers: { perLaunch: { ...request.agentParams } },
+      }),
       env: deliveryLaunchEnv(request.descriptor),
       permissions: toLaunchPermissions(stateService.getProjectPermissions(request.projectId)),
     });
@@ -247,16 +287,42 @@ function launchDecisionMode(
   return bench.deliveryDecisionMode ?? DEFAULT_SPEC_BENCH_DECISION_MODE;
 }
 
+/** The kernel whose record this is, or undefined for no record of a known kernel. */
+function kernelOfRecord(contract: BenchDeliveryRecordContract): DeliveryKernel | undefined {
+  if (contract.reader === "v3") return "next";
+  // A record that names contract 3 and fails its check is still the new core's.
+  if (contract.reader === "invalid" && contract.version !== undefined) return "next";
+  if (contract.reader === "old") return "current";
+  return undefined;
+}
+
+/**
+ * The kernel of a launch of the bench's delivery: the kernel of its record when
+ * the record names the old contract or contract 3, and otherwise the kernel
+ * chosen at set-up, or the current kernel when none was stored.
+ */
+export function deliveryKernelOf(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath" | "deliveryKernel">,
+): DeliveryKernel {
+  return (
+    kernelOfRecord(readBenchDeliveryRecordContract(bench)) ??
+    bench.deliveryKernel ??
+    DEFAULT_DELIVERY_KERNEL
+  );
+}
+
 /**
  * Mints a token and launches the main delivery session in the bench workspace,
  * then records the launched session's id on the bench. `resume` is the
- * record's resume argument when the session continues a delivery. Throws
+ * record's resume argument when the session continues a delivery. `kernel` is
+ * the kernel of a record that the caller already read, so a resume does not
+ * read the record a second time; absent, deliveryKernelOf decides. Throws
  * DeliveryLaunchBlockedError, launching nothing and minting nothing, when
  * deliveryLaunchBlock refuses.
  */
 export async function launchDeliverySession(
   bench: Bench,
-  options: { resume?: string } = {},
+  options: { resume?: string; kernel?: DeliveryKernel } = {},
 ): Promise<DeliveryLaunchResult> {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
@@ -275,6 +341,10 @@ export async function launchDeliverySession(
       }),
       ...(bench.deliveryAgentPluginId !== undefined && {
         agentPluginId: bench.deliveryAgentPluginId,
+      }),
+      kernel: options.kernel ?? deliveryKernelOf(bench),
+      ...(bench.deliveryAgentParams !== undefined && {
+        agentParams: { ...bench.deliveryAgentParams },
       }),
     });
     bench.deliverySessionId = result.sessionId;

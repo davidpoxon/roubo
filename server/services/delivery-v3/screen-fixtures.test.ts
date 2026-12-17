@@ -39,6 +39,7 @@ const PROTOTYPE_SCREENS = [
   "no-delivery",
   "nothing",
   "session-long",
+  "setup",
   "unit",
   "version",
 ];
@@ -308,6 +309,23 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(seen.status).toBe(204);
   });
 
+  it("dcb_wu_008_answers_no_spec_and_no_project_agent_for_the_setup_screen", async () => {
+    registerScreenFixtures(SCREENS);
+    const specs = await request(appOf()).get("/api/projects/demo/testbench/specs");
+    expect(specs.status).toBe(200);
+    expect(specs.body).toEqual({ specs: [], invalid: [] });
+    const agents = await request(appOf()).get("/api/projects/demo/agents");
+    expect(agents.status).toBe(200);
+    expect(agents.body).toEqual({ agents: [], orphanedOverrides: [] });
+  });
+
+  it("dcb_wu_008_the_setup_file_opens_the_setup_dialog_of_a_bench_with_no_record", () => {
+    const read = found(SCREENS, "setup");
+    expect(read.fixture.record).toBeNull();
+    expect(read.view).toEqual({ contract: "none" });
+    expect(read.fixture.open).toEqual({ kind: "dialog", name: "setup", subject: null });
+  });
+
   it("dcb_wu_028_answers_500_for_a_fixture_that_fails_its_check", async () => {
     const dir = tempDir();
     try {
@@ -328,6 +346,8 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
       `${base}/delivery/screens/delivery`,
       "/api/projects/demo/benches/0/delivery/v3/timeline",
       "/api/projects/demo/benches/0/delivery/v3/digest",
+      "/api/projects/demo/testbench/specs",
+      "/api/projects/demo/agents",
     ]) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(404);

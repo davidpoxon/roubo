@@ -597,6 +597,7 @@ describe("Lifecycle controls over the live path", () => {
     expect(launchDeliverySession).toHaveBeenCalledTimes(1);
     expect(vi.mocked(launchDeliverySession).mock.calls[0]?.[1]).toEqual({
       resume: "demo-delivery-1",
+      kernel: "current",
     });
     await post([event("lifecycle.changed", { state: "running" })]);
     await chipReads("fresh");

@@ -1,13 +1,31 @@
 import { useState } from "react";
 import { ModalOverlay, Modal, Dialog, Heading, Button } from "react-aria-components";
 import { AlertTriangle, Workflow } from "lucide-react";
-import type { SpecBenchBindMode, SpecBenchDecisionMode } from "@roubo/shared";
-import { DEFAULT_SPEC_BENCH_DECISION_MODE } from "@roubo/shared";
+import type {
+  DeliveryAgentParamField,
+  DeliveryAgentParams,
+  DeliveryKernel,
+  SpecBenchBindMode,
+  SpecBenchDecisionMode,
+} from "@roubo/shared";
+import {
+  DEFAULT_DELIVERY_KERNEL,
+  DEFAULT_SPEC_BENCH_DECISION_MODE,
+  DELIVERY_AGENT_PARAM_FIELDS,
+  deliveryKernelSkill,
+  isDeliveryKernel,
+} from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { stampAriaModal } from "../../lib/aria-modal";
 import { useTestbenchSpecs } from "../../hooks/useTestbenchSpecs";
 import { useSpecBenchSpecSummary } from "../../hooks/useSpecBenchSpecSummary";
 import { useAgentPlugins } from "../../hooks/useAgentPlugins";
+import {
+  inheritedAgentSetting,
+  resolveDefaultDeliveryAgent,
+  useDeliveryAgentSettings,
+} from "../../hooks/useDeliveryAgentSettings";
+import { enumOptionsFor } from "../settings/agents/agent-params";
 import type { DiscoveredSpec } from "../../lib/api";
 import Select from "../Select";
 import Spinner from "../Spinner";
@@ -27,6 +45,29 @@ const DEFAULT_MODE: SpecBenchBindMode = "launch";
 // The Delivery agent menu's value for "launch with the default agent plugin":
 // the request then names no agent, and the launch resolves the default.
 const DEFAULT_AGENT_VALUE = "__default_agent__";
+
+// The kernels of a delivery (DCB-WU-008), with the current kernel first: it is
+// the default. Each names the skill that the launch prompt names.
+const KERNELS: Array<{ id: DeliveryKernel; label: string }> = [
+  { id: "current", label: "Current kernel" },
+  { id: "next", label: "New delivery core" },
+];
+
+// The Model and Effort menus' value for "no choice": the request then names no
+// value, and the session starts with the setting of the project or of Roubo.
+const INHERIT_VALUE = "__inherit__";
+
+const PARAM_LABELS: Record<DeliveryAgentParamField, string> = {
+  model: "Model",
+  effort: "Effort",
+};
+
+// The choice the launch hands the session: the kernel, and the model and the
+// effort the operator chose. A field with no choice has no key.
+export interface SpecBenchLaunchChoice {
+  kernel: DeliveryKernel;
+  agentParams: DeliveryAgentParams;
+}
 
 // The spec folder a Spec Bench binds to: the folder of the discovered spec's
 // test-cases.json.
@@ -52,15 +93,19 @@ function plural(count: number, noun: string): string {
 // agent plugin the delivery session launches with (#1616: the default agent
 // plugin unless another available one is chosen), who decides in the delivery
 // (SB-FR-031: attended by default), and a line saying the bench's workspace
-// and ports are assigned at create. Attach to a record:
+// and ports are assigned at create. Launch also offers the kernel of the
+// delivery (DCB-WU-008: the current kernel by default) and, for the delivery
+// agent, the model and the effort that the agent declares in its configSchema,
+// each with the setting of the project or of Roubo as the default; an agent
+// that declares no such choice shows no such field. Attach to a record:
 // the same menu, the record's place in the spec folder (the bench joins the
 // copy of it committed where its worktree will start, not the checkout's
 // file), and what the summary found there: the progress and lifecycle state
 // of that committed record, or that there is none. It launches nothing, so it
 // has no agent menu. Confirm calls onConfirm with the spec folder, the tab's
-// mode, the decision mode and, on Launch, the chosen agent plugin id (null for
-// the default), and the host owns the create call. Dismissal never calls
-// onConfirm.
+// mode, the decision mode, on Launch the chosen agent plugin id (null for the
+// default), and on Launch the kernel with the chosen model and effort (null on
+// Attach), and the host owns the create call. Dismissal never calls onConfirm.
 export default function SpecBenchSetupModal({
   isOpen,
   onClose,
@@ -77,6 +122,7 @@ export default function SpecBenchSetupModal({
     mode: SpecBenchBindMode,
     decisionMode: SpecBenchDecisionMode,
     agentPluginId: string | null,
+    launch: SpecBenchLaunchChoice | null,
   ) => void;
   isCreating?: boolean;
   error?: string | null;
@@ -97,12 +143,43 @@ export default function SpecBenchSetupModal({
   const agents = (agentsQuery.data?.agents ?? []).filter((agent) => agent.unavailable === null);
   const [agentChoice, setAgentChoice] = useState<string | null>(null);
   const chosenAgentId = agents.some((agent) => agent.id === agentChoice) ? agentChoice : null;
+  const [kernel, setKernel] = useState<DeliveryKernel>(DEFAULT_DELIVERY_KERNEL);
+  const [paramChoices, setParamChoices] = useState<DeliveryAgentParams>({});
+  // The agent that runs the delivery: the chosen one, or the default as the
+  // launch resolves it. Its configSchema decides which model and effort the
+  // dialog offers.
+  const agentSettings = useDeliveryAgentSettings(projectId, isOpen);
+  const deliveryAgent =
+    chosenAgentId !== null
+      ? agents.find((agent) => agent.id === chosenAgentId)
+      : resolveDefaultDeliveryAgent(agents, agentSettings.defaultAgentPluginId);
+  const paramFields = DELIVERY_AGENT_PARAM_FIELDS.flatMap((field) => {
+    const options = enumOptionsFor(deliveryAgent, field);
+    if (deliveryAgent === undefined || options === undefined) return [];
+    // A choice the agent does not declare is never kept: a choice made for
+    // another agent falls back to the setting of the project or of Roubo.
+    const choice = paramChoices[field];
+    const chosen = options.some((option) => option.value === choice) ? choice : undefined;
+    return [
+      {
+        field,
+        options,
+        chosen,
+        inherited: inheritedAgentSetting(deliveryAgent, field, agentSettings.projectAgents),
+      },
+    ];
+  });
+  const agentParams: DeliveryAgentParams = Object.fromEntries(
+    paramFields.flatMap(({ field, chosen }) => (chosen === undefined ? [] : [[field, chosen]])),
+  );
 
   const handleClose = () => {
     setSelectedPath(null);
     setMode(DEFAULT_MODE);
     setDecisionMode(DEFAULT_SPEC_BENCH_DECISION_MODE);
     setAgentChoice(null);
+    setKernel(DEFAULT_DELIVERY_KERNEL);
+    setParamChoices({});
     onClose();
   };
 
@@ -184,6 +261,7 @@ export default function SpecBenchSetupModal({
       <Modal className="animate-rise-in w-full max-w-lg mx-4">
         <Dialog
           ref={stampAriaModal}
+          data-region="dialog"
           className="bg-bg-surface border border-border rounded-card shadow-elevation-1 outline-none"
         >
           <div className="px-5 py-4 border-b border-border">
@@ -232,12 +310,36 @@ export default function SpecBenchSetupModal({
                 )}
                 <div className="space-y-1.5">
                   <p aria-hidden="true" className="text-13 font-medium text-text-primary">
+                    Delivery kernel
+                  </p>
+                  <Select
+                    ariaLabel="Delivery kernel"
+                    value={kernel}
+                    onChange={(next) => {
+                      if (isDeliveryKernel(next)) setKernel(next);
+                    }}
+                    items={KERNELS.map((k) => ({
+                      value: k.id,
+                      label: `${k.label} · ${deliveryKernelSkill(k.id)}`,
+                    }))}
+                  />
+                  <p className="text-12 text-text-secondary">
+                    The launch prompt names the skill of the kernel. A relaunch follows the kernel
+                    of the delivery record.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <p aria-hidden="true" className="text-13 font-medium text-text-primary">
                     Delivery agent
                   </p>
                   <Select
                     ariaLabel="Delivery agent"
                     value={chosenAgentId ?? DEFAULT_AGENT_VALUE}
-                    onChange={(next) => setAgentChoice(next === DEFAULT_AGENT_VALUE ? null : next)}
+                    onChange={(next) => {
+                      setAgentChoice(next === DEFAULT_AGENT_VALUE ? null : next);
+                      // Another agent declares other values: no choice carries over.
+                      setParamChoices({});
+                    }}
                     items={[
                       { value: DEFAULT_AGENT_VALUE, label: "Default agent plugin" },
                       ...agents.map((agent) => ({ value: agent.id, label: agent.name })),
@@ -247,6 +349,52 @@ export default function SpecBenchSetupModal({
                     The agent plugin maps the bench&apos;s event endpoint and token into its launch.
                   </p>
                 </div>
+                {paramFields.length > 0 && (
+                  <div
+                    data-testid="specbench-setup-agent-params"
+                    className="grid grid-cols-2 gap-3"
+                  >
+                    {paramFields.map(({ field, options, chosen, inherited }) => (
+                      <div key={field} className="min-w-0 space-y-1.5">
+                        <p aria-hidden="true" className="text-13 font-medium text-text-primary">
+                          {PARAM_LABELS[field]}
+                        </p>
+                        <Select
+                          ariaLabel={PARAM_LABELS[field]}
+                          value={chosen ?? INHERIT_VALUE}
+                          onChange={(next) =>
+                            setParamChoices((current) => {
+                              const updated: DeliveryAgentParams = {};
+                              for (const key of DELIVERY_AGENT_PARAM_FIELDS) {
+                                const value =
+                                  key !== field
+                                    ? current[key]
+                                    : next === INHERIT_VALUE
+                                      ? undefined
+                                      : next;
+                                if (value !== undefined) updated[key] = value;
+                              }
+                              return updated;
+                            })
+                          }
+                          items={[
+                            {
+                              value: INHERIT_VALUE,
+                              label:
+                                inherited === undefined
+                                  ? "Agent default"
+                                  : `${inherited.source === "project" ? "Project" : "Roubo"} setting · ${inherited.value}`,
+                            },
+                            ...options.map((option) => ({
+                              value: String(option.value),
+                              label: option.label,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <ModeSwitch value={decisionMode} onChange={setDecisionMode} />
                 <p
                   data-testid="specbench-setup-workspace"
@@ -335,6 +483,7 @@ export default function SpecBenchSetupModal({
                     mode,
                     decisionMode,
                     mode === "launch" ? chosenAgentId : null,
+                    mode === "launch" ? { kernel, agentParams } : null,
                   );
                 }
               }}

@@ -110,7 +110,8 @@
 //                                                    or the session ended before it wrote
 //                                                    the record)
 //                                                    409 DELIVERY_RECORD_PRESENT: the bench
-//                                                        has a record; resume instead
+//                                                        has a record of the old contract
+//                                                        or of contract 3; resume instead
 //                                                    409 DELIVERY_NOT_LAUNCH_MODE: an
 //                                                        attached bench launches no fresh
 //                                                        delivery
@@ -122,10 +123,22 @@
 //                                                    the record's resume argument, from a
 //                                                    paused, wound down or running
 //                                                    lifecycle state (a session that ended
-//                                                    without a pause leaves it running)
+//                                                    without a pause leaves it running).
+//                                                    The major version of the record is
+//                                                    read first: a record of contract 3
+//                                                    resumes from any phase but
+//                                                    `complete`, and the launch prompt
+//                                                    names the skill of the record's
+//                                                    kernel (DCB-WU-008)
 //                                                    409 WRONG_LIFECYCLE_STATE + state: the
-//                                                        lifecycle state is complete, or
-//                                                        one the bench does not know
+//                                                        lifecycle state, or the phase of a
+//                                                        record of contract 3, is complete,
+//                                                        or one the bench does not know
+//                                                    409 DELIVERY_VERSION_MISMATCH + found:
+//                                                        the record is of a major that
+//                                                        Roubo does not read
+//                                                    409 DELIVERY_INVALID: the record names
+//                                                        contract 3 and fails its check
 //                                                    409 DELIVERY_SESSION_LIVE + state: the
 //                                                        session the bench launched still
 //                                                        runs or is starting; `state` and
@@ -135,8 +148,12 @@
 //   POST /:projectId/benches/:id/delivery/attach  -> 201 attach mode's token handout: a
 //                                                    fresh token in the launch descriptor,
 //                                                    for the session that already runs the
-//                                                    delivery; launches nothing. The same
-//                                                    two 409s as resume.
+//                                                    delivery, of the old contract or of
+//                                                    contract 3; launches nothing. The
+//                                                    same DELIVERY_SESSION_LIVE,
+//                                                    BENCH_UNAVAILABLE and
+//                                                    DELIVERY_VERSION_MISMATCH 409s as
+//                                                    resume.
 //   GET  /:projectId/benches/:id/delivery/units/:unitId/diff
 //                                                 -> 200 DeliveryUnitDiffResponse
 //                                                    {unit, base, head, diff, truncated}:
@@ -540,12 +557,16 @@ import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { DELIVERY_READ_MAJORS } from "@roubo/shared/delivery-v3/view";
 import {
   benchDeliveryEventSpillPath,
   benchDeliveryOutboxPath,
   deliverySpecFolder,
   loadBenchDeliveryRecord,
   loadBenchDeliveryVerifyInputs,
+  readBenchDeliveryRecordContract,
+  type BenchDeliveryRecordContract,
 } from "../lib/delivery-record-loader.js";
 import { readDeliveryOutbox } from "../lib/delivery-outbox.js";
 import { foldDeliverySnapshot } from "../lib/delivery-snapshot.js";
@@ -1861,6 +1882,34 @@ router.post(
   },
 );
 
+// Launch, resume and attach read the major version of the record first
+// (DCB-WU-008): a record of contract 3 is the new core's, which the reader of
+// the old contract would refuse as a version mismatch, and a record of a major
+// that Roubo does not read is refused here with the same error the old reader
+// gives it.
+function sendIfUnreadMajor(res: Response, contract: BenchDeliveryRecordContract): boolean {
+  if (contract.reader !== "unknown") return false;
+  res.status(409).json({
+    code: "DELIVERY_VERSION_MISMATCH",
+    error: `The delivery record is at contract version ${contract.found}, and this bench reads majors ${DELIVERY_READ_MAJORS.join(" and ")}`,
+    found: contract.found,
+    supported: DELIVERY_READ_MAJORS.join(", "),
+  });
+  return true;
+}
+
+// A record of contract 3 that fails its check is answered with its own error,
+// since the old reader would refuse it as a version mismatch.
+function sendIfInvalidV3Record(res: Response, contract: BenchDeliveryRecordContract): boolean {
+  if (contract.reader !== "invalid" || contract.version === undefined) return false;
+  res.status(409).json({
+    code: "DELIVERY_INVALID",
+    error: contract.error,
+    errors: [contract.error],
+  });
+  return true;
+}
+
 function sendLaunchFailed(res: Response, err: unknown): void {
   const reason = err instanceof Error && err.message ? err.message : String(err);
   res.status(502).json({
@@ -1882,6 +1931,16 @@ router.post(
       });
       return;
     }
+    // A record of contract 3 is a record as much as one of the old contract.
+    const contract = readBenchDeliveryRecordContract(bench);
+    if (contract.reader === "v3") {
+      res.status(409).json({
+        error: "The bench already has a delivery record: resume the delivery instead",
+        code: "DELIVERY_RECORD_PRESENT",
+      });
+      return;
+    }
+    if (sendIfInvalidV3Record(res, contract)) return;
     const loaded = loadBenchDeliveryRecord(bench);
     if (loaded.ok) {
       res.status(409).json({
@@ -1922,6 +1981,13 @@ router.post(
   async (req, res) => {
     const bench = specBenchOf(req, res);
     if (!bench) return;
+    const contract = readBenchDeliveryRecordContract(bench);
+    if (sendIfUnreadMajor(res, contract)) return;
+    if (sendIfInvalidV3Record(res, contract)) return;
+    if (contract.reader === "v3") {
+      await resumeV3Delivery(res, bench, contract.record);
+      return;
+    }
     const loaded = loadBenchDeliveryRecord(bench);
     if (!loaded.ok) {
       res.status(409).json(loaded.error);
@@ -1949,7 +2015,10 @@ router.post(
     await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
     await whenDeliveryBound(bench.projectId, bench.id);
     try {
-      const launched = await launchDeliverySession(bench, { resume: loaded.record.delivery_id });
+      const launched = await launchDeliverySession(bench, {
+        resume: loaded.record.delivery_id,
+        kernel: "current",
+      });
       res.status(202).json({
         resume: loaded.record.delivery_id,
         ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
@@ -1964,12 +2033,56 @@ router.post(
   },
 );
 
+// Resumes the delivery of a record of contract 3 (DCB-WU-008). The phase of the
+// record is its lifecycle state: a complete delivery has nothing to resume, and
+// each other phase resumes, as a paused, wound down or running delivery of the
+// old contract does. The launch names the skill of the new core.
+async function resumeV3Delivery(
+  res: Response,
+  bench: Bench,
+  record: DeliveryV3Record,
+): Promise<void> {
+  const state = record.phase;
+  if (state === "complete") {
+    res.status(409).json({
+      error: "The delivery is complete: there is nothing to resume",
+      code: "WRONG_LIFECYCLE_STATE",
+      state,
+    });
+    return;
+  }
+  const early = deliveryLaunchBlock(bench);
+  if (early !== undefined) {
+    sendLaunchBlocked(res, bench, early, state);
+    return;
+  }
+  await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
+  await whenDeliveryBound(bench.projectId, bench.id);
+  try {
+    const launched = await launchDeliverySession(bench, {
+      resume: record.delivery_id,
+      kernel: "next",
+    });
+    res.status(202).json({
+      resume: record.delivery_id,
+      ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
+    });
+  } catch (err) {
+    if (err instanceof DeliveryLaunchBlockedError) {
+      sendLaunchBlocked(res, bench, err.block, state);
+      return;
+    }
+    sendLaunchFailed(res, err);
+  }
+}
+
 router.post(
   "/:projectId/benches/:id/delivery/attach",
   deliveryWriteRateLimiter,
   async (req, res) => {
     const bench = specBenchOf(req, res);
     if (!bench) return;
+    if (sendIfUnreadMajor(res, readBenchDeliveryRecordContract(bench))) return;
     await whenDeliveryBound(bench.projectId, bench.id);
     try {
       const descriptor = handOutDeliveryToken(bench);

@@ -464,6 +464,10 @@ export function toPersistedBench(bench: Bench): PersistedBench {
     ...(bench.deliveryAgentPluginId !== undefined && {
       deliveryAgentPluginId: bench.deliveryAgentPluginId,
     }),
+    ...(bench.deliveryKernel !== undefined && { deliveryKernel: bench.deliveryKernel }),
+    ...(bench.deliveryAgentParams !== undefined && {
+      deliveryAgentParams: { ...bench.deliveryAgentParams },
+    }),
     ...(bench.gatePin !== undefined && { gatePin: bench.gatePin }),
     ...(bench.deliveryTokenHash !== undefined && { deliveryTokenHash: bench.deliveryTokenHash }),
     ...(bench.deliveryControlQueue !== undefined && {

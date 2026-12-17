@@ -1,5 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { SpecBenchBindMode, SpecBenchDecisionMode } from "@roubo/shared";
+import type {
+  DeliveryAgentParams,
+  DeliveryKernel,
+  SpecBenchBindMode,
+  SpecBenchDecisionMode,
+} from "@roubo/shared";
 import * as api from "../lib/api";
 
 function hasActiveOperation(benches: { status: string }[] | undefined): boolean {
@@ -48,6 +53,8 @@ export function useCreateBench() {
       deliveryMode,
       decisionMode,
       agentPluginId,
+      kernel,
+      agentParams,
     }: {
       projectId: string;
       branch?: string;
@@ -58,6 +65,8 @@ export function useCreateBench() {
       deliveryMode?: SpecBenchBindMode;
       decisionMode?: SpecBenchDecisionMode;
       agentPluginId?: string;
+      kernel?: DeliveryKernel;
+      agentParams?: DeliveryAgentParams;
     }) =>
       api.createBench(projectId, {
         branch,
@@ -68,6 +77,8 @@ export function useCreateBench() {
         deliveryMode,
         decisionMode,
         agentPluginId,
+        kernel,
+        agentParams,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["benches"] });

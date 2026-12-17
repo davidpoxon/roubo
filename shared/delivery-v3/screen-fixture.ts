@@ -85,6 +85,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   { kind: "view", name: "unit", needsSubject: true },
   // The `digest` screen: the cases, the time and the digest (DCB-WU-003).
   { kind: "view", name: "digest", needsSubject: false },
+  // The `setup` screen: the Set up Spec Bench dialog of a bench with no
+  // delivery, with the kernel, the model and the effort (DCB-WU-008).
+  { kind: "dialog", name: "setup", needsSubject: false },
 ];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */

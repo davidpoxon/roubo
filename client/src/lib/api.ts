@@ -78,6 +78,8 @@ import type {
   FixIssueRecord,
   SpecBenchBindMode,
   SpecBenchDecisionMode,
+  DeliveryAgentParams,
+  DeliveryKernel,
 } from "@roubo/shared";
 import type {
   Note,
@@ -292,13 +294,18 @@ export function createBench(
     // to focusedSpecPath rather than to an issue/branch. A Spec Bench
     // ("specbench", SB-FR-001) binds to its spec folder and names how it binds
     // to its delivery in `deliveryMode`, and in launch mode who decides in the
-    // delivery in `decisionMode` (SB-FR-031) and the agent plugin the delivery
-    // session launches with in `agentPluginId` (#1616; absent: the default).
+    // delivery in `decisionMode` (SB-FR-031), the agent plugin the delivery
+    // session launches with in `agentPluginId` (#1616; absent: the default),
+    // the kernel of the delivery in `kernel` and the model and the effort of
+    // the session in `agentParams` (DCB-WU-008; a key that is absent leaves the
+    // setting of the project or of Roubo in effect).
     variant?: "testbench" | "specbench";
     focusedSpecPath?: string;
     deliveryMode?: SpecBenchBindMode;
     decisionMode?: SpecBenchDecisionMode;
     agentPluginId?: string;
+    kernel?: DeliveryKernel;
+    agentParams?: DeliveryAgentParams;
   } = {},
 ): Promise<Bench | CreateBenchWithIssueResponse> {
   const body: CreateBenchRequest = {};
@@ -318,6 +325,10 @@ export function createBench(
         opts.decisionMode && { decisionMode: opts.decisionMode }),
       ...(opts.deliveryMode === "launch" &&
         opts.agentPluginId && { agentPluginId: opts.agentPluginId }),
+      ...(opts.deliveryMode === "launch" && opts.kernel && { kernel: opts.kernel }),
+      ...(opts.deliveryMode === "launch" &&
+        opts.agentParams &&
+        Object.keys(opts.agentParams).length > 0 && { agentParams: opts.agentParams }),
     };
   }
   return request(`/projects/${projectId}/benches`, {
