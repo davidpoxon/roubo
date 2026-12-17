@@ -201,7 +201,7 @@ Each item names its kind in text, and shows its age where the record gives a sta
 
 ### The open cap
 
-When the open layers fill the open cap, the strip shows the item **open cap reached**, such as `The open cap is reached: 5 of 5 layers are open. Merge a ready layer on GitHub to open the next one.`, and the header shows `5 of 5 open · 2 ready`. The item names each ready layer of the record (`open.ready_units`), from the lowest layer up, with its title and the button **Merge on GitHub**, under the note to merge one layer at a time. A ready layer that does not stand on the trunk has no button, and names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
+When the open layers fill the open cap, the strip shows the item **open cap reached**, such as `The open cap is reached: 5 of 5 layers are open. Merge a ready layer on GitHub to open the next one.`, and the header shows `5 of 5 open · 2 ready`. The item names each ready layer of the record (`open.ready_units`), from the lowest layer up, with its title and the button **Merge on GitHub**, under the note to merge one layer at a time. The id of a layer opens it as a press on the board does. A ready layer that does not stand on the trunk has no button, and names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
 
 - A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.

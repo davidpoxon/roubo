@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import {
@@ -148,6 +148,34 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
     expect(screen.getByTestId("v3-header-open")).toHaveTextContent("4 of 5 open");
     // WU-004 keeps its merge item.
     expect(within(strip()).getByText("WU-004 can merge with PR #417.")).toBeInTheDocument();
+  });
+});
+
+describe("DCB-WU-016 the layers of the prompt link to the board", () => {
+  it("dcb_wu_016_the_id_of_a_layer_opens_it_as_the_board_does", () => {
+    renderTab(readyCapView());
+    fireEvent.click(within(strip()).getByRole("button", { name: "Open layer WU-004" }));
+    // WU-004 can merge, so it opens its merge view, as a press on the board.
+    expect(screen.getByRole("heading", { name: "Merge on the forge" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+  });
+
+  it("dcb_wu_016_calls_on_open_layer_with_the_unit", () => {
+    const onOpenLayer = vi.fn();
+    render(
+      <OpenCapPrompt
+        prompt={{
+          count: 1,
+          cap: 1,
+          text: "",
+          since: null,
+          layers: [{ unit: "WU-002", title: null, stack: "s1", merge: null, cannot: "it is open" }],
+        }}
+        onOpenLayer={onOpenLayer}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("open-cap-open-layer"));
+    expect(onOpenLayer).toHaveBeenCalledWith("WU-002");
   });
 });
 

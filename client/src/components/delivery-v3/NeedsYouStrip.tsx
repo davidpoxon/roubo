@@ -68,6 +68,7 @@ export default function NeedsYouStrip({
   benchId,
   onOpenDecision,
   onOpenLedger,
+  onOpenLayer,
   onRelaunch,
   onChangeModel,
   isRelaunching = false,
@@ -83,6 +84,8 @@ export default function NeedsYouStrip({
   onOpenDecision?: ((decision: string) => void) | undefined;
   // Opens the change view of a changed ledger.
   onOpenLedger?: (() => void) | undefined;
+  // Opens a layer that the prompt at the open cap names, as the board does.
+  onOpenLayer?: ((unit: string) => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
   onRelaunch?: (() => void) | undefined;
   onChangeModel?: (() => void) | undefined;
@@ -141,7 +144,13 @@ export default function NeedsYouStrip({
                   />
                 </div>
               )}
-              {item.cap !== null && <OpenCapPrompt prompt={item.cap} primaryUnit={primaryMerge} />}
+              {item.cap !== null && (
+                <OpenCapPrompt
+                  prompt={item.cap}
+                  primaryUnit={primaryMerge}
+                  onOpenLayer={onOpenLayer}
+                />
+              )}
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
               )}
