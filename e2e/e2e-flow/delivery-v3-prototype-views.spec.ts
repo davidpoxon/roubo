@@ -2,9 +2,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { screenFixturePath } from "./_support/scripted-kernel.js";
 
 // The check of each built view of the Delivery tab against its prototype
-// screen, in the BUILT app: DCB-TC-145 (the decisions and the gate cases),
-// DCB-TC-146 (the steer screen), DCB-TC-147 (the unit view) and DCB-TC-150
-// (the cases, the time and the digest). Each test opens the screen from its
+// screen, in the BUILT app: DCB-TC-144 (the dependency map), DCB-TC-145 (the
+// decisions and the gate cases), DCB-TC-146 (the steer screen), DCB-TC-147
+// (the unit view) and DCB-TC-150 (the cases, the time and the digest). Each
+// test opens the screen from its
 // fixture file at 1440 by 900, as the recipe of the screen says, and compares
 // two things with the prototype screen:
 //
@@ -466,4 +467,76 @@ test("DCB-TC-146 dcb_tc_146 the built steer screen has the placement map and the
   expect(state.x, `${VISUAL}: the state is at the right`).toBeGreaterThanOrEqual(
     title.x + title.width,
   );
+});
+
+test("DCB-TC-144 dcb_tc_144 the built map screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "map", "map");
+  expect(await regionsOf(page), `${VISUAL}: the regions of map`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "map",
+  ]);
+  await expectDown(page, "map", ["header", "main-session", "map"]);
+
+  // The link of the header is marked as the open view.
+  await expect(page.getByTestId("v3-open-map"), VISUAL).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("v3-open-digest"), VISUAL).not.toHaveAttribute("aria-current");
+
+  // The head of the map: its title, what the map shows, and the control that
+  // goes back to the board at the right.
+  const view = region(page, "map");
+  const title = view.getByRole("heading", { name: "Dependencies" });
+  await expect(view, VISUAL).toContainText(
+    "left to right in the order of the work, one lane for each stack",
+  );
+  const back = view.getByRole("button", { name: "Back to the board" });
+  const [titleBox, backBox, viewBox] = [await boxOf(title), await boxOf(back), await boxOf(view)];
+  expect(backBox.x, VISUAL).toBeGreaterThan(titleBox.x + titleBox.width);
+  expect(viewBox.x + viewBox.width - (backBox.x + backBox.width), VISUAL).toBeLessThan(24);
+
+  // One lane for each stack, a node for each unit, and one node for a run of
+  // planned units (DCB-TC-034).
+  expect(await page.getByTestId("map-lane").count(), `${VISUAL}: the lanes`).toBeGreaterThan(1);
+  expect(await page.getByTestId("map-node").count(), `${VISUAL}: the nodes`).toBeGreaterThan(1);
+  await expect(page.getByTestId("map-fold").first(), VISUAL).toContainText("planned units");
+
+  // The bar under the map, for the unit that the fixture selects. Its first
+  // line has the unit, what it needs and what needs it, with the button of
+  // the merge at the right. The note of the merge is under that line.
+  const bar = page.getByTestId("map-bar");
+  await expect(bar, VISUAL).toHaveAttribute("data-unit", "WU-004");
+  const canvas = await boxOf(page.getByTestId("map-scroll"));
+  const barBox = await boxOf(bar);
+  expect(barBox.y, VISUAL).toBeGreaterThanOrEqual(canvas.y + canvas.height - 0.5);
+  const line = bar.getByTestId("map-bar-line");
+  await expect(line.getByRole("heading", { level: 4 }), VISUAL).toHaveText(["Needs", "Needed by"]);
+  const [unitBox, needsBox, byBox, buttonBox, lineBox] = [
+    await boxOf(bar.getByTestId("map-bar-title")),
+    await boxOf(bar.getByTestId("map-needs")),
+    await boxOf(bar.getByTestId("map-needed-by-count")),
+    await boxOf(bar.getByTestId("merge-button")),
+    await boxOf(line),
+  ];
+  expect(needsBox.x, VISUAL).toBeGreaterThan(unitBox.x);
+  expect(byBox.x, VISUAL).toBeGreaterThan(needsBox.x);
+  expect(buttonBox.x, `${VISUAL}: the button is at the right`).toBeGreaterThan(byBox.x);
+  expect(buttonBox.y, `${VISUAL}: the button is on the first line`).toBeLessThan(
+    lineBox.y + lineBox.height,
+  );
+  expect(lineBox.x + lineBox.width - (buttonBox.x + buttonBox.width), VISUAL).toBeLessThan(2);
+  await expect(bar.getByTestId("merge-button"), VISUAL).toHaveText(/^Merge on GitHub/);
+  const note = bar.getByTestId("map-merge-note");
+  await expect(note, VISUAL).toContainText("Merge one layer at a time.");
+  expect((await boxOf(note)).y, `${VISUAL}: the note is under the line`).toBeGreaterThanOrEqual(
+    lineBox.y + lineBox.height - 0.5,
+  );
+  // The list in text names each unit that needs the selected one
+  // (DCB-TC-036).
+  const count = Number(
+    ((await bar.getByTestId("map-needed-by-count").textContent()) ?? "").match(/\d+/)?.[0],
+  );
+  await expect(bar.getByTestId("map-needed-by").getByRole("listitem"), VISUAL).toHaveCount(count);
 });
