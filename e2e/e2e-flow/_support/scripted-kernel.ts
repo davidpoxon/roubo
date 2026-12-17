@@ -87,6 +87,30 @@ export interface ScriptedStack {
   layers: DeliveryV3Layer[];
 }
 
+/**
+ * `stacks` stacks of `perStack` layers (DCB-TC-031, DCB-TC-036): 50 units in
+ * 10 stacks by default. In each stack the first layer is merged or ready on
+ * the trunk, the second is published, and each other layer is planned.
+ */
+export function stacksOfSize(stacks = 10, perStack = 5): ScriptedStack[] {
+  const id = (index: number) => `WU-${String(index).padStart(3, "0")}`;
+  return Array.from({ length: stacks }, (_, stack) => ({
+    id: `s${stack + 1}`,
+    layers: Array.from({ length: perStack }, (_, index) => {
+      const number = 400 + stack * perStack + index;
+      const unit = id(stack * perStack + index + 1);
+      const pr = { number, url: `https://github.com/demo/roubo/pull/${number}` };
+      if (index === 0) {
+        return stack % 2 === 0
+          ? scriptedLayer(unit, "merged")
+          : scriptedLayer(unit, "ready", { pr, checks: "passed" });
+      }
+      if (index === 1) return scriptedLayer(unit, "published", { pr, checks: "pending" });
+      return scriptedLayer(unit, "planned", { base: id(stack * perStack + index) });
+    }),
+  }));
+}
+
 export interface ScriptedBench {
   projectId: string;
   benchId: number;
