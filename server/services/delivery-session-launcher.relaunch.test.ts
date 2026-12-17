@@ -189,11 +189,10 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
     if (launch === undefined) throw new Error("no launch");
     expect(launch.workspacePath).toBe(workspace);
     expect(launch.kernel).toBe("next");
-    expect(deliveryLaunchPrompt(launch)).toMatch(
-      new RegExp(
-        `^Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${SLUG}\\.`,
-      ),
-    );
+    // A prefix of plain text: the delivery id comes from the record, so it is
+    // compared as text and never read as a pattern.
+    const prompt = `Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${SLUG}.`;
+    expect(deliveryLaunchPrompt(launch).slice(0, prompt.length)).toBe(prompt);
     expect(bench.deliverySessionId).toBe("session-2");
   });
 });

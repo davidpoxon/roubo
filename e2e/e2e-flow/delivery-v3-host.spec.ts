@@ -377,16 +377,15 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       );
       await stoppedItem.getByRole("button", { name: "Start the host again" }).click();
       expect((await resumed).status(), `${HOST}: the relaunch is accepted`).toBe(202);
+      // A prefix of plain text: the delivery id comes from the record, so it is
+      // compared as text and never read as a pattern.
+      const prompt = `Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}.`;
       await expect
-        .poll(() => readCapturedArgv()?.at(-1) ?? null, {
+        .poll(() => readCapturedArgv()?.at(-1)?.slice(0, prompt.length) ?? null, {
           message: `${HOST}: the session starts with its launch prompt`,
           timeout: 30_000,
         })
-        .toMatch(
-          new RegExp(
-            `^Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}\\.`,
-          ),
-        );
+        .toBe(prompt);
       await expect
         .poll(async () => (await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).length, {
           message: `${HOST}: one host session runs on the bench`,
