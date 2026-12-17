@@ -242,6 +242,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
       new api.ApiError(
         "The delivery is wound_down and the delivery session of this bench is still running",
         409,
+        "DELIVERY_SESSION_LIVE",
       ),
     );
     renderWithProviders(tab(viewOf(record({ phase: "wound_down" }), [], LIVE)));
@@ -249,6 +250,8 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     expect(await within(bar()).findByTestId("lifecycle-error")).toHaveTextContent(
       "the delivery session of this bench is still running",
     );
+    // Only a refused model opens the model dialog.
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
