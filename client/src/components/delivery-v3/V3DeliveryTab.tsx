@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import NeedsYouStrip from "./NeedsYouStrip";
+import PlanConfirmation from "./PlanConfirmation";
 import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
 import UnitView from "./UnitView";
@@ -27,6 +28,12 @@ import V3Rail from "./V3Rail";
 // fixture of that screen asks (DCB-WU-028). `countOn` false keeps the clock of
 // the line "Main session" and the strip at the `now` of the view, as a screen
 // fixture needs (see useViewClock).
+//
+// A record in the phase `awaiting_confirmation` shows the plan confirmation
+// (DCB-WU-009) in place of the strip, the board and the rail: the plan fills
+// the tab, with the confirmation beside it. The record that the kernel writes
+// once it applies the confirmation is in another phase, so the tab shows the
+// board again.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView = { name: "unit"; unit: string } | { name: "digest" };
@@ -46,11 +53,15 @@ export default function V3DeliveryTab({
 }) {
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
   const back = () => setOpened(null);
+  const confirming = view.record.phase === "awaiting_confirmation";
   return (
     <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
       <V3Header record={view.record} />
       <SessionLine view={view} countOn={countOn} />
-      {opened === null && (
+      {opened === null && confirming && (
+        <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+      )}
+      {opened === null && !confirming && (
         <>
           <NeedsYouStrip view={view} countOn={countOn} />
           <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">

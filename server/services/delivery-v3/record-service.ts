@@ -52,6 +52,7 @@ import {
 import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
 import { getSession } from "../terminal.js";
+import { pendingV3Controls } from "./control-store.js";
 
 export const POLL_INTERVAL_MS = 1_000;
 export const READ_ERROR_GRACE_MS = 10_000;
@@ -266,7 +267,7 @@ function sessionOf(bench: Pick<Bench, "deliverySessionId">): DeliveryV3SessionVi
 // The view of the bench from its state at `now`, without reading anything.
 function viewOf(
   state: BenchRecordState,
-  bench: Pick<Bench, "deliverySessionId">,
+  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   const read = state.read ?? { kind: "none" };
@@ -292,16 +293,16 @@ function viewOf(
 
 function v3View(
   record: DeliveryV3Record,
-  bench: Pick<Bench, "deliverySessionId">,
+  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   return {
     contract: "v3",
     now: new Date(now).toISOString(),
     record,
-    // Roubo has no v3 control store yet and writes no v3 control, so none
-    // waits. The view type holds the list, so the store fills it unchanged.
-    controls: [],
+    // The controls of the v3 control store that the kernel has not handled
+    // yet (see control-store.ts).
+    controls: pendingV3Controls(bench, record),
     session: sessionOf(bench),
   };
 }
@@ -333,7 +334,12 @@ function tell(state: BenchRecordState, view: DeliveryView): void {
 export function readBenchDeliveryView(
   bench: Pick<
     Bench,
-    "projectId" | "id" | "workspacePath" | "focusedSpecPath" | "deliverySessionId"
+    | "projectId"
+    | "id"
+    | "workspacePath"
+    | "focusedSpecPath"
+    | "deliverySessionId"
+    | "deliveryV3Controls"
   >,
   now: number = Date.now(),
 ): DeliveryView {
@@ -373,6 +379,58 @@ export function peekBenchV3DeliveryId(
   } catch {
     return undefined;
   }
+}
+
+// The last good v3 record of each bench that the kernel's control read peeked,
+// with its record path and when its reads began to fail. It is apart from the
+// state of a view, so a peek keeps no bench watched.
+const peeks = new Map<
+  string,
+  { recordPath: string; record: DeliveryV3Record; failingSince: number | undefined }
+>();
+
+/**
+ * The v3 record of the bench, or undefined for a record of another contract,
+ * no record or an unsafe path. Like peekBenchV3DeliveryId it watches nothing
+ * and tells no client, so a read of the kernel never keeps a bench watched
+ * that no client views. The kernel writes the file in place: a record that
+ * cannot be read gives the last record that a peek of the same path read, for
+ * READ_ERROR_GRACE_MS from the first failed read, as the view does.
+ */
+export function peekBenchV3Record(
+  bench: Pick<Bench, "projectId" | "id" | "workspacePath" | "focusedSpecPath">,
+  now: number = Date.now(),
+): DeliveryV3Record | undefined {
+  const key = keyOf(bench.projectId, bench.id);
+  let specFolder: string;
+  let recordPath: string;
+  try {
+    specFolder = deliverySpecFolder(bench);
+    recordPath = deliveryRecordPath(specFolder);
+  } catch {
+    peeks.delete(key);
+    return undefined;
+  }
+  let read: RecordRead;
+  try {
+    read = readFile(specFolder, recordPath, signatureOf(recordPath));
+  } catch (err) {
+    read =
+      err instanceof UnsafePathError
+        ? unsafe(err)
+        : { kind: "unreadable", error: { error: String(err), errors: [String(err)] } };
+  }
+  if (read.kind === "v3") {
+    peeks.set(key, { recordPath, record: read.record, failingSince: undefined });
+    return read.record;
+  }
+  const last = peeks.get(key);
+  if (read.kind === "unreadable" && read.unsafe !== true && last?.recordPath === recordPath) {
+    last.failingSince ??= now;
+    if (now - last.failingSince < READ_ERROR_GRACE_MS) return last.record;
+  }
+  peeks.delete(key);
+  return undefined;
 }
 
 // One poll of each watched bench.
@@ -424,6 +482,7 @@ function stopWatch(): void {
 /** Stops watching the bench, as when it goes. */
 export function forgetBenchDeliveryRecord(projectId: string, benchId: number): void {
   states.delete(keyOf(projectId, benchId));
+  peeks.delete(keyOf(projectId, benchId));
   if (states.size === 0) stopWatch();
 }
 
@@ -435,6 +494,7 @@ export function stopDeliveryRecordWatch(): void {
 
 export function _resetRecordServiceForTest(): void {
   stopDeliveryRecordWatch();
+  peeks.clear();
   counters.polls = 0;
   counters.stats = 0;
   counters.reads = 0;

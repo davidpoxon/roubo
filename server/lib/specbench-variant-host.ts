@@ -39,6 +39,7 @@ import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { forgetV3EventLog } from "../services/delivery-v3/event-log.js";
 import { forgetBenchDeliveryRecord } from "../services/delivery-v3/record-service.js";
 import { forgetDeliveryControls } from "../services/delivery-control-outbox.js";
+import { forgetV3Controls } from "../services/delivery-v3/control-store.js";
 import { forgetDeliveryCrossCheck } from "../services/delivery-cross-check-loader.js";
 
 /** The pin path of a bench when it passes the safe-path allowlist, else undefined. */
@@ -155,6 +156,7 @@ export const specbenchVariantHost: VariantHost = {
     bench.deliveryLastViewedSeq = undefined;
     bench.deliveryLastViewedDeliveryId = undefined;
     forgetDeliveryControls(bench);
+    forgetV3Controls(bench);
     // 4. The cross-check's watch of the workspace and its timers.
     forgetDeliveryCrossCheck(bench.projectId, bench.id);
   },

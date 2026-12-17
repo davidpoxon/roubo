@@ -143,6 +143,17 @@
               "type": "null"
             }
           ]
+        },
+        "permission_mode_source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["run_seen_at", "yield", "agents", "permission_mode"],

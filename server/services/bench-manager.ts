@@ -364,6 +364,9 @@ export function initialize() {
       ...(ps.deliveryControlSeq !== undefined && {
         deliveryControlSeq: ps.deliveryControlSeq,
       }),
+      ...(ps.deliveryV3Controls !== undefined && {
+        deliveryV3Controls: ps.deliveryV3Controls,
+      }),
       ...(ps.deliverySitting !== undefined && { deliverySitting: ps.deliverySitting }),
       ...(ps.deliveryLastViewedSeq !== undefined && {
         deliveryLastViewedSeq: ps.deliveryLastViewedSeq,

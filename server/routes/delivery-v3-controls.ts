@@ -1,0 +1,186 @@
+// The controls of a delivery of contract 3 (DCB-WU-009), mounted under
+// /api/projects beside the other v3 delivery routes.
+//
+// Base: /api/projects/:projectId/benches/:id/delivery
+//
+//   POST /v3/controls
+//     body {kind, target, data}: a control of contract 3.0.0 for the kernel.
+//            `target` is the id of a decision for decision.answer,
+//            decision.overturn and review.accept, the id of a decision or
+//            null for thread.message, and null for each other kind
+//     -> 201 {control_seq}: the v3 control store wrote the control for the
+//            delivery of the record, with the next number of that delivery,
+//            and woke a held read of the kernel (see
+//            services/delivery-v3/control-store.ts)
+//        400 INVALID_BODY + field: the body is not an object of exactly the
+//            keys kind, target and data, `kind` is not a string, `target` is
+//            not an id or null, or `data` is not an object
+//        400 OWN_ROUTE + kind: plan.confirm goes through POST
+//            .../v3/plan-confirm, and ledger.accept through its own route
+//        400 UNKNOWN_KIND + kind: contract 3.0.0 has no such kind, such as
+//            merge.request, merge.cancel or policy.accept
+//        400 INVALID_CONTROL + errors: the control fails the control type of
+//            contract 3.0.0, the zod mirror of the copied control schema. The
+//            store writes nothing
+//        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
+//        409 PHASE_REFUSES + phase, kind: the phase of the record does not
+//            permit the kind (see @roubo/shared/delivery-v3/selectors/controls).
+//            The store writes nothing
+//        404 NOT_FOUND: no such bench. 404 NOT_SPEC_BENCH: not a Spec Bench
+//
+// The author of a control is the name of the git identity of the bench
+// workspace, as for a control of the old contract.
+import { Router, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
+import type { Bench } from "@roubo/shared";
+import type { DeliveryV3ControlKind, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { controlAvailability, isV3ControlKind } from "@roubo/shared/delivery-v3/selectors/controls";
+import { issueV3Control, type V3ControlInput } from "../services/delivery-v3/control-store.js";
+import { readBenchDeliveryView } from "../services/delivery-v3/record-service.js";
+import { resolveGitIdentity } from "../services/git-helpers.js";
+import { specBenchOf } from "./delivery-v3.js";
+
+const router = Router();
+
+// A control writes state.json (CodeQL js/missing-rate-limiting). The operator
+// sends one per press.
+export const v3ControlRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+// The kinds with a route of their own, and where each goes.
+const OWN_ROUTES: Partial<Record<DeliveryV3ControlKind, string>> = {
+  "plan.confirm": "POST .../delivery/v3/plan-confirm",
+  "ledger.accept": "its own route",
+};
+
+/** The author of a control of the bench: the name of its git identity. */
+export async function v3AuthorOf(bench: Bench): Promise<string> {
+  const identity = await resolveGitIdentity(bench.workspacePath);
+  return identity.name;
+}
+
+/** The v3 record of the bench, or undefined once the 409 is sent. */
+export function v3RecordOrRefuse(bench: Bench, res: Response): DeliveryV3Record | undefined {
+  const view = readBenchDeliveryView(bench);
+  if (view.contract === "v3") return view.record;
+  res.status(409).json({
+    error: "The delivery of this bench is not of contract 3",
+    code: "NOT_V3_DELIVERY",
+    contract: view.contract,
+  });
+  return undefined;
+}
+
+/** Whether the phase permits the kind; once it does not, the 409 is sent. */
+export function phasePermits(
+  record: DeliveryV3Record,
+  kind: DeliveryV3ControlKind,
+  res: Response,
+): boolean {
+  const availability = controlAvailability(record.phase, kind);
+  if (availability.available) return true;
+  res.status(409).json({
+    error: availability.reason,
+    code: "PHASE_REFUSES",
+    phase: record.phase,
+    kind,
+  });
+  return false;
+}
+
+/** Writes the control and answers 201 {control_seq}, or 400 INVALID_CONTROL. */
+export function issueAndAnswer(
+  bench: Bench,
+  record: DeliveryV3Record,
+  input: V3ControlInput,
+  author: string,
+  res: Response,
+): void {
+  const issued = issueV3Control(bench, record, input, author);
+  if (!issued.ok) {
+    res.status(400).json({
+      error: `The control fails the control type of contract 3.0.0: ${issued.errors.join("; ")}`,
+      code: "INVALID_CONTROL",
+      errors: issued.errors,
+    });
+    return;
+  }
+  res.status(201).json({ control_seq: issued.control.control_seq });
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function invalidBody(res: Response, field: string, error: string): void {
+  res.status(400).json({ error, code: "INVALID_BODY", field });
+}
+
+// The control of the body, or undefined once the 400 is sent.
+function controlOfBody(req: Request, res: Response): V3ControlInput | undefined {
+  const body: unknown = req.body;
+  if (!isPlainObject(body)) {
+    invalidBody(res, "body", "The body is an object {kind, target, data}");
+    return undefined;
+  }
+  const extra = Object.keys(body).find((key) => !["kind", "target", "data"].includes(key));
+  if (extra !== undefined) {
+    invalidBody(res, extra, `The body has no key ${extra}: it holds kind, target and data`);
+    return undefined;
+  }
+  const { kind, target, data } = body;
+  if (typeof kind !== "string" || kind.length === 0) {
+    invalidBody(res, "kind", "kind is the kind of a control");
+    return undefined;
+  }
+  if (target !== null && (typeof target !== "string" || target.length === 0)) {
+    invalidBody(res, "target", "target is the id of a decision, or null");
+    return undefined;
+  }
+  if (!isPlainObject(data)) {
+    invalidBody(res, "data", "data is an object");
+    return undefined;
+  }
+  return { kind, target, data };
+}
+
+router.post(
+  "/:projectId/benches/:id/delivery/v3/controls",
+  v3ControlRateLimiter,
+  async (req, res) => {
+    const bench = specBenchOf(req, res);
+    if (!bench) return;
+    const input = controlOfBody(req, res);
+    if (input === undefined) return;
+    const { kind } = input;
+    if (!isV3ControlKind(kind)) {
+      res.status(400).json({
+        error: `Contract 3.0.0 has no control of the kind ${kind}`,
+        code: "UNKNOWN_KIND",
+        kind,
+      });
+      return;
+    }
+    const own = OWN_ROUTES[kind];
+    if (own !== undefined) {
+      res.status(400).json({
+        error: `A ${kind} goes through ${own}, not through this route`,
+        code: "OWN_ROUTE",
+        kind,
+      });
+      return;
+    }
+    // The author comes first: nothing awaits between the checks and the write.
+    const author = await v3AuthorOf(bench);
+    const record = v3RecordOrRefuse(bench, res);
+    if (record === undefined) return;
+    if (!phasePermits(record, kind, res)) return;
+    issueAndAnswer(bench, record, input, author, res);
+  },
+);
+
+export default router;

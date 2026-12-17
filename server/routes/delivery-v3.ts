@@ -29,6 +29,11 @@
 //        404 as GET /view
 //
 //   GET /v3/digest, POST /v3/digest/seen: see routes/delivery-v3-digest.ts
+//   POST /v3/controls: see routes/delivery-v3-controls.ts
+//   POST /v3/plan-confirm: see routes/delivery-v3-plan.ts
+//
+// The `controls` of a v3 view are the controls of the bench's v3 control
+// store that the kernel has not handled yet (DCB-WU-009).
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";

@@ -104,6 +104,10 @@ import {
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
+import type {
+  PlanConfirmRequest,
+  V3ControlRequest,
+} from "@roubo/shared/delivery-v3/selectors/plan";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 import {
   SCREEN_FIXTURE_BENCH,
@@ -645,6 +649,33 @@ export function markDeliveryV3DigestSeen(
   return requestVoid(`/projects/${projectId}/benches/${benchId}/delivery/v3/digest/seen`, {
     method: "POST",
     body: JSON.stringify(seq === undefined ? {} : { seq }),
+  });
+}
+
+// A control of a v3 delivery for the kernel (DCB-WU-009): 201 {control_seq},
+// 400 for a wrong shape or kind, 409 PHASE_REFUSES in a phase that does not
+// permit the kind.
+export function sendDeliveryV3Control(
+  projectId: string,
+  benchId: number,
+  control: V3ControlRequest,
+): Promise<{ control_seq: number }> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/controls`, {
+    method: "POST",
+    body: JSON.stringify(control),
+  });
+}
+
+// The confirmation of the plan of a v3 delivery (DCB-WU-009): 201
+// {control_seq}, or 409 PLAN_CHANGED when the record holds another plan.
+export function confirmDeliveryV3Plan(
+  projectId: string,
+  benchId: number,
+  confirmation: PlanConfirmRequest,
+): Promise<{ control_seq: number }> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/plan-confirm`, {
+    method: "POST",
+    body: JSON.stringify(confirmation),
   });
 }
 

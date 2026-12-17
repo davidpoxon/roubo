@@ -476,6 +476,9 @@ export function toPersistedBench(bench: Bench): PersistedBench {
     ...(bench.deliveryControlSeq !== undefined && {
       deliveryControlSeq: bench.deliveryControlSeq,
     }),
+    ...(bench.deliveryV3Controls !== undefined && {
+      deliveryV3Controls: bench.deliveryV3Controls,
+    }),
     ...(bench.deliverySitting !== undefined && { deliverySitting: bench.deliverySitting }),
     ...(bench.deliveryLastViewedSeq !== undefined && {
       deliveryLastViewedSeq: bench.deliveryLastViewedSeq,
