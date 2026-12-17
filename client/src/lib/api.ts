@@ -104,6 +104,7 @@ import {
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
+import type { LedgerAcceptRequest } from "@roubo/shared/delivery-v3/selectors/ledger";
 import type {
   PlanConfirmRequest,
   V3ControlRequest,
@@ -676,6 +677,20 @@ export function confirmDeliveryV3Plan(
   return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/plan-confirm`, {
     method: "POST",
     body: JSON.stringify(confirmation),
+  });
+}
+
+// The accept of the changed ledger of a v3 delivery (DCB-WU-030): 201
+// {control_seq}, or 409 NO_PENDING, LEDGER_CHANGED or LEDGER_INVALID when the
+// record holds no change, another change, or a change with an error.
+export function acceptDeliveryV3Ledger(
+  projectId: string,
+  benchId: number,
+  accept: LedgerAcceptRequest,
+): Promise<{ control_seq: number }> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/ledger-accept`, {
+    method: "POST",
+    body: JSON.stringify(accept),
   });
 }
 

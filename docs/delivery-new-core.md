@@ -126,6 +126,7 @@ The header shows:
 - the phase of the delivery: planning, awaiting confirmation, running, paused, winding down, wound down, verifying, awaiting approval or complete
 - the open layers against the open cap, with the count of the ready ones, such as `4 of 5 open · 2 ready`, and a meter with one segment for each place under the cap
 - the mode, `attended` or `auto`
+- the count of the changes of the ledger that you accepted, such as `2 repairs accepted`. It is left out when there is none
 - the controls of the delivery that its phase permits (see [Control the delivery](#control-the-delivery))
 
 ## The line "Main session"
@@ -190,7 +191,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 
 1. **permission request**: the session asks for a permission
 2. **host stopped**: as in the line above
-3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change
+3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
 4. **can merge**: each layer that can merge, in the order of the record, with a link to its pull request
 5. **open decision**: each decision that waits for you, the oldest first
 6. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
@@ -349,6 +350,14 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 
 When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When the host is stopped too, the item **host stopped** with its relaunch holds the one primary button and the approval is a secondary one, since a stopped host reads no control. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
 
+### Accept a changed ledger
+
+When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Open** on the item of the strip shows the change: each changed path with its value before and its value after, and the digest of the change. Each value shows as its JSON text, so a string keeps its quotes. Markup shows as text, and a character that you cannot see, such as a terminal escape or a mark that turns the direction of the text, shows as its escape, such as `\u001b`.
+
+**Accept change** sends the accept with the digest that the dialog shows. The server refuses the accept and sends nothing to the kernel when the ledger changed again after the dialog showed it, or when the record holds no change. When the ledger changes again, the dialog closes, and **Open** shows the new change. A wound-down or complete delivery offers no accept, and the dialog says why. The accept then shows its state: **sent** until the kernel reads it, then **applied**, or **refused** with the reason of the kernel. Once the kernel applies it, the item leaves the strip, the dialog closes, and the header counts one more repair.
+
+When the kernel cannot read the changed ledger, the dialog shows its error and offers no accept. Correct or restore the file: nothing starts or moves until then.
+
 ## Cases, time and digest
 
 The button of the rail opens three panels.
@@ -392,6 +401,9 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `session-outside` | A host that runs outside Roubo             |
 | `relaunch`        | The dialog of a session that is still open |
 | `relaunch-model`  | The dialog that changes the model          |
+| `ledger-home`     | A delivery held by a changed ledger        |
+| `ledger-changed`  | The change of the ledger, with its accept  |
+| `ledger-error`    | A changed ledger with an error             |
 | `paused`          | A paused delivery                          |
 | `wound-down`      | A wound-down delivery                      |
 | `approval`        | The final approval                         |
@@ -405,7 +417,7 @@ A fixture file holds four keys, and may hold a fifth, `history`:
 - `controls`: the controls of the view that the kernel has not handled
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"` or `"steer"`, or a dialog: `"setup"`, `"relaunch"` or `"relaunch-model"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the decision that the decisions screen opens on, or `null` for the rest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"` or `"steer"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the decision that the decisions screen opens on, or `null` for the rest
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

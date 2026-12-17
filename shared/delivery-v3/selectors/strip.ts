@@ -4,7 +4,8 @@
 //   1. permission  the main session asks for a permission (the attention of
 //                  the session of the view)
 //   2. stopped     the host stopped (see hostStopped in ./session-line)
-//   3. ledger      the ledger changed outside the kernel (`ledger.pending`)
+//   3. ledger      the ledger changed outside the kernel (`ledger.pending`):
+//                  accept it, or correct or restore a file with an error
 //   4. merge       each layer that can merge, in record order
 //   5. decision    each open decision, the oldest first: raised, or taken by
 //                  an agent or the judge and waiting for the review of the
@@ -24,7 +25,9 @@ import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText, prLinkUrl } from "../view";
 import { canMerge } from "./can-merge";
+import { controlAvailability } from "./controls";
 import { isOpenDecision } from "./decisions";
+import { visibleText } from "./ledger";
 import { hostStopped } from "./session-line";
 
 export const STRIP_KINDS = [
@@ -129,8 +132,18 @@ export function selectStrip(
 
   const pending = record.ledger.pending;
   if (pending !== null) {
-    let text = `The ledger changed outside the kernel (${changesText(pending.changes.length)}). Accept the change for the kernel to go on.`;
-    if (pending.error !== null) text += ` ${pending.error}`;
+    // The last sentence says what lets the kernel go on: the accept, or for a
+    // change that the kernel cannot read, a corrected or restored file, with
+    // the error after it. A phase that does not permit ledger.accept gets no
+    // accept sentence, as the change view offers no accept there. The error
+    // shows each character that a reader cannot see as its escape, as in the
+    // change view (see ./ledger).
+    let text = `The ledger changed outside the kernel (${changesText(pending.changes.length)}).`;
+    if (pending.error !== null) {
+      text += ` Correct or restore the file for the kernel to go on. ${visibleText(pending.error, true)}`;
+    } else if (controlAvailability(record.phase, "ledger.accept").available) {
+      text += " Accept the change for the kernel to go on.";
+    }
     items.push(item("ledger", `ledger-${pending.digest}`, text, pending.since, now));
   }
 

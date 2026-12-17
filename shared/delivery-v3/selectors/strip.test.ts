@@ -155,6 +155,40 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(ledger?.text).toMatch(/\(0 changes\).*units\.WU-004: the unit is unknown$/);
   });
 
+  it("dcb_tc_131_asks_for_a_corrected_or_restored_file_for_a_change_with_an_error_and_not_for_the_accept", () => {
+    const record = urgentRecord();
+    record.ledger = {
+      ...record.ledger,
+      pending: { digest: "sha-ledger-4", since: NOW, error: "the file is broken", changes: [] },
+    };
+    const ledger = selectStrip(record, NO_SESSION, NOW).find((item) => item.kind === "ledger");
+    expect(ledger?.text).toBe(
+      "The ledger changed outside the kernel (0 changes). Correct or restore the file for the kernel to go on. the file is broken",
+    );
+    expect(ledger?.text).not.toContain("Accept");
+  });
+
+  it("dcb_tc_096_shows_a_hidden_character_of_the_error_as_its_escape", () => {
+    const record = urgentRecord();
+    record.ledger = {
+      ...record.ledger,
+      pending: {
+        digest: "sha-ledger-5",
+        since: NOW,
+        error: "bad\u202eline\u001b[31m",
+        changes: [],
+      },
+    };
+    const ledger = selectStrip(record, NO_SESSION, NOW).find((item) => item.kind === "ledger");
+    expect(ledger?.text.endsWith("bad\\u202eline\\u001b[31m")).toBe(true);
+  });
+
+  it("dcb_wu_030_offers_no_accept_sentence_in_a_phase_that_does_not_permit_ledger_accept", () => {
+    const record = { ...urgentRecord(), phase: "wound_down" as const };
+    const ledger = selectStrip(record, NO_SESSION, NOW).find((item) => item.kind === "ledger");
+    expect(ledger?.text).toBe("The ledger changed outside the kernel (1 change).");
+  });
+
   it("names the PR of a layer that can merge", () => {
     const merge = selectStrip(urgentRecord(), NO_SESSION, NOW).filter(
       (item) => item.kind === "merge",
