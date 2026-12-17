@@ -16,7 +16,8 @@
 //            keys kind, target and data, `kind` is not a string, `target` is
 //            not an id or null, or `data` is not an object
 //        400 OWN_ROUTE + kind: plan.confirm goes through POST
-//            .../v3/plan-confirm, and ledger.accept through its own route
+//            .../v3/plan-confirm, and ledger.accept through POST
+//            .../v3/ledger-accept
 //        400 UNKNOWN_KIND + kind: contract 3.0.0 has no such kind, such as
 //            merge.request, merge.cancel or policy.accept
 //        400 INVALID_CONTROL + errors: the control fails the control type of
@@ -75,7 +76,7 @@ export const v3ControlRateLimiter = rateLimit({
 // The kinds with a route of their own, and where each goes.
 const OWN_ROUTES: Partial<Record<DeliveryV3ControlKind, string>> = {
   "plan.confirm": "POST .../delivery/v3/plan-confirm",
-  "ledger.accept": "its own route",
+  "ledger.accept": "POST .../delivery/v3/ledger-accept",
 };
 
 /** The author of a control of the bench: the name of its git identity. */
