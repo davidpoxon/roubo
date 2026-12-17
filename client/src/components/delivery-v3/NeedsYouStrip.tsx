@@ -129,7 +129,9 @@ export default function NeedsYouStrip({
                     view={view}
                     projectId={projectId}
                     benchId={benchId}
-                    primary={!items.some((other) => other.kind === "stopped")}
+                    primary={
+                      onRelaunch === undefined || !items.some((other) => other.kind === "stopped")
+                    }
                   />
                 )}
               {item.kind === "stopped" && (
@@ -172,9 +174,9 @@ function DecisionAction({
 
 // The action of the item of the final approval: the approval, and the state of
 // the last approval that the bench sent, with the error of a refused send. The
-// approval is the primary button of the strip unless a stopped host shows too:
-// the relaunch then keeps the one primary, since a stopped host reads no
-// control.
+// approval is the primary button of the strip unless a stopped host with its
+// relaunch shows too: the relaunch then keeps the one primary, since a stopped
+// host reads no control.
 function ApprovalAction({
   view,
   projectId,

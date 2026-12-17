@@ -39,7 +39,8 @@ import V3Summary from "./V3Summary";
 // the talk take the place of the strip, the board and the rail. The rail has
 // the talk with the agent too. The tab keeps each control that a card or a
 // talk sent (V3SentControlsProvider), so a refusal of the kernel still shows
-// after the screen changes and the card or the talk mounts again.
+// after the screen changes and the card or the talk mounts again. The list is
+// keyed by the delivery: a new delivery on the bench starts with none.
 //
 // `initialView` opens the tab on the `unit`, the `digest`, the `decisions` or
 // the `steer` screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
@@ -105,7 +106,7 @@ export default function V3DeliveryTab({
   const stripShown = opened === null && !confirming && !complete;
   const relaunchError = relaunch.dialog === null ? relaunch.error : null;
   return (
-    <V3SentControlsProvider>
+    <V3SentControlsProvider key={view.record.delivery_id}>
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
         <V3Header record={view.record}>
           <LifecycleBar

@@ -224,6 +224,19 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     );
   });
 
+  it("dcb_wu_012_a_wound_down_resume_whose_host_stopped_before_it_read_can_be_sent_again", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    const wound = record({ phase: "wound_down", controls: { handled_seq: 1, refused: [] } });
+    renderWithProviders(tab(viewOf(wound, [control(1, "wind_down"), control(2, "resume")], ENDED)));
+    // The resume is sent and the record stays wound_down: no stopped host
+    // shows, so the resume is the only way on.
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveAttribute(
+      "data-control-status",
+      "sent",
+    );
+    expect(within(bar()).getByRole("button", { name: "Resume" })).toBeEnabled();
+  });
+
   it("dcb_wu_012_a_refused_start_of_the_host_shows_its_error", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
       new api.ApiError(
@@ -297,6 +310,19 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
       ).toBe(false);
     }
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});
+
+describe("the controls of a new delivery on the bench", () => {
+  it("dcb_wu_012_a_control_of_the_last_delivery_makes_no_button_of_the_new_one_wait", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 7 });
+    const { rerender } = renderWithProviders(tab(viewOf(record({ phase: "running" }))));
+    await press("Pause");
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeDisabled();
+
+    rerender(tab(viewOf(record({ phase: "running", delivery_id: "demo-delivery-4" }))));
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeEnabled();
+    expect(within(bar()).queryByTestId("lifecycle-control")).toBeNull();
   });
 });
 

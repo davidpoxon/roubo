@@ -4,6 +4,7 @@ import {
   lastControlOf,
   selectLifecycleActions,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import type { DeliveryV3ControlKind } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
@@ -19,9 +20,14 @@ import ControlState from "./ControlState";
 // (DCB-TC-092). The final approval is the action of the strip, not of the bar.
 //
 // The last control of the bar shows its state under the buttons: sent, then
-// applied or refused with the reason of the kernel. A button waits while the
-// last control of its kind is sent, so one press writes one control. The header shows what the
+// applied or refused with the reason of the kernel. The header shows what the
 // kernel applied, as the phase and the mode of the record.
+//
+// A button waits while the last control of its kind is sent, so one press
+// writes one control. The resume of a wound-down delivery does not wait: its
+// host can stop before it reads the control, and the record then stays
+// wound_down with no stopped host to relaunch, so the resume is the only way
+// on. The route refuses it while a session of the bench is live.
 //
 // A resume of a wound-down delivery starts its host session too (DCB-TC-105).
 // The buttons are secondary, so the view keeps one primary (DESIGN.md
@@ -47,6 +53,10 @@ export default function LifecycleBar({
   const last =
     entries.filter((entry) => (LIFECYCLE_KINDS as readonly string[]).includes(entry.kind)).at(-1) ??
     null;
+
+  const waits = (kind: DeliveryV3ControlKind) =>
+    !(kind === "resume" && record.phase === "wound_down") &&
+    lastControlOf(entries, kind)?.status === "sent";
 
   if (record.phase === "complete") {
     return (
@@ -79,7 +89,7 @@ export default function LifecycleBar({
           <Button
             key={action.kind}
             data-testid={`lifecycle-${action.kind.replace(".", "-")}`}
-            isDisabled={sending || lastControlOf(entries, action.kind)?.status === "sent"}
+            isDisabled={sending || waits(action.kind)}
             onPress={() => void send(action.request)}
           >
             {action.label}

@@ -125,11 +125,6 @@ export type IssueV3ControlResult =
   { ok: true; control: DeliveryV3Control } | { ok: false; errors: string[] };
 
 /**
- * Writes a control for the delivery of the record with the next control_seq,
- * then wakes a held read. A control that fails the control type of contract
- * 3.0.0 takes no number and is kept nowhere.
- */
-/**
  * The errors of the control against the control type of contract 3.0.0, with a
  * provisional number, or an empty list. A route checks a control with it
  * before work that must not happen for a control the store then refuses.
@@ -147,6 +142,11 @@ export function v3ControlErrors(input: V3ControlInput, author: string): string[]
   return checked.ok ? [] : checked.errors;
 }
 
+/**
+ * Writes a control for the delivery of the record with the next control_seq,
+ * then wakes a held read. A control that fails the control type of contract
+ * 3.0.0 takes no number and is kept nowhere.
+ */
 export function issueV3Control(
   bench: Bench,
   record: V3StoreRecord,
