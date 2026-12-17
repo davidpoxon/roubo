@@ -2,10 +2,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { screenFixturePath } from "./_support/scripted-kernel.js";
 
 // The check of each built view of the Delivery tab against its prototype
-// screen, in the BUILT app: DCB-TC-144 (the dependency map), DCB-TC-145 (the
-// decisions and the gate cases), DCB-TC-146 (the steer screen), DCB-TC-147
-// (the unit view) and DCB-TC-150 (the cases, the time and the digest). Each
-// test opens the screen from its
+// screen, in the BUILT app: DCB-TC-142 (the plan confirmation), DCB-TC-143
+// (the plan that changed before the confirmation), DCB-TC-144 (the dependency
+// map), DCB-TC-145 (the decisions and the gate cases), DCB-TC-146 (the steer
+// screen), DCB-TC-147 (the unit view) and DCB-TC-150 (the cases, the time and
+// the digest). Each test opens the screen from its
 // fixture file at 1440 by 900, as the recipe of the screen says, and compares
 // two things with the prototype screen:
 //
@@ -586,4 +587,260 @@ test("DCB-TC-144 dcb_tc_144 the built map screen has the placement map and the p
     ((await bar.getByTestId("map-needed-by-count").textContent()) ?? "").match(/\d+/)?.[0],
   );
   await expect(bar.getByTestId("map-needed-by").getByRole("listitem"), VISUAL).toHaveCount(count);
+});
+
+/** The plan and the confirmation are two columns, the confirmation at the right. */
+async function expectPlanColumns(page: Page, screen: string): Promise<void> {
+  const plan = await boxOf(region(page, "plan"));
+  const confirm = await boxOf(region(page, "confirm"));
+  expect(confirm.x, `${VISUAL}: the confirmation of ${screen} is column 2`).toBeGreaterThanOrEqual(
+    plan.x + plan.width,
+  );
+  expect(Math.abs(confirm.y - plan.y), `${VISUAL}: the columns of ${screen}`).toBeLessThanOrEqual(
+    0.5,
+  );
+  // Column 1 holds the roles and then the plan; column 2 holds the settings,
+  // the permission mode and the confirmation.
+  expect(await panelHeads(region(page, "plan")), `${VISUAL}: column 1 of ${screen}`).toEqual([
+    "Roles",
+    "Plan",
+  ]);
+  expect(await panelHeads(region(page, "confirm")), `${VISUAL}: column 2 of ${screen}`).toEqual([
+    "Settings",
+    "Permission mode",
+    "Confirm",
+  ]);
+}
+
+/** The plan is a table with a group of rows for each stack. */
+async function expectPlanTable(page: Page, stacks: string[]): Promise<void> {
+  const table = page.getByTestId("plan-units");
+  await expect(table.locator("thead th"), `${VISUAL}: the columns of the plan`).toHaveText([
+    "Unit",
+    "Title",
+    "Model",
+    "Effort",
+    "Cost",
+    "Time",
+  ]);
+  expect(
+    await page
+      .getByTestId("plan-stack")
+      .evaluateAll((groups) => groups.map((group) => group.getAttribute("data-stack"))),
+    `${VISUAL}: the stacks of the plan`,
+  ).toEqual(stacks);
+  // Each row holds its unit, its title, the two fields, its cost and its
+  // time, from left to right on one line of cells.
+  const row = page.getByTestId("plan-unit").first();
+  const cells = [
+    await boxOf(row.locator("th")),
+    await boxOf(row.getByTestId("plan-unit-title")),
+    await boxOf(row.getByTestId("plan-unit-model")),
+    await boxOf(row.getByTestId("plan-unit-effort")),
+    await boxOf(row.getByTestId("plan-unit-cost")),
+    await boxOf(row.getByTestId("plan-unit-time")),
+  ];
+  for (let index = 1; index < cells.length; index += 1) {
+    const before = cells[index - 1];
+    const cell = cells[index];
+    if (before === undefined || cell === undefined) throw new Error("no cell");
+    expect(cell.x, `${VISUAL}: cell ${index} of a unit`).toBeGreaterThanOrEqual(
+      before.x + before.width - 0.5,
+    );
+  }
+}
+
+test("DCB-TC-142 dcb_tc_142 the built plan screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "plan", "plan");
+  expect(await regionsOf(page), `${VISUAL}: the regions of plan`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "plan",
+    "confirm",
+  ]);
+  await expectDown(page, "plan", ["header", "main-session", "plan"]);
+  await expectPlanColumns(page, "plan");
+
+  // The roles: side by side in a panel of their own, each with what it does,
+  // its model and its effort.
+  const roles = page.getByTestId("plan-role");
+  await expect(roles, VISUAL).toHaveCount(2);
+  const [first, second] = [await boxOf(roles.nth(0)), await boxOf(roles.nth(1))];
+  expect(Math.abs(second.y - first.y), `${VISUAL}: the roles are one row`).toBeLessThanOrEqual(0.5);
+  expect(second.x, VISUAL).toBeGreaterThanOrEqual(first.x + first.width);
+  await expect(roles.getByTestId("plan-role-text"), VISUAL).toHaveText([
+    "Writes each unit",
+    "Verifies each gate",
+  ]);
+  await expect(roles.nth(0).getByRole("combobox"), VISUAL).toHaveCount(2);
+
+  // The plan: its summary and its hash in the head, then the table.
+  await expect(page.getByTestId("plan-summary"), VISUAL).toHaveText(
+    /^\d+ units, (\d+ gates?, )?\d+ stacks?, \d+ at a time$/,
+  );
+  const stacks = await page
+    .getByTestId("plan-stack")
+    .evaluateAll((groups) => groups.map((group) => group.getAttribute("data-stack") ?? ""));
+  expect(stacks.length, `${VISUAL}: the plan has a group for each stack`).toBeGreaterThan(1);
+  await expectPlanTable(page, stacks);
+  // A unit has no label of its role, and no line of its estimate under it.
+  await expect(page.getByTestId("plan-unit").first(), VISUAL).not.toContainText("coder");
+
+  // The settings: where they come from, each value with its unit, and what
+  // a setting does not change.
+  const settings = page.getByTestId("plan-settings");
+  await expect(settings.getByTestId("plan-settings-source"), VISUAL).toHaveText(
+    "from the options of init",
+  );
+  await expect(settings.locator("dt"), VISUAL).toHaveText([
+    "Open cap",
+    "Round limit",
+    "Branch prefix",
+    "Tracker",
+  ]);
+  await expect(settings.getByTestId("plan-setting-open-cap"), VISUAL).toHaveText(
+    / layers$|^no cap$/,
+  );
+  await expect(settings.getByTestId("plan-setting-round-limit"), VISUAL).toHaveText(/ rounds?$/);
+  await expect(settings.getByTestId("plan-setting-api-key"), VISUAL).toHaveText(
+    /^API key: (not )?allowed$/,
+  );
+  await expect(settings.getByTestId("plan-settings-note"), VISUAL).toContainText(
+    "After the start, Steer changes the open cap and the round limit.",
+  );
+
+  // The permission mode: the mode as a badge beside "Each agent".
+  const mode = page.getByTestId("plan-permission-mode");
+  await expect(mode.locator("dt"), VISUAL).toHaveText("Each agent");
+  await expect(mode.getByTestId("plan-permission-mode-value"), VISUAL).toBeVisible();
+  await expect(page.getByTestId("plan-permission-mode-warning"), VISUAL).toHaveCount(0);
+
+  // The confirmation: the estimates and the changes of the operator, the
+  // soft budget, the mode, and one primary button with what it does.
+  const confirm = region(page, "confirm").locator("section").last();
+  await expect(confirm.locator("dt"), VISUAL).toHaveText([
+    "Cost estimate",
+    "Run time",
+    "Agent time",
+    "At a time",
+    "Your changes",
+  ]);
+  await expect(page.getByTestId("plan-estimate-run-time"), VISUAL).toHaveText(
+    /^about |^not known$/,
+  );
+  await expect(page.getByTestId("plan-parallel-limit"), VISUAL).toHaveText(/^\d+ units?$/);
+  await expect(page.getByTestId("plan-overrides"), VISUAL).toHaveText("none");
+  await expect(confirm.getByLabel("Soft budget in USD"), VISUAL).toBeVisible();
+  await expect(page.getByTestId("plan-mode").locator("option"), VISUAL).toHaveText([
+    "Attended: you decide",
+    "Auto: the agent decides",
+  ]);
+  const button = page.getByTestId("plan-confirm");
+  await expect(button, VISUAL).toHaveText("Confirm the plan");
+  await expect(button, VISUAL).toHaveAttribute("data-variant", "primary");
+  expect(
+    await region(page, "confirm").locator('button[data-variant="primary"]').count(),
+    `${VISUAL}: the primary buttons of plan`,
+  ).toBe(1);
+  await expect(page.getByTestId("plan-confirm-note"), VISUAL).toHaveText(
+    "Your confirmation starts the delivery. Roubo runs no merge command: you merge each layer on the forge. The kernel refuses the confirmation when the plan changes first.",
+  );
+  // A change of the operator shows in the confirmation, and its field is marked.
+  const model = page.getByTestId("plan-unit-model").first();
+  const other = await model.locator("option").evaluateAll(
+    (options, now) => {
+      const values = options.map((option) => (option as HTMLOptionElement).value);
+      return values.find((value) => value !== "" && value !== now) ?? "";
+    },
+    await model.inputValue(),
+  );
+  expect(other, `${VISUAL}: the plan offers another model`).not.toBe("");
+  await model.selectOption(other);
+  await expect(page.getByTestId("plan-overrides"), VISUAL).toContainText(` to ${other}`);
+});
+
+test("DCB-TC-143 dcb_tc_143 the built plan-changed screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "plan-changed", "refusal");
+  expect(await regionsOf(page), `${VISUAL}: the regions of plan-changed`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "refusal",
+    "plan",
+    "confirm",
+  ]);
+  await expectDown(page, "plan-changed", ["header", "main-session", "refusal", "plan"]);
+  await expectPlanColumns(page, "plan-changed");
+
+  // The refusal stands above both columns: its title, the reason of the
+  // kernel, and the list of the changes.
+  const refusal = await boxOf(region(page, "refusal"));
+  const plan = await boxOf(region(page, "plan"));
+  const confirm = await boxOf(region(page, "confirm"));
+  expect(Math.abs(refusal.x - plan.x), VISUAL).toBeLessThanOrEqual(0.5);
+  expect(
+    Math.abs(refusal.x + refusal.width - (confirm.x + confirm.width)),
+    `${VISUAL}: the refusal is as wide as both columns`,
+  ).toBeLessThanOrEqual(0.5);
+  const callout = region(page, "refusal").getByRole("alert");
+  await expect(callout, VISUAL).toContainText("The kernel refused your confirmation");
+  await expect(page.getByTestId("plan-refusal-reason"), VISUAL).toContainText(
+    "the plan changed before the confirmation",
+  );
+  await expect(page.getByTestId("plan-changed-note"), VISUAL).toHaveText(
+    /^The delivery did not start\. Plan \S+ has 3 changes: WU-004 changed, WU-005 changed and WU-009 is new\.$/,
+  );
+
+  // The plan marks a changed unit and a new unit, each with a badge beside
+  // its title and a line that says what changed.
+  await expectPlanTable(page, ["s1", "s2", "s3"]);
+  const changed = page.locator('[data-testid="plan-unit"][data-unit="WU-005"]');
+  const added = page.locator('[data-testid="plan-unit"][data-unit="WU-009"]');
+  await expect(changed, VISUAL).toHaveAttribute("data-changed", "true");
+  await expect(changed.getByTestId("plan-changed-mark"), VISUAL).toHaveText("changed");
+  await expect(changed.getByTestId("plan-unit-change"), VISUAL).toHaveText(
+    "It now waits for WU-002 and WU-004. Its cost was USD 6.10.",
+  );
+  await expect(added.getByTestId("plan-changed-mark"), VISUAL).toHaveText("new");
+  await expect(added.getByTestId("plan-unit-change"), VISUAL).toHaveText(
+    /^This unit was not in plan \S+\.$/,
+  );
+  const mark = await boxOf(changed.getByTestId("plan-changed-mark"));
+  const title = await boxOf(changed.getByTestId("plan-unit-title"));
+  expect(mark.x, `${VISUAL}: the mark is beside the title`).toBeGreaterThanOrEqual(
+    title.x + title.width - 0.5,
+  );
+  await expect(
+    page.locator('[data-testid="plan-unit"][data-unit="WU-001"]'),
+    VISUAL,
+  ).toHaveAttribute("data-changed", "false");
+
+  // The permission mode denies each call that needs an approval: the mode is
+  // a danger badge, and the warning has its title and what to do.
+  const warning = page.getByTestId("plan-permission-mode-warning");
+  await expect(warning, VISUAL).toContainText("Each call that needs an approval is denied");
+  await expect(warning, VISUAL).toContainText("In dontAsk mode no one can approve a call");
+  await expect(page.getByTestId("plan-permission-mode-value"), VISUAL).toHaveText("dontAsk");
+
+  // The confirmation: one primary button that takes the new plan, with no
+  // confirmation before it, and what stays.
+  const take = page.getByTestId("plan-accept-new");
+  await expect(take, VISUAL).toHaveText("Use the new plan");
+  await expect(take, VISUAL).toHaveAttribute("data-variant", "primary");
+  await expect(page.getByTestId("plan-confirm"), VISUAL).toHaveCount(0);
+  await expect(page.getByTestId("plan-confirm-note"), VISUAL).toHaveText(
+    "The confirmation is available after you take the new plan. Your budget, your mode and your model changes stay.",
+  );
+  // Once the operator takes the new plan, the marks go and the confirmation opens.
+  await take.click();
+  await expect(page.getByTestId("plan-confirm"), VISUAL).toHaveText("Confirm the plan");
+  await expect(page.getByTestId("plan-changed-mark"), VISUAL).toHaveCount(0);
+  await expect(region(page, "refusal").getByRole("alert"), VISUAL).toContainText(
+    "The kernel refused your confirmation",
+  );
 });

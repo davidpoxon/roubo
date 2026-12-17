@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
+import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView, DeliveryViewError } from "@roubo/shared/delivery-v3/view";
 import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
 import Callout from "../ui/Callout";
@@ -76,12 +77,15 @@ export function DeliveryViewTab({
   bench,
   onOpenTerminal,
   initialView,
+  shownPlan,
   countOn = true,
 }: {
   view: DeliveryView;
   bench: Bench;
   onOpenTerminal?: (() => void) | undefined;
   initialView?: V3TabView | null;
+  // The plan that a screen fixture showed before the plan of its record.
+  shownPlan?: DeliveryV3Plan | undefined;
   countOn?: boolean;
 }) {
   switch (view.contract) {
@@ -109,6 +113,7 @@ export function DeliveryViewTab({
           projectId={bench.projectId}
           benchId={bench.id}
           initialView={initialView}
+          shownPlan={shownPlan}
           countOn={countOn}
           agentPluginId={bench.deliveryAgentPluginId}
           agentParams={bench.deliveryAgentParams}

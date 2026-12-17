@@ -16,8 +16,8 @@ const SETTINGS = {
 describe("DCB-TC-132: the settings read-only", () => {
   it("test_dcb_tc_132_shows_the_open_cap_the_round_limit_the_prefix_the_tracker_and_the_api_key", () => {
     render(<PlanSettings settings={SETTINGS} />);
-    expect(screen.getByTestId("plan-setting-open-cap").textContent).toBe("5");
-    expect(screen.getByTestId("plan-setting-round-limit").textContent).toBe("3");
+    expect(screen.getByTestId("plan-setting-open-cap").textContent).toBe("5 layers");
+    expect(screen.getByTestId("plan-setting-round-limit").textContent).toBe("3 rounds");
     expect(screen.getByTestId("plan-setting-branch-prefix").textContent).toBe("delivery/dcb/");
     expect(screen.getByTestId("plan-setting-tracker").textContent).toBe("GitHub");
     expect(screen.getByTestId("plan-setting-api-key").textContent).toBe("API key: not allowed");

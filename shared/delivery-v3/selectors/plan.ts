@@ -38,15 +38,20 @@ export interface PlanUnitModel {
   model: string | null;
   effort: string | null;
   dependsOn: string[];
-  // `USD 2.50 · 30 min`
-  estimateText: string;
+  // `USD 2.50`
+  costText: string;
+  // `30 min`
+  timeText: string;
 }
 
 export interface PlanStackModel {
   // The id of the stack, or null for the units of no stack.
   id: string | null;
+  // The repository of the stack, or null when the record names none.
+  repo: string | null;
   // `Stack s1 · roubo`, or `No stack`.
   label: string;
+  // The units of the stack that are no gate.
   units: PlanUnitModel[];
 }
 
@@ -56,14 +61,26 @@ export interface PlanRoleModel {
   effort: string;
   // The number of planned units of the role.
   units: number;
+  // What the role does, such as `Writes each unit`, or `2 units` for a role
+  // that the bench does not know.
+  text: string;
 }
 
 export interface PlanModel {
   hash: string | null;
+  // The stacks, each with its units that are no gate. A stack of gates only
+  // is not here.
   stacks: PlanStackModel[];
+  // The gates of the plan, in the order of the plan: the group after the
+  // stacks.
+  gates: PlanUnitModel[];
   roles: PlanRoleModel[];
   unitCount: number;
+  // `9 units, 1 gate, 5 stacks, 2 at a time`
+  summaryText: string;
   parallelLimit: number;
+  // `2 units`
+  parallelText: string;
   // `USD 15`
   costText: string;
   // The time of the agents together: `3 h`
@@ -83,14 +100,28 @@ function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitMode
     model: planned.model,
     effort: planned.effort,
     dependsOn: [...unit.depends_on],
-    estimateText: `${usdText(unit.est_cost_usd, { cents: true })} · ${durationText(unit.est_minutes)}`,
+    costText: usdText(unit.est_cost_usd, { cents: true }),
+    timeText: durationText(unit.est_minutes),
   };
+}
+
+/** What each role of the delivery does. */
+const ROLE_TEXT: Readonly<Record<string, string>> = {
+  coder: "Writes each unit",
+  reviewer: "Reviews each layer",
+  verifier: "Verifies each gate",
+  judge: "Decides in auto mode",
+};
+
+function countText(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 /**
  * The plan of the record in full: its stacks in the order of the record, each
  * with its units in the order of the plan, then the units of no stack; the
- * roles by name; the parallel limit and the estimates.
+ * gates as a group of their own; the roles by name; the parallel limit and
+ * the estimates.
  */
 export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): PlanModel {
   const { plan } = record;
@@ -102,33 +133,55 @@ export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): P
   order.sort((a, b) => (a === null ? 1 : 0) - (b === null ? 1 : 0));
   const repoOf = new Map(record.stacks.map((stack) => [stack.id, stack.repo]));
   const stacks: PlanStackModel[] = [];
+  let stackCount = 0;
   for (const id of order) {
-    const units = plan.units.filter((unit) => unit.stack === id);
+    const all = plan.units.filter((unit) => unit.stack === id);
+    if (all.length === 0) continue;
+    if (id !== null) stackCount += 1;
+    const units = all.filter((unit) => unit.kind !== "gate");
     if (units.length === 0) continue;
     const repo = (id === null ? undefined : repoOf.get(id)) ?? units[0]?.repo;
     stacks.push({
       id,
+      repo: id === null ? null : (repo ?? null),
       label: id === null ? "No stack" : `Stack ${id}${repo === undefined ? "" : ` · ${repo}`}`,
       units: units.map((unit) => unitModel(plan, unit)),
     });
   }
+  const gates = plan.units
+    .filter((unit) => unit.kind === "gate")
+    .map((unit) => unitModel(plan, unit));
   const roles = Object.entries(plan.roles)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([role, params]) => ({
-      role,
-      model: params.model,
-      effort: params.effort,
-      units: plan.units.filter((unit) => unit.role === role).length,
-    }));
+    .map(([role, params]) => {
+      const units = plan.units.filter((unit) => unit.role === role).length;
+      return {
+        role,
+        model: params.model,
+        effort: params.effort,
+        units,
+        text: ROLE_TEXT[role] ?? countText(units, "unit", "units"),
+      };
+    });
+  const unitCount = plan.units.length - gates.length;
   return {
     hash: plan.hash,
     stacks,
+    gates,
     roles,
     unitCount: plan.units.length,
+    summaryText: [
+      countText(unitCount, "unit", "units"),
+      ...(gates.length > 0 ? [countText(gates.length, "gate", "gates")] : []),
+      countText(stackCount, "stack", "stacks"),
+      `${plan.parallel_limit} at a time`,
+    ].join(", "),
     parallelLimit: plan.parallel_limit,
+    parallelText: countText(plan.parallel_limit, "unit", "units"),
     costText: usdText(plan.est_cost_usd),
     agentTimeText: durationText(plan.est_minutes),
-    runTimeText: plan.est_run_minutes === null ? "not known" : durationText(plan.est_run_minutes),
+    runTimeText:
+      plan.est_run_minutes === null ? "not known" : `about ${durationText(plan.est_run_minutes)}`,
   };
 }
 
@@ -156,8 +209,9 @@ export function planChoices(plan: DeliveryV3Plan): { models: string[]; efforts: 
 // ── The settings and the permission mode (DCB-TC-132, DCB-TC-133) ──
 
 export interface PlanSettingsModel {
-  // `5`, or `no cap` for 0.
+  // `5 layers`, or `no cap` for 0.
   openCapText: string;
+  // `3 rounds`
   roundLimitText: string;
   branchPrefix: string;
   // `GitHub` for `github`, `Jira` for `jira`, or the id of the tracker.
@@ -166,6 +220,12 @@ export interface PlanSettingsModel {
   apiKeyText: string;
 }
 
+/** Where the settings of a plan that waits for its confirmation come from. */
+export const PLAN_SETTINGS_SOURCE_TEXT = "from the options of init";
+
+export const PLAN_SETTINGS_NOTE =
+  "After the start, Steer changes the open cap and the round limit. The other settings stay as init set them.";
+
 const TRACKER_NAMES: Readonly<Record<string, string>> = {
   github: "GitHub",
   jira: "Jira",
@@ -173,8 +233,9 @@ const TRACKER_NAMES: Readonly<Record<string, string>> = {
 
 export function selectPlanSettings(settings: DeliveryV3Settings): PlanSettingsModel {
   return {
-    openCapText: settings.open_cap === 0 ? "no cap" : String(settings.open_cap),
-    roundLimitText: String(settings.round_limit),
+    openCapText:
+      settings.open_cap === 0 ? "no cap" : countText(settings.open_cap, "layer", "layers"),
+    roundLimitText: countText(settings.round_limit, "round", "rounds"),
     branchPrefix: settings.branch_prefix,
     trackerText: TRACKER_NAMES[settings.tracker] ?? settings.tracker,
     apiKeyText: `API key: ${settings.allow_api_key ? "allowed" : "not allowed"}`,
@@ -188,6 +249,18 @@ export const PERMISSION_DENIAL_TEXT = "Each call that needs an approval is denie
 
 const PERMISSION_SOURCE_TEXT: Readonly<Record<string, string>> = {
   option: "from the option of init",
+  transcript: "from the transcript of the session",
+};
+
+/** What the warning of a denying mode says under its title. */
+export function permissionDenialNote(mode: string): string {
+  return `In ${mode} mode no one can approve a call, so an agent that needs one stops. Start the delivery again with another mode if the agents need approvals.`;
+}
+
+/** The modes of a delivery, as the confirmation names them. */
+export const PLAN_MODE_TEXT: Readonly<Record<DeliveryV3Mode, string>> = {
+  attended: "Attended: you decide",
+  auto: "Auto: the agent decides",
 };
 
 export interface PermissionModeModel {
@@ -197,18 +270,19 @@ export interface PermissionModeModel {
   sourceText: string | null;
   // The warning of a mode that denies each call that needs an approval.
   warning: string | null;
+  // What the warning says under its title, or null with no warning.
+  warningNote: string | null;
 }
 
 export function selectPermissionMode(host: DeliveryV3Record["host"]): PermissionModeModel {
   const mode = host.permission_mode;
   const source = host.permission_mode_source ?? null;
+  const denies = mode !== null && DENYING_PERMISSION_MODES.includes(mode);
   return {
     mode,
     sourceText: source === null ? null : (PERMISSION_SOURCE_TEXT[source] ?? `from ${source}`),
-    warning:
-      mode !== null && DENYING_PERMISSION_MODES.includes(mode)
-        ? `${PERMISSION_DENIAL_TEXT} in the mode ${mode}.`
-        : null,
+    warning: denies ? PERMISSION_DENIAL_TEXT : null,
+    warningNote: denies ? permissionDenialNote(mode) : null,
   };
 }
 
@@ -340,6 +414,109 @@ export function unitChanged(
   return field === undefined ? entry.length > 0 : entry.includes(field);
 }
 
+function listText(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// What one field of a unit was in the plan before, as a sentence.
+function fieldText(
+  field: PlanUnitField,
+  before: DeliveryV3PlanUnit,
+  after: DeliveryV3PlanUnit,
+): string[] {
+  switch (field) {
+    case "title":
+      return [`Its title was "${before.title}".`];
+    case "kind":
+      return [`Its kind was ${before.kind}.`];
+    case "repo":
+      return [`Its repository was ${before.repo}.`];
+    case "stack":
+      return [before.stack === null ? "It was in no stack." : `It was in stack ${before.stack}.`];
+    case "depends_on":
+      return [
+        after.depends_on.length === 0
+          ? "It now waits for no unit."
+          : `It now waits for ${listText(after.depends_on)}.`,
+      ];
+    case "role":
+      return [before.role === null ? "It had no role." : `Its role was ${before.role}.`];
+    case "model":
+      return [before.model === null ? "It named no model." : `Its model was ${before.model}.`];
+    case "effort":
+      return [before.effort === null ? "It named no effort." : `Its effort was ${before.effort}.`];
+    case "estimate":
+      return [
+        ...(before.est_cost_usd !== after.est_cost_usd
+          ? [`Its cost was ${usdText(before.est_cost_usd, { cents: true })}.`]
+          : []),
+        ...(before.est_minutes !== after.est_minutes
+          ? [`Its time was ${durationText(before.est_minutes)}.`]
+          : []),
+      ];
+  }
+}
+
+export interface PlanChangeText {
+  // What changed, one entry for each unit: `WU-005 changed`, `WU-009 is new`,
+  // `WU-003 left the plan`. In the order of the new plan, then the units that
+  // left it.
+  summary: string[];
+  // By unit of the new plan: what changed, as sentences. `It now waits for
+  // WU-004. Its cost was USD 6.10.`, or `This unit was not in plan a1.`
+  units: Record<string, string>;
+}
+
+/** The changes of the plan `after` against the plan `before`, in words. */
+export function planChangeText(before: DeliveryV3Plan, after: DeliveryV3Plan): PlanChangeText {
+  const changes = planChanges(before, after);
+  const old = new Map(before.units.map((unit) => [unit.id, unit]));
+  const summary: string[] = [];
+  const units: Record<string, string> = {};
+  for (const unit of after.units) {
+    const entry = changes.units[unit.id];
+    if (entry === undefined) continue;
+    const was = old.get(unit.id);
+    if (entry === "added" || was === undefined) {
+      summary.push(`${unit.id} is new`);
+      units[unit.id] =
+        before.hash === null
+          ? "This unit was not in the plan before."
+          : `This unit was not in plan ${before.hash}.`;
+      continue;
+    }
+    summary.push(`${unit.id} changed`);
+    units[unit.id] = entry.flatMap((field) => fieldText(field, was, unit)).join(" ");
+  }
+  for (const unit of changes.removed) summary.push(`${unit} left the plan`);
+  return { summary, units };
+}
+
+/**
+ * What a plan that changed means for the operator: after a refusal of the
+ * kernel (`refused`), that the delivery did not start; and what the plan of
+ * now changes, when the bench saw the plan before (`text`).
+ */
+export function planChangeNote(
+  after: DeliveryV3Plan,
+  text: PlanChangeText | null,
+  refused: boolean,
+): string {
+  const parts: string[] = refused ? ["The delivery did not start."] : [];
+  if (text !== null) {
+    const name = after.hash === null ? "The plan of now" : `Plan ${after.hash}`;
+    const count = text.summary.length;
+    parts.push(
+      count === 0
+        ? `${name} changes its roles, its limit or its estimates.`
+        : `${name} has ${count} ${count === 1 ? "change" : "changes"}: ${listText(text.summary)}.`,
+    );
+  }
+  return parts.join(" ");
+}
+
 // ── The confirmation (DCB-TC-038, DCB-TC-044) ──
 
 /** The model and the effort that the operator set for a unit on the bench. */
@@ -409,6 +586,33 @@ export function planOverrides(
     if (override !== null && override !== "incomplete") overrides.push(override);
   }
   return overrides;
+}
+
+/**
+ * The changes of the operator, as the confirmation lists them: `WU-003 opus
+ * to sonnet`, one entry for each field that the operator set to another value
+ * than the plan's, in the order of the plan. `none` with no change.
+ */
+export function planOverridesText(
+  plan: DeliveryV3Plan,
+  edits: Readonly<Record<string, UnitEdit>>,
+): string {
+  const entries: string[] = [];
+  for (const unit of plan.units) {
+    const edit = edits[unit.id];
+    if (edit === undefined) continue;
+    const planned = plannedParams(plan, unit);
+    for (const field of ["model", "effort"] as const) {
+      const value = edit[field];
+      if (value === undefined || value === planned[field]) continue;
+      entries.push(
+        planned[field] === null
+          ? `${unit.id} ${field} ${value}`
+          : `${unit.id} ${planned[field]} to ${value}`,
+      );
+    }
+  }
+  return entries.length === 0 ? "none" : entries.join(", ");
 }
 
 /**

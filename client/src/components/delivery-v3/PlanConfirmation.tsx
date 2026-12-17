@@ -3,12 +3,16 @@ import { QueryClientContext } from "@tanstack/react-query";
 import type { DeliveryV3Mode, DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, controlStatus } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
+  PLAN_MODE_TEXT,
   incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
+  planChangeText,
   planChanges,
   planChoices,
   planOverrides,
+  planOverridesText,
+  planChangeNote,
   selectPlan,
   selectPlanRefusal,
   unitChanged,
@@ -25,17 +29,20 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import * as api from "../../lib/api";
 import Button from "../ui/Button";
+import Callout from "../ui/Callout";
 import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import PermissionMode from "./PermissionMode";
 import PlanSettings from "./PlanSettings";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The plan confirmation of a delivery of contract 3 (DCB-WU-009): the tab of a
-// record in the phase `awaiting_confirmation`. It shows the plan in full (its
-// estimates, the parallel limit, the roles, and each stack with its units and
-// their models and efforts) in the `plan` region, and the settings of the
-// record, the permission mode, the soft budget, the mode and the
-// confirmation in the `confirm` region beside it.
+// record in the phase `awaiting_confirmation`. The `plan` region has two
+// panels: the roles, side by side, each with what it does, and the plan as a
+// table with a group of rows for each stack and a group for the gates. The
+// `confirm` region beside it has three panels: the settings of the record,
+// the permission mode, and the confirmation with the estimates, the changes
+// of the operator, the soft budget and the mode.
 //
 // The operator changes the model and the effort of a unit here, and the
 // confirmation sends each such change as an override. A change of a role goes
@@ -48,15 +55,24 @@ import PlanSettings from "./PlanSettings";
 // operator accepts the new plan as seen: the bench never sends a hash that
 // the operator has not seen (DCB-TC-041). A new plan whose only changes come
 // from the operator's own role edits needs no second look; any other change
-// is marked. A confirmation that the kernel refused shows its reason in the
-// `refusal` region too (DCB-TC-042).
+// is marked, with what it was before. A confirmation that the kernel refused
+// shows its reason in the `refusal` region too (DCB-TC-042). `shownPlan` is
+// the plan that a screen fixture showed before the plan of its record.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const SELECT_CLASS = `min-w-0 rounded-control border border-border-control bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
+const SELECT_CLASS = `min-w-0 rounded-control border bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
+const KV = "grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-13";
+const CELL = "px-3 py-2 align-top";
+const HEAD_CELL = `px-3 py-2 ${EYEBROW}`;
+const GROUP_CELL = "bg-bg-hover px-3 py-1.5 text-left text-12 font-normal";
 const CHANGED_BADGE =
   "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 
 const MODES: readonly DeliveryV3Mode[] = ["attended", "auto"];
+
+/** What the confirmation does, under its button. */
+const CONFIRM_NOTE =
+  "Your confirmation starts the delivery. Roubo runs no merge command: you merge each layer on the forge. The kernel refuses the confirmation when the plan changes first.";
 
 function ChangedBadge({ text = "changed" }: { text?: string }) {
   return (
@@ -74,6 +90,7 @@ function ChoiceSelect({
   onChange,
   testId,
   unset = false,
+  own = false,
 }: {
   label: string;
   value: string;
@@ -81,6 +98,8 @@ function ChoiceSelect({
   onChange: (value: string) => void;
   testId: string;
   unset?: boolean;
+  // The operator set the value: the field has the accent border.
+  own?: boolean;
 }) {
   // An empty value is "Not set": a field that the plan does not name. It
   // stays an option while `unset` is true, so the operator can set it back.
@@ -95,7 +114,7 @@ function ChoiceSelect({
       data-testid={testId}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className={SELECT_CLASS}
+      className={`${SELECT_CLASS} ${own ? "border-accent" : "border-border-control"}`}
     >
       {all.map((option) => (
         <option key={option} value={option}>
@@ -110,10 +129,12 @@ export default function PlanConfirmation({
   view,
   projectId,
   benchId,
+  shownPlan,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
+  shownPlan?: DeliveryV3Plan | undefined;
 }) {
   const { record, controls } = view;
   const queryClient = useContext(QueryClientContext);
@@ -121,7 +142,7 @@ export default function PlanConfirmation({
   const modeId = useId();
   const confirmNoteId = useId();
 
-  const [seen, setSeen] = useState<DeliveryV3Plan>(record.plan);
+  const [seen, setSeen] = useState<DeliveryV3Plan>(shownPlan ?? record.plan);
   const [edits, setEdits] = useState<Record<string, UnitEdit>>({});
   const [roleDrafts, setRoleDrafts] = useState<Record<string, UnitParams>>({});
   // The plan.edit controls this tab sent: the control_seq and the role.
@@ -175,7 +196,7 @@ export default function PlanConfirmation({
   const blocked: string | null = !phase.available
     ? phase.reason
     : planChanged
-      ? "The plan changed after you saw it. Read the marked parts, then accept the new plan."
+      ? "The confirmation is available after you take the new plan. Your budget, your mode and your model changes stay."
       : editsWaiting
         ? "The kernel applies your change of a role. The confirmation opens again with the new plan."
         : confirmWaiting
@@ -266,106 +287,123 @@ export default function PlanConfirmation({
   };
 
   const showRefusal = refusal !== null || changes !== null;
+  const changeText = planChanged ? planChangeText(seen, record.plan) : null;
+  const paramsEdited = (unit: PlanUnitModel, field: keyof UnitParams) => {
+    const value = edits[unit.id]?.[field];
+    return value !== undefined && value !== unit[field];
+  };
 
-  return (
-    <div
-      data-testid="plan-confirmation"
-      className="flex min-h-0 flex-1 flex-col items-stretch gap-4 lg:flex-row lg:items-start"
-    >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 self-stretch">
-        {showRefusal && (
-          <section
-            data-region="refusal"
-            role="alert"
-            aria-label="The plan changed"
-            className="flex flex-col gap-2 rounded-control border border-danger-border bg-danger-surface p-3 text-13"
-          >
-            {refusal !== null && (
-              <p data-testid="plan-refusal-reason" className="text-danger-text">
-                <span className="font-medium">The kernel refused the confirmation: </span>
-                {refusal.reason}
-              </p>
-            )}
-            {changes !== null && (
-              <>
-                <p data-testid="plan-changed-note" className="text-text-body">
-                  The plan changed after you saw it. Each changed part is marked
-                  {changes.removed.length > 0 && (
-                    <>
-                      , and these units left it:{" "}
-                      <span data-testid="plan-removed-units" className="font-mono">
-                        {changes.removed.join(", ")}
-                      </span>
-                    </>
-                  )}
-                  .
-                </p>
-                <div>
-                  <Button onPress={acceptNewPlan} data-testid="plan-accept-new">
-                    I have seen the new plan
-                  </Button>
-                </div>
-              </>
-            )}
-          </section>
-        )}
-        <section
-          data-region="plan"
-          aria-labelledby="plan-title"
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto rounded-control border border-border bg-bg-surface p-4"
+  const unitRow = (unit: PlanUnitModel) => {
+    const params = paramsOf(unit);
+    const added = changes?.units[unit.id] === "added";
+    const changed = unitChanged(changes, unit.id);
+    const edited = unitEdited(unit);
+    const changeLine = changeText?.units[unit.id];
+    return (
+      <tr
+        key={unit.id}
+        data-testid="plan-unit"
+        data-unit={unit.id}
+        data-changed={changed}
+        data-edited={edited}
+        className="border-t border-border"
+      >
+        <th
+          scope="row"
+          className={`${CELL} whitespace-nowrap border-l-2 text-left font-mono font-normal text-text-secondary ${
+            changed ? "border-l-accent" : "border-l-transparent"
+          }`}
         >
-          <header className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 id="plan-title" className="text-14 font-semibold text-text-primary">
-              Plan
-            </h3>
-            {plan.hash !== null && (
-              <span
-                data-testid="plan-hash"
-                className="break-all font-mono text-12 text-text-secondary"
-              >
-                {plan.hash}
+          {unit.id}
+        </th>
+        <td className={`${CELL} min-w-0`}>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span data-testid="plan-unit-title" className="min-w-0 break-words text-text-primary">
+              {unit.title}
+            </span>
+            {added && <ChangedBadge text="new" />}
+            {!added && changed && <ChangedBadge />}
+            {edited && (
+              <span data-testid="plan-unit-edited" className="sr-only">
+                your change
               </span>
             )}
-            <span className="text-12 text-text-secondary">
-              {plan.unitCount} {plan.unitCount === 1 ? "unit" : "units"}
+          </span>
+          {changeLine !== undefined && changeLine !== "" && (
+            <span data-testid="plan-unit-change" className="block text-text-secondary">
+              {changeLine}
             </span>
-          </header>
+          )}
+        </td>
+        <td className={CELL}>
+          <ChoiceSelect
+            label={`Model of ${unit.id}`}
+            testId="plan-unit-model"
+            value={params.model}
+            options={choices.models}
+            unset={unit.model === null}
+            own={paramsEdited(unit, "model")}
+            onChange={(model) => setUnit(unit, { model })}
+          />
+        </td>
+        <td className={CELL}>
+          <ChoiceSelect
+            label={`Effort of ${unit.id}`}
+            testId="plan-unit-effort"
+            value={params.effort}
+            options={choices.efforts}
+            unset={unit.effort === null}
+            own={paramsEdited(unit, "effort")}
+            onChange={(effort) => setUnit(unit, { effort })}
+          />
+        </td>
+        <td
+          data-testid="plan-unit-cost"
+          className={`${CELL} whitespace-nowrap text-right tabular-nums text-text-body`}
+        >
+          {unit.costText}
+        </td>
+        <td
+          data-testid="plan-unit-time"
+          className={`${CELL} whitespace-nowrap text-right tabular-nums text-text-body`}
+        >
+          {unit.timeText}
+        </td>
+      </tr>
+    );
+  };
 
-          <dl
-            data-testid="plan-estimates"
-            className="grid grid-cols-2 gap-3 text-12 sm:grid-cols-4"
+  return (
+    <div data-testid="plan-confirmation" className="flex min-w-0 flex-col gap-3">
+      {showRefusal && (
+        <section data-region="refusal" aria-label="The plan changed">
+          <Callout
+            role="alert"
+            title={
+              refusal !== null
+                ? "The kernel refused your confirmation"
+                : "The plan changed after you saw it"
+            }
           >
-            <Estimate
-              label="Cost estimate"
-              value={plan.costText}
-              testId="plan-estimate-cost"
-              changed={changes?.estimates === true}
-            />
-            <Estimate
-              label="Agent time"
-              value={plan.agentTimeText}
-              testId="plan-estimate-agent-time"
-              changed={changes?.estimates === true}
-            />
-            <Estimate
-              label="Run time"
-              value={plan.runTimeText}
-              testId="plan-estimate-run-time"
-              changed={changes?.estimates === true}
-            />
-            <Estimate
-              label="Parallel limit"
-              value={String(plan.parallelLimit)}
-              testId="plan-parallel-limit"
-              changed={changes?.parallelLimit === true}
-            />
-          </dl>
-
-          <section aria-labelledby="plan-roles-title" className="flex flex-col gap-2">
-            <h4 id="plan-roles-title" className={EYEBROW}>
-              Roles
-            </h4>
-            <ul className="flex flex-col gap-1.5">
+            {refusal !== null && <p data-testid="plan-refusal-reason">{refusal.reason}</p>}
+            <p data-testid="plan-changed-note">
+              {planChangeNote(record.plan, changeText, refusal !== null)}
+            </p>
+          </Callout>
+        </section>
+      )}
+      <div className="flex min-w-0 flex-col items-stretch gap-3 lg:flex-row lg:items-start">
+        <div data-region="plan" className="flex min-w-0 flex-1 flex-col gap-3">
+          <section aria-labelledby="plan-roles-title" className={RAIL_PANEL}>
+            <header className={RAIL_PANEL_HEADER}>
+              <h3 id="plan-roles-title" className={EYEBROW}>
+                Roles
+              </h3>
+              <span className="text-12 text-text-secondary">
+                a role change makes a new plan, and the bench shows it before you confirm
+              </span>
+            </header>
+            <ul className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3 p-3">
               {plan.roles.map((role) => {
                 const params = roleParams(role);
                 const drafted = params.model !== role.model || params.effort !== role.effort;
@@ -376,21 +414,24 @@ export default function PlanConfirmation({
                     data-testid="plan-role"
                     data-role={role.role}
                     data-changed={roleChange !== undefined}
-                    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-border px-3 py-2"
+                    className="flex min-w-0 flex-col gap-1.5"
                   >
-                    <span className="min-w-0 flex-1 basis-32 break-all font-mono text-12 text-text-primary">
-                      {role.role}
+                    <span className="flex min-w-0 flex-col">
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <span className="break-all text-13 text-text-primary">{role.role}</span>
+                        {roleChange !== undefined && <ChangedBadge />}
+                      </span>
+                      <span data-testid="plan-role-text" className="text-11 text-text-secondary">
+                        {role.text}
+                      </span>
                     </span>
-                    <span className="shrink-0 text-11 text-text-secondary">
-                      {role.units} {role.units === 1 ? "unit" : "units"}
-                    </span>
-                    <span className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                      {roleChange !== undefined && <ChangedBadge />}
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <ChoiceSelect
                         label={`Model of the role ${role.role}`}
                         testId="plan-role-model"
                         value={params.model}
                         options={choices.models}
+                        own={params.model !== role.model}
                         onChange={(model) => setRole(role, { model })}
                       />
                       <ChoiceSelect
@@ -398,9 +439,11 @@ export default function PlanConfirmation({
                         testId="plan-role-effort"
                         value={params.effort}
                         options={choices.efforts}
+                        own={params.effort !== role.effort}
                         onChange={(effort) => setRole(role, { effort })}
                       />
                       <Button
+                        size="sm"
                         data-testid="plan-role-change"
                         // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
                         aria-label={`Change role: ${role.role}`}
@@ -416,174 +459,233 @@ export default function PlanConfirmation({
             </ul>
           </section>
 
-          {plan.stacks.map((stack) => (
-            <section
-              key={stack.id ?? "no-stack"}
-              aria-label={stack.label}
-              data-testid="plan-stack"
-              data-stack={stack.id ?? ""}
-              className="flex flex-col gap-2"
-            >
-              <h4 className={EYEBROW}>{stack.label}</h4>
-              <ul className="flex flex-col gap-1.5">
-                {stack.units.map((unit) => {
-                  const params = paramsOf(unit);
-                  const added = changes?.units[unit.id] === "added";
-                  const changed = unitChanged(changes, unit.id);
-                  const edited = unitEdited(unit);
-                  return (
-                    <li
-                      key={unit.id}
-                      data-testid="plan-unit"
-                      data-unit={unit.id}
-                      data-changed={changed}
-                      data-edited={edited}
-                      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-border px-3 py-2"
-                    >
-                      <span className="shrink-0 font-mono text-12 text-text-primary">
-                        {unit.id}
-                      </span>
-                      <span
-                        data-testid="plan-unit-title"
-                        className="min-w-0 flex-1 basis-48 break-words text-12 text-text-body"
-                      >
-                        {unit.title}
-                      </span>
-                      <span className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                        {added && <ChangedBadge text="new" />}
-                        {!added && changed && <ChangedBadge />}
-                        {edited && (
-                          <span
-                            data-testid="plan-unit-edited"
-                            className="shrink-0 font-mono text-11 font-medium text-accent-text"
-                          >
-                            your change
-                          </span>
+          <section aria-labelledby="plan-title" className={RAIL_PANEL}>
+            <header className={RAIL_PANEL_HEADER}>
+              <h3 id="plan-title" className={EYEBROW}>
+                Plan
+              </h3>
+              <span data-testid="plan-summary" className="text-12 text-text-secondary">
+                {plan.summaryText}
+              </span>
+              {changes?.parallelLimit === true && <ChangedBadge />}
+              {plan.hash !== null && (
+                <span className="ml-auto min-w-0 break-all font-mono text-11 text-text-secondary">
+                  plan <span data-testid="plan-hash">{plan.hash}</span>
+                </span>
+              )}
+            </header>
+            <div className="min-w-0 overflow-x-auto">
+              <table data-testid="plan-units" className="w-full min-w-[35rem] text-left text-12">
+                <thead>
+                  <tr>
+                    <th scope="col" className={HEAD_CELL}>
+                      Unit
+                    </th>
+                    <th scope="col" className={HEAD_CELL}>
+                      Title
+                    </th>
+                    <th scope="col" className={HEAD_CELL}>
+                      Model
+                    </th>
+                    <th scope="col" className={HEAD_CELL}>
+                      Effort
+                    </th>
+                    <th scope="col" className={`${HEAD_CELL} text-right`}>
+                      Cost
+                    </th>
+                    <th scope="col" className={`${HEAD_CELL} text-right`}>
+                      Time
+                    </th>
+                  </tr>
+                </thead>
+                {plan.stacks.map((stack) => (
+                  <tbody
+                    key={stack.id ?? "no-stack"}
+                    aria-label={stack.label}
+                    data-testid="plan-stack"
+                    data-stack={stack.id ?? ""}
+                  >
+                    <tr className="border-t border-border">
+                      <th colSpan={6} scope="rowgroup" className={GROUP_CELL}>
+                        {stack.id === null ? (
+                          <span className="text-text-primary">No stack</span>
+                        ) : (
+                          <>
+                            <span className="font-mono text-text-primary">{stack.id}</span>
+                            {stack.repo !== null && (
+                              <span className="ml-2 font-mono text-text-secondary">
+                                {stack.repo}
+                              </span>
+                            )}
+                          </>
                         )}
-                        {unit.role !== null && (
-                          <span className="shrink-0 font-mono text-11 text-text-secondary">
-                            {unit.role}
-                          </span>
-                        )}
-                        <ChoiceSelect
-                          label={`Model of ${unit.id}`}
-                          testId="plan-unit-model"
-                          value={params.model}
-                          options={choices.models}
-                          unset={unit.model === null}
-                          onChange={(model) => setUnit(unit, { model })}
-                        />
-                        <ChoiceSelect
-                          label={`Effort of ${unit.id}`}
-                          testId="plan-unit-effort"
-                          value={params.effort}
-                          options={choices.efforts}
-                          unset={unit.effort === null}
-                          onChange={(effort) => setUnit(unit, { effort })}
-                        />
-                        <span className="shrink-0 text-11 text-text-secondary">
-                          {unit.estimateText}
-                        </span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </section>
-      </div>
+                      </th>
+                    </tr>
+                    {stack.units.map(unitRow)}
+                  </tbody>
+                ))}
+                {plan.gates.length > 0 && (
+                  <tbody aria-label="Gates" data-testid="plan-gates">
+                    <tr className="border-t border-border">
+                      <th colSpan={6} scope="rowgroup" className={GROUP_CELL}>
+                        <span className="text-text-primary">Gates</span>
+                      </th>
+                    </tr>
+                    {plan.gates.map(unitRow)}
+                  </tbody>
+                )}
+              </table>
+            </div>
+          </section>
+        </div>
 
-      <aside
-        data-region="confirm"
-        aria-labelledby="plan-confirm-title"
-        className="flex w-full shrink-0 flex-col gap-4 rounded-control border border-border bg-bg-surface p-4 lg:w-80"
-      >
-        <h3 id="plan-confirm-title" className="text-14 font-semibold text-text-primary">
-          Confirm the plan
-        </h3>
-        <PermissionMode host={record.host} />
-        <PlanSettings settings={record.settings} />
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void confirm();
-          }}
+        <aside
+          data-region="confirm"
+          aria-label="Confirm the plan"
+          className="flex w-full shrink-0 flex-col gap-3 lg:w-80"
         >
-          <div className="flex flex-col">
-            <label htmlFor={budgetId} className={FIELD_LABEL_CLASS}>
-              Soft budget (USD)
-            </label>
-            <input
-              id={budgetId}
-              data-testid="plan-soft-budget"
-              inputMode="decimal"
-              placeholder="No soft budget"
-              value={budget}
-              aria-invalid={budgetError !== null}
-              aria-describedby={budgetError !== null ? `${budgetId}-error` : undefined}
-              onChange={(event) => {
-                setBudget(event.target.value);
-                setBudgetError(null);
+          <PlanSettings settings={record.settings} />
+          <PermissionMode host={record.host} />
+          <section aria-labelledby="plan-confirm-title" className={RAIL_PANEL}>
+            <header className={RAIL_PANEL_HEADER}>
+              <h3 id="plan-confirm-title" className={EYEBROW}>
+                Confirm
+              </h3>
+              {plan.hash !== null && (
+                <span className="ml-auto min-w-0 break-all font-mono text-11 text-text-secondary">
+                  plan {plan.hash}
+                </span>
+              )}
+            </header>
+            <form
+              className={RAIL_PANEL_BODY}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void confirm();
               }}
-              className={INPUT_CLASS}
-            />
-            {budgetError !== null && (
+            >
+              <dl data-testid="plan-estimates" className={KV}>
+                <Estimate
+                  label="Cost estimate"
+                  value={plan.costText}
+                  testId="plan-estimate-cost"
+                  changed={changes?.estimates === true}
+                  strong
+                />
+                <Estimate
+                  label="Run time"
+                  value={plan.runTimeText}
+                  testId="plan-estimate-run-time"
+                  changed={changes?.estimates === true}
+                  strong
+                />
+                <Estimate
+                  label="Agent time"
+                  value={plan.agentTimeText}
+                  testId="plan-estimate-agent-time"
+                  changed={changes?.estimates === true}
+                />
+                <Estimate
+                  label="At a time"
+                  value={plan.parallelText}
+                  testId="plan-parallel-limit"
+                  changed={changes?.parallelLimit === true}
+                />
+                <div className="contents">
+                  <dt className="text-text-secondary">Your changes</dt>
+                  <dd
+                    data-testid="plan-overrides"
+                    aria-live="polite"
+                    className="min-w-0 break-words text-text-body"
+                  >
+                    {planOverridesText(record.plan, edits)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="flex flex-col">
+                <label htmlFor={budgetId} className={FIELD_LABEL_CLASS}>
+                  Soft budget in USD
+                </label>
+                <input
+                  id={budgetId}
+                  data-testid="plan-soft-budget"
+                  inputMode="decimal"
+                  placeholder="No soft budget"
+                  value={budget}
+                  aria-invalid={budgetError !== null}
+                  aria-describedby={budgetError !== null ? `${budgetId}-error` : undefined}
+                  onChange={(event) => {
+                    setBudget(event.target.value);
+                    setBudgetError(null);
+                  }}
+                  className={INPUT_CLASS}
+                />
+                {budgetError !== null && (
+                  <p
+                    id={`${budgetId}-error`}
+                    role="alert"
+                    data-testid="plan-soft-budget-error"
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {budgetError}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col">
+                <label htmlFor={modeId} className={FIELD_LABEL_CLASS}>
+                  Mode
+                </label>
+                <select
+                  id={modeId}
+                  data-testid="plan-mode"
+                  value={mode}
+                  onChange={(event) => setMode(event.target.value as DeliveryV3Mode)}
+                  className={INPUT_CLASS}
+                >
+                  {MODES.map((option) => (
+                    <option key={option} value={option}>
+                      {PLAN_MODE_TEXT[option]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {planChanged ? (
+                <Button
+                  variant="primary"
+                  onPress={acceptNewPlan}
+                  data-testid="plan-accept-new"
+                  aria-describedby={confirmNoteId}
+                >
+                  Use the new plan
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  data-testid="plan-confirm"
+                  isDisabled={blocked !== null}
+                  aria-describedby={confirmNoteId}
+                >
+                  Confirm the plan
+                </Button>
+              )}
               <p
-                id={`${budgetId}-error`}
-                role="alert"
-                data-testid="plan-soft-budget-error"
-                className={FIELD_ERROR_CLASS}
+                id={confirmNoteId}
+                role={blocked !== null ? "status" : undefined}
+                data-testid="plan-confirm-note"
+                className="text-12 text-text-secondary"
               >
-                {budgetError}
+                {blocked ?? CONFIRM_NOTE}
               </p>
-            )}
-          </div>
-          <div className="flex flex-col">
-            <label htmlFor={modeId} className={FIELD_LABEL_CLASS}>
-              Mode
-            </label>
-            <select
-              id={modeId}
-              data-testid="plan-mode"
-              value={mode}
-              onChange={(event) => setMode(event.target.value as DeliveryV3Mode)}
-              className={INPUT_CLASS}
-            >
-              {MODES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button
-            type="submit"
-            variant="primary"
-            data-testid="plan-confirm"
-            isDisabled={blocked !== null}
-            aria-describedby={blocked !== null ? confirmNoteId : undefined}
-          >
-            Confirm the plan
-          </Button>
-          {blocked !== null && (
-            <p
-              id={confirmNoteId}
-              role="status"
-              data-testid="plan-confirm-note"
-              className="text-12 text-text-secondary"
-            >
-              {blocked}
-            </p>
-          )}
-          {sendError !== null && (
-            <p role="alert" data-testid="plan-send-error" className={FIELD_ERROR_CLASS}>
-              {sendError}
-            </p>
-          )}
-        </form>
-      </aside>
+              {sendError !== null && (
+                <p role="alert" data-testid="plan-send-error" className={FIELD_ERROR_CLASS}>
+                  {sendError}
+                </p>
+              )}
+            </form>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -593,17 +695,22 @@ function Estimate({
   value,
   testId,
   changed,
+  strong = false,
 }: {
   label: string;
   value: string;
   testId: string;
   changed: boolean;
+  strong?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5" data-changed={changed}>
+    <div className="contents" data-changed={changed}>
       <dt className="text-text-secondary">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-2">
-        <span data-testid={testId} className="font-medium text-text-primary">
+      <dd className="flex min-w-0 flex-wrap items-center gap-2">
+        <span
+          data-testid={testId}
+          className={`tabular-nums ${strong ? "font-medium text-text-primary" : "text-text-body"}`}
+        >
           {value}
         </span>
         {changed && <ChangedBadge />}

@@ -1,13 +1,17 @@
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectPermissionMode } from "@roubo/shared/delivery-v3/selectors/plan";
+import Callout from "../ui/Callout";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
-// The permission mode of the agents of a delivery, on the plan confirmation
-// (DCB-TC-132, DCB-TC-133): the mode of `host.permission_mode`, with its
-// source when `host.permission_mode_source` names one, such as "from the
-// option of init". The modes `manual` and `dontAsk` deny each call that needs
-// an approval, so the view warns about them and names the mode in the warning.
+// The panel of the permission mode of the agents of a delivery, on the plan
+// confirmation (DCB-TC-132, DCB-TC-133): the mode of `host.permission_mode`
+// as a badge, with its source in the head when `host.permission_mode_source`
+// names one, such as "from the option of init". The modes `manual` and
+// `dontAsk` deny each call that needs an approval, so the panel warns about
+// them: the warning says so, names the mode and says what to do.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
+const BADGE = "rounded-sm border px-1.5 py-0.5 font-mono text-11 font-medium";
 
 export default function PermissionMode({ host }: { host: DeliveryV3Record["host"] }) {
   const model = selectPermissionMode(host);
@@ -15,39 +19,49 @@ export default function PermissionMode({ host }: { host: DeliveryV3Record["host"
     <section
       aria-labelledby="plan-permission-mode-title"
       data-testid="plan-permission-mode"
-      className="flex flex-col gap-1.5"
+      className={RAIL_PANEL}
     >
-      <h4 id="plan-permission-mode-title" className={EYEBROW}>
-        Permission mode
-      </h4>
-      <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-13 text-text-body">
-        {model.mode === null ? (
-          <span data-testid="plan-permission-mode-value" className="text-text-secondary">
-            not named by the record
-          </span>
-        ) : (
-          <span
-            data-testid="plan-permission-mode-value"
-            className="break-all font-mono text-text-primary"
-          >
-            {model.mode}
-          </span>
-        )}
+      <header className={RAIL_PANEL_HEADER}>
+        <h3 id="plan-permission-mode-title" className={EYEBROW}>
+          Permission mode
+        </h3>
         {model.sourceText !== null && (
-          <span data-testid="plan-permission-mode-source" className="text-12 text-text-secondary">
+          <span
+            data-testid="plan-permission-mode-source"
+            className="ml-auto text-12 text-text-secondary"
+          >
             {model.sourceText}
           </span>
         )}
-      </p>
-      {model.warning !== null && (
-        <p
-          role="note"
-          data-testid="plan-permission-mode-warning"
-          className="rounded-control border border-danger-border bg-danger-surface px-2 py-1.5 text-12 text-danger-text"
-        >
-          {model.warning}
-        </p>
-      )}
+      </header>
+      <div className={RAIL_PANEL_BODY}>
+        <dl className="grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-3 text-13">
+          <dt className="text-text-secondary">Each agent</dt>
+          <dd className="min-w-0">
+            {model.mode === null ? (
+              <span data-testid="plan-permission-mode-value" className="text-text-secondary">
+                not named by the record
+              </span>
+            ) : (
+              <span
+                data-testid="plan-permission-mode-value"
+                className={`break-all ${BADGE} ${
+                  model.warning === null
+                    ? "border-border text-text-primary"
+                    : "border-danger-border bg-danger-surface text-danger-text"
+                }`}
+              >
+                {model.mode}
+              </span>
+            )}
+          </dd>
+        </dl>
+        {model.warning !== null && (
+          <Callout role="alert" title={model.warning} data-testid="plan-permission-mode-warning">
+            <p className="text-12">{model.warningNote}</p>
+          </Callout>
+        )}
+      </div>
     </section>
   );
 }

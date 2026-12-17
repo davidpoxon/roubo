@@ -4,6 +4,7 @@ import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { RESUME_REQUEST, steerScreenOffers } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
+import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
@@ -110,6 +111,7 @@ export default function V3DeliveryTab({
   projectId,
   benchId,
   initialView = null,
+  shownPlan,
   countOn = true,
   agentPluginId,
   agentParams,
@@ -119,6 +121,9 @@ export default function V3DeliveryTab({
   projectId: string;
   benchId: number;
   initialView?: V3TabView | null;
+  // The plan that the bench showed before the plan of the record: a screen
+  // fixture gives it, so the plan confirmation marks what changed.
+  shownPlan?: DeliveryV3Plan | undefined;
   countOn?: boolean;
   // The agent plugin chosen at set-up (undefined for the default one), and
   // the model and the effort that the bench keeps, for the relaunch.
@@ -229,7 +234,12 @@ export default function V3DeliveryTab({
             confirmation stay. */}
         {confirming && (opened === null || opened.name === "map" || opened.name === "steer") && (
           <div className={opened === null ? "contents" : "hidden"}>
-            <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+            <PlanConfirmation
+              view={view}
+              projectId={projectId}
+              benchId={benchId}
+              shownPlan={shownPlan}
+            />
           </div>
         )}
         {opened === null && !confirming && (

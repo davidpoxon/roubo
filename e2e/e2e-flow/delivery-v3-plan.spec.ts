@@ -123,10 +123,10 @@ test("DCB-TC-038 dcb_tc_038 confirm a plan with a changed model, a budget and a 
     await expect(page.getByLabel("Model of WU-003")).toHaveValue("model-a");
     await expect(page.getByLabel("Effort of WU-003")).toHaveValue("medium");
     await expect(page.getByTestId("plan-role"), `${PLAN}: the roles`).toHaveCount(2);
-    await expect(page.getByTestId("plan-parallel-limit")).toHaveText("2");
+    await expect(page.getByTestId("plan-parallel-limit")).toHaveText("2 units");
     await expect(page.getByTestId("plan-estimate-cost")).toHaveText("USD 4");
     await expect(page.getByTestId("plan-estimate-agent-time")).toHaveText("40 min");
-    await expect(page.getByTestId("plan-estimate-run-time")).toHaveText("25 min");
+    await expect(page.getByTestId("plan-estimate-run-time")).toHaveText("about 25 min");
   });
 
   await test.step("2. set the model of WU-003 to another model: it shows as a change", async () => {
@@ -137,7 +137,7 @@ test("DCB-TC-038 dcb_tc_038 confirm a plan with a changed model, a budget and a 
   });
 
   await test.step("3. set the soft budget to USD 60 and the mode to auto", async () => {
-    await page.getByLabel("Soft budget (USD)").fill("60");
+    await page.getByLabel("Soft budget in USD").fill("60");
     await page.getByLabel("Mode", { exact: true }).selectOption("auto");
   });
 
@@ -251,7 +251,7 @@ test("DCB-TC-045 dcb_tc_045 confirm a plan with the keyboard only", async ({ pag
   });
 
   await test.step("2. set the budget and confirm with the keyboard", async () => {
-    await tabTo("Soft budget (USD)");
+    await tabTo("Soft budget in USD");
     await page.keyboard.type("25");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("plan-confirm-note")).toContainText("The confirmation is sent", {

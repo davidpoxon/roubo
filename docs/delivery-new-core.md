@@ -92,19 +92,18 @@ While the delivery waits for the final approval, a summary of the delivery takes
 
 A record in the phase awaiting confirmation shows the plan view in place of the strip, the board and the rail. The header and the line **Main session** stay. The plan fills the tab, with the confirmation beside it. The delivery does not start until you confirm.
 
-The plan view shows:
+The plan view has two columns. A notice of a changed or refused plan stands above both (see [A changed plan](#a-changed-plan)).
 
-- the hash of the plan and the number of its units
-- the estimates (**Cost estimate**, **Agent time** and **Run time**) and the **Parallel limit**
-- each role with its number of units and its model and effort
-- each stack with its units, each with its title, its role, and its model and effort
+The first column shows:
 
-The confirmation holds the part below, from the top:
+- **Roles**: each role with its number of units and its model and effort, and **Change role**
+- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its model, its effort, its cost and its time. The head of a stack names its repository.
 
-- **Permission mode**: the mode that the record names for the agents of the delivery, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the view warns `Each call that needs an approval is denied in the mode <mode>.` and names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
-- **Settings**, read-only: the open cap, the round limit, the branch prefix, the tracker and whether an API key is allowed. The plan has no input for a setting. A setting changes through its own control in the screen **Steer** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)).
-- **Soft budget (USD)** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan.
-- **Confirm the plan**.
+The second column holds the parts below, from the top:
+
+- **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
+- **Permission mode**: the mode that the record names for the agents of the delivery, as a badge beside **Each agent**, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the panel warns `Each call that needs an approval is denied`, and the text under it names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
+- **Confirm**: the **Cost estimate**, the **Run time**, the **Agent time**, the limit **At a time** and **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
 
 ### Change the plan
 
@@ -115,12 +114,11 @@ The confirmation holds the part below, from the top:
 
 The kernel can write another plan while you read the first one. The tab keeps the plan that you saw first. When the record holds another plan, it:
 
-- marks each changed part with a **changed** badge, and each unit that the new plan adds with **new**
-- names the units that left the plan
-- shows the notice **The plan changed**, with the button **I have seen the new plan**
-- offers no confirmation until you press that button
+- shows the notice **The plan changed after you saw it** above both columns. The notice names the new plan and each change, such as `Plan a2 has 3 changes: WU-004 changed, WU-005 changed and WU-009 is new.`, and each unit that left the plan
+- marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had
+- shows **Use the new plan** in place of **Confirm the plan**. Your budget, your mode and your changes of a model or an effort stay
 
-The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice as `The kernel refused the confirmation:` and the reason.
+The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice, with the title **The kernel refused your confirmation**, the reason of the kernel and the line `The delivery did not start.`
 
 Once you confirm, the control shows as [sent or refused](#the-state-of-a-control). The delivery starts when the kernel applies it, and the tab shows the board in its place.
 
