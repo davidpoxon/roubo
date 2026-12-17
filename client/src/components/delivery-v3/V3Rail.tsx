@@ -195,7 +195,6 @@ function RailAnswer({
   card: DecisionCardModel;
   record: Pick<DeliveryV3Record, "controls">;
   bench: V3RailBench;
-  onOpenDecision?: ((decision: string | null) => void) | undefined;
 }) {
   const { send, sending, error, setError, sent } = useV3Control(bench.projectId, bench.benchId);
   const own: SentControl[] = sent
