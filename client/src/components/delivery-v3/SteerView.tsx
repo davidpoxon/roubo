@@ -13,6 +13,7 @@ import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import ControlState, { ControlList } from "./ControlState";
+import SteerSettings from "./SteerSettings";
 
 // The `steer` screen of the v3 Delivery tab (DCB-WU-012, DCB-TC-086), in the
 // place of the strip, the board and the rail. The header with the controls of
@@ -26,6 +27,9 @@ import ControlState, { ControlList } from "./ControlState";
 //                directive of the source `bench` whose `seq` is the number of
 //                the note)
 //   directives   each directive that came from no note of the bench
+//   settings     the open cap and the round limit of the record, which the
+//                operator changes with one `settings.set` (DCB-WU-031, see
+//                SteerSettings.tsx)
 //   controls     each control that the bench sent, with its state
 //                (DCB-TC-093)
 //
@@ -81,62 +85,65 @@ export default function SteerView({
         </h3>
       </div>
       <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <form
-          className={PANEL}
-          data-testid="v3-steer-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <label htmlFor={noteId} className={FIELD_LABEL_CLASS}>
-            Steering note
-          </label>
-          <textarea
-            id={noteId}
-            data-testid="steer-note"
-            rows={3}
-            value={note}
-            disabled={!availability.available}
-            aria-describedby={error !== null ? errorId : undefined}
-            onChange={(event) => setNote(event.target.value)}
-            className={INPUT_CLASS}
-          />
-          <CheckboxGroup
-            value={units}
-            onChange={setUnits}
-            isDisabled={!availability.available}
-            data-testid="steer-units"
-            className="flex min-w-0 flex-col gap-1"
+        <div className="flex min-w-0 flex-col gap-3">
+          <form
+            className={PANEL}
+            data-testid="v3-steer-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
           >
-            <Label className={FIELD_LABEL_CLASS}>
-              Units. With none chosen, the note goes to each unit.
-            </Label>
-            {steer.units.map((unit) => (
-              <UnitChoice key={unit.id} id={unit.id} title={unit.title} />
-            ))}
-          </CheckboxGroup>
-          <p data-testid="steer-to" className="text-12 text-text-secondary">
-            To {units.length === 0 ? "each unit" : units.join(", ")}
-          </p>
-          <div>
-            <Button
-              type="submit"
-              data-testid="steer-send"
-              isDisabled={sending || !availability.available}
+            <label htmlFor={noteId} className={FIELD_LABEL_CLASS}>
+              Steering note
+            </label>
+            <textarea
+              id={noteId}
+              data-testid="steer-note"
+              rows={3}
+              value={note}
+              disabled={!availability.available}
+              aria-describedby={error !== null ? errorId : undefined}
+              onChange={(event) => setNote(event.target.value)}
+              className={INPUT_CLASS}
+            />
+            <CheckboxGroup
+              value={units}
+              onChange={setUnits}
+              isDisabled={!availability.available}
+              data-testid="steer-units"
+              className="flex min-w-0 flex-col gap-1"
             >
-              Send the note
-            </Button>
-          </div>
-          {!availability.available && (
-            <p className="text-12 text-text-secondary">{availability.reason}</p>
-          )}
-          {error !== null && (
-            <p id={errorId} role="alert" data-testid="steer-error" className={FIELD_ERROR_CLASS}>
-              {error}
+              <Label className={FIELD_LABEL_CLASS}>
+                Units. With none chosen, the note goes to each unit.
+              </Label>
+              {steer.units.map((unit) => (
+                <UnitChoice key={unit.id} id={unit.id} title={unit.title} />
+              ))}
+            </CheckboxGroup>
+            <p data-testid="steer-to" className="text-12 text-text-secondary">
+              To {units.length === 0 ? "each unit" : units.join(", ")}
             </p>
-          )}
-        </form>
+            <div>
+              <Button
+                type="submit"
+                data-testid="steer-send"
+                isDisabled={sending || !availability.available}
+              >
+                Send the note
+              </Button>
+            </div>
+            {!availability.available && (
+              <p className="text-12 text-text-secondary">{availability.reason}</p>
+            )}
+            {error !== null && (
+              <p id={errorId} role="alert" data-testid="steer-error" className={FIELD_ERROR_CLASS}>
+                {error}
+              </p>
+            )}
+          </form>
+          <SteerSettings view={view} projectId={projectId} benchId={benchId} />
+        </div>
         <div className="flex min-w-0 flex-col gap-3">
           <section aria-labelledby="v3-steer-notes-title" className={PANEL}>
             <h3 id="v3-steer-notes-title" className={EYEBROW}>

@@ -22,6 +22,13 @@
 //        400 INVALID_CONTROL + errors: the control fails the control type of
 //            contract 3.0.0, the zod mirror of the copied control schema. The
 //            store writes nothing
+//        400 INVALID_CONTROL + errors for a settings.set (DCB-WU-031,
+//            DCB-TC-135): the data names a setting other than open_cap and
+//            round_limit, an open cap that is not a whole number of 0 or
+//            more, or a round limit that is not a whole number of 1 or more.
+//            Each error has the words that Steer shows, such as "Open cap: 0
+//            or more" (see @roubo/shared/delivery-v3/selectors/settings). The
+//            store writes nothing
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
 //        409 PHASE_REFUSES + phase, kind: the phase of the record does not
 //            permit the kind (see @roubo/shared/delivery-v3/selectors/controls).
@@ -51,6 +58,7 @@ import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryV3ControlKind, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, isV3ControlKind } from "@roubo/shared/delivery-v3/selectors/controls";
+import { settingsSetErrors } from "@roubo/shared/delivery-v3/selectors/settings";
 import {
   issueV3Control,
   v3ControlErrors,
@@ -212,6 +220,13 @@ router.post(
     if (kind === "resume" && record.phase === "wound_down") {
       await resumeWoundDown(bench, record, input, author, res);
       return;
+    }
+    if (kind === "settings.set" && isPlainObject(input.data)) {
+      const errors = settingsSetErrors(input.data);
+      if (errors.length > 0) {
+        invalidControl(res, errors);
+        return;
+      }
     }
     issueAndAnswer(bench, record, input, author, res);
   },

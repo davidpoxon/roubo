@@ -256,9 +256,19 @@ const AgentSchema = z.object({
   resumed: z.boolean(),
 });
 
+// The settings that the operator changes in a running delivery with a
+// `settings.set` (DCB-WU-031), and the least value of each. An open cap of 0
+// is no cap.
+export const V3_SETTABLE_SETTINGS = ["open_cap", "round_limit"] as const;
+export type DeliveryV3SettableSetting = (typeof V3_SETTABLE_SETTINGS)[number];
+export const V3_SETTING_MIN: Readonly<Record<DeliveryV3SettableSetting, number>> = {
+  open_cap: 0,
+  round_limit: 1,
+};
+
 export const V3SettingsSchema = z.object({
-  open_cap: CountSchema,
-  round_limit: z.number().int().min(1),
+  open_cap: z.number().int().min(V3_SETTING_MIN.open_cap),
+  round_limit: z.number().int().min(V3_SETTING_MIN.round_limit),
   branch_prefix: IdSchema,
   tracker: IdSchema,
   tracker_key_field: z.string(),
@@ -644,8 +654,8 @@ export const DeliveryV3ControlSchema = z
       z.null(),
       z
         .strictObject({
-          open_cap: z.number().int().min(0).optional(),
-          round_limit: z.number().int().min(1).optional(),
+          open_cap: z.number().int().min(V3_SETTING_MIN.open_cap).optional(),
+          round_limit: z.number().int().min(V3_SETTING_MIN.round_limit).optional(),
         })
         .refine((data) => Object.keys(data).length > 0, {
           message: "names at least one setting",

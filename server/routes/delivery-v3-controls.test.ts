@@ -585,6 +585,72 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
   });
 });
 
+describe("DCB-TC-134: change the open cap of a running delivery", () => {
+  it("test_dcb_tc_134_the_kernel_reads_one_settings_set_with_open_cap_6_and_the_view_shows_it_applied", async () => {
+    const running = v3Record();
+    writeRecord(running);
+    expect(running.settings).toMatchObject({ open_cap: 5, round_limit: 3 });
+    // 1. Set the open cap to 6.
+    const res = await postControl({ kind: "settings.set", target: null, data: { open_cap: 6 } });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ control_seq: 1 });
+    const read = await kernelRead(0);
+    expect(read.body.controls).toHaveLength(1);
+    expect(read.body.controls[0]).toMatchObject({ kind: "settings.set", target: null });
+    expect(read.body.controls[0].data).toEqual({ open_cap: 6 });
+    // 2. The kernel applies it and writes the record with the new cap.
+    writeRecord(
+      v3Record({
+        controls: { handled_seq: 1, refused: [] },
+        settings: { ...running.settings, open_cap: 6 },
+        open: { ...running.open, cap: 6 },
+      }),
+    );
+    const view = await request(app).get(`${BASE}/view`);
+    expect(view.body.record.settings).toMatchObject({ open_cap: 6, round_limit: 3 });
+    expect(view.body.record.open.cap).toBe(6);
+    expect(view.body.controls).toEqual([]);
+    expect(view.body.history.map((c: { kind: string; data: object }) => [c.kind, c.data])).toEqual([
+      ["settings.set", { open_cap: 6 }],
+    ]);
+  });
+});
+
+describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () => {
+  it.each([
+    ["open_cap -1", { open_cap: -1 }, "Open cap: 0 or more"],
+    ["round_limit 0", { round_limit: 0 }, "Round limit: 1 or more"],
+    ["open_cap 2.5", { open_cap: 2.5 }, "Open cap: a whole number"],
+    [
+      "branch_prefix x/",
+      { branch_prefix: "x/" },
+      "A settings.set has no setting branch_prefix: it sets open_cap and round_limit",
+    ],
+    ["no setting", {}, "A settings.set names at least one setting"],
+  ])(
+    "test_dcb_tc_135_a_settings_set_with_%s_answers_400_and_writes_no_control",
+    async (_name, data, error) => {
+      writeRecord(v3Record());
+      const res = await postControl({ kind: "settings.set", target: null, data });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: "INVALID_CONTROL", errors: [error] });
+      expect(storedCount()).toBe(0);
+      expect(persisted).toEqual([]);
+      expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
+    },
+  );
+
+  it("test_dcb_tc_135_an_open_cap_of_0_writes_one_settings_set_with_open_cap_0", async () => {
+    writeRecord(v3Record());
+    const res = await postControl({ kind: "settings.set", target: null, data: { open_cap: 0 } });
+    expect(res.status).toBe(201);
+    const read = await kernelRead(0);
+    expect(read.body.controls.map((c: { kind: string; data: object }) => [c.kind, c.data])).toEqual(
+      [["settings.set", { open_cap: 0 }]],
+    );
+  });
+});
+
 describe("DCB-TC-105: resume a delivery after a wind-down", () => {
   it("test_dcb_tc_105_a_resume_in_wound_down_starts_one_host_session_and_writes_one_resume", async () => {
     writeRecord(v3Record({ phase: "wound_down" }));
