@@ -41,6 +41,7 @@ vi.mock("../services/agent-probe-runner.js", () => ({
 }));
 
 import { readChoiceProbe } from "../services/agent-probe-runner.js";
+import { findUndeclaredAgentParam } from "../services/delivery-agent-params.js";
 import * as benchManager from "../services/bench-manager.js";
 import * as stateService from "../services/state.js";
 import { makeBench } from "../test/fixtures.js";
@@ -241,5 +242,22 @@ describe("DCB-TC-106: a model that comes from a choice probe", () => {
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });
     expect(res.body.error).toMatch(/gpt-6/);
+  });
+});
+
+describe("DCB-TC-107: the check of a kept value at a launch", () => {
+  it("dcb_tc_107 names the kept model that the agent plugin no longer declares", () => {
+    expect(findUndeclaredAgentParam({ model: "opus" }, "agent-other")).toEqual({
+      agentPluginId: "agent-other",
+      agentName: "agent-other",
+      field: "model",
+      value: "opus",
+      declared: ["gpt-5", "gpt-5-mini"],
+    });
+    expect(findUndeclaredAgentParam({ model: "gpt-5" }, "agent-other")).toBeUndefined();
+  });
+
+  it("dcb_tc_107 leaves an agent plugin that is not installed to the error of the launch", () => {
+    expect(findUndeclaredAgentParam({ model: "opus" }, "agent-gone")).toBeUndefined();
   });
 });

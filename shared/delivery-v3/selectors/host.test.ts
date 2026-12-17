@@ -73,15 +73,27 @@ describe("DCB-TC-103: a live session in Roubo with old beats", () => {
 
 describe("DCB-TC-104: a host outside Roubo", () => {
   it("dcb_tc_104 fresh beats with no session of the bench show the host outside Roubo, with no terminal and no relaunch", () => {
-    for (const session of [NONE, ENDED]) {
-      const host = selectHost(record(8), session, NOW);
-      expect(host).toMatchObject({
-        place: "outside",
-        sessionLive: false,
-        offersTerminal: false,
-        offersRelaunch: false,
-      });
-    }
+    const host = selectHost(record(8), NONE, NOW);
+    expect(host).toMatchObject({
+      place: "outside",
+      sessionLive: false,
+      offersTerminal: false,
+      offersRelaunch: false,
+    });
+  });
+
+  it("dcb_tc_104 fresh beats after the session of the bench ended show the ended session, not a host outside Roubo, with no terminal and no relaunch", () => {
+    const host = selectHost(record(8), ENDED, NOW);
+    expect(host).toMatchObject({
+      place: "ended",
+      sessionLive: false,
+      offersTerminal: false,
+      offersRelaunch: false,
+    });
+    expect(selectHost(record(121), ENDED, NOW)).toMatchObject({
+      place: "stopped",
+      offersRelaunch: true,
+    });
   });
 
   it("dcb_tc_104 150 seconds after the outside host stops, the bench shows the stopped host and offers a relaunch", () => {

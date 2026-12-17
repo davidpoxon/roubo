@@ -6,12 +6,17 @@
 //
 //   Place     Where the host runs. `live` while the main session that the
 //             bench launched is live in Roubo. `outside` while the record has
-//             fresh beats and no session of the bench is live: a plain
-//             terminal outside Roubo hosts the delivery.
+//             fresh beats and the bench has no session: a plain terminal
+//             outside Roubo hosts the delivery. `ended` while the record has
+//             fresh beats and the session of the bench ended: the beats can
+//             be the last ones of that session or come from a host outside
+//             Roubo, and the bench cannot tell which, so it claims neither.
 //   Offers    A live session in Roubo offers its terminal. A stopped host
 //             offers a relaunch, in place of the terminal. A host outside
 //             Roubo offers neither: Roubo cannot open its terminal, and a
-//             relaunch would start a second host.
+//             relaunch would start a second host. A host whose session ended
+//             offers neither while its beats are fresh, for the same reason;
+//             once they are old, it is stopped and offers the relaunch.
 //
 // A relaunch while the session of the bench is live in Roubo offers the
 // terminal of that session first and starts no second session (DCB-TC-103):
@@ -25,11 +30,12 @@ import { HOSTLESS_PHASES, hostStopped, secondsBetween } from "./session-line";
  * Where the host session is:
  *
  *   live     it gives signs of life from a session of the bench in Roubo
- *   outside  it gives signs of life, and no session of the bench is live
+ *   outside  it gives signs of life, and the bench has no session
+ *   ended    it gives signs of life, and the session of the bench ended
  *   stopped  it gives no sign of life (see hostStopped)
  *   done     the phase has no host (see HOSTLESS_PHASES)
  */
-export type HostPlace = "live" | "outside" | "stopped" | "done";
+export type HostPlace = "live" | "outside" | "ended" | "stopped" | "done";
 
 export interface HostModel {
   place: HostPlace;
@@ -53,7 +59,9 @@ export function selectHost(
       ? "stopped"
       : sessionLive
         ? "live"
-        : "outside";
+        : session.state === "ended"
+          ? "ended"
+          : "outside";
   return {
     place,
     sessionLive,

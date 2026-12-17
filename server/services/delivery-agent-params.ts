@@ -119,8 +119,9 @@ export type DeliveryAgentParamsCheck =
  * declares. Each key that is given must be a non-empty string and one of the
  * declared values of its field; no other key is taken. A field whose choice
  * probe has no fresh answer takes any non-empty string (see
- * unresolvedProbeFields), since its values are not known: the launcher checks
- * the kept value again once the probe answers.
+ * unresolvedProbeFields), since its values are not known. The launcher checks
+ * the kept value against a fresh answer of the probe at a later launch; a launch
+ * while the probe has no fresh answer skips the check of that field.
  */
 export function checkDeliveryAgentParams(
   raw: unknown,
@@ -207,6 +208,9 @@ export function findUndeclaredAgentParam(
   if (params === undefined || agentPluginId === undefined) return undefined;
   const given = DELIVERY_AGENT_PARAM_FIELDS.filter((field) => params[field] !== undefined);
   if (given.length === 0) return undefined;
+  // An agent plugin that is not installed declares nothing, and the launch
+  // gives its own error for it.
+  if (!listAgents().some((m) => m.id === agentPluginId)) return undefined;
   const choices = declaredAgentParamChoices(agentPluginId);
   const unknown = unresolvedProbeFields(agentPluginId);
   for (const field of given) {

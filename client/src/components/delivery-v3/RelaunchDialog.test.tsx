@@ -199,6 +199,16 @@ describe("DCB-TC-104: show a host that runs outside Roubo", () => {
     expect(within(strip()).queryByRole("button", { name: "Start the host again" })).toBeNull();
   });
 
+  it("dcb_tc_104 fresh beats after the session of the bench ended show no host outside Roubo, and no terminal and no relaunch", () => {
+    renderTab(viewOf(8, ENDED));
+    expect(within(line()).getByTestId("session-ended")).toHaveTextContent(
+      "the session in Roubo ended",
+    );
+    expect(within(line()).queryByTestId("session-outside")).toBeNull();
+    expect(within(line()).queryByRole("button")).toBeNull();
+    expect(within(strip()).queryByRole("button", { name: "Start the host again" })).toBeNull();
+  });
+
   it("dcb_tc_104 150 seconds after that host stops, the bench shows the stopped host and offers a relaunch", () => {
     renderTab(viewOf(150, NONE));
     expect(within(line()).getByTestId("session-state")).toHaveTextContent("stopped");

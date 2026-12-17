@@ -25,7 +25,8 @@ import StatusIndicator from "../ui/StatusIndicator";
 // The line offers what the bench can do for the host (DCB-WU-011, see
 // selectors/host.ts): the terminal of a live session in Roubo, or the relaunch
 // of a stopped host in place of the terminal. A host outside Roubo shows as
-// such, with no terminal and no relaunch. The error of a relaunch shows here
+// such, with no terminal and no relaunch, and so does a host whose session in
+// Roubo ended while its beats are still fresh. The error of a relaunch shows here
 // while the strip, which shows it otherwise, is not on the tab.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
@@ -115,6 +116,11 @@ export default function SessionLine({
         {host.place === "outside" && (
           <span data-testid="session-outside" className="text-text-secondary">
             runs outside Roubo
+          </span>
+        )}
+        {host.place === "ended" && (
+          <span data-testid="session-ended" className="text-text-secondary">
+            the session in Roubo ended
           </span>
         )}
         {host.offersTerminal && onOpenTerminal !== undefined && (
