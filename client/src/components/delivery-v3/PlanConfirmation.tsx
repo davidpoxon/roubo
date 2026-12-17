@@ -43,9 +43,10 @@ import PlanSettings from "./PlanSettings";
 // When the record holds another plan, it marks each part that changed, shows
 // the `refusal` region over the plan, and offers no confirmation until the
 // operator accepts the new plan as seen: the bench never sends a hash that
-// the operator has not seen (DCB-TC-041). A new plan that comes from the
-// operator's own `plan.edit` needs no second look. A confirmation that the
-// kernel refused shows its reason in the `refusal` region too (DCB-TC-042).
+// the operator has not seen (DCB-TC-041). A new plan whose only changes come
+// from the operator's own role edits needs no second look; any other change
+// is marked. A confirmation that the kernel refused shows its reason in the
+// `refusal` region too (DCB-TC-042).
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const SELECT_CLASS = `min-w-0 rounded-control border border-border-control bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
