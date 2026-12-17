@@ -217,8 +217,8 @@ router.post("/:projectId/benches", async (req, res) => {
       let agentParams: DeliveryAgentParams | undefined;
       if (rawAgentParams !== undefined) {
         const deliveryAgentId = deliveryAgentIdOf(agentPluginId as string | undefined);
-        await freshenDeliveryAgentChoices(deliveryAgentId);
-        const checked = checkDeliveryAgentParams(rawAgentParams, deliveryAgentId);
+        const fresh = await freshenDeliveryAgentChoices(deliveryAgentId);
+        const checked = checkDeliveryAgentParams(rawAgentParams, deliveryAgentId, fresh);
         if (!checked.ok) {
           res.status(400).json({
             error: checked.error,

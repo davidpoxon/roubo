@@ -71,6 +71,7 @@ vi.mock("./agent-probe-runner.js", () => ({
   readChoiceProbe: vi.fn(() => hoisted.probeKept),
   refreshChoiceProbes: vi.fn(async () => {
     hoisted.probeKept = hoisted.probeRun;
+    return hoisted.probeRun === undefined ? {} : { model: hoisted.probeRun };
   }),
 }));
 
@@ -383,6 +384,55 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
         declared: ["gpt-6", "gpt-6-mini"],
       });
       expect(launches).toHaveLength(0);
+    });
+
+    it("dcb_tc_107 the check reads the outcome of the run, even when the kept answer expired since", async () => {
+      hoisted.agents = [PROBED];
+      // The run took a success from the cache that passed the TTL while a
+      // slower field ran, so the probe keeps no answer to read after the run.
+      vi.mocked(refreshChoiceProbes).mockImplementationOnce(async () => ({
+        model: LISTS_GPT_6 as never,
+      }));
+      specBench({ deliveryAgentPluginId: PROBED.id, deliveryAgentParams: { model: "gpt-5" } });
+      writeRecord(121);
+
+      const res = await request(app).post(`${base}/resume`);
+
+      expect(hoisted.probeKept).toBeUndefined();
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: "AGENT_PARAM_UNDECLARED", value: "gpt-5" });
+      expect(launches).toHaveLength(0);
+    });
+
+    it("dcb_tc_103 an attach handout is refused while a relaunch waits on the probe", async () => {
+      hoisted.agents = [PROBED];
+      let answer: (outcomes: Record<string, never>) => void = () => undefined;
+      vi.mocked(refreshChoiceProbes).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const bench = specBench({
+        deliveryAgentPluginId: PROBED.id,
+        deliveryAgentParams: { model: "gpt-5" },
+        deliverySessionId: "session-1",
+      });
+      writeRecord(121);
+
+      const launch = launchDeliverySession(bench, { resume: deliveryId });
+      await vi.waitFor(() => expect(vi.mocked(refreshChoiceProbes)).toHaveBeenCalled());
+      const attach = await request(app).post(`${base}/attach`);
+      answer({ model: FAILED as never });
+      await launch;
+
+      // The launch had marked the bench before it waited, so the handout found
+      // it starting: it minted no token and kept the session of the launch.
+      expect(attach.status).toBe(409);
+      expect(attach.body).toMatchObject({ code: "DELIVERY_SESSION_LIVE" });
+      expect(mintDeliveryToken).toHaveBeenCalledTimes(1);
+      expect(launches).toHaveLength(1);
+      expect(bench.deliverySessionId).toBe("session-2");
     });
 
     it("dcb_tc_107 a kept model still starts the host while a run of the probe fails", async () => {

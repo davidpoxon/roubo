@@ -39,7 +39,7 @@ vi.mock("../services/terminal.js", () => ({ getSession: vi.fn() }));
 vi.mock("../services/agent-probe-runner.js", () => ({
   readChoiceProbe: vi.fn(() => undefined),
   // A run of the probe that leaves the outcome that readChoiceProbe gives.
-  refreshChoiceProbes: vi.fn(async () => undefined),
+  refreshChoiceProbes: vi.fn(async () => ({})),
 }));
 
 import { readChoiceProbe, refreshChoiceProbes } from "../services/agent-probe-runner.js";

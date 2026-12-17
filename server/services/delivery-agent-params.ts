@@ -6,7 +6,7 @@
 // keeps it (routes/delivery-v3-agent-params.ts, routes/benches.ts). The
 // launcher checks the kept choice again before each launch, since the agent
 // plugin can stop declaring a value after the bench kept it
-// (services/delivery-session-launcher.ts). Each check runs after
+// (services/delivery-session-launcher.ts). Each check reads the outcomes of
 // freshenDeliveryAgentChoices, so a choice probe answers it with the choices of
 // now.
 //
@@ -20,7 +20,11 @@ import {
 import * as stateService from "./state.js";
 import { listAgents } from "./agent-plugin-registry.js";
 import { resolveLaunchAgentId } from "./agent-launch-pipeline.js";
-import { readChoiceProbe, refreshChoiceProbes } from "./agent-probe-runner.js";
+import {
+  readChoiceProbe,
+  refreshChoiceProbes,
+  type ChoiceProbeOutcomes,
+} from "./agent-probe-runner.js";
 import { materializeChoices } from "./choice-materializer.js";
 
 /**
@@ -62,14 +66,29 @@ function closedStrings(property: unknown): string[] | undefined {
   return strings !== undefined && strings.length > 0 ? strings : undefined;
 }
 
+// The outcome of the choice probe of one field: the outcome of the run that the
+// caller awaited when it gives one (see freshenDeliveryAgentChoices), else the
+// last outcome that the probe keeps.
+function probeOutcomeOf(
+  agentPluginId: string,
+  field: string,
+  fresh: ChoiceProbeOutcomes | undefined,
+) {
+  return fresh !== undefined && Object.hasOwn(fresh, field)
+    ? fresh[field]
+    : readChoiceProbe(agentPluginId, field);
+}
+
 /**
  * The values that an agent plugin declares for the model and the effort in its
  * configSchema, with the choices of its probes merged in as the AI Agents
  * screen reads them. A field with no closed list is absent: the agent declares
- * no such choice, and the set-up dialog shows no such field.
+ * no such choice, and the set-up dialog shows no such field. `fresh` holds the
+ * outcomes of a run of the probes (see freshenDeliveryAgentChoices).
  */
 export function declaredAgentParamChoices(
   agentPluginId: string | undefined,
+  fresh?: ChoiceProbeOutcomes,
 ): Partial<Record<DeliveryAgentParamField, string[]>> {
   if (agentPluginId === undefined) return {};
   const manifest = listAgents().find((m) => m.id === agentPluginId);
@@ -77,7 +96,7 @@ export function declaredAgentParamChoices(
   const { configSchema } = materializeChoices(
     manifest.configSchema,
     manifest.choiceProbes,
-    (field) => readChoiceProbe(manifest.id, field),
+    (field) => probeOutcomeOf(manifest.id, field, fresh),
   );
   const properties = (configSchema as { properties?: Record<string, unknown> } | undefined)
     ?.properties;
@@ -91,19 +110,19 @@ export function declaredAgentParamChoices(
 }
 
 /**
- * Runs the choice probes of the delivery agent and waits for their outcomes, so
- * that a check after it reads the choices of now (DCB-TC-107). Without it, a
- * probe that no screen read in the last minute has no answer, and the check
- * would skip its field. Never rejects; resolves at once for an agent that
- * declares no probe or does not resolve.
+ * Runs the choice probes of the delivery agent and resolves to their outcomes,
+ * which a check then takes as `fresh`, so that it reads the choices of now
+ * (DCB-TC-107). Without it, a probe that no screen read in the last minute has
+ * no answer, and the check would skip its field. Never rejects; resolves at
+ * once, to no outcome, for an agent that declares no probe or does not resolve.
  */
 export async function freshenDeliveryAgentChoices(
   agentPluginId: string | undefined,
-): Promise<void> {
-  if (agentPluginId === undefined) return;
+): Promise<ChoiceProbeOutcomes | undefined> {
+  if (agentPluginId === undefined) return undefined;
   const manifest = listAgents().find((m) => m.id === agentPluginId);
-  if (manifest?.choiceProbes === undefined) return;
-  await refreshChoiceProbes(manifest.id, manifest.choiceProbes, manifest.agentInstallLocations);
+  if (manifest?.choiceProbes === undefined) return undefined;
+  return refreshChoiceProbes(manifest.id, manifest.choiceProbes, manifest.agentInstallLocations);
 }
 
 /**
@@ -114,6 +133,7 @@ export async function freshenDeliveryAgentChoices(
  */
 export function unresolvedProbeFields(
   agentPluginId: string | undefined,
+  fresh?: ChoiceProbeOutcomes,
 ): Set<DeliveryAgentParamField> {
   const fields = new Set<DeliveryAgentParamField>();
   if (agentPluginId === undefined) return fields;
@@ -122,7 +142,7 @@ export function unresolvedProbeFields(
   if (manifest === undefined || probes === undefined) return fields;
   for (const field of DELIVERY_AGENT_PARAM_FIELDS) {
     if (!Object.hasOwn(probes, field)) continue;
-    if (readChoiceProbe(manifest.id, field)?.status !== "ok") fields.add(field);
+    if (probeOutcomeOf(manifest.id, field, fresh)?.status !== "ok") fields.add(field);
   }
   return fields;
 }
@@ -135,13 +155,15 @@ export type DeliveryAgentParamsCheck =
  * Checks a body of {model?, effort?} against the values that the delivery agent
  * declares. Each key that is given must be a non-empty string and one of the
  * declared values of its field; no other key is taken. A caller runs
- * freshenDeliveryAgentChoices first. A field whose choice probe failed then
+ * freshenDeliveryAgentChoices first and passes its outcomes as `fresh`. A
+ * field whose choice probe failed then
  * takes any non-empty string (see unresolvedProbeFields), since its values are
  * not known, and the launcher checks the kept value again at each launch.
  */
 export function checkDeliveryAgentParams(
   raw: unknown,
   agentPluginId: string | undefined,
+  fresh?: ChoiceProbeOutcomes,
 ): DeliveryAgentParamsCheck {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return {
@@ -165,9 +187,11 @@ export function checkDeliveryAgentParams(
   }
   const params: DeliveryAgentParams = {};
   const given = DELIVERY_AGENT_PARAM_FIELDS.filter((field) => body[field] !== undefined);
-  const choices = given.length > 0 ? declaredAgentParamChoices(agentPluginId) : {};
+  const choices = given.length > 0 ? declaredAgentParamChoices(agentPluginId, fresh) : {};
   const unknown =
-    given.length > 0 ? unresolvedProbeFields(agentPluginId) : new Set<DeliveryAgentParamField>();
+    given.length > 0
+      ? unresolvedProbeFields(agentPluginId, fresh)
+      : new Set<DeliveryAgentParamField>();
   for (const field of given) {
     const value = body[field];
     if (typeof value !== "string" || value.length === 0) {
@@ -213,13 +237,14 @@ export interface UndeclaredAgentParam {
  * start the session with a model or an effort that the agent cannot run, or
  * would let the agent fall back to another one, so the launcher refuses it
  * (DCB-TC-107). An agent that no longer resolves is the launch's own error.
- * The caller runs freshenDeliveryAgentChoices first. A field whose choice probe
- * failed is not checked (see unresolvedProbeFields): its kept value may still
+ * The caller runs freshenDeliveryAgentChoices first and passes its outcomes as
+ * `fresh`. A field whose choice probe failed is not checked (see unresolvedProbeFields): its kept value may still
  * be declared, and a refusal would stop a valid relaunch.
  */
 export function findUndeclaredAgentParam(
   params: DeliveryAgentParams | undefined,
   agentPluginId: string | undefined,
+  fresh?: ChoiceProbeOutcomes,
 ): UndeclaredAgentParam | undefined {
   if (params === undefined || agentPluginId === undefined) return undefined;
   const given = DELIVERY_AGENT_PARAM_FIELDS.filter((field) => params[field] !== undefined);
@@ -227,8 +252,8 @@ export function findUndeclaredAgentParam(
   // An agent plugin that is not installed declares nothing, and the launch
   // gives its own error for it.
   if (!listAgents().some((m) => m.id === agentPluginId)) return undefined;
-  const choices = declaredAgentParamChoices(agentPluginId);
-  const unknown = unresolvedProbeFields(agentPluginId);
+  const choices = declaredAgentParamChoices(agentPluginId, fresh);
+  const unknown = unresolvedProbeFields(agentPluginId, fresh);
   for (const field of given) {
     const value = params[field];
     if (value === undefined || unknown.has(field)) continue;

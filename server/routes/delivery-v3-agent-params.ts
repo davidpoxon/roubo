@@ -58,8 +58,8 @@ router.put(
     const bench = specBenchOf(req, res);
     if (!bench) return;
     const agentId = deliveryAgentIdOf(bench.deliveryAgentPluginId);
-    await freshenDeliveryAgentChoices(agentId);
-    const checked = checkDeliveryAgentParams(req.body, agentId);
+    const fresh = await freshenDeliveryAgentChoices(agentId);
+    const checked = checkDeliveryAgentParams(req.body, agentId, fresh);
     if (!checked.ok) {
       res.status(400).json({ error: checked.error, code: checked.code, field: checked.field });
       return;

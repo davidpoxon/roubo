@@ -356,24 +356,28 @@ export async function launchDeliverySession(
   bench: Bench,
   options: { resume?: string; kernel?: DeliveryKernel } = {},
 ): Promise<DeliveryLaunchResult> {
-  // The agent is resolved only for a bench that keeps a model or an effort.
-  // Its choice probes run before the checks, so the check of the kept values
-  // reads the choices of now; the block and the check below then run with no
-  // await between them and the mark of the launch.
-  const agentId = perLaunchParams(bench.deliveryAgentParams)
-    ? deliveryAgentIdOf(bench.deliveryAgentPluginId)
-    : undefined;
-  await freshenDeliveryAgentChoices(agentId);
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
-  const undeclared =
-    agentId !== undefined
-      ? findUndeclaredAgentParam(bench.deliveryAgentParams, agentId)
-      : undefined;
-  if (undeclared !== undefined) throw new DeliveryAgentParamUndeclaredError(undeclared);
+  // The mark comes before the first await, so a second launch or an attach
+  // handout is refused while this launch runs the probes below.
   const k = bindingKey(bench.projectId, bench.id);
   launching.add(k);
   try {
+    // The agent is resolved only for a bench that keeps a model or an effort.
+    // Its choice probes run first, so the check of the kept values reads the
+    // choices of now.
+    const agentId = perLaunchParams(bench.deliveryAgentParams)
+      ? deliveryAgentIdOf(bench.deliveryAgentPluginId)
+      : undefined;
+    const undeclared =
+      agentId !== undefined
+        ? findUndeclaredAgentParam(
+            bench.deliveryAgentParams,
+            agentId,
+            await freshenDeliveryAgentChoices(agentId),
+          )
+        : undefined;
+    if (undeclared !== undefined) throw new DeliveryAgentParamUndeclaredError(undeclared);
     const token = mintDeliveryToken(bench);
     const result = await executor.launch({
       projectId: bench.projectId,
