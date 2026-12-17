@@ -17,6 +17,7 @@ import StatusIndicator from "../ui/StatusIndicator";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
 import { MergeAction, MergeNote } from "./MergeOnForge";
+import OpenCapPrompt from "./OpenCapPrompt";
 import type { StatusTone } from "../ui/styles";
 
 // The strip of what needs the operator (DCB-WU-004), under the line "Main
@@ -33,11 +34,16 @@ import type { StatusTone } from "../ui/styles";
 // strip, with the change of the model beside it (DCB-WU-011, see
 // useHostRelaunch). The error of a relaunch shows under it.
 //
+// The item of the open cap names each ready layer, from the lowest layer up,
+// with its button "Merge on GitHub" (DCB-WU-016, see OpenCapPrompt). A layer
+// that it names has no merge item of its own (see selectors/strip.ts).
+//
 // The item of a layer that can merge has the button "Merge on GitHub", which
 // opens the pull request of the layer in the browser, with the note to merge
-// one layer at a time in full (DCB-WU-029). The button of the first such item
-// is the primary button of the strip when no stopped host and no final
-// approval shows, so the strip keeps one primary button. A URL that fails its
+// one layer at a time in full (DCB-WU-029). The first button "Merge on
+// GitHub" of the strip, in the item of the open cap or of a merge, is the
+// primary button of the strip when no stopped host and no final approval
+// shows, so the strip keeps one primary button. A URL that fails its
 // check gives no button, and the text that the record gives no valid URL.
 //
 // The item of the final approval has the approval, the one primary button of
@@ -49,6 +55,7 @@ const KIND_TONE: Record<StripKind, StatusTone> = {
   permission: "error",
   stopped: "error",
   ledger: "error",
+  cap: "active",
   merge: "active",
   decision: "preparing",
   approval: "preparing",
@@ -61,6 +68,7 @@ export default function NeedsYouStrip({
   benchId,
   onOpenDecision,
   onOpenLedger,
+  onOpenLayer,
   onRelaunch,
   onChangeModel,
   isRelaunching = false,
@@ -76,6 +84,8 @@ export default function NeedsYouStrip({
   onOpenDecision?: ((decision: string) => void) | undefined;
   // Opens the change view of a changed ledger.
   onOpenLedger?: (() => void) | undefined;
+  // Opens a layer that the prompt at the open cap names, as the board does.
+  onOpenLayer?: ((unit: string) => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
   onRelaunch?: (() => void) | undefined;
   onChangeModel?: (() => void) | undefined;
@@ -88,12 +98,10 @@ export default function NeedsYouStrip({
     () => selectStrip(view.record, view.session, now, view.forgeOrigin),
     [view.record, view.session, now, view.forgeOrigin],
   );
-  // The first merge item has the primary button, unless a relaunch or the
-  // final approval has it.
+  // The first button "Merge on GitHub" has the primary button, unless a
+  // relaunch or the final approval has it.
   const otherPrimary = items.some((item) => item.kind === "stopped" || item.kind === "approval");
-  const primaryMerge = otherPrimary
-    ? null
-    : (items.find((item) => item.kind === "merge")?.key ?? null);
+  const primaryMerge = otherPrimary ? null : firstMergeUnit(items);
   return (
     <section
       data-region="needs-you"
@@ -132,9 +140,16 @@ export default function NeedsYouStrip({
                   <MergeNote />
                   <MergeAction
                     offer={item.merge}
-                    variant={item.key === primaryMerge ? "primary" : "secondary"}
+                    variant={item.merge.unit === primaryMerge ? "primary" : "secondary"}
                   />
                 </div>
+              )}
+              {item.cap !== null && (
+                <OpenCapPrompt
+                  prompt={item.cap}
+                  primaryUnit={primaryMerge}
+                  onOpenLayer={onOpenLayer}
+                />
               )}
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
@@ -176,6 +191,18 @@ export default function NeedsYouStrip({
       )}
     </section>
   );
+}
+
+// The unit of the first button "Merge on GitHub" of the strip, or null: the
+// first layer of the open cap or the first merge item with a valid URL.
+function firstMergeUnit(items: ReturnType<typeof selectStrip>): string | null {
+  for (const item of items) {
+    for (const layer of item.cap?.layers ?? []) {
+      if (layer.merge?.url != null) return layer.unit;
+    }
+    if (item.merge?.url != null) return item.merge.unit;
+  }
+  return null;
 }
 
 // The action of a decision item: it opens the card of the decision, where the

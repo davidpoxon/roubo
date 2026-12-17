@@ -107,6 +107,44 @@ for (const [screen, layout] of Object.entries(LAYOUTS)) {
   });
 }
 
+// DCB-WU-016: the ready-cap screen, the prompt at the open cap in the strip.
+// Its regions are the regions of the home: column 1 holds the sidebar, the
+// header, the main session, the strip and the board; column 2 holds the rail.
+test("DCB-WU-016 the ready-cap screen shows its regions in order in their columns", async ({
+  page,
+}) => {
+  await openScreen(page, "ready-cap");
+  await expect(page.locator('[data-region="rail"]')).toBeVisible();
+  const regions = await regionsOf(page);
+  expect(regions, `${ENTRY}: the regions of ready-cap`).toEqual(HOME);
+  const columns = await columnsOf(page, regions);
+  expect(columns).toEqual(
+    Object.fromEntries(HOME.map((region) => [region, region === "rail" ? 2 : 1])),
+  );
+});
+
+test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its button and shows 5 of 5 open", async ({
+  page,
+}) => {
+  await openScreen(page, "ready-cap");
+  await expect(page.getByTestId("v3-header-open")).toHaveText("5 of 5 open · 2 ready");
+  const prompt = page.locator('[data-region="needs-you"] [data-testid="open-cap-prompt"]');
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByTestId("open-cap-layer")).toHaveCount(2);
+  const units = await prompt
+    .getByTestId("open-cap-layer")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-unit")));
+  expect(units, `${ENTRY}: the layers of the prompt, from the lowest up`).toEqual([
+    "WU-002",
+    "WU-004",
+  ]);
+  for (const unit of ["WU-002", "WU-004"]) {
+    await expect(
+      prompt.getByRole("link", { name: `Merge ${unit} on GitHub, opens in the browser` }),
+    ).toContainText("Merge on GitHub");
+  }
+});
+
 test("DCB-TC-148 dcb_tc_148 the merge-ready screen shows the forge facts, the note and the button of WU-002", async ({
   page,
 }) => {
@@ -144,6 +182,7 @@ function markerOf(page: Page, screen: string): Locator | null {
     "plan-changed": page.locator('[data-region="plan"]'),
     "merge-ready": page.locator('[data-region="merge"] [data-testid="merge-button"]'),
     "merge-no-url": page.locator('[data-region="merge"] [data-testid="merge-no-url"]'),
+    "ready-cap": page.locator('[data-testid="needs-you-item"][data-kind="cap"]'),
     "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
     "session-long": page.getByTestId("session-yield-warning"),
     "session-outside": page.getByTestId("session-outside"),

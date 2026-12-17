@@ -207,6 +207,7 @@ export default function V3DeliveryTab({
                 benchId={benchId}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
                 onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
+                onOpenLayer={openLayer}
                 onRelaunch={relaunch.relaunch}
                 onChangeModel={relaunch.changeModel}
                 isRelaunching={relaunch.isStarting}

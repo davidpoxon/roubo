@@ -50,6 +50,7 @@
     "./delivery-v3/selectors/host": "./delivery-v3/selectors/host.ts",
     "./delivery-v3/selectors/ledger": "./delivery-v3/selectors/ledger.ts",
     "./delivery-v3/selectors/lifecycle": "./delivery-v3/selectors/lifecycle.ts",
+    "./delivery-v3/selectors/open-cap": "./delivery-v3/selectors/open-cap.ts",
     "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
     "./delivery-v3/selectors/plan": "./delivery-v3/selectors/plan.ts",
     "./delivery-v3/selectors/pr-url": "./delivery-v3/selectors/pr-url.ts",
