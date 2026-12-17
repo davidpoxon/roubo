@@ -12,7 +12,7 @@ The page follows a delivery in order: [choose the kernel at set-up](#choose-the-
 
 - **You merge each layer on the forge.** Roubo starts no merge command and has no merge route. The button **Merge on GitHub** opens the pull request of a layer in your browser, and you merge it there, one layer at a time. See [Merge on the forge](#merge-on-the-forge).
 - **The kernel moves the work.** It reads the controls that the tab writes, and it writes the record that the tab reads. A control that the tab sent shows as [sent, applied or refused](#the-state-of-a-control).
-- **The Roubo API has no authentication.** The bench, project, component, tool and delivery routes trust the machine: the server listens on `127.0.0.1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
+- **The Roubo API has no authentication.** The bench, project, component and tool routes, and the routes of the bench that write a delivery control, trust the machine: the server listens on `127.0.0.1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
 
 ## Choose the kernel at set-up
 
@@ -102,7 +102,7 @@ The plan view shows:
 The confirmation holds the part below, from the top:
 
 - **Permission mode**: the mode that the record names for the agents of the delivery, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the view warns `Each call that needs an approval is denied in the mode <mode>.` and names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
-- **Settings**, read-only: the open cap, the round limit, the branch prefix, the tracker and whether an API key is allowed. The plan has no input for a setting. A setting changes through its own control once the delivery runs.
+- **Settings**, read-only: the open cap, the round limit, the branch prefix, the tracker and whether an API key is allowed. The plan has no input for a setting. A setting changes through its own control in the screen **Steer** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)).
 - **Soft budget (USD)** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan.
 - **Confirm the plan**.
 
@@ -303,7 +303,7 @@ Press a layer to open its unit. A layer that can merge opens [its merge](#merge-
 
 ### Merge on the forge
 
-Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer, in its unit view and in the side panel of the [dependency map](#the-dependency-map). Its accessible name starts with its text and names the unit, such as `Merge on GitHub: WU-002, opens in the browser`.
+Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer, in its unit view and in the bar under the [dependency map](#the-dependency-map). Its accessible name starts with its text and names the unit, such as `Merge on GitHub: WU-002, opens in the browser`.
 
 - The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host and a wound-down delivery keep it.
 - The forge origin of the project comes from `project.repo` of `.roubo/roubo.yaml`, not from the record: `https://<host>` of a full URL such as `https://ghe.example.com/acme/app`, and `https://github.com` for `owner/name` or no repo (see [configuration](configuration.md)). The button opens the `pr.url` of the layer only when it has the form `<forge origin>/<owner>/<name>/pull/<number>` and its number is the `pr.number` of the layer. For any other URL, also one of another host, the bench shows `The record gives no valid pull request URL` and no button. The link is built from `https://`, the host of the forge origin and the owner, the name and the number of the URL: no text of the record gives its scheme or its host.
@@ -317,7 +317,7 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 - A run of two or more planned units in a row of one lane, with no unit of another lane that they need or that needs them, is one node, such as `WU-024 to WU-027` with `4 planned units`. Press it to show its units, and **Fold** beside the name of the lane to fold them again.
 - Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The path is drawn on the map, and it has a text form in the bar under the map, so you need no color or line to read it. The bar names the unit, its state and its title, then **Needs** (the open units that it needs, or `nothing that is open`) and **Needed by** (each unit that needs it, at any depth, with the count of those in other stacks, such as `12 units, 5 in other stacks`, or `no unit`). A screen reader hears the same as one line, such as `WU-003 needs WU-002. Needed by 2 units, all in s1.` With no unit selected, the bar reads `Select a unit to see what it needs and what needs it.`
-- For a unit whose layer can merge, the side panel shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
+- For a unit whose layer can merge, the bar under the map shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
 - Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node or opens a fold. Escape or **Back to the board** (**Back to the plan** before you confirm the plan) closes the map, and the focus goes back to **Dependencies**.
 
 ## The rail
@@ -392,7 +392,7 @@ The screen **Steer** holds a panel **Settings** with two fields, and with no fie
 | **Open cap**    | The layers open at one time. 0 is no cap | A whole number, 0 or more |
 | **Round limit** | The rounds of review of a layer          | A whole number, 1 or more |
 
-Each field shows the value of the record. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields and the header show the values of the record.
+Each field shows the value of the record. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
 
 - A field with a value that is not allowed names its error, such as `Open cap: 0 or more` or `Round limit: 1 or more`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
 - The button is disabled while no field differs from the record, and while the last change of the settings is sent and the kernel has not read it, so one press writes one control.
