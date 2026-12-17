@@ -317,18 +317,19 @@ describe("DCB-TC-125 the forge facts and the note beside the button", () => {
     render(viewOf(recordOf()));
     await user.click(within(layerOf("WU-002")).getAllByRole("button")[0] as HTMLElement);
     await user.click(screen.getByRole("button", { name: "Timeline of the unit" }));
-    const facts = screen.getByTestId("unit-facts");
+    const facts = screen.getByTestId("unit-layer-panel");
     expect(within(facts).getByTestId("forge-merge-state")).toHaveTextContent("clean");
     expect(within(facts).getByTestId("forge-draft")).toHaveTextContent("no");
     expect(within(facts).getAllByTestId("forge-context")).toHaveLength(3);
     expect(within(facts).getByTestId("forge-head")).toHaveTextContent(/^a1b2c3d$/);
-    // The forge facts come after the eight facts of the panel.
-    const labels = [...facts.querySelectorAll("dt")].map((term) => term.textContent);
-    expect(labels.indexOf("Merge state")).toBeGreaterThan(labels.indexOf("Needed by"));
-    expect(screen.getByTestId("unit-merge")).toHaveTextContent(MERGE_NOTE);
-    expect(
-      within(screen.getByTestId("unit-merge")).getByRole("link", { name: BUTTON }),
-    ).toBeInTheDocument();
+    // The forge facts stand in the panel LAYER, after the panels UNIT and
+    // ROUNDS, and the note and the button stand beside them (DCB-FR-066).
+    const unit = screen.getByTestId("unit-facts");
+    expect(within(unit).queryByTestId("forge-merge-state")).toBeNull();
+    expect(unit.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const merge = within(facts).getByTestId("unit-merge");
+    expect(merge).toHaveTextContent(MERGE_NOTE);
+    expect(within(merge).getByRole("link", { name: BUTTON })).toBeInTheDocument();
   });
 
   it("test_dcb_tc_125_the_note_is_in_full_in_the_strip_and_the_tooltip_of_the_button_on_the_board", () => {
@@ -358,7 +359,7 @@ describe("DCB-TC-126 the wait for the merge with its age and the merge queue tex
     expect(screen.getByTestId("unit-merge-queue")).toHaveTextContent(
       "A merge queue or an automatic merge on the forge can delay the merge.",
     );
-    await user.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    await user.click(screen.getByRole("button", { name: "Back to the board" }));
 
     // The clock moves 5 minutes on, and the record does not change.
     write(viewOf(recordOf(), new Date(Date.parse(NOW) + 5 * 60_000).toISOString()));

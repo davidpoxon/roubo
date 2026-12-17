@@ -190,6 +190,87 @@ export function selectDecisionCards(record: Pick<DeliveryV3Record, "decisions">)
   return { open: open.map(selectDecisionCard), closed: closed.map(selectDecisionCard) };
 }
 
+// ── The words of a card ──
+
+/** The answers of a `fix_rounds` decision, as the kernel names them. */
+export const FIX_ROUNDS_MORE = "more rounds";
+export const FIX_ROUNDS_SKIP = "skip";
+
+/** Ids in words: `WU-005`, `WU-005 and WU-008`, `WU-005, WU-007 and WU-008`. */
+export function unitListText(units: readonly string[]): string {
+  if (units.length <= 1) return units.join("");
+  return `${units.slice(0, -1).join(", ")} and ${units.at(-1) ?? ""}`;
+}
+
+/**
+ * The subject of a card: its id, the unit that raised it, then its case for a
+ * gate case, or else the units that it affects
+ * (`D-2 · WU-005, affects WU-005 and WU-008`).
+ */
+export function decisionSubjectText(
+  card: Pick<DecisionCardModel, "id" | "unit" | "caseId" | "affectedUnits">,
+): string {
+  const parts: string[] = [];
+  if (card.unit !== null) parts.push(card.unit);
+  if (card.caseId !== null) parts.push(`case ${card.caseId}`);
+  else if (card.affectedUnits.length > 0) {
+    parts.push(`affects ${unitListText(card.affectedUnits)}`);
+  }
+  return parts.length === 0 ? card.id : `${card.id} · ${parts.join(", ")}`;
+}
+
+/** The units that a skip of the decision skips: the affected ones, or its own unit. */
+function skippedUnits(card: Pick<DecisionCardModel, "unit" | "affectedUnits">): string[] {
+  if (card.affectedUnits.length > 0) return card.affectedUnits;
+  return card.unit === null ? [] : [card.unit];
+}
+
+/**
+ * The text of the button of an option. An option of a `fix_rounds` decision
+ * names what it does: `more rounds` gives the round limit again
+ * (`More rounds, 3 more`), and `skip` names each unit that it skips
+ * (`Skip WU-005 and WU-008`). Each other option shows as the record has it.
+ */
+export function decisionOptionText(
+  card: Pick<DecisionCardModel, "kind" | "unit" | "affectedUnits">,
+  option: string,
+  roundLimit: number,
+): string {
+  if (card.kind !== "fix_rounds") return option;
+  if (option === FIX_ROUNDS_MORE) return `More rounds, ${roundLimit} more`;
+  if (option === FIX_ROUNDS_SKIP) {
+    const units = skippedUnits(card);
+    return units.length === 0 ? "Skip" : `Skip ${unitListText(units)}`;
+  }
+  return option;
+}
+
+/**
+ * What the answers of a `fix_rounds` decision do, or null for another kind:
+ * the units that a skip takes with its unit, and that no answer gets a failed
+ * required check past the forge.
+ */
+export function fixRoundsNote(
+  card: Pick<DecisionCardModel, "kind" | "unit" | "affectedUnits">,
+): string | null {
+  if (card.kind !== "fix_rounds") return null;
+  const others = card.affectedUnits.filter((unit) => unit !== card.unit);
+  const also =
+    card.unit !== null && others.length > 0
+      ? `A skip also skips ${unitListText(others)}, which ${others.length === 1 ? "needs" : "need"} ${card.unit} and ${others.length === 1 ? "has" : "have"} not merged. `
+      : "";
+  return `${also}No option accepts a failed required check, because the forge holds that merge.`;
+}
+
+/** The mark of a card: who its answer waits for, or what became of it. */
+export function decisionMarkText(card: Pick<DecisionCardModel, "status" | "authorText">): string {
+  if (card.status === "raised") return "waits for you";
+  if (card.status === "taken") {
+    return card.authorText === null ? "taken" : `decided by ${card.authorText}`;
+  }
+  return DECISION_STATUS_LABEL[card.status];
+}
+
 /** A decision by its id in words: `D-1 · Where does the bench show ...?` */
 export function decisionName(decision: Pick<DeliveryV3Decision, "id" | "question">): string {
   return `${decision.id} · ${decision.question}`;

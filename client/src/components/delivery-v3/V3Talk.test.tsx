@@ -122,7 +122,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     );
     // Open the decision from the rail, and ask about it.
     fireEvent.click(screen.getByTestId("v3-open-decisions"));
-    fireEvent.click(screen.getByRole("button", { name: "Discuss" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
     const field = screen.getByLabelText(/^Message about D-1 · /);
     // The talk names the decision above the field.
     expect(screen.getByTestId("talk-target")).toHaveTextContent(

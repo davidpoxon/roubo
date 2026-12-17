@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Event, type DeliveryV3Record } from "../contract";
-import { eventText, selectUnitFacts, selectUnitRounds } from "./unit";
+import { eventLabel, eventText, selectUnitFacts, selectUnitRounds } from "./unit";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -141,15 +141,15 @@ describe("selectUnitRounds", () => {
 });
 
 describe("eventText", () => {
-  it("gives a line for each event of the timeline", () => {
-    expect(eventText(owedEvent(1, "WU-005", 2), 3)).toBe("owes rework · coder, round 2 of 3");
-    expect(eventText(returned(2, "WU-005", "failed"), 3)).toBe("agent failed");
+  it("gives a sentence for each event of the timeline", () => {
+    expect(eventText(owedEvent(1, "WU-005", 2), 3)).toBe("Owes rework · coder, round 2 of 3");
+    expect(eventText(returned(2, "WU-005", "failed"), 3)).toBe("The coder failed");
     expect(
       eventText(
         { ...HEAD, seq: 3, kind: "completed", subject: null, data: {} } as DeliveryV3Event,
         3,
       ),
-    ).toBe("completed");
+    ).toBe("Completed");
     expect(
       eventText(
         {
@@ -161,6 +161,38 @@ describe("eventText", () => {
         },
         3,
       ),
-    ).toBe("moved to f00ba44");
+    ).toBe("Moved to f00ba44");
+  });
+
+  it("gives each event the short word of its row", () => {
+    expect(eventLabel(owedEvent(1, "WU-005", 2))).toBe("owes");
+    expect(eventLabel(returned(2, "WU-005", "failed"))).toBe("session");
+    expect(
+      eventLabel({
+        ...HEAD,
+        seq: 3,
+        kind: "completed",
+        subject: null,
+        data: {},
+      } as DeliveryV3Event),
+    ).toBe("completed");
+    expect(
+      eventLabel({
+        ...HEAD,
+        seq: 4,
+        kind: "stack.moved",
+        subject: "s1",
+        data: { unit: "WU-003", head: "f00ba44" },
+      }),
+    ).toBe("stack");
+    expect(
+      eventLabel({
+        ...HEAD,
+        seq: 5,
+        kind: "agent.started",
+        subject: "d-1",
+        data: { unit: "WU-005", role: "coder", state: "running" },
+      }),
+    ).toBe("start");
   });
 });

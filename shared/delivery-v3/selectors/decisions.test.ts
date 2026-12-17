@@ -21,7 +21,11 @@ import {
   NO_OPTION_ERROR,
   TALK_PENDING_TEXT,
   answerRequest,
+  decisionMarkText,
   decisionName,
+  decisionOptionText,
+  decisionSubjectText,
+  fixRoundsNote,
   lastDecisionControl,
   overturnRequest,
   reviewAcceptRequest,
@@ -401,6 +405,94 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
       target: "D-7",
       data: { option: "skip" },
     });
+  });
+});
+
+describe("the words of a decision card", () => {
+  const fix = selectDecisionCard(
+    decision({
+      kind: "fix_rounds",
+      options: ["more rounds", "skip"],
+      default: null,
+      affected_units: ["WU-005", "WU-008"],
+    }),
+  );
+
+  it("names the id, the unit and the affected units, or the case of a gate case", () => {
+    expect(decisionSubjectText(selectDecisionCard(decision()))).toBe(
+      "D-7 · WU-005, affects WU-005 and WU-006",
+    );
+    expect(
+      decisionSubjectText(
+        selectDecisionCard(
+          decision({ kind: "gate_case", unit: "WU-007", case: "DCB-TC-013", options: [] }),
+        ),
+      ),
+    ).toBe("D-7 · WU-007, case DCB-TC-013");
+    expect(
+      decisionSubjectText(selectDecisionCard(decision({ unit: "WU-008", affected_units: [] }))),
+    ).toBe("D-7 · WU-008");
+    expect(
+      decisionSubjectText(selectDecisionCard(decision({ unit: null, affected_units: [] }))),
+    ).toBe("D-7");
+    expect(
+      decisionSubjectText(
+        selectDecisionCard(decision({ affected_units: ["WU-005", "WU-006", "WU-008"] })),
+      ),
+    ).toBe("D-7 · WU-005, affects WU-005, WU-006 and WU-008");
+  });
+
+  it("test_dcb_tc_136_the_options_of_a_fix_rounds_decision_name_what_they_do", () => {
+    expect(decisionOptionText(fix, "more rounds", 3)).toBe("More rounds, 3 more");
+    expect(decisionOptionText(fix, "skip", 3)).toBe("Skip WU-005 and WU-008");
+    expect(fixRoundsNote(fix)).toBe(
+      "A skip also skips WU-008, which needs WU-005 and has not merged. No option accepts a failed required check, because the forge holds that merge.",
+    );
+  });
+
+  it("names a skip of one unit, and says only what holds for it", () => {
+    const alone = selectDecisionCard(
+      decision({ kind: "fix_rounds", options: ["more rounds", "skip"], affected_units: [] }),
+    );
+    expect(decisionOptionText(alone, "skip", 5)).toBe("Skip WU-005");
+    expect(decisionOptionText(alone, "more rounds", 5)).toBe("More rounds, 5 more");
+    expect(fixRoundsNote(alone)).toBe(
+      "No option accepts a failed required check, because the forge holds that merge.",
+    );
+    const three = selectDecisionCard(
+      decision({ kind: "fix_rounds", affected_units: ["WU-005", "WU-006", "WU-008"] }),
+    );
+    expect(fixRoundsNote(three)).toMatch(
+      /^A skip also skips WU-006 and WU-008, which need WU-005 and have not merged\. /,
+    );
+  });
+
+  it("shows an option of another kind as the record has it, and gives it no note", () => {
+    const choice = selectDecisionCard(decision({ options: ["skip", "unit"] }));
+    expect(decisionOptionText(choice, "skip", 3)).toBe("skip");
+    expect(fixRoundsNote(choice)).toBeNull();
+  });
+
+  it("marks a raised decision, a taken one by its author, and a closed one by its status", () => {
+    expect(decisionMarkText(selectDecisionCard(decision()))).toBe("waits for you");
+    expect(
+      decisionMarkText(
+        selectDecisionCard(decision({ status: "taken", answer: "unit", by: "judge" })),
+      ),
+    ).toBe("decided by the judge");
+    expect(
+      decisionMarkText(
+        selectDecisionCard(decision({ status: "taken", answer: "unit", by: "agent" })),
+      ),
+    ).toBe("decided by the agent");
+    expect(
+      decisionMarkText(
+        selectDecisionCard(decision({ status: "answered", answer: "unit", by: "operator" })),
+      ),
+    ).toBe("answered");
+    expect(decisionMarkText(selectDecisionCard(decision({ status: "withdrawn" })))).toBe(
+      "withdrawn",
+    );
   });
 });
 

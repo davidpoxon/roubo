@@ -139,7 +139,9 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
     await expect(card.getByTestId("decision-rationale"), CARD).toContainText(
       "One name in each record.",
     );
-    await expect(card.getByTestId("decision-affected"), CARD).toContainText("WU-002, WU-003");
+    await expect(card.getByTestId("decision-affected"), CARD).toContainText(
+      "affects WU-002 and WU-003",
+    );
   });
 
   await test.step("3. answer the decision and let the scripted kernel apply it: the strip has no decision item", async () => {
@@ -180,7 +182,7 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
       { timeout: 15_000 },
     );
     await expect(card.getByTestId("decision-answer"), CARD).toContainText("unit_id · by you");
-    await page.getByRole("button", { name: "Back to the stacks" }).click();
+    await page.getByRole("button", { name: "Back to the board" }).click();
     const items = page.getByTestId("needs-you-item");
     await expect(items, STRIP).toHaveCount(1);
     await expect(items.nth(0), STRIP).toHaveAttribute("data-kind", "merge");
@@ -217,12 +219,12 @@ test("the decisions screen shows the sidebar, the header, the main session and t
   await expect(decisions).toBeVisible({ timeout: 20_000 });
   const order = await regionOrder(page);
   expect(order.slice(0, 4)).toEqual(["sidebar", "header", "main-session", "decisions"]);
-  // The talk stands beside the decisions, in column 2.
-  const talk = await page.locator('[data-region="talk"]').boundingBox();
-  const cards = await decisions.boundingBox();
+  // The talk stands beside the panel of the decisions, in column 2 of the region.
+  const talk = await page.getByTestId("v3-talk").boundingBox();
+  const cards = await page.getByTestId("v3-decisions").boundingBox();
   if (talk === null || cards === null) throw new Error("no box");
   expect(talk.x).toBeGreaterThanOrEqual(cards.x + cards.width);
-  // The cards and the talk scroll inside their own panels.
+  // The region scrolls, and the tab panel does not.
   const panelScrolls = await page.evaluate(() => {
     const panel = document.querySelector('[role="tabpanel"]');
     return panel === null ? false : panel.scrollHeight > panel.clientHeight;
@@ -231,6 +233,6 @@ test("the decisions screen shows the sidebar, the header, the main session and t
   // The screen opens on the fix_rounds decision of WU-005 (DCB-TC-136).
   const fix = page.locator('[data-testid="decision-card"][data-decision="D-2"]');
   await expect(fix).toHaveAttribute("data-kind", "fix_rounds");
-  await expect(fix.getByTestId("decision-affected")).toHaveText(/WU-005, WU-008/);
-  await expect(fix.getByRole("button", { name: "skip" })).toBeVisible();
+  await expect(fix.getByTestId("decision-affected")).toHaveText(/affects WU-005 and WU-008/);
+  await expect(fix.getByRole("button", { name: "Skip WU-005 and WU-008" })).toBeVisible();
 });

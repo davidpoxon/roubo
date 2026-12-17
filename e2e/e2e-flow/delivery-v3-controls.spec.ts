@@ -216,13 +216,14 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
           taken("D-3"),
         ],
       });
-      await card("D-2").getByRole("button", { name: "Accept" }).click();
+      await card("D-2").getByRole("button", { name: "Accept the review" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(4);
       await readOne("review.accept");
-      await card("D-3").getByRole("button", { name: "Overturn: unit_id" }).click();
+      await card("D-3").getByRole("button", { name: "Overturn", exact: true }).click();
+      await card("D-3").getByRole("button", { name: "Overturn to: unit_id" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(5);
       await readOne("decision.overturn");
-      await page.getByRole("button", { name: "Back to the stacks" }).click();
+      await page.getByRole("button", { name: "Back to the board" }).click();
     });
 
     await test.step("1d. thread.message: write in the talk of the rail", async () => {

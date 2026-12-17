@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import { deriveV3Digest, type V3Digest } from "@roubo/shared/delivery-v3/digest";
 import {
   SCREEN_FIXTURE_BENCH,
   SCREEN_FIXTURE_BENCH_ID,
@@ -23,9 +24,17 @@ import {
   SCREEN_NAME_RE,
   parseScreenFixture,
   screenFixtureView,
+  type ScreenFixture,
+  type ScreenFixtureCase,
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
 import { isAboutUnit } from "@roubo/shared/delivery-v3/selectors/unit";
+import {
+  TEST_CASES_SCHEMA_ID,
+  TEST_CASES_SCHEMA_VERSION,
+  type BenchResults,
+} from "@roubo/shared/testbench-contracts";
+import type { PlanAndResults } from "../../lib/testbench-store.js";
 
 /** The folder of the fixture files, relative to the root of the repository. */
 export const SCREEN_FIXTURES_RELATIVE_DIR = path.join(
@@ -172,4 +181,85 @@ export function screenFixtureTimeline(dir: string, unit: string): DeliveryV3Even
     }
   }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** The screen whose fixture file feeds the digest and the test plan of the fixture bench. */
+const DIGEST_SCREEN = "digest";
+
+// The fixture of the `digest` screen, or null when the file is missing or
+// cannot be read as a fixture.
+function digestFixture(dir: string): ScreenFixture | null {
+  try {
+    const read = readScreenFixture(dir, DIGEST_SCREEN);
+    return read.found ? read.fixture : null;
+  } catch (err) {
+    if (err instanceof ScreenFixtureError) return null;
+    throw err;
+  }
+}
+
+/**
+ * The digest of the fixture bench (DCB-TC-017): the digest of the record of
+ * the `digest` file over the events of that file, from its `seen` seq, as the
+ * digest route of a real bench derives it. The fixture bench serves one
+ * digest, as it has no screen in the path of the route. With no `digest`
+ * file, or a record that is not of contract 3, the digest lists nothing.
+ */
+export function screenFixtureDigest(dir: string): V3Digest {
+  const fixture = digestFixture(dir);
+  const view = fixture === null ? null : screenFixtureView(fixture);
+  if (fixture === null || view?.contract !== "v3") {
+    return { lastViewedSeq: null, seq: 0, complete: true, entries: [] };
+  }
+  return deriveV3Digest({
+    record: view.record,
+    events: fixture.events,
+    lastViewedSeq: fixture.seen,
+    lastViewedDeliveryId: fixture.seen === null ? null : view.record.delivery_id,
+  });
+}
+
+/**
+ * The test plan of the fixture bench with its results, as the plan route of a
+ * real bench answers it: one case for each of the `cases` of the `digest`
+ * file, and a result for each case that has a status. With no `digest` file,
+ * or a file that holds no case, the fixture bench has no test plan, and the
+ * answer is null.
+ */
+export function screenFixturePlan(dir: string): PlanAndResults | null {
+  const fixture = digestFixture(dir);
+  const cases: readonly ScreenFixtureCase[] = fixture?.cases ?? [];
+  if (fixture === null || cases.length === 0) return null;
+  const view = screenFixtureView(fixture);
+  const judged = cases.filter((item) => item.status !== "not_started");
+  const caseResults: BenchResults["caseResults"] = {};
+  for (const item of judged) {
+    caseResults[item.id] = { observationMarks: {}, derivedStatus: item.status, notes: [] };
+  }
+  return {
+    plan: {
+      $schema: TEST_CASES_SCHEMA_ID,
+      schemaVersion: TEST_CASES_SCHEMA_VERSION,
+      specSlug: SCREEN_FIXTURE_PROJECT_ID,
+      cases: cases.map((item) => ({
+        id: item.id,
+        title: item.title,
+        area: "delivery",
+        level: 1,
+        type: "functional",
+        steps: [],
+        tags: [],
+        linked_requirement_ids: [item.id],
+        linked_user_story_ids: [],
+      })),
+    },
+    results: {
+      caseResults,
+      updatedAt: view.contract === "v3" ? view.record.updated_at : new Date(0).toISOString(),
+    },
+    stale: false,
+    currentCaseIds: judged.map((item) => item.id),
+    planHash: "fixture",
+    recovered: false,
+  };
 }

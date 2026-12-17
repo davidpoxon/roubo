@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 205 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 206 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -186,6 +186,7 @@ Request and response shapes are not derivable from the route registrations, so t
 | GET    | `/api/projects/demo/benches/0/delivery/v3/digest`                                          | `server/routes/screen-fixtures.ts`          |
 | POST   | `/api/projects/demo/benches/0/delivery/v3/digest/seen`                                     | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/benches/0/delivery/v3/timeline`                                        | `server/routes/screen-fixtures.ts`          |
+| GET    | `/api/projects/demo/benches/0/testbench/plan`                                              | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/benches/fixture`                                                       | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/benches/fixture/delivery/screens/:screen`                              | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/testbench/specs`                                                       | `server/routes/screen-fixtures.ts`          |

@@ -1,0 +1,342 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { screenFixturePath } from "./_support/scripted-kernel.js";
+
+// The check of each built view of the Delivery tab against its prototype
+// screen, in the BUILT app: DCB-TC-145 (the decisions and the gate cases),
+// DCB-TC-147 (the unit view) and DCB-TC-150 (the cases, the time and the
+// digest). Each test opens the screen from its
+// fixture file at 1440 by 900, as the recipe of the screen says, and compares
+// two things with the prototype screen:
+//
+//   - the placement map: each region, its column and its place in the column;
+//   - the parts inside the regions: the control that goes back to the board
+//     above the view, and the panels of the view with their headers and
+//     their rows.
+//
+// The server of the harness runs with ROUBO_E2E=1, so the path
+// /projects/demo/benches/fixture?delivery-state=<screen> shows the screen. No
+// reset is needed: the fixture bench is not in the state that a reset wipes.
+
+const VISUAL = "the check against the prototype screen";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+async function boxOf(locator: Locator): Promise<Box> {
+  const box = await locator.first().boundingBox();
+  if (box === null) throw new Error("the element has no box");
+  return box;
+}
+
+function region(page: Page, name: string): Locator {
+  return page.locator(`[data-region="${name}"]`).first();
+}
+
+/** Opens `screen` and waits for the region `shows` of its view. */
+async function openView(page: Page, screen: string, shows: string): Promise<void> {
+  const res = await page.goto(screenFixturePath(screen));
+  expect(res?.status(), `${VISUAL}: the path of ${screen} loads`).toBe(200);
+  await expect(region(page, shows), `${VISUAL}: ${screen} shows`).toBeVisible({ timeout: 20_000 });
+}
+
+/** The regions of the built screen, in the order of the document. */
+async function regionsOf(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-region]")].map(
+      (element) => element.getAttribute("data-region") ?? "",
+    ),
+  );
+}
+
+/** Each region of `names` starts at or under the end of the one before it. */
+async function expectDown(page: Page, screen: string, names: string[]): Promise<void> {
+  for (let index = 1; index < names.length; index += 1) {
+    const above = await boxOf(region(page, names[index - 1] ?? ""));
+    const below = await boxOf(region(page, names[index] ?? ""));
+    expect(below.y, `${VISUAL}: ${names[index]} of ${screen}`).toBeGreaterThanOrEqual(
+      above.y + above.height - 0.5,
+    );
+  }
+}
+
+/** The texts of the header of each panel (a section with a header) under `root`. */
+async function panelHeads(root: Locator): Promise<string[]> {
+  return root.locator("section > header h3").allTextContents();
+}
+
+test("DCB-TC-147 dcb_tc_147 the built unit screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "unit", "timeline");
+  expect(await regionsOf(page), `${VISUAL}: the regions of unit`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "timeline",
+    "unit-facts",
+  ]);
+  await expectDown(page, "unit", ["header", "main-session", "timeline"]);
+  const timeline = await boxOf(region(page, "timeline"));
+  const column = await boxOf(region(page, "unit-facts"));
+  expect(column.x, `${VISUAL}: the facts are column 2`).toBeGreaterThanOrEqual(
+    timeline.x + timeline.width,
+  );
+
+  // The control that goes back to the board and the title (the id and the
+  // title of the unit) stand above the two columns.
+  const back = await boxOf(page.getByRole("button", { name: "Back to the board" }));
+  const title = page.getByTestId("unit-title");
+  await expect(title, VISUAL).toHaveText(/^WU-005\s*Show the rail$/);
+  const titleBox = await boxOf(title);
+  expect(back.y + back.height, VISUAL).toBeLessThanOrEqual(titleBox.y + 0.5);
+  expect(titleBox.y + titleBox.height, VISUAL).toBeLessThanOrEqual(timeline.y + 0.5);
+  expect(titleBox.y + titleBox.height, VISUAL).toBeLessThanOrEqual(column.y + 0.5);
+
+  // Column 2 has the panel UNIT, the panel ROUNDS, then the panel of the
+  // layer, each with its header and as high as its content.
+  const panels = region(page, "unit-facts").locator(":scope > section");
+  await expect(panels, VISUAL).toHaveCount(3);
+  await expect(panels.nth(0).getByRole("heading", { level: 3 }), VISUAL).toHaveText("Unit");
+  await expect(panels.nth(1).getByRole("heading", { level: 3 }), VISUAL).toHaveText(/^Rounds/);
+  await expect(panels.nth(2).getByRole("heading", { level: 3 }), VISUAL).toHaveText("Layer");
+  for (const index of [0, 1, 2]) {
+    const fits = await panels.nth(index).evaluate((element) => {
+      const content = [...element.children].reduce(
+        (sum, child) => sum + child.getBoundingClientRect().height,
+        0,
+      );
+      // The border of the panel is all that is not content.
+      return Math.abs(element.getBoundingClientRect().height - content) <= 4;
+    });
+    expect(fits, `${VISUAL}: panel ${index} is as high as its content`).toBe(true);
+  }
+  // The panels UNIT and ROUNDS show with no scroll at this viewport.
+  const rounds = await boxOf(page.getByTestId("unit-rounds"));
+  expect(rounds.y + rounds.height, `${VISUAL}: the rounds show with no scroll`).toBeLessThanOrEqual(
+    900,
+  );
+
+  // The panel UNIT holds the eight facts of the prototype, in its order.
+  expect(
+    await page.getByTestId("unit-facts").locator("dt").allTextContents(),
+    `${VISUAL}: the facts of the unit`,
+  ).toEqual(["State", "Waits for", "Owes", "Stack", "Agent", "Cost", "Needs", "Needed by"]);
+
+  // The timeline lists the events of the fixture, the newest first, each
+  // with a word for its kind and a sentence.
+  await expect(page.getByRole("heading", { name: "Timeline of WU-005" }), VISUAL).toBeVisible();
+  await expect(region(page, "timeline"), VISUAL).toContainText("newest first");
+  const rows = page.getByTestId("unit-timeline").getByRole("listitem");
+  await expect(rows, VISUAL).toHaveCount(6);
+  await expect(rows.first(), VISUAL).toContainText("09:28");
+  await expect(rows.last(), VISUAL).toContainText("09:05");
+  expect(
+    await page.getByTestId("unit-timeline-label").allTextContents(),
+    `${VISUAL}: the word for the kind of each event`,
+  ).toEqual(["start", "owes", "checks", "session", "start", "owes"]);
+
+  // The rounds of the fixture show, one row for each round.
+  const round = page.getByTestId("unit-rounds").locator("[data-round]");
+  await expect(round, VISUAL).toHaveCount(2);
+  await expect(round.nth(0), VISUAL).toContainText("checks failed");
+  await expect(round.nth(1), VISUAL).toContainText("in progress");
+});
+
+test("DCB-TC-150 dcb_tc_150 the built digest screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "digest", "digest");
+  expect(await regionsOf(page), `${VISUAL}: the regions of digest`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "digest",
+  ]);
+  await expectDown(page, "digest", ["header", "main-session", "digest"]);
+
+  // The control that goes back to the board stands above the panels.
+  const view = region(page, "digest");
+  const back = await boxOf(view.getByRole("button", { name: "Back to the board" }));
+  const since = page.getByTestId("v3-digest");
+  const split = page.getByTestId("v3-time-split");
+  const cases = page.getByTestId("v3-cases");
+  await expect(cases.getByRole("listitem").first(), VISUAL).toBeVisible();
+  const [sinceBox, splitBox, casesBox] = [
+    await boxOf(since),
+    await boxOf(split),
+    await boxOf(cases),
+  ];
+  expect(back.y + back.height, VISUAL).toBeLessThanOrEqual(sinceBox.y + 0.5);
+
+  // Three panels in two columns: "Since you left" above "Time split", then
+  // "Cases" beside them. The view has no other panel.
+  expect(await panelHeads(view), `${VISUAL}: the panels of digest`).toEqual([
+    "Since you left",
+    "Time split",
+    "Cases",
+  ]);
+  expect(splitBox.y, VISUAL).toBeGreaterThanOrEqual(sinceBox.y + sinceBox.height - 0.5);
+  expect(Math.abs(splitBox.x - sinceBox.x), VISUAL).toBeLessThanOrEqual(0.5);
+  expect(casesBox.x, VISUAL).toBeGreaterThanOrEqual(sinceBox.x + sinceBox.width);
+  expect(Math.abs(casesBox.y - sinceBox.y), VISUAL).toBeLessThanOrEqual(0.5);
+
+  // "Since you left": the count of the events, then one line for each thing
+  // that changed, as a sentence with a dot.
+  await expect(page.getByTestId("v3-digest-events"), VISUAL).toHaveText("4 events");
+  const lines = since.getByRole("listitem");
+  expect(await lines.allTextContents(), `${VISUAL}: the lines of the digest`).toEqual([
+    "WU-010 is merged",
+    "WU-014 is done",
+    "The agent raised a decision on WU-015",
+    "Spec change: One requirement amended",
+  ]);
+
+  // "Time split": a bar and four rows, each with its share.
+  const rows = split.locator("dl > div");
+  await expect(rows, VISUAL).toHaveCount(4);
+  expect(await split.locator("dt").allTextContents(), `${VISUAL}: the rows of the split`).toEqual([
+    "Agents and review",
+    "Checks",
+    "Your merges",
+    "Kernel and other waits",
+  ]);
+  for (const share of await split.getByTestId("v3-time-split-share").allTextContents()) {
+    expect(share, `${VISUAL}: a share of the time`).toMatch(/^\d+%$/);
+  }
+
+  // "Cases": the count of the cases that passed, then a row for each case
+  // with its dot, its id, its title and its result.
+  await expect(page.getByTestId("v3-cases-counts"), VISUAL).toHaveText(
+    "12 of 28 passed · 1 failed · 1 in progress",
+  );
+  const first = cases.getByRole("listitem").first();
+  await expect(first, VISUAL).toHaveText(/^TC-001\s*Reads a record of contract 3\.0\.0\s*passed$/);
+  await expect(cases.getByRole("listitem").last(), VISUAL).toContainText("not run");
+});
+
+test("DCB-TC-145 dcb_tc_145 the built decisions screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openView(page, "decisions", "decisions");
+  expect(await regionsOf(page), `${VISUAL}: the regions of decisions`).toEqual([
+    "sidebar",
+    "header",
+    "main-session",
+    "decisions",
+  ]);
+  await expectDown(page, "decisions", ["header", "main-session", "decisions"]);
+
+  // The control that goes back to the board stands above two columns: the
+  // panel "Decisions", then "For your review" above the talk.
+  const view = region(page, "decisions");
+  const list = page.getByTestId("v3-decisions");
+  const review = page.getByTestId("v3-decisions-review");
+  const talk = view.getByTestId("v3-talk");
+  const back = await boxOf(view.getByRole("button", { name: "Back to the board" }));
+  const [listBox, reviewBox, talkBox] = [await boxOf(list), await boxOf(review), await boxOf(talk)];
+  expect(back.y + back.height, VISUAL).toBeLessThanOrEqual(listBox.y + 0.5);
+  expect(await panelHeads(view), `${VISUAL}: the panels of decisions`).toEqual([
+    "Decisions",
+    "For your review",
+    "Talk with the host session",
+  ]);
+  expect(reviewBox.x, VISUAL).toBeGreaterThanOrEqual(listBox.x + listBox.width);
+  expect(Math.abs(reviewBox.y - listBox.y), VISUAL).toBeLessThanOrEqual(0.5);
+  expect(talkBox.y, VISUAL).toBeGreaterThanOrEqual(reviewBox.y + reviewBox.height - 0.5);
+  expect(Math.abs(talkBox.x - reviewBox.x), VISUAL).toBeLessThanOrEqual(0.5);
+
+  // The head of the panel counts the decisions that wait for an answer. The
+  // panel lists them, the oldest first, then the answered one.
+  await expect(page.getByTestId("v3-decisions-count"), VISUAL).toHaveText(/4$/);
+  const cards = list.getByTestId("decision-card");
+  expect(
+    await cards.evaluateAll((items) => items.map((item) => item.getAttribute("data-decision"))),
+    `${VISUAL}: the decisions of the panel`,
+  ).toEqual(["D-1", "D-3", "D-5", "D-2", "D-6"]);
+  const card = (id: string) => view.locator(`[data-testid="decision-card"][data-decision="${id}"]`);
+
+  // A decision with options: its mark, its unit and the units it affects,
+  // the question, the rationale and the evidence as prose, one small button
+  // for each option, and the link to the talk.
+  const choice = card("D-1");
+  await expect(choice.getByTestId("decision-status"), VISUAL).toHaveText("waits for you");
+  await expect(choice.getByTestId("decision-affected"), VISUAL).toHaveText(
+    "D-1 · WU-005, affects WU-005 and WU-006",
+  );
+  await expect(choice.getByRole("heading", { level: 4 }), VISUAL).toHaveText(
+    "Where does the bench show the reason of a refused control?",
+  );
+  await expect(choice.getByTestId("decision-rationale"), VISUAL).toHaveText(/^Rationale: /);
+  await expect(choice.getByTestId("decision-evidence"), VISUAL).toHaveText(/^Evidence: /);
+  await expect(choice.getByTestId("decision-answer-option"), VISUAL).toHaveText([
+    "On the control",
+    "In the talk",
+    "In a notice",
+  ]);
+  await expect(choice.getByTestId("decision-ask"), VISUAL).toHaveText("Ask about this decision");
+  // The kind shows as a badge for a decision that is no choice.
+  await expect(choice.getByTestId("decision-kind"), VISUAL).toHaveCount(0);
+
+  // The fix rounds: the buttons say what each option does, and the note
+  // says what a skip takes with it.
+  const rounds = card("D-2");
+  await expect(rounds.getByTestId("decision-kind"), VISUAL).toHaveText("fix rounds");
+  await expect(rounds.getByTestId("decision-answer-option"), VISUAL).toHaveText([
+    /^More rounds, \d+ more$/,
+    "Skip WU-005 and WU-008",
+  ]);
+  await expect(rounds.getByTestId("decision-skip-note"), VISUAL).toContainText(
+    "A skip also skips WU-008, which needs WU-005 and has not merged.",
+  );
+
+  // A decision with no option takes the answer as text.
+  const text = card("D-3");
+  await expect(text, VISUAL).toContainText("This decision has no option. Write the answer.");
+  await expect(text.getByLabel("Answer", { exact: true }), VISUAL).toBeVisible();
+  await expect(text.getByRole("button", { name: "Send the answer" }), VISUAL).toBeVisible();
+
+  // A gate case: the case, the evidence, the field for the reason of a Not
+  // met, then Met and Not met.
+  const gate = card("D-5");
+  await expect(gate.getByTestId("decision-kind"), VISUAL).toHaveText("gate case");
+  await expect(gate.getByTestId("decision-affected"), VISUAL).toHaveText(
+    "D-5 · WU-007, case DCB-TC-013",
+  );
+  await expect(gate.getByTestId("decision-evidence"), VISUAL).toHaveText(
+    "Evidence, a screenshot: screenshots/dcb-tc-013-strip.png",
+  );
+  await expect(gate.getByLabel("Reason, needed for Not met"), VISUAL).toBeVisible();
+  await expect(gate.getByTestId("decision-answer-option"), VISUAL).toHaveText(["Met", "Not met"]);
+
+  // "For your review": the decision that an agent took, with its answer, and
+  // the buttons that accept and overturn it.
+  const takenCard = review.getByTestId("decision-card");
+  await expect(takenCard, VISUAL).toHaveCount(1);
+  await expect(takenCard, VISUAL).toHaveAttribute("data-decision", "D-4");
+  await expect(takenCard.getByTestId("decision-status"), VISUAL).toHaveText("decided by the agent");
+  await expect(takenCard.getByTestId("decision-answer"), VISUAL).toHaveText("Answer: Leave it out");
+  await expect(takenCard.getByRole("button"), VISUAL).toHaveText([
+    "Accept the review",
+    "Overturn",
+    "Ask about this decision",
+  ]);
+
+  // The talk is under the review, with its field and the button Send.
+  await expect(
+    talk.getByRole("heading", { name: "Talk with the host session" }),
+    VISUAL,
+  ).toBeVisible();
+  await expect(talk.getByLabel("Message", { exact: true }), VISUAL).toBeVisible();
+
+  // One primary button on the view at most (DESIGN.md Attention item).
+  expect(
+    await view.locator('button[data-variant="primary"]').count(),
+    `${VISUAL}: the primary buttons of decisions`,
+  ).toBeLessThanOrEqual(1);
+});

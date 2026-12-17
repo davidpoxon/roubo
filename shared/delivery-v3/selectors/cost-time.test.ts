@@ -11,16 +11,8 @@ import {
   percentText,
   selectCost,
   selectTimeSplit,
-  selectUnitTimes,
   usdText,
 } from "./cost-time";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -110,34 +102,6 @@ describe("DCB-TC-017: the cost against the soft budget and the time split", () =
     // The timings of the record.
     expect(split.idleShare).toBe(0.2);
     expect(split.medianMinutesToMerged).toBe(34);
-  });
-
-  it("test_dcb_tc_017_the_time_of_each_unit_adds_up_to_the_time_split", () => {
-    const record = withPhaseTimes([
-      { agent: 30, checks: 10, operator_merge: 5, kernel: 2, other_wait: 3 },
-      { agent: 25, checks: 8, operator_merge: 0, kernel: 1, other_wait: 0 },
-    ]);
-    const rows = selectUnitTimes(record);
-    expect(rows.map((row) => row.unit)).toEqual(record.plan.units.map((unit) => unit.id));
-    expect(rows[0]).toMatchObject({ title: "Read the record", totalMinutes: 50, costUsd: 2.1 });
-    expect(rows.reduce((sum, row) => sum + row.totalMinutes, 0)).toBe(
-      selectTimeSplit(record).totalMinutes,
-    );
-  });
-
-  it("lists a unit that the plan does not name after the units of the plan, and a unit with no entry as not started", () => {
-    const record = running();
-    const extra = { ...at(record.units, 0), id: "WU-099", cost_usd: 1 };
-    const rows = selectUnitTimes({
-      ...record,
-      units: [...record.units.filter((unit) => unit.id !== "WU-006"), extra],
-    });
-    expect(rows.at(-1)).toMatchObject({ unit: "WU-099", title: null, costUsd: 1 });
-    expect(rows.find((row) => row.unit === "WU-006")).toMatchObject({
-      status: null,
-      totalMinutes: 0,
-      costUsd: 0,
-    });
   });
 });
 

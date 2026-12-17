@@ -13,7 +13,7 @@
 // run that no agent worked (`idle_share`) and the median time of a unit from
 // its start to its merge (`median_minutes_to_merged`).
 
-import type { DeliveryV3Record, DeliveryV3Unit } from "../contract";
+import type { DeliveryV3Record } from "../contract";
 
 // ── Amounts and durations in words ──
 
@@ -83,14 +83,6 @@ export function selectCost(record: DeliveryV3Record): V3CostModel {
 export const V3_TIME_PARTS = ["agent", "checks", "operator_merge", "kernel", "other_wait"] as const;
 export type V3TimePart = (typeof V3_TIME_PARTS)[number];
 
-export const V3_TIME_PART_LABELS: Record<V3TimePart, string> = {
-  agent: "Agent working",
-  checks: "Checks",
-  operator_merge: "Waiting on your merge",
-  kernel: "Kernel",
-  other_wait: "Other wait",
-};
-
 export type V3TimeParts = Record<V3TimePart, number>;
 
 export interface V3TimeSplit {
@@ -128,57 +120,4 @@ export function selectTimeSplit(record: DeliveryV3Record): V3TimeSplit {
 /** A share from 0 to 1 as a whole percent: `20%`. */
 export function percentText(share: number): string {
   return `${String(Math.round(share * 100))}%`;
-}
-
-// ── The time and the cost of each unit ──
-
-export interface V3UnitTime {
-  unit: string;
-  // The title of the unit in the plan, or null when the plan has no such unit.
-  title: string | null;
-  status: DeliveryV3Unit["status"] | null;
-  parts: V3TimeParts;
-  totalMinutes: number;
-  costUsd: number;
-  estMinutes: number | null;
-  estCostUsd: number | null;
-}
-
-/**
- * The time and the cost of each unit, in the order of the plan, then each
- * unit of the record that the plan does not name. A unit of the plan with no
- * entry in `units` has not started: it has no time and no cost yet.
- */
-export function selectUnitTimes(record: DeliveryV3Record): V3UnitTime[] {
-  const byId = new Map(record.units.map((unit) => [unit.id, unit]));
-  const planned = new Set(record.plan.units.map((unit) => unit.id));
-  const rows: V3UnitTime[] = record.plan.units.map((planUnit) => {
-    const unit = byId.get(planUnit.id);
-    const parts = unit === undefined ? emptyParts() : { ...unit.phase_times };
-    return {
-      unit: planUnit.id,
-      title: planUnit.title,
-      status: unit?.status ?? null,
-      parts,
-      totalMinutes: totalOf(parts),
-      costUsd: unit?.cost_usd ?? 0,
-      estMinutes: planUnit.est_minutes,
-      estCostUsd: planUnit.est_cost_usd,
-    };
-  });
-  for (const unit of record.units) {
-    if (planned.has(unit.id)) continue;
-    const parts = { ...unit.phase_times };
-    rows.push({
-      unit: unit.id,
-      title: null,
-      status: unit.status,
-      parts,
-      totalMinutes: totalOf(parts),
-      costUsd: unit.cost_usd,
-      estMinutes: null,
-      estCostUsd: null,
-    });
-  }
-  return rows;
 }

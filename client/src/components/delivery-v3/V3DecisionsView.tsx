@@ -1,24 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
+import {
+  selectDecisionCards,
+  type DecisionCardModel,
+} from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import DecisionCard from "./DecisionCard";
-import { RAIL_COLUMN } from "./panel-classes";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import V3Talk from "./V3Talk";
 
-// The `decisions` screen of the v3 Delivery tab (DCB-WU-010): the card of each
-// decision in the `decisions` region, under the header and the line "Main
-// session", with the talk beside it. The open decisions come first, the
-// oldest first, then the closed ones, so a card stays in sight with its
-// answer and its author once the kernel applies the answer.
+const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
+// DESIGN.md Count badge: accent-text on accent-muted.
+const COUNT =
+  "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
+
+// The `decisions` screen of the v3 Delivery tab (DCB-WU-010), in the
+// `decisions` region under the header and the line "Main session": the button
+// that goes back to the board, then two columns.
+//
+//   column 1   the panel "Decisions" with the count of the decisions that
+//              wait for an answer, the oldest first. The closed decisions
+//              follow them, the newest first, so a card stays in sight with
+//              its answer and its author once the kernel applies the answer
+//   column 2   the panel "For your review" with each decision that an agent
+//              or the judge took, while one waits; then the talk
 //
 // The decision item of the strip and the decision of the rail open this
 // screen on their decision: its card comes into view and holds the one
 // primary action of the view. With no decision named, the oldest open card
-// holds it. Discuss on a card points the talk at that decision. The cards and
-// the talk each scroll inside their own panel, so the tab panel grows no
-// scrollbar of its own.
+// holds it. "Ask about this decision" on a card points the talk at that
+// decision. The panels are as high as their content, and the region scrolls.
+
+const ITEMS = "flex min-w-0 flex-col divide-y divide-border";
+const ITEM = "py-3 first:pt-0 last:pb-0";
 
 export default function V3DecisionsView({
   view,
@@ -44,60 +59,100 @@ export default function V3DecisionsView({
     opened.current?.scrollIntoView?.({ block: "nearest" });
   }, [decision]);
 
-  const all = [...cards.open, ...cards.closed];
+  const raised = cards.open.filter((card) => card.status === "raised");
+  const taken = cards.open.filter((card) => card.status === "taken");
+  const listed = [...raised, ...cards.closed];
+
+  function items(list: DecisionCardModel[], label: string) {
+    return (
+      <ol aria-label={label} className={ITEMS}>
+        {list.map((card) => (
+          <li
+            key={card.id}
+            ref={card.id === focus ? opened : undefined}
+            data-opened={card.id === focus}
+            className={ITEM}
+          >
+            <DecisionCard
+              card={card}
+              record={record}
+              controls={controls}
+              projectId={projectId}
+              benchId={benchId}
+              primary={card.id === focus}
+              onAsk={setTarget}
+            />
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 lg:flex-row lg:items-start">
-      <section
-        data-region="decisions"
-        aria-labelledby="v3-decisions-title"
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch overflow-auto rounded-control border border-border bg-bg-surface p-4"
-      >
-        <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h3 id="v3-decisions-title" className="text-14 font-semibold text-text-primary">
-            Decisions{" "}
-            <span className="font-mono text-12 font-medium text-text-secondary">
-              {cards.open.length} open
+    <section
+      data-region="decisions"
+      aria-label="Decisions"
+      tabIndex={0}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto rounded-control ${focusRing}`}
+    >
+      <div>
+        <Button size="sm" onPress={onBack} data-testid="v3-decisions-back">
+          Back to the board
+        </Button>
+      </div>
+      <div className="flex min-w-0 flex-col items-stretch gap-4 lg:flex-row lg:items-start">
+        <section
+          data-testid="v3-decisions"
+          aria-labelledby="v3-decisions-title"
+          className={`${RAIL_PANEL} flex-1`}
+        >
+          <header className={RAIL_PANEL_HEADER}>
+            <h3 id="v3-decisions-title" className={EYEBROW}>
+              Decisions
+            </h3>
+            <span data-testid="v3-decisions-count" className={COUNT}>
+              <span className="sr-only">Decisions that wait for an answer: </span>
+              {raised.length}
             </span>
-          </h3>
-          <Button onPress={onBack} data-testid="v3-decisions-back">
-            Back to the stacks
-          </Button>
-        </header>
-        {all.length === 0 ? (
-          <p className="text-13 text-text-secondary">The delivery has no decision.</p>
-        ) : (
-          <ol aria-label="Decisions" className="flex min-w-0 flex-col gap-3">
-            {all.map((card) => (
-              <li
-                key={card.id}
-                ref={card.id === focus ? opened : undefined}
-                data-opened={card.id === focus}
-              >
-                <DecisionCard
-                  card={card}
-                  record={record}
-                  controls={controls}
-                  projectId={projectId}
-                  benchId={benchId}
-                  primary={card.id === focus}
-                  onAsk={setTarget}
-                />
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-      <aside aria-label="Talk" tabIndex={0} className={`${RAIL_COLUMN} ${focusRing}`}>
-        <V3Talk
-          record={record}
-          controls={controls}
-          projectId={projectId}
-          benchId={benchId}
-          target={target}
-          onClearTarget={() => setTarget(null)}
-          region
-        />
-      </aside>
-    </div>
+          </header>
+          <div className={RAIL_PANEL_BODY}>
+            {listed.length === 0 ? (
+              <p className="text-13 text-text-secondary">
+                {taken.length === 0
+                  ? "The delivery has no decision."
+                  : "No decision waits for an answer."}
+              </p>
+            ) : (
+              items(listed, "Decisions")
+            )}
+          </div>
+        </section>
+        <div className="flex w-full min-w-0 shrink-0 flex-col gap-4 lg:w-96">
+          {taken.length > 0 && (
+            <section
+              data-testid="v3-decisions-review"
+              aria-labelledby="v3-decisions-review-title"
+              className={RAIL_PANEL}
+            >
+              <header className={RAIL_PANEL_HEADER}>
+                <h3 id="v3-decisions-review-title" className={EYEBROW}>
+                  For your review
+                </h3>
+                <span className="text-12 text-text-secondary">the work went on</span>
+              </header>
+              <div className={RAIL_PANEL_BODY}>{items(taken, "Decisions for your review")}</div>
+            </section>
+          )}
+          <V3Talk
+            record={record}
+            controls={controls}
+            projectId={projectId}
+            benchId={benchId}
+            target={target}
+            onClearTarget={() => setTarget(null)}
+          />
+        </div>
+      </div>
+    </section>
   );
 }

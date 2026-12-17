@@ -85,7 +85,7 @@ export default function SteerView({
     >
       <div className="flex flex-wrap items-center gap-3">
         <Button onPress={onBack} data-testid="v3-steer-back">
-          Back to the stacks
+          Back to the board
         </Button>
         <h3 id="v3-steer-title" className={EYEBROW}>
           Steer the delivery

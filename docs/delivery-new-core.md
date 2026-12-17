@@ -84,7 +84,7 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
 
@@ -314,10 +314,11 @@ A ready layer that does not stand on the trunk names each layer under it that ha
 
 ### The unit view
 
-Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, oldest first, each with its time in UTC and its kind. The second column has two panels:
+Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, newest first, each with its time in UTC, a word for its kind and a sentence. The second column has three panels:
 
-- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Then come its layer, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
+- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order.
 - **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
+- **Layer**: the layer of the unit, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
 
 ### Merge on the forge
 
@@ -436,12 +437,11 @@ When the kernel cannot read the changed ledger, the dialog shows its error and o
 
 ## Cases, time and digest
 
-**Cases, time and digest** in the header opens four panels.
+**Cases, time and digest** in the header opens three panels in two columns, under the button **Back to the board**.
 
-- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**.
-- **Time split**: the time of the units added together, split into **Agent working**, **Checks**, **Waiting on your merge**, **Kernel** and **Other wait**, with a bar, one line for each and the total.
-- **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
-- **Time of each unit**: each unit of the plan with its status, time and cost. **Open** takes you to the unit view.
+- **Since you left**: what changed in the delivery since you last looked, one line for each change: the delivery, a unit, a gate, a decision or a change of the spec. The header counts the events since then. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**. The id of a unit in a line opens its unit view.
+- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total.
+- **Cases**: each case of the test plan of the workspace with its id, its title and its result, and the count of the cases that passed, failed, are blocked or are in progress. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.
 

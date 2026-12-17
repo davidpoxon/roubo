@@ -53,6 +53,15 @@ export function screenFixtureRecord(screen: string): Record<string, unknown> | n
   return fixture.record;
 }
 
+/** The cases of the test plan in the fixture of `screen`: none when the file holds none. */
+export function screenFixtureCases(screen: string): Array<{ id: string; title: string }> {
+  const file = path.join(SCREEN_FIXTURES, `${screen}.json`);
+  const fixture = JSON.parse(fs.readFileSync(file, "utf8")) as {
+    cases?: Array<{ id: string; title: string }>;
+  };
+  return fixture.cases ?? [];
+}
+
 /** A layer with no PR, no wait and no obligation, on `base`. */
 export function scriptedLayer(
   unit: string,

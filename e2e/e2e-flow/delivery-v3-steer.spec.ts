@@ -373,7 +373,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
         "applied",
         { timeout: 15_000 },
       );
-      await page.getByRole("button", { name: "Back to the stacks" }).click();
+      await page.getByRole("button", { name: "Back to the board" }).click();
     });
 
     await test.step("2. send a steering note to WU-003: the directive shows with the note that it came from", async () => {

@@ -915,7 +915,7 @@
       {
         "id": "D-1",
         "kind": "choice",
-        "unit": "WU-005",
+        "unit": "WU-015",
         "case": null,
         "question": "Where does the bench show the reason of a refused control?",
         "options": ["On the control", "In the talk", "In a notice"],
@@ -925,7 +925,7 @@
         "status": "raised",
         "answer": null,
         "rationale": "The coder took no option. The kernel refuses a control with one line of text.",
-        "affected_units": ["WU-005"],
+        "affected_units": ["WU-015"],
         "by": null,
         "note": null,
         "raised_at": "2026-12-15T09:36:00Z",
@@ -937,7 +937,18 @@
       "refused": []
     },
     "directives": [],
-    "drift": [],
+    "drift": [
+      {
+        "id": "DR-1",
+        "kind": "amend",
+        "unit": null,
+        "file": "prd.md",
+        "summary": "One requirement amended",
+        "ids": ["FR-011"],
+        "pr_url": null,
+        "at": "2026-12-15T12:10:00Z"
+      }
+    ],
     "thread": [
       {
         "id": "t-1",
@@ -968,6 +979,238 @@
     }
   },
   "controls": [],
+  "events": [
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 39,
+      "at": "2026-12-15T11:40:00Z",
+      "kind": "trunk.merged",
+      "subject": null,
+      "data": {
+        "repo": "demo/demo",
+        "head": "00a1b2c",
+        "unit": "WU-010"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 40,
+      "at": "2026-12-15T11:55:00Z",
+      "kind": "unit.status",
+      "subject": "WU-014",
+      "data": {
+        "id": "WU-014",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "13a1b2c",
+        "pr": {
+          "number": 413,
+          "url": "https://github.com/demo/demo/pull/413"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 1.0,
+        "phase_times": {
+          "agent": 27,
+          "checks": 7,
+          "operator_merge": 0,
+          "kernel": 2,
+          "other_wait": 0
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 41,
+      "at": "2026-12-15T12:05:00Z",
+      "kind": "decision.raised",
+      "subject": "D-1",
+      "data": {
+        "id": "D-1",
+        "kind": "choice",
+        "unit": "WU-015",
+        "case": null,
+        "question": "Where does the bench show the reason of a refused control?",
+        "options": ["On the control", "In the talk", "In a notice"],
+        "default": "On the control",
+        "evidence": null,
+        "significant": true,
+        "status": "raised",
+        "answer": null,
+        "rationale": null,
+        "affected_units": ["WU-015"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T09:36:00Z",
+        "resolved_at": null
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 42,
+      "at": "2026-12-15T12:10:00Z",
+      "kind": "drift.added",
+      "subject": "DR-1",
+      "data": {
+        "id": "DR-1",
+        "kind": "amend",
+        "unit": null,
+        "file": "prd.md",
+        "summary": "One requirement amended",
+        "ids": ["FR-011"],
+        "pr_url": null,
+        "at": "2026-12-15T12:10:00Z"
+      }
+    }
+  ],
+  "seen": 38,
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "Reads a record of contract 3.0.0",
+      "status": "passed"
+    },
+    {
+      "id": "TC-002",
+      "title": "Reads a record of the old contract",
+      "status": "passed"
+    },
+    {
+      "id": "TC-003",
+      "title": "Names an unknown major version",
+      "status": "passed"
+    },
+    {
+      "id": "TC-004",
+      "title": "Shows the set-up on a bench with no delivery",
+      "status": "passed"
+    },
+    {
+      "id": "TC-005",
+      "title": "Shows each layer in the order of the record",
+      "status": "passed"
+    },
+    {
+      "id": "TC-006",
+      "title": "Shows each wait reason with its age and the thing that it waits for",
+      "status": "passed"
+    },
+    {
+      "id": "TC-007",
+      "title": "Keeps the scroll position on an update",
+      "status": "passed"
+    },
+    {
+      "id": "TC-008",
+      "title": "Folds the planned layers",
+      "status": "passed"
+    },
+    {
+      "id": "TC-009",
+      "title": "Sorts the stacks that can merge first",
+      "status": "passed"
+    },
+    {
+      "id": "TC-010",
+      "title": "Opens the map from the header",
+      "status": "passed"
+    },
+    {
+      "id": "TC-011",
+      "title": "Marks the path of the selected unit",
+      "status": "passed"
+    },
+    {
+      "id": "TC-012",
+      "title": "Shows the plan in full",
+      "status": "passed"
+    },
+    {
+      "id": "TC-013",
+      "title": "Sends a changed model for one unit",
+      "status": "failed"
+    },
+    {
+      "id": "TC-014",
+      "title": "Sends the budget and the mode",
+      "status": "in_progress"
+    },
+    {
+      "id": "TC-015",
+      "title": "Refuses a confirmation of an old plan",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-016",
+      "title": "Answers a decision with an option",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-017",
+      "title": "Marks a gate case as Met or Not met",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-018",
+      "title": "Sends a note to the units of the delivery",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-019",
+      "title": "Pauses and resumes the delivery",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-020",
+      "title": "Winds the delivery down",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-021",
+      "title": "Shows the cost against the soft budget",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-022",
+      "title": "Shows the run time against the estimate",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-023",
+      "title": "Lists what changed since the last visit",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-024",
+      "title": "Shows each case of the plan with its result",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-025",
+      "title": "Opens the pull request of a layer that can merge",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-026",
+      "title": "Relaunches the host session with another model",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-027",
+      "title": "Holds the delivery while the ledger is changed",
+      "status": "not_started"
+    },
+    {
+      "id": "TC-028",
+      "title": "Shows the summary of a complete delivery",
+      "status": "not_started"
+    }
+  ],
   "session": {
     "id": "fixture-main-session",
     "state": "live",
