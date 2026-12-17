@@ -128,5 +128,8 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
     );
     expect(controlSummary("thread.message", null, { text: "t" })).toBe("thread.message");
     expect(controlSummary("approval", null, {})).toBe("approval");
+    expect(controlSummary("settings.set", null, { open_cap: 6 })).toBe(
+      "settings.set to open cap 6",
+    );
   });
 });

@@ -28,6 +28,7 @@
 import type { DeliveryV3Control, DeliveryV3ControlKind, DeliveryV3Record } from "../contract";
 import { controlAvailability, controlStatus, type V3ControlStatus } from "./controls";
 import type { V3ControlRequest } from "./plan";
+import { settingsSetText } from "./settings";
 
 // ── The offer ──
 
@@ -134,6 +135,8 @@ export function controlSummary(
       return `${kind} to ${String(data.mode)}`;
     case "steering.note":
       return `${kind} to ${unitsText(data.units)}`;
+    case "settings.set":
+      return `${kind} to ${settingsSetText(data)}`;
     case "decision.answer":
     case "decision.overturn":
     case "review.accept":
