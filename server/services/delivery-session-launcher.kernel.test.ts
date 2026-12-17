@@ -161,6 +161,20 @@ describe("DCB-TC-111: the record decides the kernel of a relaunch", () => {
     );
   });
 
+  it("dcb_tc_111 a record of contract 3 that fails its check still names /product-dev:deliver-next", async () => {
+    const record = JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as Record<string, unknown>;
+    fs.writeFileSync(
+      path.join(workspace, ".specifications", SLUG, DELIVERY_RECORD_FILE),
+      JSON.stringify({ ...record, phase: 123 }),
+    );
+    const bench = specBench();
+    const reads = vi.fn(() => "current" as const);
+    Object.defineProperty(bench, "deliveryKernel", { get: reads, configurable: true });
+    await launchDeliverySession(bench, { resume: "delivery-a" });
+    expect(requests.at(-1)?.kernel).toBe("next");
+    expect(reads).not.toHaveBeenCalled();
+  });
+
   it("dcb_tc_111 the stored kernel is not read once a record exists", async () => {
     writeRecord(V3_RECORD);
     const bench = specBench();

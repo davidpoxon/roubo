@@ -953,6 +953,22 @@ describe("launch, resume and attach over a record of contract 3", () => {
     expect(res.body.token).toBe("token-9");
   });
 
+  it("dcb_tc_111 launch and resume answer DELIVERY_INVALID with the error of a v3 record that fails its check", async () => {
+    bench.deliveryBindMode = "launch";
+    writeRecord({ ...v3Record(), phase: 123 });
+    const launcher = await import("../services/delivery-session-launcher.js");
+
+    const launch = await request(app).post(`${base}/launch`);
+    const resume = await request(app).post(`${base}/resume`);
+
+    for (const res of [launch, resume]) {
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("DELIVERY_INVALID");
+      expect(res.body.error).toMatch(/^The delivery record of contract 3\.\d+\.\d+ is invalid/);
+    }
+    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+  });
+
   it("attach and resume refuse a record of a major that Roubo does not read", async () => {
     writeRecord({ ...v3Record(), contract: "4.0.0" });
 

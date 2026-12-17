@@ -290,6 +290,8 @@ function launchDecisionMode(
 /** The kernel whose record this is, or undefined for no record of a known kernel. */
 function kernelOfRecord(contract: BenchDeliveryRecordContract): DeliveryKernel | undefined {
   if (contract.reader === "v3") return "next";
+  // A record that names contract 3 and fails its check is still the new core's.
+  if (contract.reader === "invalid" && contract.version !== undefined) return "next";
   if (contract.reader === "old") return "current";
   return undefined;
 }

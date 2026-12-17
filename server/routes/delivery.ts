@@ -1896,6 +1896,18 @@ function sendIfUnreadMajor(res: Response, contract: BenchDeliveryRecordContract)
   return true;
 }
 
+// A record of contract 3 that fails its check is answered with its own error,
+// since the old reader would refuse it as a version mismatch.
+function sendIfInvalidV3Record(res: Response, contract: BenchDeliveryRecordContract): boolean {
+  if (contract.reader !== "invalid" || contract.version === undefined) return false;
+  res.status(409).json({
+    code: "DELIVERY_INVALID",
+    error: contract.error,
+    errors: [contract.error],
+  });
+  return true;
+}
+
 function sendLaunchFailed(res: Response, err: unknown): void {
   const reason = err instanceof Error && err.message ? err.message : String(err);
   res.status(502).json({
@@ -1918,13 +1930,15 @@ router.post(
       return;
     }
     // A record of contract 3 is a record as much as one of the old contract.
-    if (readBenchDeliveryRecordContract(bench).reader === "v3") {
+    const contract = readBenchDeliveryRecordContract(bench);
+    if (contract.reader === "v3") {
       res.status(409).json({
         error: "The bench already has a delivery record: resume the delivery instead",
         code: "DELIVERY_RECORD_PRESENT",
       });
       return;
     }
+    if (sendIfInvalidV3Record(res, contract)) return;
     const loaded = loadBenchDeliveryRecord(bench);
     if (loaded.ok) {
       res.status(409).json({
@@ -1967,6 +1981,7 @@ router.post(
     if (!bench) return;
     const contract = readBenchDeliveryRecordContract(bench);
     if (sendIfUnreadMajor(res, contract)) return;
+    if (sendIfInvalidV3Record(res, contract)) return;
     if (contract.reader === "v3") {
       await resumeV3Delivery(res, bench, contract.record);
       return;

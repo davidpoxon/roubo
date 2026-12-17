@@ -238,15 +238,18 @@ export function loadDeliveryRecord(specFolder: string): DeliveryRecordCheck {
  * anything else reads the record (DCB-WU-008): `none` when the workspace holds
  * no record, `old` for the old contract, `v3` with the record when it passes
  * the type of contract 3, `unknown` for a major that Roubo does not read, and
- * `invalid` when the record cannot be read, its path is unsafe, or it names
- * no version. Nothing is cached and nothing of the bench changes.
+ * `invalid` when the record cannot be read, its path is unsafe, it names no
+ * version, or it names contract 3 and fails its check. In that last case
+ * `version` holds the contract it names, so a caller answers with the error of
+ * contract 3 and not with the old reader's version mismatch. Nothing is cached
+ * and nothing of the bench changes.
  */
 export type BenchDeliveryRecordContract =
   | { reader: "none" }
   | { reader: "old"; version: string }
   | { reader: "v3"; version: string; record: DeliveryV3Record }
   | { reader: "unknown"; found: string }
-  | { reader: "invalid"; error: string };
+  | { reader: "invalid"; error: string; version?: string };
 
 export function readBenchDeliveryRecordContract(
   bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
@@ -285,6 +288,7 @@ export function readBenchDeliveryRecordContract(
   if (!parsed.ok) {
     return {
       reader: "invalid",
+      version: selection.version,
       error: `The delivery record of contract ${selection.version} is invalid: ${parsed.errors[0] ?? "it does not match the contract"}`,
     };
   }
