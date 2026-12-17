@@ -216,7 +216,10 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
     const res = await page.goto(`/projects/${PROJECT_ID}`);
     expect(res?.status()).toBe(200);
     await page.getByRole("button", { name: "Set up Spec Bench" }).click();
-    const dialog = page.getByRole("dialog");
+    // Scope to the set-up dialog by its name: the popover of a Select also
+    // carries role="dialog", and while it fades out after the choice a bare
+    // getByRole("dialog") matches both.
+    const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
     await dialog.getByRole("button", { name: /specification/i }).click();
     await page.getByRole("option", { name: new RegExp(`^${KERNEL_SPEC_SLUG} · `) }).click();
     await expect(
