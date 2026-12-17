@@ -203,6 +203,7 @@ describe("POST /v3/ledger-accept", () => {
     const invalid = await postAccept({ digest: "D3" });
     expect(invalid.status).toBe(409);
     expect(invalid.body).toMatchObject({ code: "LEDGER_INVALID", ledger_error: error });
+    expect(invalid.body.error).not.toContain(error);
     expect(storedCount()).toBe(0);
     expect(persisted).toEqual([]);
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });

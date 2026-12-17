@@ -90,7 +90,11 @@ router.post(
     }
     if (pending.error !== null) {
       res.status(409).json({
-        error: `The kernel cannot read the changed ledger, so it cannot be accepted. Correct or restore the file. ${pending.error}`,
+        // The message leaves the error of the kernel out: a client shows the
+        // message as it is, while `ledger_error` carries the error for a
+        // client that escapes it (see selectors/ledger.ts).
+        error:
+          "The kernel cannot read the changed ledger, so it cannot be accepted. Correct or restore the file.",
         code: "LEDGER_INVALID",
         ledger_error: pending.error,
       });
