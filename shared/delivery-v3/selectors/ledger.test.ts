@@ -118,6 +118,8 @@ describe("ledgerValueText", () => {
     expect(ledgerValueText("a\u202eb\u200bc\u2066d\ufeff")).toBe(
       '"a\\u202eb\\u200bc\\u2066d\\ufeff"',
     );
+    expect(ledgerValueText("a\u061cb\u2060c\u00add")).toBe('"a\\u061cb\\u2060c\\u00add"');
+    expect(visibleText("tag\u{e0041}")).toBe("tag\\u{e0041}");
     expect(visibleText("a\tb\nc", true)).toBe("a\tb\nc");
     expect(visibleText("a\tb\nc")).toBe("a\\u0009b\\u000ac");
   });

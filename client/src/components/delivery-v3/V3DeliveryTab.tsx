@@ -114,6 +114,11 @@ export default function V3DeliveryTab({
   // by itself.
   const [openedLedger, setOpenedLedger] = useState<string | null>(null);
   const pendingLedger = view.record.ledger.pending;
+  // The opened change left the record: forget it, so the same change that
+  // comes back later does not open the dialog by itself.
+  if (openedLedger !== null && pendingLedger?.digest !== openedLedger) {
+    setOpenedLedger(null);
+  }
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
   // A wound-down delivery starts its host with its `resume` control, so the

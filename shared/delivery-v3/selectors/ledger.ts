@@ -79,19 +79,22 @@ export function ledgerValueText(value: unknown): string {
   }
 }
 
-// Whether a reader cannot see the character: a control character (C0, DEL,
-// C1), a zero-width or direction mark, a line or paragraph separator, a
-// direction embedding, override or isolate, or the byte order mark.
-function isHidden(code: number, keepLines: boolean): boolean {
-  if (keepLines && (code === 0x0a || code === 0x09)) return false;
-  return (
-    code < 0x20 ||
-    (code >= 0x7f && code <= 0x9f) ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x2028 && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
+// The characters that a reader cannot see: the controls (C0, DEL, C1), the
+// format characters (the zero-width, direction and invisible marks, such as
+// U+200B, U+202E, U+061C and U+2060, the soft hyphen and the byte order mark)
+// and the line and paragraph separators.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+// Whether a reader cannot see the character.
+function isHidden(char: string, keepLines: boolean): boolean {
+  if (keepLines && (char === "\n" || char === "\t")) return false;
+  return HIDDEN.test(char);
+}
+
+// The escape of a character: `\u202e`, or `\u{e0001}` above U+FFFF.
+function escapeOf(char: string): string {
+  const code = char.codePointAt(0) ?? 0;
+  return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
 }
 
 /**
@@ -102,8 +105,7 @@ function isHidden(code: number, keepLines: boolean): boolean {
 export function visibleText(text: string, keepLines = false): string {
   let out = "";
   for (const char of text) {
-    const code = char.charCodeAt(0);
-    out += isHidden(code, keepLines) ? `\\u${code.toString(16).padStart(4, "0")}` : char;
+    out += isHidden(char, keepLines) ? escapeOf(char) : char;
   }
   return out;
 }

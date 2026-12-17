@@ -179,6 +179,17 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(within(dialog).getByTestId("ledger-digest")).toHaveTextContent("c9a0f11");
   });
 
+  it("dcb_wu_030_a_change_that_comes_back_with_the_same_digest_does_not_open_the_view_by_itself", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    await openChange(user);
+    rerender(tab(viewOf(recordOf(null))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    rerender(tab(viewOf(recordOf(changed()))));
+    expect(ledgerItem()).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("dcb_wu_030_a_change_of_another_digest_closes_the_view_that_showed_the_old_one", async () => {
     const user = userEvent.setup();
     const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
