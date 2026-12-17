@@ -30,7 +30,7 @@ import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS, type StatusTone } fr
 //               no option. A gate case has Met and Not met, and Not met
 //               needs a reason
 //   taken       Accept for a decision of the agent (review.accept), and one
-//               Overturn for each other option with a reason
+//               Overturn for each other option, with an optional reason
 //               (decision.overturn)
 //   closed      the answer and its author
 //

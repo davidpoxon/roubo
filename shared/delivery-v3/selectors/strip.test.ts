@@ -195,6 +195,26 @@ describe("DCB-TC-013 the decision item opens the card of its decision", () => {
   });
 });
 
+describe("an open decision of the strip", () => {
+  it("lists a taken decision that waits for review, and no answered or withdrawn one", () => {
+    const base = fixture();
+    const raised = nth(base.decisions, 0);
+    const record: DeliveryV3Record = {
+      ...base,
+      decisions: [
+        { ...raised, id: "D-2", status: "taken", answer: "On the control", by: "agent" },
+        { ...raised, id: "D-3", status: "answered", answer: "On the control", by: "operator" },
+        { ...raised, id: "D-4", status: "withdrawn" },
+      ],
+    };
+    const decisions = selectStrip(record, NO_SESSION, NOW).filter(
+      (entry) => entry.kind === "decision",
+    );
+    expect(decisions.map((entry) => entry.decision)).toEqual(["D-2"]);
+    expect(nth(decisions, 0).text).toContain("Taken, it waits for your review.");
+  });
+});
+
 describe("DCB-TC-021 each item of the strip has a text that names it", () => {
   it("dcb_tc_021_each_kind_has_a_label_and_each_item_carries_it", () => {
     for (const kind of STRIP_KINDS) expect(STRIP_LABEL[kind].length, kind).toBeGreaterThan(0);

@@ -6,7 +6,9 @@
 //   2. stopped     the host stopped (see hostStopped in ./session-line)
 //   3. ledger      the ledger changed outside the kernel (`ledger.pending`)
 //   4. merge       each layer that can merge, in record order
-//   5. decision    each open decision, the oldest first
+//   5. decision    each open decision, the oldest first: raised, or taken by
+//                  an agent or the judge and waiting for the review of the
+//                  operator (see isOpenDecision in ./decisions)
 //   6. approval    the final approval, in the phase `awaiting_approval`
 //
 // The first three stop the delivery until the operator acts, so they come
@@ -22,6 +24,7 @@ import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText, prLinkUrl } from "../view";
 import { canMerge } from "./can-merge";
+import { isOpenDecision } from "./decisions";
 import { hostStopped } from "./session-line";
 
 export const STRIP_KINDS = [
@@ -153,7 +156,7 @@ export function selectStrip(
   }
 
   const open = record.decisions
-    .filter((decision) => decision.status === "raised")
+    .filter(isOpenDecision)
     .sort((a, b) => Date.parse(a.raised_at) - Date.parse(b.raised_at));
   for (const decision of open) {
     const subject = decision.unit ?? decision.id;
@@ -161,7 +164,9 @@ export function selectStrip(
       item(
         "decision",
         `decision-${decision.id}`,
-        `${subject}: ${decision.question}`,
+        decision.status === "taken"
+          ? `${subject}: ${decision.question} Taken, it waits for your review.`
+          : `${subject}: ${decision.question}`,
         decision.raised_at,
         now,
         { unit: decision.unit, decision: decision.id },

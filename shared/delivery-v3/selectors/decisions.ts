@@ -10,8 +10,8 @@
 //                          decision has no option (decision.answer)
 //   raised gate_case       answer Met or Not met. Not met needs a reason
 //   taken, by agent        accept the review (review.accept), or overturn it
-//   taken, by judge        overturn it with another option and a reason
-//                          (decision.overturn)
+//   taken, by judge        overturn it with another option, and a reason
+//                          if the operator gives one (decision.overturn)
 //   answered, overturned,
 //   withdrawn              nothing: the card shows the answer and its author
 //
@@ -253,8 +253,9 @@ export function answerRequest(card: DecisionCardModel, input: DecisionInput): De
 }
 
 /**
- * The `decision.overturn` of a taken decision: another option with the reason,
- * or a text with the reason for a decision with no option.
+ * The `decision.overturn` of a taken decision: another option, or a text for a
+ * decision with no option, each with the reason when the operator gives one.
+ * The contract takes an overturn with no reason.
  */
 export function overturnRequest(
   card: DecisionCardModel,
