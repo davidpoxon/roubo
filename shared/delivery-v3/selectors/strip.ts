@@ -74,8 +74,9 @@ export interface StripItem {
   // The units of a merge item or of the decisions of a decision item, in the
   // order of the item.
   units: string[];
-  // The id of the oldest decision of a decision item, else null: its action
-  // opens the card of that decision (DCB-WU-010).
+  // The id of the decision that the action of a decision item opens, else
+  // null (DCB-WU-010): the oldest raised decision, or the oldest open one
+  // when each waits for the review only.
   decision: string | null;
   // The ids of each decision of a decision item, the oldest first.
   decisions: string[];
@@ -265,6 +266,9 @@ export function selectStrip(
   const first = open[0];
   if (first !== undefined) {
     const review = open.every((decision) => decision.status === "taken");
+    // The action reads "Answer" while one decision is raised, so it opens a
+    // raised decision, and never a taken one that is older.
+    const target = open.find((decision) => decision.status === "raised") ?? first;
     items.push(
       item(
         "decision",
@@ -281,7 +285,7 @@ export function selectStrip(
         first.raised_at,
         {
           units: open.flatMap((decision) => (decision.unit === null ? [] : [decision.unit])),
-          decision: first.id,
+          decision: target.id,
           decisions: open.map((decision) => decision.id),
           review,
         },

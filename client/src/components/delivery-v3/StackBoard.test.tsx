@@ -207,14 +207,14 @@ describe("StackBoard", () => {
     expect(unitsOf("s2")).toEqual(["WU-020", ...planned]);
   });
 
-  it("names the first eight merged units in the order of the record, and counts the rest", () => {
+  it("names the last eight merged units in the order of the record, and counts the rest", () => {
     const units = Array.from({ length: 10 }, (_, i) => `WU-${String(i + 1).padStart(3, "0")}`);
     board(v3RecordWithStacks([{ id: "s1", layers: units.map((unit) => v3Layer(unit, "merged")) }]));
     const trunk = screen.getByTestId("board-trunk");
     expect(trunk).toHaveTextContent("10 merged");
     expect(
       [...trunk.querySelectorAll(".font-mono")].map((unit) => unit.textContent).slice(-8),
-    ).toEqual(units.slice(0, 8));
+    ).toEqual(units.slice(2));
     expect(trunk).toHaveTextContent("and 2 more");
     // The full list is in the title of the line.
     expect(trunk).toHaveAttribute("title", units.join(", "));

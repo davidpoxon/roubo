@@ -180,11 +180,13 @@ function StackColumn({
 }
 
 // The trunk of the board, under the columns: the count of the merged units of
-// the record and the first of them by name, in the order of the record, each
-// with the dot of a merged layer. The record holds no time of a merge, so the
-// line claims no order by time. The full list is in the `title` of the line.
+// the record and the last of them by name, in the order of the record, each
+// with the dot of a merged layer. A layer merges from the bottom of its stack,
+// so the last units of the record are the ones that merged last in a stack,
+// but the record holds no time of a merge, and the line claims no order by
+// time. The full list is in the `title` of the line.
 function Trunk({ merged }: { merged: readonly string[] }) {
-  const shown = merged.slice(0, MERGED_SHOWN);
+  const shown = merged.slice(-MERGED_SHOWN);
   const more = merged.length - shown.length;
   return (
     <footer

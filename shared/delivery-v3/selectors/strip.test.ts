@@ -321,6 +321,32 @@ describe("an open decision of the strip", () => {
     expect(decision?.title).toBe("2 decisions wait for you");
     expect(decision?.lines.at(1)).toMatch(/Taken, it waits for your review\.$/);
   });
+
+  it("opens the oldest raised decision when an older one is taken", () => {
+    const base = fixture();
+    const raised = nth(base.decisions, 0);
+    const record: DeliveryV3Record = {
+      ...base,
+      decisions: [
+        {
+          ...raised,
+          id: "D-0",
+          status: "taken",
+          answer: "On the control",
+          by: "agent",
+          raised_at: "2026-12-15T09:00:00.000Z",
+        },
+        { ...raised, id: "D-9", raised_at: "2026-12-15T09:30:00.000Z" },
+      ],
+    };
+    const decision = selectStrip(record, NO_SESSION, NOW).find(
+      (entry) => entry.kind === "decision",
+    );
+    // The button reads "Answer", so it opens the decision that needs one.
+    expect(decision?.review).toBe(false);
+    expect(decision?.decisions).toEqual(["D-0", "D-9"]);
+    expect(decision?.decision).toBe("D-9");
+  });
 });
 
 describe("DCB-TC-021 each item of the strip has a text that names it", () => {

@@ -268,7 +268,7 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 - A column is headed by the id of the stack and its repository, and by the status of the stack when it is not open.
 - The layers go up from the trunk in the order of the record, so the first layer stands lowest.
 - The stacks that hold a layer that can merge come first. The rest keep the order of the record.
-- A merged layer leaves its column. One trunk closes the board: it counts the merged units of the delivery and names the first eight in the order of the record, which holds no time of a merge. The hint of the line names each one.
+- A merged layer leaves its column. One trunk closes the board: it counts the merged units of the delivery and names the last eight in the order of the record, which holds no time of a merge. The hint of the line names each one.
 - A column shows its lowest planned layer and folds the planned layers above it under `+<count> planned`. An open fold stays open as the record changes.
 
 ### A layer
