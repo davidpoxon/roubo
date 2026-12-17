@@ -18,9 +18,11 @@
 // A decision is open while it is raised or taken: a taken decision waits for
 // the review of the operator. The rail lists the open ones, the oldest first.
 //
-// The control of a card. The card shows the last control that it sent as
-// `sent`, `applied` or `refused` (see controlStatus in ./controls). A refused
-// control keeps the old answer of the record, and the card shows the reason.
+// The control of a card. The card shows the last control that the bench sent
+// about its decision as `sent`, `applied` or `refused` (see controlStatus in
+// ./controls). The Delivery tab keeps the sent controls, so the card shows
+// the refusal also after it mounts again. A refused control keeps the old
+// answer of the record, and the card shows the reason.
 //
 // The talk. Each entry of `thread` in the record, oldest first, with the
 // decision that it is about. A `thread.message` that the kernel has not
@@ -288,8 +290,9 @@ export interface SentControl {
 export type SentControlState = SentControl & V3ControlStatus;
 
 /**
- * The last control about the decision `decisionId`: the ones that this card
- * sent, and the ones of the view that wait for the kernel. Null with none.
+ * The last control about the decision `decisionId`: `own`, the ones that the
+ * bench sent about it, and the ones of the view that wait for the kernel.
+ * Null with none.
  */
 export function lastDecisionControl(
   record: Pick<DeliveryV3Record, "controls">,
