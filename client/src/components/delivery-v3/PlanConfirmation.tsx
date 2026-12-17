@@ -73,14 +73,22 @@ function ChoiceSelect({
   options,
   onChange,
   testId,
+  unset = false,
 }: {
   label: string;
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
   testId: string;
+  unset?: boolean;
 }) {
-  const all = options.includes(value) ? options : [value, ...options];
+  // An empty value is "Not set": a field that the plan does not name. It
+  // stays an option while `unset` is true, so the operator can set it back.
+  const all = [
+    ...(value === "" || unset ? [""] : []),
+    ...(options.includes(value) || value === "" ? [] : [value]),
+    ...options,
+  ];
   return (
     <select
       aria-label={label}
@@ -185,9 +193,20 @@ export default function PlanConfirmation({
     model: edits[unit.id]?.model ?? unit.model ?? "",
     effort: edits[unit.id]?.effort ?? unit.effort ?? "",
   });
-  // An edit keeps only the fields that the operator set.
+  // An edit keeps only the fields that the operator set. A field set back to
+  // "Not set" leaves the edit, and an edit with no field is no edit.
   const setUnit = (unit: PlanUnitModel, patch: Partial<UnitParams>) =>
-    setEdits((current) => ({ ...current, [unit.id]: { ...current[unit.id], ...patch } }));
+    setEdits((current) => {
+      const merged: UnitEdit = { ...current[unit.id], ...patch };
+      const edit: UnitEdit = {
+        ...(merged.model !== undefined && merged.model !== "" && { model: merged.model }),
+        ...(merged.effort !== undefined && merged.effort !== "" && { effort: merged.effort }),
+      };
+      const rest = Object.fromEntries(Object.entries(current).filter(([id]) => id !== unit.id));
+      return edit.model === undefined && edit.effort === undefined
+        ? rest
+        : { ...rest, [unit.id]: edit };
+    });
   const unitEdited = (unit: PlanUnitModel) =>
     unitOverride(record.plan, unit, edits[unit.id]) !== null;
 
@@ -450,6 +469,7 @@ export default function PlanConfirmation({
                           testId="plan-unit-model"
                           value={params.model}
                           options={choices.models}
+                          unset={unit.model === null}
                           onChange={(model) => setUnit(unit, { model })}
                         />
                         <ChoiceSelect
@@ -457,6 +477,7 @@ export default function PlanConfirmation({
                           testId="plan-unit-effort"
                           value={params.effort}
                           options={choices.efforts}
+                          unset={unit.effort === null}
                           onChange={(effort) => setUnit(unit, { effort })}
                         />
                         <span className="shrink-0 text-11 text-text-secondary">

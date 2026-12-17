@@ -52,7 +52,9 @@ import {
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import {
+  READ_ERROR_GRACE_MS,
   _resetRecordServiceForTest,
+  peekBenchV3Record,
   pollWatchedBenches,
   recordServiceCounters,
 } from "../services/delivery-v3/record-service.js";
@@ -311,8 +313,10 @@ describe("the control read of the delivery hooks", () => {
     expect(recordServiceCounters().stats).toBe(stats);
   });
 
-  it("dcb_wu_009_a_record_half_written_keeps_the_v3_store_of_the_last_good_view", async () => {
+  it("dcb_wu_009_a_record_half_written_keeps_the_v3_store_for_the_grace_of_a_read_error", async () => {
     writeRecord(v3Record());
+    // The kernel reads first: its peek, not a view, holds the last record.
+    expect((await kernelRead(0)).status).toBe(200);
     await postControl({ kind: "pause", target: null, data: {} });
     // The kernel writes the file in place: a read finds it half written.
     written += 1;
@@ -320,6 +324,10 @@ describe("the control read of the delivery hooks", () => {
     const read = await kernelRead(0);
     expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual(["pause"]);
     expect(read.body.superseded).toBeUndefined();
+    // The grace counts from the first failed read; past it, no record.
+    const failed = Date.now();
+    expect(peekBenchV3Record(bench, failed + READ_ERROR_GRACE_MS - 1_000)).toBeDefined();
+    expect(peekBenchV3Record(bench, failed + READ_ERROR_GRACE_MS + 1_000)).toBeUndefined();
   });
 
   it("dcb_wu_009_an_old_delivery_reads_the_old_outbox_as_today", async () => {

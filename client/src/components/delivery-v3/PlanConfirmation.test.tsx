@@ -364,6 +364,12 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     // No model that the operator did not choose: the confirmation waits.
     expect(confirmButton().hasAttribute("disabled")).toBe(true);
     expect(screen.getByTestId("plan-confirm-note").textContent).toContain("WU-003");
+    // Set back to "Not set", the effort is no edit and the confirmation opens.
+    fireEvent.change(screen.getByLabelText("Effort of WU-003"), { target: { value: "" } });
+    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    expect(within(unitRow("WU-003")).queryByTestId("plan-unit-edited")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Effort of WU-003"), { target: { value: "high" } });
+    expect(confirmButton().hasAttribute("disabled")).toBe(true);
     fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-a" } });
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     fireEvent.click(confirmButton());

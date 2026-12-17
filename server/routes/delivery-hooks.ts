@@ -414,8 +414,8 @@ const deliveryControlsRateLimiter = rateLimit({
 // The record of contract 3 of the bench, or undefined for any other record or
 // none. The peek watches nothing, so the kernel's reads never keep a bench
 // watched that no client views. A record that cannot be read gives the last
-// good record of a view, so a v3 delivery keeps its store while the kernel
-// writes the file.
+// record that a peek read, for the grace of a read error, so a v3 delivery
+// keeps its store while the kernel writes the file.
 function v3RecordOf(bench: Bench): DeliveryV3Record | undefined {
   return peekBenchV3Record(bench);
 }
