@@ -69,6 +69,8 @@ import * as stateService from "./state.js";
 import { readChoiceProbe } from "./agent-probe-runner.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import { makeBench } from "../test/fixtures.js";
+import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
+import { readBenchDeliveryView } from "./delivery-v3/record-service.js";
 import deliveryRouter from "../routes/delivery.js";
 import agentParamsRouter from "../routes/delivery-v3-agent-params.js";
 import {
@@ -393,5 +395,32 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
       });
       expect(launches).toHaveLength(0);
     });
+  });
+});
+
+describe("DCB-TC-104: a host that takes the attach token after the session in Roubo ended", () => {
+  it("dcb_tc_104 the handout forgets the ended session, so the fresh beats show a host outside Roubo", async () => {
+    const bench = specBench({ deliveryBindMode: "attach", deliverySessionId: "session-1" });
+    writeRecord(5);
+
+    const res = await request(app).post(`${base}/attach`);
+
+    expect(res.status).toBe(201);
+    expect(bench.deliverySessionId).toBeUndefined();
+    const view = readBenchDeliveryView(bench);
+    if (view.contract !== "v3") throw new Error("no v3 view");
+    expect(view.session).toEqual({ id: null, state: "none", attention: null });
+    expect(selectHost(view.record, view.session, view.now).place).toBe("outside");
+  });
+
+  it("dcb_tc_104 the handout keeps a live session of the bench, and refuses", async () => {
+    hoisted.live.add("session-1");
+    const bench = specBench({ deliveryBindMode: "attach", deliverySessionId: "session-1" });
+    writeRecord(5);
+
+    const res = await request(app).post(`${base}/attach`);
+
+    expect(res.status).toBe(409);
+    expect(bench.deliverySessionId).toBe("session-1");
   });
 });

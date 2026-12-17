@@ -15,7 +15,8 @@
 //           failed can be tried again.
 //
 // One main session per bench: the bench keeps the id of the session it last
-// launched as `deliverySessionId`, and no launch again, resume or attach handout
+// launched as `deliverySessionId`, until an attach handout gives the delivery
+// to a host outside Roubo, and no launch again, resume or attach handout
 // goes ahead while that session is live, while a launch is in flight, or while
 // the bench is clearing or in error (deliveryLaunchBlock). A new mint revokes
 // the token before it, so going ahead then would cut off the live session.
@@ -402,7 +403,13 @@ export async function launchDeliverySession(
 export function handOutDeliveryToken(bench: Bench): DeliveryLaunchDescriptor {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
-  return descriptorFor(bench, mintDeliveryToken(bench));
+  const descriptor = descriptorFor(bench, mintDeliveryToken(bench));
+  // The new token revokes the token of the session the bench last launched,
+  // which is not live, so that session hosts the delivery no more. The bench
+  // forgets it: the host that takes this token runs outside Roubo, and the
+  // Delivery tab shows it so (DCB-TC-104).
+  delete bench.deliverySessionId;
+  return descriptor;
 }
 
 const bindings = new Map<string, Promise<void>>();
