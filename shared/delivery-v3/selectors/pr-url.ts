@@ -1,30 +1,33 @@
 // The URL of the pull request that the button "Merge on GitHub" opens
 // (DCB-WU-029, DCB-TC-123).
 //
-// The record's `pr.url` passes the contract with any scheme and any path, so
-// the button opens it only when it has the form
+// The record's `pr.url` passes the contract with any scheme, any host and any
+// path, so the button opens it only when it has the form
 //
-//   https://<host>/<owner>/<name>/pull/<number>
+//   https://github.com/<owner>/<name>/pull/<number>
 //
-// with nothing before or after it: no other scheme, no user, no query, no
-// fragment and no other path. The host can be any forge host, such as a
-// GitHub Enterprise host, with an optional port. Any other value, also an
-// empty text or no URL, gives no button.
+// with nothing before or after it: no other scheme, no user, no port, no
+// query, no fragment and no other path. The forge of the delivery core is
+// GitHub, so a URL of another host would send the operator to a site that the
+// record names, and it gives no button. Any other value, also an empty text or
+// no URL, gives no button too.
+//
+// The URL that the button opens is not the text of the record: it is the
+// fixed origin `https://github.com/` and the owner, the name and the number
+// that passed the check.
 
-// A label of a host name: letters, digits and hyphens, with no hyphen at an end.
-const HOST_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 // An owner or a repository name. A name of dots only is a step in a path, not
 // a name, so it fails below.
 const NAME = "[A-Za-z0-9._-]{1,100}";
 
 const PR_URL_RE = new RegExp(
-  `^https://(${HOST_LABEL}(?:\\.${HOST_LABEL})*)(?::([0-9]{1,5}))?/(${NAME})/(${NAME})/pull/([1-9][0-9]{0,9})$`,
+  `^https://github\\.com/(${NAME})/(${NAME})/pull/([1-9][0-9]{0,9})$`,
   "i",
 );
 
 export interface PrUrlParts {
+  // The URL that the button opens, built from the fixed origin and the parts.
   url: string;
-  host: string;
   owner: string;
   name: string;
   number: number;
@@ -35,13 +38,17 @@ export function parsePrUrl(url: unknown): PrUrlParts | null {
   if (typeof url !== "string") return null;
   const match = PR_URL_RE.exec(url);
   if (match === null) return null;
-  const [, host, port, owner, name, number] = match;
-  if (host === undefined || owner === undefined || name === undefined || number === undefined) {
-    return null;
-  }
+  const [, owner, name, digits] = match;
+  if (owner === undefined || name === undefined || digits === undefined) return null;
   if (/^\.+$/.test(owner) || /^\.+$/.test(name)) return null;
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65_535)) return null;
-  return { url, host: host.toLowerCase(), owner, name, number: Number(number) };
+  const number = Number(digits);
+  return {
+    // The literal origin, not a value of the record, starts the URL.
+    url: `https://github.com/${owner}/${name}/pull/${number}`,
+    owner,
+    name,
+    number,
+  };
 }
 
 /** The URL that the button opens, or null when the record gives no valid URL. */
