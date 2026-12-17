@@ -37,9 +37,11 @@ import {
   issueV3Control,
   pendingV3Controls,
   readV3Controls,
+  v3ControlHistory,
   v3ControlLatestSeq,
   type V3StoreRecord,
 } from "./control-store.js";
+import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMAS = path.resolve(here, "../../../shared/delivery-v3/schemas");
@@ -202,6 +204,38 @@ describe("the read of the controls", () => {
     expect(pendingV3Controls(bench, recordOf("delivery-a", 1)).map((c) => c.control_seq)).toEqual([
       2,
     ]);
+  });
+
+  it("dcb_wu_012_keeps_a_handled_control_in_the_history_and_never_serves_it_again", () => {
+    issueV3Control(bench, recordOf("delivery-a"), PAUSE, "Ada");
+    issueV3Control(bench, recordOf("delivery-a"), PAUSE, "Ada");
+    issueV3Control(bench, recordOf("delivery-b"), PAUSE, "Ada");
+    const handled = recordOf("delivery-a", 1);
+    expect(seqs(readV3Controls(bench, handled, 0).controls)).toEqual([2]);
+    expect(bench.deliveryV3Controls?.handled?.map((entry) => entry.control.control_seq)).toEqual([
+      1,
+    ]);
+    expect(seqs(v3ControlHistory(bench, handled))).toEqual([1, 2]);
+    expect(seqs(v3ControlHistory(bench, recordOf("delivery-b")))).toEqual([1]);
+    // The kernel reads the handled control no more, also with a cursor below it.
+    expect(hasServableV3Control(bench, handled, 0)).toBe(true);
+    expect(seqs(readV3Controls(bench, handled, 0).controls)).toEqual([2]);
+  });
+
+  it("dcb_wu_012_the_history_keeps_the_last_controls_of_a_delivery_only", () => {
+    const total = DELIVERY_V3_HISTORY_MAX + 5;
+    for (let index = 0; index < total; index += 1) {
+      issueV3Control(bench, recordOf("delivery-a"), PAUSE, "Ada");
+    }
+    issueV3Control(bench, recordOf("delivery-b"), PAUSE, "Ada");
+    const handled = recordOf("delivery-a", total);
+    readV3Controls(bench, handled, total);
+    expect(bench.deliveryV3Controls?.controls).toHaveLength(1);
+    const history = seqs(v3ControlHistory(bench, handled));
+    expect(history).toHaveLength(DELIVERY_V3_HISTORY_MAX);
+    expect(history[0]).toBe(6);
+    expect(history.at(-1)).toBe(total);
+    expect(seqs(v3ControlHistory(bench, recordOf("delivery-b")))).toEqual([1]);
   });
 
   it("dcb_wu_009_forgets_the_store_with_the_bench", () => {

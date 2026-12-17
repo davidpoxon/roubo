@@ -5,13 +5,17 @@
 // opens the Delivery tab with the fixture of that screen. The visual check of
 // each prototype screen reaches the built screen through this entry.
 //
-// A fixture file holds {record, controls, session, open}:
+// A fixture file holds {record, controls, session, open}, and may hold
+// `history`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
 //             copied record schema). A record of a major that Roubo does not
 //             read stays as it is, so the `version` screen can name it.
 //   controls  the controls of the view, as GET .../delivery/view answers them
+//   history   the history of the controls of the view (DCB-WU-012): the
+//             controls that the bench wrote, handled or not. Without it, the
+//             history is the `controls`
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -97,6 +101,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `relaunch-model` screen: the change of the model and the effort before
   // the host starts again (DCB-WU-011).
   { kind: "dialog", name: "relaunch-model", needsSubject: false },
+  // The `steer` screen: the steering notes of the operator and the directives
+  // of the kernel (DCB-WU-012).
+  { kind: "view", name: "steer", needsSubject: false },
 ];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */
@@ -105,6 +112,7 @@ export type UnreadRecord = Record<string, unknown>;
 export interface ScreenFixture {
   record: DeliveryV3Record | UnreadRecord | null;
   controls: DeliveryV3Control[];
+  history: DeliveryV3Control[];
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -113,6 +121,7 @@ const ScreenFixtureFileSchema = z
   .object({
     record: z.unknown(),
     controls: z.array(DeliveryV3ControlSchema),
+    history: z.array(DeliveryV3ControlSchema).optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -137,6 +146,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     };
   }
   const { record, controls, session, open } = file.data;
+  const history = file.data.history ?? controls;
   if (open !== null) {
     const target = SCREEN_FIXTURE_OPENS.find((o) => o.kind === open.kind && o.name === open.name);
     if (target === undefined) {
@@ -148,7 +158,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   }
   if (record === null || record === undefined) {
     if (record === undefined) return { ok: false, error: "record: the key is required" };
-    return { ok: true, fixture: { record: null, controls, session, open } };
+    return { ok: true, fixture: { record: null, controls, history, session, open } };
   }
   const reader = selectDeliveryReader(record);
   switch (reader.reader) {
@@ -157,12 +167,12 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
       if (!parsed.ok) return { ok: false, error: `record: ${parsed.errors[0] ?? "invalid"}` };
       // The fixture keeps the record as the file holds it: the parse drops
       // nothing from a record of 3.0.0.
-      return { ok: true, fixture: { record: parsed.data, controls, session, open } };
+      return { ok: true, fixture: { record: parsed.data, controls, history, session, open } };
     }
     case "unknown":
       return {
         ok: true,
-        fixture: { record: record as UnreadRecord, controls, session, open },
+        fixture: { record: record as UnreadRecord, controls, history, session, open },
       };
     case "old":
       return { ok: false, error: `record: a record of the old contract ${reader.version}` };
@@ -183,6 +193,7 @@ export function screenFixtureView(fixture: ScreenFixture): DeliveryView {
       now: v3.updated_at,
       record: v3,
       controls: fixture.controls,
+      history: fixture.history,
       session: fixture.session,
     };
   }

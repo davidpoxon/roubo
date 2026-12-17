@@ -1,0 +1,97 @@
+// The steering of a delivery (DCB-WU-012, DCB-TC-086): the note of the
+// operator, and the directive that the kernel wrote from it.
+import { describe, expect, it } from "vitest";
+import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
+import type { V3ControlEntry } from "./lifecycle";
+import { EMPTY_NOTE_ERROR, NOTE_TOO_LONG_ERROR, selectSteer, steeringNoteRequest } from "./steer";
+
+const AT = "2026-12-15T09:40:00Z";
+
+function note(seq: number, text: string, units: string[], status: V3ControlEntry["status"]) {
+  return {
+    seq,
+    kind: "steering.note",
+    target: null,
+    data: { note: text, units },
+    summary: "steering.note",
+    status,
+    reason: null,
+  } satisfies V3ControlEntry;
+}
+
+const RECORD: Pick<DeliveryV3Record, "plan" | "directives"> = {
+  plan: {
+    hash: "h",
+    confirmed: true,
+    parallel_limit: 2,
+    est_cost_usd: 0,
+    est_minutes: 0,
+    est_run_minutes: null,
+    roles: {},
+    units: ["WU-003", "WU-004"].map((id) => ({
+      id,
+      title: `Unit ${id}`,
+      kind: "code" as const,
+      repo: "roubo",
+      stack: null,
+      depends_on: [],
+      role: null,
+      model: null,
+      effort: null,
+      est_cost_usd: 0,
+      est_minutes: 0,
+    })),
+  },
+  directives: [
+    {
+      id: "dir-1",
+      source: "bench",
+      seq: 1,
+      text: "To two units.",
+      units: ["WU-003", "WU-004"],
+      at: AT,
+    },
+    { id: "dir-2", source: "bench", seq: 2, text: "To each unit.", units: [], at: AT },
+    { id: "dir-3", source: "session", seq: 1, text: "From the session.", units: [], at: AT },
+  ],
+};
+
+describe("DCB-TC-086: a steering note to chosen units and to each unit", () => {
+  it("test_dcb_tc_086_a_note_names_its_units_or_an_empty_units_for_each_unit", () => {
+    expect(steeringNoteRequest(" Keep it small ", ["WU-003", "WU-004"])).toEqual({
+      ok: true,
+      request: {
+        kind: "steering.note",
+        target: null,
+        data: { note: "Keep it small", units: ["WU-003", "WU-004"] },
+      },
+    });
+    expect(steeringNoteRequest("Name the tests", [])).toEqual({
+      ok: true,
+      request: { kind: "steering.note", target: null, data: { note: "Name the tests", units: [] } },
+    });
+    expect(steeringNoteRequest("  ", [])).toEqual({ ok: false, error: EMPTY_NOTE_ERROR });
+    expect(steeringNoteRequest("x".repeat(DELIVERY_V3_TEXT_MAX + 1), [])).toEqual({
+      ok: false,
+      error: NOTE_TOO_LONG_ERROR,
+    });
+  });
+
+  it("test_dcb_tc_086_each_note_shows_the_directive_that_came_from_it", () => {
+    const model = selectSteer(RECORD, [
+      note(1, "Share the layer", ["WU-003", "WU-004"], "applied"),
+      note(2, "Name the tests", [], "applied"),
+      note(3, "Not handled yet", ["WU-003"], "sent"),
+    ]);
+    expect(model.units.map((unit) => unit.id)).toEqual(["WU-003", "WU-004"]);
+    expect(
+      model.notes.map((entry) => [entry.seq, entry.unitsText, entry.directive?.id ?? null]),
+    ).toEqual([
+      [3, "WU-003", null],
+      [2, "each unit", "dir-2"],
+      [1, "WU-003, WU-004", "dir-1"],
+    ]);
+    // A directive of the session has the same seq as a note, but no note of the bench.
+    expect(model.directives.map((directive) => directive.id)).toEqual(["dir-3"]);
+  });
+});

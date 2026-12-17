@@ -13,7 +13,7 @@
 //   mode.switch, ledger.accept         each phase but wound_down and complete
 //   settings.set                       awaiting_confirmation, running, paused
 //   pause                              running, verifying
-//   resume                             paused
+//   resume                             paused, wound_down
 //   wind_down                          awaiting_confirmation, running, paused,
 //                                      verifying
 //   approval                           awaiting_approval
@@ -69,7 +69,9 @@ export const V3_CONTROL_PHASES: Readonly<
   "ledger.accept": LIVE_PHASES,
   "settings.set": ["awaiting_confirmation", "running", "paused"],
   pause: ["running", "verifying"],
-  resume: ["paused"],
+  // A wound-down delivery resumes too: the bench starts its host session
+  // (DCB-WU-012, see routes/delivery-v3-controls.ts).
+  resume: ["paused", "wound_down"],
   wind_down: ["awaiting_confirmation", "running", "paused", "verifying"],
   approval: ["awaiting_approval"],
 };

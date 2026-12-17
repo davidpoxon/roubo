@@ -527,6 +527,7 @@ describe("the decisions screen and the ways to it", () => {
       now: record.updated_at,
       record,
       controls: [],
+      history: [],
       session: { id: null, state: "none", attention: null },
     });
     const { rerender } = renderWithProviders(
@@ -588,6 +589,7 @@ describe("the decisions screen and the ways to it", () => {
       now: record.updated_at,
       record,
       controls: [],
+      history: [],
       session: { id: null, state: "none", attention: null },
     };
     renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);

@@ -13,12 +13,15 @@
 //   {contract: "invalid", error}
 //                            a record with no readable version, or a v3 record
 //                            that stayed unreadable past the grace time
-//   {contract: "v3", now, record, controls, session}
+//   {contract: "v3", now, record, controls, history, session}
 //                            a record of contract 3: each fact of the view
 //                            comes from the record file, never from an event
 //
 // The `controls` of a v3 view come from the v3 control store of the bench
-// (DCB-WU-009): the controls that the kernel has not handled yet.
+// (DCB-WU-009): the controls that the kernel has not handled yet. The
+// `history` comes from the same store (DCB-WU-012): the last controls that the
+// bench wrote for the delivery, handled or not, so the state of a control
+// (sent, applied or refused) stays the same after a reload of the page.
 
 import type { DeliveryV3Control, DeliveryV3Phase, DeliveryV3Record } from "./contract";
 
@@ -51,12 +54,22 @@ export interface DeliveryV3SessionView {
  */
 export type DeliveryV3ViewControls = DeliveryV3Control[];
 
+/**
+ * The most controls that the history of a view holds: the last ones that the
+ * bench wrote for the delivery of the record.
+ */
+export const DELIVERY_V3_HISTORY_MAX = 50;
+
 export interface DeliveryV3View {
   contract: "v3";
   // The server time of the read, ISO 8601: the base of each age in the view.
   now: string;
   record: DeliveryV3Record;
   controls: DeliveryV3ViewControls;
+  // The last controls that the bench wrote for the delivery of the record,
+  // handled or not, up to DELIVERY_V3_HISTORY_MAX, in the order of their
+  // `control_seq`. It holds each control of `controls` too.
+  history: DeliveryV3ViewControls;
   session: DeliveryV3SessionView;
 }
 

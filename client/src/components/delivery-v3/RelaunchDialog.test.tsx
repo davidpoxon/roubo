@@ -53,7 +53,7 @@ const NOW = "2026-12-15T09:40:00.000Z";
 function viewOf(seconds: number, session: DeliveryV3SessionView): DeliveryV3View {
   const record = v3FixtureRecord();
   record.host.run_seen_at = new Date(Date.parse(NOW) - seconds * 1000).toISOString();
-  return { contract: "v3", now: NOW, record, controls: [], session };
+  return { contract: "v3", now: NOW, record, controls: [], history: [], session };
 }
 
 const ENDED: DeliveryV3SessionView = { id: "session-1", state: "ended", attention: null };

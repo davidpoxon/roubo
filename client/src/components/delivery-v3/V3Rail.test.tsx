@@ -71,6 +71,7 @@ function view(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z"): DeliveryV3Vi
     now,
     record: rec,
     controls: [],
+    history: [],
     session: { id: null, state: "none", attention: null },
   };
 }

@@ -52,7 +52,7 @@ import {
 import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
 import { getSession, getSessionAttention } from "../terminal.js";
-import { pendingV3Controls } from "./control-store.js";
+import { pendingV3Controls, v3ControlHistory } from "./control-store.js";
 
 export const POLL_INTERVAL_MS = 1_000;
 export const READ_ERROR_GRACE_MS = 10_000;
@@ -306,6 +306,8 @@ function v3View(
     // The controls of the v3 control store that the kernel has not handled
     // yet (see control-store.ts).
     controls: pendingV3Controls(bench, record),
+    // The last controls that the bench wrote, handled or not (DCB-WU-012).
+    history: v3ControlHistory(bench, record),
     session: sessionOf(bench),
   };
 }

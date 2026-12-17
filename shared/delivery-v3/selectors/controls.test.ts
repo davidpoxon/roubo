@@ -53,6 +53,14 @@ describe("DCB-TC-091: the controls that each phase permits", () => {
     }
   });
 
+  it("dcb_wu_012_a_resume_is_open_in_the_phases_paused_and_wound_down_only", () => {
+    for (const phase of V3_PHASES) {
+      expect(controlAvailability(phase, "resume").available, phase).toBe(
+        phase === "paused" || phase === "wound_down",
+      );
+    }
+  });
+
   it("dcb_wu_009_knows_the_kinds_of_contract_3_0_0_only", () => {
     expect(isV3ControlKind("plan.edit")).toBe(true);
     expect(isV3ControlKind("merge.request")).toBe(false);

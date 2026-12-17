@@ -47,11 +47,14 @@
     "./delivery-v3/selectors/cost-time": "./delivery-v3/selectors/cost-time.ts",
     "./delivery-v3/selectors/decisions": "./delivery-v3/selectors/decisions.ts",
     "./delivery-v3/selectors/host": "./delivery-v3/selectors/host.ts",
+    "./delivery-v3/selectors/lifecycle": "./delivery-v3/selectors/lifecycle.ts",
     "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
     "./delivery-v3/selectors/plan": "./delivery-v3/selectors/plan.ts",
     "./delivery-v3/selectors/run-time": "./delivery-v3/selectors/run-time.ts",
     "./delivery-v3/selectors/session-line": "./delivery-v3/selectors/session-line.ts",
+    "./delivery-v3/selectors/steer": "./delivery-v3/selectors/steer.ts",
     "./delivery-v3/selectors/strip": "./delivery-v3/selectors/strip.ts",
+    "./delivery-v3/selectors/summary": "./delivery-v3/selectors/summary.ts",
     "./delivery-v3/selectors/unit": "./delivery-v3/selectors/unit.ts"
   },
   "files": [

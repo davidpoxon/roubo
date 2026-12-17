@@ -652,14 +652,13 @@ import {
 import { broadcastDeliveryFrame } from "../services/sse.js";
 import { getSession } from "../services/terminal.js";
 import {
-  DeliveryAgentParamUndeclaredError,
   DeliveryLaunchBlockedError,
   deliveryLaunchBlock,
   handOutDeliveryToken,
   launchDeliverySession,
   whenDeliveryBound,
-  type DeliveryLaunchBlock,
 } from "../services/delivery-session-launcher.js";
+import { sendLaunchBlocked, sendLaunchFailed, startV3Host } from "./delivery-launch-answers.js";
 
 const router = Router();
 
@@ -691,35 +690,6 @@ function specBenchOf(req: Request, res: Response): Bench | undefined {
     return undefined;
   }
   return bench;
-}
-
-// A launch, a resume or a handout mints a new token, which revokes the one
-// before it, so none goes ahead while the bench's own session runs or the bench
-// is going.
-// A resume passes the record's lifecycle state, which the refusal then names.
-function sendLaunchBlocked(
-  res: Response,
-  bench: Bench,
-  block: DeliveryLaunchBlock,
-  lifecycleState?: string,
-): void {
-  if (block === "session_live") {
-    res.status(409).json({
-      error:
-        lifecycleState === undefined
-          ? "The delivery session of this bench is still running"
-          : `The delivery is ${lifecycleState} and the delivery session of this bench is still running`,
-      code: "DELIVERY_SESSION_LIVE",
-      ...(bench.deliverySessionId !== undefined && { sessionId: bench.deliverySessionId }),
-      ...(lifecycleState !== undefined && { state: lifecycleState }),
-    });
-    return;
-  }
-  res.status(409).json({
-    error: `The bench is ${block === "clearing" ? "being cleared" : "in error"}`,
-    code: "BENCH_UNAVAILABLE",
-    status: block,
-  });
 }
 
 router.get("/:projectId/benches/:id/delivery", deliveryReadRateLimiter, (req, res) => {
@@ -1922,28 +1892,6 @@ function sendIfInvalidV3Record(res: Response, contract: BenchDeliveryRecordContr
   return true;
 }
 
-function sendLaunchFailed(res: Response, err: unknown): void {
-  // The bench keeps a model or an effort that its agent plugin no longer
-  // declares: no session starts, and the bench opens the choice of the model.
-  if (err instanceof DeliveryAgentParamUndeclaredError) {
-    const { agentPluginId, field, value, declared } = err.undeclared;
-    res.status(409).json({
-      error: err.message,
-      code: "AGENT_PARAM_UNDECLARED",
-      agentPluginId,
-      field,
-      value,
-      declared,
-    });
-    return;
-  }
-  const reason = err instanceof Error && err.message ? err.message : String(err);
-  res.status(502).json({
-    error: `The delivery session did not start: ${reason}`,
-    code: "DELIVERY_LAUNCH_FAILED",
-  });
-}
-
 router.post(
   "/:projectId/benches/:id/delivery/launch",
   deliveryWriteRateLimiter,
@@ -2077,29 +2025,12 @@ async function resumeV3Delivery(
     });
     return;
   }
-  const early = deliveryLaunchBlock(bench);
-  if (early !== undefined) {
-    sendLaunchBlocked(res, bench, early, state);
-    return;
-  }
-  await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
-  await whenDeliveryBound(bench.projectId, bench.id);
-  try {
-    const launched = await launchDeliverySession(bench, {
-      resume: record.delivery_id,
-      kernel: "next",
-    });
-    res.status(202).json({
-      resume: record.delivery_id,
-      ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
-    });
-  } catch (err) {
-    if (err instanceof DeliveryLaunchBlockedError) {
-      sendLaunchBlocked(res, bench, err.block, state);
-      return;
-    }
-    sendLaunchFailed(res, err);
-  }
+  const started = await startV3Host(res, bench, record);
+  if (started === undefined) return;
+  res.status(202).json({
+    resume: record.delivery_id,
+    ...(started.sessionId !== undefined && { sessionId: started.sessionId }),
+  });
 }
 
 router.post(
