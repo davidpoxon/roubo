@@ -271,6 +271,36 @@ describe("the actions of the stopped host and of the permission request", () => 
   });
 });
 
+describe("the lines of an item", () => {
+  it("keeps one line for each of two decisions with the same unit and the same question", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const record = v3FixtureRecord();
+      const first = nth(record.decisions, 0);
+      renderWithProviders(
+        <NeedsYouStrip
+          view={viewOf({
+            ...record,
+            host: { ...record.host, run_seen_at: NOW },
+            decisions: [first, { ...first, id: "D-9" }],
+          })}
+          projectId="demo"
+          benchId={4}
+        />,
+      );
+      const decision = items().find((item) => item.getAttribute("data-kind") === "decision");
+      if (decision === undefined) throw new Error("no decision item");
+      expect(within(decision).getAllByTestId("needs-you-line")).toHaveLength(2);
+      // React names no two children with the same key.
+      expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toHaveLength(
+        0,
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
 describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down delivery", () => {
   beforeEach(() => {
     vi.mocked(api.sendDeliveryV3Control).mockReset();

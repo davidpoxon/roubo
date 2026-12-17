@@ -555,20 +555,34 @@ describe("the decisions in the rail", () => {
     }
   });
 
-  it("test_dcb_tc_085_not_met_of_a_gate_case_in_the_rail_opens_the_card_for_its_reason_and_met_answers_from_the_rail", async () => {
+  it("test_dcb_tc_085_a_gate_case_takes_no_answer_from_the_rail_and_its_one_button_opens_the_card", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     railOf(
       recordWith([
-        decision({ id: "D-5", kind: "gate_case", case: "DCB-TC-013", options: [], default: null }),
+        decision({
+          id: "D-5",
+          kind: "gate_case",
+          case: "DCB-TC-013",
+          options: [],
+          default: null,
+          evidence: "screenshots/dcb-tc-013-strip.png",
+        }),
       ]),
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Not met: open decision D-5 to give the reason" }),
-    );
+    // The rail shows neither the case nor the evidence, so it has no Met and
+    // no Not met.
+    const rail = screen.getByRole("complementary", { name: "Rail" });
+    expect(within(rail).queryByTestId("v3-rail-answer-option")).toBeNull();
+    fireEvent.click(within(rail).getByRole("button", { name: "Answer decision D-5" }));
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
-    expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-5");
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
-    fireEvent.click(screen.getByRole("button", { name: "Met: answer of decision D-5" }));
+    // The card shows the case and the evidence, and takes the answer.
+    const opened = screen.getByTestId("decision-card");
+    expect(opened).toHaveAttribute("data-decision", "D-5");
+    expect(within(opened).getByTestId("decision-case")).toHaveTextContent("DCB-TC-013");
+    expect(within(opened).getByTestId("decision-evidence")).toHaveTextContent(
+      "screenshots/dcb-tc-013-strip.png",
+    );
+    fireEvent.click(within(opened).getByRole("button", { name: "Met" }));
     await waitFor(() =>
       expect(vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , c]) => c)).toEqual([
         { kind: "decision.answer", target: "D-5", data: { option: "Met" } },
@@ -592,8 +606,9 @@ describe("the decisions in the rail", () => {
     }
   });
 
-  it("with no decisions screen to open, the rail shows only the options that need no reason", () => {
+  it("with no decisions screen to open, the rail takes the answer of a choice and gives a gate case no button", () => {
     const record = recordWith([
+      decision(),
       decision({ id: "D-5", kind: "gate_case", case: "DCB-TC-013", options: [], default: null }),
     ]);
     renderWithProviders(
@@ -603,8 +618,16 @@ describe("the decisions in the rail", () => {
         bench={{ controls: [], projectId: "demo", benchId: 4 }}
       />,
     );
-    const options = screen.getAllByTestId("v3-rail-answer-option");
-    expect(options.map((option) => option.getAttribute("data-option"))).toEqual(["Met"]);
+    const [choice, gate] = screen.getAllByTestId("v3-rail-decision");
+    if (choice === undefined || gate === undefined) throw new Error("no decision");
+    expect(
+      within(choice)
+        .getAllByTestId("v3-rail-answer-option")
+        .map((option) => option.getAttribute("data-option")),
+    ).toEqual(["unit", "unit_id", "subject"]);
+    // The case and the evidence are on the card only, so the rail has no Met.
+    expect(gate).toHaveAttribute("data-decision", "D-5");
+    expect(within(gate).queryByRole("button")).toBeNull();
     expect(screen.queryByTestId("v3-open-decisions")).toBeNull();
   });
 

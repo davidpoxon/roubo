@@ -355,14 +355,16 @@ export function selectSessionLine(
   const { state, text, note } = hostState(record, session, stopped, work, hostYield, now);
   const waits = selectLayerWaits(record, now);
   const seenAge = ageText(record.host.run_seen_at, now);
-  const seenText =
-    state === "done"
-      ? Number.isNaN(Date.parse(record.host.run_seen_at))
-        ? "ended at an unknown time"
-        : `ended at ${utcClockText(record.host.run_seen_at)}`
-      : stopped
-        ? `last sign of life ${seenAge}`
-        : `alive ${seenAge}`;
+  // The run of a wound-down or complete delivery ended. A host session that
+  // still asks for a permission keeps its state, but not the run.
+  const ended = record.phase === "wound_down" || record.phase === "complete";
+  const seenText = ended
+    ? Number.isNaN(Date.parse(record.host.run_seen_at))
+      ? "ended at an unknown time"
+      : `ended at ${utcClockText(record.host.run_seen_at)}`
+    : stopped
+      ? `last sign of life ${seenAge}`
+      : `alive ${seenAge}`;
   return {
     state,
     stateText: text,
@@ -376,7 +378,7 @@ export function selectSessionLine(
     yield: hostYield,
     waits,
     waitsNothing: hostYield === null && waits.length === 0,
-    showsWaits: state !== "stopped" && state !== "done",
+    showsWaits: !stopped && !ended,
     seen: { at: record.host.run_seen_at, age: seenAge, text: seenText },
   };
 }

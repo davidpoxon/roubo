@@ -26,11 +26,13 @@ import V3Talk from "./V3Talk";
 // operator. Each one shows as a short card, after the Decision item of
 // DESIGN.md: its mark, its unit, the question, and the rationale when the
 // record has one. A raised decision with options has one small button for
-// each option, which sends the answer from the rail. An option that needs a
-// reason (Not met of a gate case) opens the full card on the `decisions`
-// screen, and so does the one button of a decision with no option, of a taken
-// decision, and of a decision in a phase that takes no answer. The evidence
-// and the affected units are on the full card. The buttons of the rail are
+// each option, which sends the answer from the rail. A gate case takes no
+// answer from the rail: its case and its evidence are on the full card, and
+// Not met needs the reason field of that card (DCB-FR-047). Its one button
+// opens the card on the `decisions` screen, and so does the one button of a
+// decision with no option, of a taken decision, and of a decision in a phase
+// that takes no answer. The evidence and the affected units are on the full
+// card. The buttons of the rail are
 // secondary only, so the view keeps one primary (DESIGN.md Attention item).
 //
 // Beside the board, the rail is no taller than the board's row and scrolls
@@ -125,13 +127,8 @@ export default function V3Rail({
                       {decision.rationale}
                     </p>
                   )}
-                  {bench !== undefined && answers && decision.answerMode === "options" ? (
-                    <RailAnswer
-                      card={decision}
-                      record={record}
-                      bench={bench}
-                      onOpenDecision={onOpenDecision}
-                    />
+                  {bench !== undefined && answers && answersFromRail(decision) ? (
+                    <RailAnswer card={decision} record={record} bench={bench} />
                   ) : (
                     onOpenDecision !== undefined && (
                       <div>
@@ -178,16 +175,22 @@ export default function V3Rail({
   );
 }
 
+// Whether the rail takes the answer of a decision: a raised one with options
+// that the short card shows in full. A gate case shows its case and its
+// evidence only on the full card, and an option that needs a reason needs the
+// field of that card.
+function answersFromRail(card: DecisionCardModel): boolean {
+  return card.answerMode === "options" && card.caseId === null && card.reasonRequired.length === 0;
+}
+
 // The options of a raised decision as buttons of the rail. An option sends
-// `decision.answer` at once. An option that needs a reason opens the full
-// card, where the reason field is. While an answer waits for the kernel, the
+// `decision.answer` at once. While an answer waits for the kernel, the
 // buttons are off, and the line under them says what was sent; a refused
 // answer shows the reason of the kernel.
 function RailAnswer({
   card,
   record,
   bench,
-  onOpenDecision,
 }: {
   card: DecisionCardModel;
   record: Pick<DeliveryV3Record, "controls">;
@@ -217,33 +220,21 @@ function RailAnswer({
   return (
     <>
       <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="v3-rail-answer">
-        {card.options.map((option) => {
-          const needsReason = card.reasonRequired.includes(option);
-          if (needsReason && onOpenDecision === undefined) return null;
-          return (
-            <Button
-              key={option}
-              size="sm"
-              data-testid="v3-rail-answer-option"
-              data-option={option}
-              data-opens-card={needsReason ? "true" : undefined}
-              isDisabled={!needsReason && (sending || waiting)}
-              // The name starts with the text of the button (WCAG 2.1 SC
-              // 2.5.3).
-              aria-label={
-                needsReason
-                  ? `${option}: open decision ${card.id} to give the reason`
-                  : `${option}: answer of decision ${card.id}`
-              }
-              onPress={() => {
-                if (needsReason) onOpenDecision?.(card.id);
-                else void answer(option);
-              }}
-            >
-              {option}
-            </Button>
-          );
-        })}
+        {card.options.map((option) => (
+          <Button
+            key={option}
+            size="sm"
+            data-testid="v3-rail-answer-option"
+            data-option={option}
+            isDisabled={sending || waiting}
+            // The name starts with the text of the button (WCAG 2.1 SC
+            // 2.5.3).
+            aria-label={`${option}: answer of decision ${card.id}`}
+            onPress={() => void answer(option)}
+          >
+            {option}
+          </Button>
+        ))}
       </div>
       {error !== null && (
         <p role="alert" data-testid="v3-rail-answer-error" className={FIELD_ERROR_CLASS}>

@@ -244,6 +244,34 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
   });
 });
 
+describe("a host that asks for a permission", () => {
+  const asks: DeliveryV3SessionView = {
+    id: "s-1",
+    state: "live",
+    attention: { kind: "asks", since: at(-400) },
+  };
+
+  it("shows no wait of the kernel once the record has no sign of life", () => {
+    // A request that stays open stops the beat of the host.
+    const line = selectSessionLine(hostRecord(at(-300)), asks, NOW);
+    expect(line.state).toBe("asks");
+    expect(line.stopped).toBe(true);
+    expect(line.showsWaits).toBe(false);
+    expect(line.seen.text).toMatch(/^last sign of life /);
+    // A host with a sign of life still shows the waits.
+    expect(selectSessionLine(hostRecord(at(-10)), asks, NOW).showsWaits).toBe(true);
+  });
+
+  it("shows no wait of the kernel and the end of the run in a delivery that ended", () => {
+    for (const phase of ["wound_down", "complete"] as const) {
+      const line = selectSessionLine(hostRecord(at(-300), phase), asks, NOW);
+      expect(line.state).toBe("asks");
+      expect(line.showsWaits).toBe(false);
+      expect(line.seen.text).toMatch(/^ended at \d\d:\d\d UTC$/);
+    }
+  });
+});
+
 describe("DCB-TC-021 each state of the line has a text that names it", () => {
   it("dcb_tc_021_names_each_state_of_the_host_in_text", () => {
     const asks: DeliveryV3SessionView = {
