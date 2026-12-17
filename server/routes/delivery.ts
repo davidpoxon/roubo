@@ -137,6 +137,8 @@
 //                                                    409 DELIVERY_VERSION_MISMATCH + found:
 //                                                        the record is of a major that
 //                                                        Roubo does not read
+//                                                    409 DELIVERY_INVALID: the record names
+//                                                        contract 3 and fails its check
 //                                                    409 DELIVERY_SESSION_LIVE + state: the
 //                                                        session the bench launched still
 //                                                        runs or is starting; `state` and

@@ -115,8 +115,8 @@ test("the digest screen lays out the header, the main session and the digest in 
 test("the setup screen shows the set-up dialog with the kernel field, after the sidebar", async ({
   page,
 }) => {
-  // The path opens the screen directly: the dialog shows in place of the
-  // Delivery tab, so the test does not look for that tab.
+  // The path opens the set-up dialog over the Delivery tab, so the test waits
+  // for the dialog rather than the tab.
   const res = await page.goto(screenFixturePath("setup"));
   expect(res?.status(), `${ENTRY}: the path of setup loads`).toBe(200);
   const dialog = page.getByRole("dialog");
