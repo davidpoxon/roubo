@@ -53,6 +53,7 @@ const PROTOTYPE_SCREENS = [
   "paused",
   "plan",
   "plan-changed",
+  "ready-cap",
   "relaunch",
   "relaunch-model",
   "session-asks",
@@ -231,6 +232,33 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
       );
     },
   );
+
+  it("dcb_tc_015_the_ready_cap_file_holds_five_open_layers_at_the_cap_of_five_and_two_ready", () => {
+    const read = found(SCREENS, "ready-cap");
+    expect(read.fixture.open).toBeNull();
+    if (read.view.contract !== "v3") throw new Error("not a v3 view");
+    const { record } = read.view;
+    expect(record.settings.open_cap).toBe(5);
+    expect(record.open).toEqual({
+      count: 5,
+      cap: 5,
+      units: ["WU-002", "WU-003", "WU-004", "WU-005", "WU-006"],
+      ready_units: ["WU-002", "WU-004"],
+    });
+    const layers = new Map(
+      record.stacks.flatMap((stack) => stack.layers).map((layer) => [layer.unit, layer]),
+    );
+    // The two ready layers stand on the trunk; the three others stand on a
+    // layer that is not merged.
+    for (const unit of ["WU-002", "WU-004"]) {
+      expect(layers.get(unit)).toMatchObject({ state: "ready", base: null });
+    }
+    for (const unit of ["WU-003", "WU-005", "WU-006"]) {
+      const base = layers.get(unit)?.base ?? null;
+      expect(base).not.toBeNull();
+      expect(layers.get(base ?? "")?.state).not.toBe("merged");
+    }
+  });
 });
 
 describe("DCB-WU-009: the fixtures of the plan screens", () => {

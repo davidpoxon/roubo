@@ -657,6 +657,9 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "prompt": {
+          "type": "boolean"
         }
       },
       "required": ["count", "cap", "units", "ready_units"],

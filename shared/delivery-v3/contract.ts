@@ -280,6 +280,11 @@ export const V3OpenSchema = z.object({
   cap: CountSchema,
   units: IdsSchema,
   ready_units: IdsSchema,
+  // Whether the kernel asks the operator to merge a ready layer at the open
+  // cap. Contract 3.0.0 has no such key: a later minor adds it, and the
+  // reader takes an `open` with it or without it. Without it, the bench
+  // derives the prompt from the count and the cap (see selectors/open-cap).
+  prompt: z.boolean().optional(),
 });
 
 export const V3LedgerSchema = z.object({

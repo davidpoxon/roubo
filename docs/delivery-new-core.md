@@ -192,11 +192,20 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 1. **permission request**: the session asks for a permission
 2. **host stopped**: as in the line above
 3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
-4. **can merge**: each layer that can merge, in the order of the record, with the note to merge one layer at a time and the button **Merge on GitHub** (see [Merge on the forge](#merge-on-the-forge))
-5. **open decision**: each decision that waits for you, the oldest first
-6. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
+4. **open cap reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
+5. **can merge**: each layer that can merge, in the order of the record, with the note to merge one layer at a time and the button **Merge on GitHub** (see [Merge on the forge](#merge-on-the-forge)). A layer that the item **open cap reached** names has no item of its own
+6. **open decision**: each decision that waits for you, the oldest first
+7. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 Each item names its kind in text, and shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you now`.
+
+### The open cap
+
+When the open layers fill the open cap, the strip shows the item **open cap reached**, such as `The open cap is reached: 5 of 5 layers are open. Merge a ready layer on GitHub to open the next one.`, and the header shows `5 of 5 open · 2 ready`. The item names each ready layer of the record (`open.ready_units`), from the lowest layer up, with its title and the button **Merge on GitHub**, under the note to merge one layer at a time. A ready layer that does not stand on the trunk has no button, and names the layers that must merge first. The age of the item is the age of the oldest wait for a place under the cap.
+
+- A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
+- An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
+- After a merge on the forge, the kernel writes the record. With fewer open layers than the cap, the item goes, and the header shows `4 of 5 open`.
 
 ## Decisions and the talk
 

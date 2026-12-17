@@ -6,17 +6,22 @@
 //   2. stopped     the host stopped (see hostStopped in ./session-line)
 //   3. ledger      the ledger changed outside the kernel (`ledger.pending`):
 //                  accept it, or correct or restore a file with an error
-//   4. merge       each layer that can merge, in record order
-//   5. decision    each open decision, the oldest first: raised, or taken by
+//   4. cap         the prompt at the open cap (DCB-WU-016, see ./open-cap):
+//                  each ready layer, from the lowest layer up, with its merge
+//   5. merge       each layer that can merge, in record order, that the
+//                  prompt at the open cap does not name
+//   6. decision    each open decision, the oldest first: raised, or taken by
 //                  an agent or the judge and waiting for the review of the
 //                  operator (see isOpenDecision in ./decisions)
-//   6. approval    the final approval, in the phase `awaiting_approval`
+//   7. approval    the final approval, in the phase `awaiting_approval`
 //
 // The first three stop the delivery until the operator acts, so they come
-// first. A layer that can merge comes before a decision: the merge frees a
-// place under the open cap at once. The final approval comes last, as it is
-// the last act of a delivery. With no item, the strip says that nothing needs
-// the operator.
+// first. The prompt at the open cap and a layer that can merge come before a
+// decision: the merge frees a place under the open cap at once. The prompt
+// names the layers it offers to merge, so a layer that it names has no merge
+// item of its own, and the strip offers each merge once. The final approval
+// comes last, as it is the last act of a delivery. With no item, the strip
+// says that nothing needs the operator.
 //
 // Each item has a label that names its kind in text, so the strip reads the
 // same with each color set to gray (DCB-TC-021).
@@ -30,12 +35,14 @@ import { selectMergeOffer, type MergeOffer } from "./can-merge";
 import { controlAvailability } from "./controls";
 import { isOpenDecision } from "./decisions";
 import { visibleText } from "./ledger";
+import { selectOpenCapPrompt, type OpenCapPrompt } from "./open-cap";
 import { hostStopped } from "./session-line";
 
 export const STRIP_KINDS = [
   "permission",
   "stopped",
   "ledger",
+  "cap",
   "merge",
   "decision",
   "approval",
@@ -47,6 +54,7 @@ export const STRIP_LABEL: Record<StripKind, string> = {
   permission: "permission request",
   stopped: "host stopped",
   ledger: "ledger changed",
+  cap: "open cap reached",
   merge: "can merge",
   decision: "open decision",
   approval: "final approval",
@@ -75,6 +83,9 @@ export interface StripItem {
   // The offer of the merge of a merge item, else null (DCB-WU-029): the
   // button "Merge on GitHub" of the strip opens its URL.
   merge: MergeOffer | null;
+  // The prompt of the cap item, else null (DCB-WU-016): each ready layer with
+  // its button "Merge on GitHub".
+  cap: OpenCapPrompt | null;
 }
 
 function item(
@@ -83,7 +94,7 @@ function item(
   text: string,
   since: string | null,
   now: string,
-  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision" | "merge">> = {},
+  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision" | "merge" | "cap">> = {},
 ): StripItem {
   return {
     kind,
@@ -96,6 +107,7 @@ function item(
     decision: extra.decision ?? null,
     pr: extra.pr ?? null,
     merge: extra.merge ?? null,
+    cap: extra.cap ?? null,
   };
 }
 
@@ -154,9 +166,16 @@ export function selectStrip(
     items.push(item("ledger", `ledger-${pending.digest}`, text, pending.since, now));
   }
 
+  const cap = selectOpenCapPrompt(record, now, forgeOrigin);
+  if (cap !== null) {
+    items.push(item("cap", "cap", cap.text, cap.since, now, { cap }));
+  }
+  const named = new Set(cap?.layers.map((layer) => layer.unit) ?? []);
+
   const merged = mergedUnitsOf(record);
   for (const stack of record.stacks) {
     for (const layer of stack.layers) {
+      if (named.has(layer.unit)) continue;
       const offer = selectMergeOffer(layer, now, merged, forgeOrigin);
       if (offer === null) continue;
       const pr = layer.pr === null ? "" : ` with PR #${layer.pr.number}`;
