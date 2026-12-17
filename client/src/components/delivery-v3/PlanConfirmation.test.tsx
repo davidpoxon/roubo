@@ -302,6 +302,100 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
   });
 });
 
+describe("DCB-WU-009: the review fixes of the plan edits", () => {
+  const editOf = (seq: number) =>
+    ({
+      contract: "3.0.0",
+      control_seq: seq,
+      at: "2026-12-15T09:00:00Z",
+      author: "Ada",
+      kind: "plan.edit",
+      target: null,
+      data: { role: "coder", model: "model-a", effort: "high" },
+    }) as DeliveryV3Control;
+
+  async function sendCoderEdit() {
+    const coder = screen
+      .getAllByTestId("plan-role")
+      .find((row) => row.getAttribute("data-role") === "coder");
+    if (coder === undefined) throw new Error("no role coder");
+    fireEvent.change(within(coder).getByLabelText("Effort of the role coder"), {
+      target: { value: "high" },
+    });
+    fireEvent.click(within(coder).getByTestId("plan-role-change"));
+    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
+  }
+
+  it("dcb_wu_009_a_unit_with_no_model_shows_the_model_of_its_role_and_keeps_it_in_an_override", async () => {
+    const base = record();
+    const rec = record({
+      plan: {
+        ...base.plan,
+        roles: { ...base.plan.roles, coder: { model: "model-b", effort: "medium" } },
+        units: base.plan.units.map((unit) =>
+          unit.id === "WU-003" ? { ...unit, model: null, effort: null } : unit,
+        ),
+      },
+    });
+    renderWithProviders(plan(viewOf(rec)));
+    expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
+    expect(screen.getByLabelText<HTMLSelectElement>("Effort of WU-003").value).toBe("medium");
+    fireEvent.change(screen.getByLabelText("Effort of WU-003"), { target: { value: "low" } });
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].overrides).toEqual([
+      { unit: "WU-003", model: "model-b", effort: "low" },
+    ]);
+  });
+
+  it("test_dcb_tc_040_offers_no_confirmation_between_the_answer_of_the_edit_and_the_next_read", async () => {
+    const before = record();
+    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    await sendCoderEdit();
+    // The view of the bench has not listed the edit yet.
+    rerender(plan(viewOf(before)));
+    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
+    fireEvent.click(confirmButton());
+    expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
+  });
+
+  it("test_dcb_tc_041_a_plan_with_more_than_the_own_role_edit_gets_its_marks", async () => {
+    const before = record();
+    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    await sendCoderEdit();
+    rerender(plan(viewOf(before, [editOf(1)])));
+    const second = before.plan.units[1];
+    if (second === undefined) throw new Error("no unit");
+    // The kernel applies the edit and also adds a unit in the same record.
+    const after = record(
+      {
+        controls: { handled_seq: 1, refused: [] },
+        plan: {
+          ...before.plan,
+          hash: "plan-A2",
+          roles: { ...before.plan.roles, coder: { model: "model-a", effort: "high" } },
+          units: [
+            ...before.plan.units.map((unit) =>
+              unit.role === "coder" ? { ...unit, effort: "high" } : unit,
+            ),
+            { ...second, id: "WU-007", title: "One more unit", effort: "high" },
+          ],
+        },
+      },
+      "plan-A2",
+    );
+    rerender(plan(viewOf(after)));
+    await waitFor(() => expect(screen.getByTestId("plan-changed-note")).toBeTruthy());
+    expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
+    expect(confirmButton().hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByTestId("plan-accept-new"));
+    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A2");
+  });
+});
+
 describe("DCB-TC-041: mark a plan that changed after the bench showed it", () => {
   function planB(before: DeliveryV3Record): DeliveryV3Record {
     const second = before.plan.units[1];

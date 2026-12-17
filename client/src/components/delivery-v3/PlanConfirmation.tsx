@@ -3,6 +3,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import type { DeliveryV3Mode, DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, controlStatus } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
+  onlyRoleChanges,
   parseSoftBudget,
   planChanges,
   planChoices,
@@ -111,8 +112,8 @@ export default function PlanConfirmation({
   const [seen, setSeen] = useState<DeliveryV3Plan>(record.plan);
   const [edits, setEdits] = useState<Record<string, UnitParams>>({});
   const [roleDrafts, setRoleDrafts] = useState<Record<string, UnitParams>>({});
-  // The plan.edit controls this tab sent, by control_seq.
-  const [ownEdits, setOwnEdits] = useState<number[]>([]);
+  // The plan.edit controls this tab sent: the control_seq and the role.
+  const [ownEdits, setOwnEdits] = useState<Array<{ seq: number; role: string }>>([]);
   const [editing, setEditing] = useState(false);
   const [budget, setBudget] = useState("");
   const [budgetError, setBudgetError] = useState<string | null>(null);
@@ -124,14 +125,23 @@ export default function PlanConfirmation({
   const refresh = () =>
     void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
 
-  // A new plan that the operator's own role edit made is the plan the
-  // operator asked for: it is seen at once.
+  // A new plan that only the operator's own role edits made is the plan the
+  // operator asked for: it is seen at once. A new plan with any other change
+  // gets its marks (DCB-TC-041).
+  const ownSent = ownEdits.some(({ seq }) => controlStatus(record, seq).status === "sent");
+  const ownHandled = ownEdits.length > 0 && !ownSent;
   const ownApplied =
-    ownEdits.length > 0 && ownEdits.every((seq) => controlStatus(record, seq).status === "applied");
+    ownHandled &&
+    record.plan.hash !== seen.hash &&
+    onlyRoleChanges(
+      planChanges(seen, record.plan),
+      record.plan,
+      ownEdits.map(({ role }) => role),
+    );
   // The state follows the record as the render reads it, so it changes here
   // and not in an effect.
-  if (record.plan.hash !== seen.hash && ownApplied) {
-    setSeen(record.plan);
+  if (ownHandled) {
+    if (ownApplied) setSeen(record.plan);
     setOwnEdits([]);
     setRoleDrafts({});
   }
@@ -141,7 +151,9 @@ export default function PlanConfirmation({
   const plan = selectPlan(record);
   const choices = planChoices(record.plan);
   const refusal = selectPlanRefusal(record, controls);
-  const editsWaiting = waitingPlanEdits(record, controls).length > 0 || editing;
+  // An own plan.edit waits from its answer on, also before the next read of
+  // the view lists it in `controls` (DCB-TC-040).
+  const editsWaiting = waitingPlanEdits(record, controls).length > 0 || editing || ownSent;
   const confirmWaiting =
     waitingPlanConfirm(record, controls) !== undefined ||
     (sentSeq !== null && controlStatus(record, sentSeq).status === "sent");
@@ -159,6 +171,8 @@ export default function PlanConfirmation({
             ? "Sending the confirmation..."
             : null;
 
+  // The model and the effort of `unit` are the ones of `plannedParams`, so a
+  // unit that takes the value of its role shows that value.
   const paramsOf = (unit: PlanUnitModel): UnitParams => ({
     model: edits[unit.id]?.model ?? unit.model ?? choices.models[0] ?? "",
     effort: edits[unit.id]?.effort ?? unit.effort ?? choices.efforts[0] ?? "",
@@ -185,7 +199,7 @@ export default function PlanConfirmation({
         target: null,
         data: { role: role.role, model: params.model, effort: params.effort },
       });
-      setOwnEdits((current) => [...current, sent.control_seq]);
+      setOwnEdits((current) => [...current, { seq: sent.control_seq, role: role.role }]);
       refresh();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : String(err));

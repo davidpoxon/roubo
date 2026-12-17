@@ -33,6 +33,8 @@ export interface PlanUnitModel {
   kind: DeliveryV3PlanUnit["kind"];
   repo: string;
   role: string | null;
+  // The model and the effort of `plannedParams`: a null of the unit takes the
+  // value of its role.
   model: string | null;
   effort: string | null;
   dependsOn: string[];
@@ -70,15 +72,16 @@ export interface PlanModel {
   runTimeText: string;
 }
 
-function unitModel(unit: DeliveryV3PlanUnit): PlanUnitModel {
+function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitModel {
+  const planned = plannedParams(plan, unit);
   return {
     id: unit.id,
     title: unit.title,
     kind: unit.kind,
     repo: unit.repo,
     role: unit.role,
-    model: unit.model,
-    effort: unit.effort,
+    model: planned.model,
+    effort: planned.effort,
     dependsOn: [...unit.depends_on],
     estimateText: `${usdText(unit.est_cost_usd, { cents: true })} · ${durationText(unit.est_minutes)}`,
   };
@@ -106,7 +109,7 @@ export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): P
     stacks.push({
       id,
       label: id === null ? "No stack" : `Stack ${id}${repo === undefined ? "" : ` · ${repo}`}`,
-      units: units.map(unitModel),
+      units: units.map((unit) => unitModel(plan, unit)),
     });
   }
   const roles = Object.entries(plan.roles)
@@ -298,6 +301,33 @@ export function planChanges(before: DeliveryV3Plan, after: DeliveryV3Plan): Plan
   };
 }
 
+/**
+ * Whether each change of the plan `after` comes from a change of the roles
+ * `roles`: the model or the effort of one of those roles, of a unit of one of
+ * them, and the estimates that follow. A plan with any other change is one that
+ * the operator has not seen, so the bench marks it (DCB-TC-041).
+ */
+export function onlyRoleChanges(
+  changes: PlanChanges,
+  after: DeliveryV3Plan,
+  roles: readonly string[],
+): boolean {
+  if (changes.removed.length > 0 || changes.parallelLimit) return false;
+  for (const [role, entry] of Object.entries(changes.roles)) {
+    if (typeof entry === "string" || !roles.includes(role)) return false;
+  }
+  const roleOf = new Map(after.units.map((unit) => [unit.id, unit.role]));
+  for (const [unit, entry] of Object.entries(changes.units)) {
+    if (entry === "added") return false;
+    const role = roleOf.get(unit);
+    if (role === null || role === undefined || !roles.includes(role)) return false;
+    if (!entry.every((field) => field === "model" || field === "effort" || field === "estimate")) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Whether the unit field changed in `changes`, or the unit is new. */
 export function unitChanged(
   changes: PlanChanges | null,
@@ -319,9 +349,27 @@ export interface UnitParams {
 }
 
 /**
+ * The model and the effort that the plan gives a unit. A null model or effort
+ * of the unit takes the value of its role in `plan.roles`. A value that
+ * neither the unit nor its role names stays null.
+ */
+export function plannedParams(
+  plan: DeliveryV3Plan,
+  unit: Pick<DeliveryV3PlanUnit, "role" | "model" | "effort">,
+): { model: string | null; effort: string | null } {
+  const role = unit.role === null ? undefined : plan.roles[unit.role];
+  return {
+    model: unit.model ?? role?.model ?? null,
+    effort: unit.effort ?? role?.effort ?? null,
+  };
+}
+
+/**
  * The `overrides` of a confirmation: each unit whose model or effort the
  * operator set to another value than the plan's, in the order of the plan.
- * A unit set back to the value of the plan is no override.
+ * The value of the plan is the one of `plannedParams`, so a unit that takes
+ * the value of its role and that the operator set to that value is no
+ * override. A unit set back to the value of the plan is no override.
  */
 export function planOverrides(
   plan: DeliveryV3Plan,
@@ -331,7 +379,8 @@ export function planOverrides(
   for (const unit of plan.units) {
     const edit = edits[unit.id];
     if (edit === undefined) continue;
-    if (edit.model === unit.model && edit.effort === unit.effort) continue;
+    const planned = plannedParams(plan, unit);
+    if (edit.model === planned.model && edit.effort === planned.effort) continue;
     overrides.push({ unit: unit.id, model: edit.model, effort: edit.effort });
   }
   return overrides;

@@ -8,10 +8,12 @@ import type { DeliveryV3Control, DeliveryV3Record } from "../contract";
 import {
   PERMISSION_DENIAL_TEXT,
   SOFT_BUDGET_ERROR,
+  onlyRoleChanges,
   parseSoftBudget,
   planChanges,
   planChoices,
   planOverrides,
+  plannedParams,
   selectPermissionMode,
   selectPlan,
   selectPlanRefusal,
@@ -184,6 +186,37 @@ describe("DCB-TC-041: the changes of a plan", () => {
     expect(changes.estimates).toBe(true);
   });
 
+  it("test_dcb_tc_041_a_plan_with_a_change_beside_an_own_role_edit_is_not_only_the_edit", () => {
+    const before = record().plan;
+    const edited = {
+      ...before,
+      hash: "plan-A2",
+      est_cost_usd: before.est_cost_usd + 1,
+      roles: { ...before.roles, coder: { model: "model-a", effort: "high" } },
+      units: before.units.map((unit) =>
+        unit.role === "coder"
+          ? { ...unit, effort: "high", est_cost_usd: unit.est_cost_usd + 1 }
+          : unit,
+      ),
+    };
+    expect(onlyRoleChanges(planChanges(before, edited), edited, ["coder"])).toBe(true);
+    // The edit of another role is not the operator's.
+    expect(onlyRoleChanges(planChanges(before, edited), edited, ["verifier"])).toBe(false);
+    const second = edited.units[1];
+    if (second === undefined) throw new Error("no unit");
+    const more = { ...edited, units: [...edited.units, { ...second, id: "WU-007" }] };
+    expect(onlyRoleChanges(planChanges(before, more), more, ["coder"])).toBe(false);
+    const limit = { ...edited, parallel_limit: edited.parallel_limit + 1 };
+    expect(onlyRoleChanges(planChanges(before, limit), limit, ["coder"])).toBe(false);
+    const titled = {
+      ...edited,
+      units: edited.units.map((unit) =>
+        unit.id === "WU-002" ? { ...unit, title: "Other" } : unit,
+      ),
+    };
+    expect(onlyRoleChanges(planChanges(before, titled), titled, ["coder"])).toBe(false);
+  });
+
   it("dcb_wu_009_finds_no_change_in_the_same_plan", () => {
     const plan = record().plan;
     expect(planChanges(plan, structuredClone(plan)).any).toBe(false);
@@ -200,6 +233,37 @@ describe("the confirmation", () => {
         "WU-001": { model: "model-a", effort: "medium" },
       }),
     ).toEqual([{ unit: "WU-003", model: "model-b", effort: "medium" }]);
+  });
+
+  it("dcb_wu_009_a_unit_with_no_model_or_effort_takes_the_values_of_its_role", () => {
+    const base = record().plan;
+    const plan = {
+      ...base,
+      roles: { ...base.roles, coder: { model: "model-b", effort: "high" } },
+    };
+    const units = plan.units.map((unit) =>
+      unit.id === "WU-001" ? { ...unit, model: null, effort: null } : unit,
+    );
+    const nulls = { ...plan, units };
+    const first = units[0];
+    if (first === undefined) throw new Error("no unit");
+    expect(plannedParams(nulls, first)).toEqual({ model: "model-b", effort: "high" });
+    expect(plannedParams(nulls, { role: null, model: null, effort: null })).toEqual({
+      model: null,
+      effort: null,
+    });
+    // The plan model shows the values of the role.
+    const shown = selectPlan({ ...record(), plan: nulls }).stacks.flatMap((stack) => stack.units);
+    expect(shown.find((unit) => unit.id === "WU-001")).toMatchObject({
+      model: "model-b",
+      effort: "high",
+    });
+    // The values of the role are no override; a change of the effort only
+    // keeps the model of the role.
+    expect(planOverrides(nulls, { "WU-001": { model: "model-b", effort: "high" } })).toEqual([]);
+    expect(planOverrides(nulls, { "WU-001": { model: "model-b", effort: "low" } })).toEqual([
+      { unit: "WU-001", model: "model-b", effort: "low" },
+    ]);
   });
 
   it("test_dcb_tc_044_no_edit_gives_empty_overrides_and_an_empty_budget_gives_none", () => {
