@@ -53,3 +53,99 @@ export function v3RecordWithStacks(
     ...patch,
   };
 }
+
+/**
+ * The running record with `stacks` stacks of `perStack` units each (DCB-TC-031,
+ * DCB-TC-036): 50 units in 10 stacks by default. In each stack the first unit
+ * is merged or ready on the trunk, the second is published and each other
+ * unit is planned; each third stack starts on the second unit of the stack
+ * before it.
+ */
+export function v3RecordOfSize(stacks = 10, perStack = 5): DeliveryV3Record {
+  const base = v3FixtureRecord();
+  const id = (stack: number, index: number) =>
+    `WU-${String(stack * perStack + index + 1).padStart(3, "0")}`;
+  const layers: Array<{ stack: string; layer: DeliveryV3Layer; needs: string[] }> = [];
+  for (let stack = 0; stack < stacks; stack += 1) {
+    for (let index = 0; index < perStack; index += 1) {
+      const unit = id(stack, index);
+      const state: DeliveryV3Layer["state"] =
+        index === 0
+          ? stack % 2 === 0
+            ? "merged"
+            : "ready"
+          : index === 1
+            ? "published"
+            : "planned";
+      const number = 400 + stack * perStack + index;
+      const below = index === 0 ? null : id(stack, index - 1);
+      const needs = below === null ? [] : [below];
+      if (index === 0 && stack > 0 && stack % 3 === 0) needs.push(id(stack - 1, 1));
+      layers.push({
+        stack: `s${stack + 1}`,
+        needs,
+        layer: v3Layer(unit, state, {
+          base: index <= 1 ? null : below,
+          pr:
+            state === "planned"
+              ? null
+              : { number, url: `https://github.com/demo/demo/pull/${number}` },
+          checks: state === "planned" ? "none" : "passed",
+        }),
+      });
+    }
+  }
+  const open = layers.filter(({ layer }) => layer.state !== "planned" && layer.state !== "merged");
+  return {
+    ...base,
+    plan: {
+      ...base.plan,
+      units: layers.map(({ stack, layer, needs }) => ({
+        id: layer.unit,
+        title: `Unit ${layer.unit} of ${stack}`,
+        kind: "code" as const,
+        repo: "roubo",
+        stack,
+        depends_on: needs,
+        role: "coder",
+        model: "model-a",
+        effort: "medium",
+        est_cost_usd: 1,
+        est_minutes: 10,
+      })),
+    },
+    stacks: Array.from({ length: stacks }, (_, stack) => ({
+      id: `s${stack + 1}`,
+      repo: "roubo",
+      status: "open" as const,
+      layers: layers.filter((entry) => entry.stack === `s${stack + 1}`).map(({ layer }) => layer),
+    })),
+    open: {
+      count: open.length,
+      cap: 0,
+      units: open.map(({ layer }) => layer.unit),
+      ready_units: open
+        .filter(({ layer }) => layer.state === "ready")
+        .map(({ layer }) => layer.unit),
+    },
+    units: layers.map(({ layer }) => ({
+      id: layer.unit,
+      status:
+        layer.state === "merged"
+          ? ("merged" as const)
+          : layer.state === "planned"
+            ? ("planned" as const)
+            : ("done" as const),
+      attempt: 1,
+      rounds: 0,
+      head: null,
+      pr: layer.pr,
+      checks: layer.checks,
+      wait: null,
+      cost_usd: 0,
+      phase_times: { agent: 0, checks: 0, operator_merge: 0, kernel: 0, other_wait: 0 },
+    })),
+    decisions: [],
+    gates: [],
+  };
+}

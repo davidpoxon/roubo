@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { Button as AriaButton, type ButtonProps as AriaButtonProps } from "react-aria-components";
 import { buttonClass, type ButtonVariant } from "./styles";
 
@@ -6,6 +7,8 @@ export interface ButtonProps extends Omit<AriaButtonProps, "className"> {
   variant?: ButtonVariant;
   /** Layout-only additions (width, margin). Colour comes from the variant. */
   className?: string;
+  /** The button element, such as for a view that gives the focus back to it. */
+  ref?: Ref<HTMLButtonElement> | undefined;
 }
 
 /**

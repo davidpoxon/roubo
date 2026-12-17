@@ -1,0 +1,457 @@
+// @vitest-environment jsdom
+// The dependency map of the v3 Delivery tab (DCB-WU-020): the link of the
+// header opens it, each stack has a lane, a selected unit shows its path in
+// text and the button "Merge on GitHub" when its layer can merge
+// (DCB-TC-033, DCB-TC-034, DCB-TC-035, DCB-TC-036, DCB-TC-124). The journey
+// in the built app is e2e/e2e-flow/delivery-v3-map.spec.ts.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { v3FixtureRecord, v3Layer, v3RecordOfSize } from "../../test/delivery-v3-fixture";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import DependencyMap from "./DependencyMap";
+import { DeliveryViewTab } from "./DeliveryTabSwitch";
+import { screenFixtureBench } from "./screen-fixture-bench";
+
+const NOW = "2026-12-15T09:40:00Z";
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
+
+function fixtureView(screenName: string): DeliveryV3View {
+  const parsed = parseScreenFixture(
+    JSON.parse(fs.readFileSync(path.join(SCREENS, `${screenName}.json`), "utf8")),
+  );
+  if (!parsed.ok) throw new Error(parsed.error);
+  const view = screenFixtureView(parsed.fixture);
+  if (view.contract !== "v3") throw new Error("not a v3 view");
+  return view;
+}
+
+function viewOf(record: DeliveryV3Record): DeliveryV3View {
+  return {
+    contract: "v3",
+    now: NOW,
+    record,
+    controls: [],
+    history: [],
+    session: { id: null, state: "none", attention: null },
+  };
+}
+
+function renderTab(view: DeliveryV3View) {
+  return renderWithProviders(<DeliveryViewTab view={view} bench={screenFixtureBench(undefined)} />);
+}
+
+const PR = (number: number) => ({ number, url: `https://github.com/demo/roubo/pull/${number}` });
+
+interface Spec {
+  id: string;
+  stack: string;
+  needs?: string[];
+  state?: DeliveryV3Layer["state"];
+  layer?: Partial<DeliveryV3Layer>;
+}
+
+/** A record whose plan, stacks and units are the units of `specs`. */
+function recordOf(specs: Spec[]): DeliveryV3Record {
+  const base = v3FixtureRecord();
+  const stacks = new Map<string, DeliveryV3Layer[]>();
+  for (const spec of specs) {
+    const layers = stacks.get(spec.stack) ?? [];
+    layers.push(v3Layer(spec.id, spec.state ?? "planned", spec.layer));
+    stacks.set(spec.stack, layers);
+  }
+  const open = specs.filter((spec) => spec.state !== undefined && spec.state !== "planned");
+  return {
+    ...base,
+    plan: {
+      ...base.plan,
+      units: specs.map((spec) => ({
+        id: spec.id,
+        title: `Title of ${spec.id}`,
+        kind: "code" as const,
+        repo: "roubo",
+        stack: spec.stack,
+        depends_on: spec.needs ?? [],
+        role: "coder",
+        model: "model-a",
+        effort: "medium",
+        est_cost_usd: 1,
+        est_minutes: 10,
+      })),
+    },
+    stacks: [...stacks].map(([id, layers]) => ({ id, repo: "roubo", status: "open", layers })),
+    open: {
+      count: open.length,
+      cap: 0,
+      units: open.map((spec) => spec.id),
+      ready_units: open.filter((spec) => spec.state === "ready").map((spec) => spec.id),
+    },
+    units: specs.map((spec) => ({
+      id: spec.id,
+      status:
+        spec.state === "merged"
+          ? ("merged" as const)
+          : spec.state === undefined || spec.state === "planned"
+            ? ("planned" as const)
+            : ("done" as const),
+      attempt: 1,
+      rounds: 0,
+      head: null,
+      pr: spec.layer?.pr ?? null,
+      checks: "none" as const,
+      wait: null,
+      cost_usd: 0,
+      phase_times: { agent: 0, checks: 0, operator_merge: 0, kernel: 0, other_wait: 0 },
+    })),
+    decisions: [],
+    gates: [],
+  };
+}
+
+// WU-005 waits for WU-002 of another stack, and WU-002 can merge.
+function tc033Record(): DeliveryV3Record {
+  return recordOf([
+    { id: "WU-001", stack: "s1", state: "merged" },
+    { id: "WU-002", stack: "s1", needs: ["WU-001"], state: "ready", layer: { pr: PR(412) } },
+    { id: "WU-003", stack: "s1", needs: ["WU-002"] },
+    { id: "WU-004", stack: "s2", needs: ["WU-001"], state: "merged" },
+    {
+      id: "WU-005",
+      stack: "s2",
+      needs: ["WU-004", "WU-002"],
+      state: "open",
+      layer: { wait: { reason: "dependency", since: "2026-12-15T09:30:00Z", on: ["WU-002"] } },
+    },
+    { id: "WU-006", stack: "s3", needs: ["WU-001"], state: "published", layer: { pr: PR(420) } },
+  ]);
+}
+
+function mapNode(unit: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(
+    `[data-testid="map-node"][data-unit="${unit}"]`,
+  );
+  if (found === null) throw new Error(`no node ${unit}`);
+  return found;
+}
+
+function bar(): HTMLElement {
+  return screen.getByTestId("map-bar");
+}
+
+// The fake opener of outside links: each press of a link records its URL and
+// opens nothing.
+let opened: string[] = [];
+function fakeOpener(event: MouseEvent): void {
+  const link = (event.target as Element | null)?.closest("a[href]");
+  if (link === null || link === undefined) return;
+  event.preventDefault();
+  opened.push(link.getAttribute("href") ?? "");
+}
+
+beforeEach(() => {
+  opened = [];
+  document.addEventListener("click", fakeOpener);
+});
+
+afterEach(() => {
+  document.removeEventListener("click", fakeOpener);
+});
+
+describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the forge", () => {
+  it("test_dcb_tc_033_the_link_of_the_header_opens_the_map_with_a_lane_for_each_stack", () => {
+    const { container } = renderTab(viewOf(tc033Record()));
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    const map = screen.getByRole("region", { name: "Dependencies" });
+    expect(map).toHaveAttribute("data-region", "map");
+    // The map takes the place of the strip, the board and the rail.
+    expect(
+      [...container.querySelectorAll("[data-region]")].map((element) =>
+        element.getAttribute("data-region"),
+      ),
+    ).toEqual(["header", "main-session", "map"]);
+    expect(
+      within(map)
+        .getAllByTestId("map-lane")
+        .map((lane) => lane.getAttribute("data-lane")),
+    ).toEqual(["s1", "s2", "s3"]);
+    // The work goes from left to right: each unit stands right of each unit
+    // it needs.
+    const left = (unit: string) => Number.parseFloat(mapNode(unit).style.left);
+    expect(left("WU-002")).toBeGreaterThan(left("WU-001"));
+    expect(left("WU-005")).toBeGreaterThan(left("WU-002"));
+    expect(screen.getByTestId("map-bar")).toHaveTextContent(
+      "Select a unit to see what it needs and what needs it.",
+    );
+  });
+
+  it("test_dcb_tc_033_select_wu_005_marks_its_path_and_names_wu_002_as_a_unit_it_needs", () => {
+    renderTab(viewOf(tc033Record()));
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(mapNode("WU-005"));
+    expect(mapNode("WU-005")).toHaveAttribute("aria-pressed", "true");
+    expect(mapNode("WU-002")).toHaveAttribute("data-path", "true");
+    expect(mapNode("WU-006")).toHaveAttribute("data-path", "false");
+    const hot = screen
+      .getAllByTestId("map-edge")
+      .filter((edge) => edge.getAttribute("data-path") === "true")
+      .map((edge) => `${edge.getAttribute("data-from")}>${edge.getAttribute("data-to")}`);
+    expect(hot.sort()).toEqual(
+      ["WU-001>WU-002", "WU-001>WU-004", "WU-002>WU-005", "WU-004>WU-005"].sort(),
+    );
+    const needs = within(bar()).getByRole("list", { name: "Units that WU-005 needs" });
+    expect(
+      within(needs)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["WU-002"]);
+    expect(within(bar()).queryByRole("link")).toBeNull();
+    expect(within(bar()).getByTestId("map-cannot")).toHaveTextContent(
+      "WU-005 cannot merge now: it waits for WU-002.",
+    );
+  });
+
+  it("test_dcb_tc_033_select_wu_002_names_wu_005_and_its_button_opens_the_pull_request", () => {
+    renderTab(viewOf(tc033Record()));
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(mapNode("WU-002"));
+    const neededBy = within(bar()).getByRole("list", { name: "Units that need WU-002" });
+    expect(
+      within(neededBy)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["WU-003, ", "WU-005"]);
+    expect(within(bar()).getByTestId("map-needed-by-count")).toHaveTextContent(
+      "2 units, 1 in other stacks",
+    );
+    const button = within(bar()).getByRole("link", {
+      name: "Merge on GitHub: WU-002, opens in the browser",
+    });
+    expect(button).toHaveTextContent("Merge on GitHub");
+    expect(button).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(bar()).getByTestId("map-merge-note")).toHaveTextContent(
+      "Merge one layer at a time. The kernel moves each layer above.",
+    );
+    fireEvent.click(button);
+    expect(opened).toEqual(["https://github.com/demo/roubo/pull/412"]);
+  });
+});
+
+describe("DCB-TC-034: fold a run of planned units into one node", () => {
+  // Stack s2 has four planned units in a row, with no dependency on another
+  // stack. Stack s3 has three planned units, and the second one needs a unit
+  // of stack s1.
+  function tc034Record(): DeliveryV3Record {
+    return recordOf([
+      { id: "WU-001", stack: "s1", state: "ready", layer: { pr: PR(401) } },
+      { id: "WU-010", stack: "s2" },
+      { id: "WU-011", stack: "s2", needs: ["WU-010"] },
+      { id: "WU-012", stack: "s2", needs: ["WU-011"] },
+      { id: "WU-013", stack: "s2", needs: ["WU-012"] },
+      { id: "WU-020", stack: "s3" },
+      { id: "WU-021", stack: "s3", needs: ["WU-020", "WU-001"] },
+      { id: "WU-022", stack: "s3", needs: ["WU-021"] },
+    ]);
+  }
+
+  it("test_dcb_tc_034_stack_s2_shows_one_node_for_its_four_planned_units_and_s3_keeps_its_second_unit", async () => {
+    const user = userEvent.setup({ document });
+    renderWithProviders(<DependencyMap record={tc034Record()} now={NOW} onBack={() => {}} />);
+    const s2 = screen.getAllByTestId("map-fold");
+    expect(s2).toHaveLength(1);
+    expect(s2[0]).toHaveAttribute("data-units", "WU-010 WU-011 WU-012 WU-013");
+    expect(s2[0]).toHaveTextContent("WU-010 to WU-013");
+    expect(s2[0]).toHaveTextContent("4 planned units");
+    expect(s2[0]).toHaveAttribute("aria-expanded", "false");
+    for (const unit of ["WU-010", "WU-011", "WU-012", "WU-013"]) {
+      expect(document.querySelector(`[data-testid="map-node"][data-unit="${unit}"]`)).toBeNull();
+    }
+    expect(mapNode("WU-021")).toBeInTheDocument();
+    expect(mapNode("WU-020")).toBeInTheDocument();
+    expect(mapNode("WU-022")).toBeInTheDocument();
+
+    // The fold opens to each unit of its run, and folds again.
+    await user.click(s2[0] as HTMLElement);
+    expect(screen.queryByTestId("map-fold")).toBeNull();
+    expect(mapNode("WU-012")).toBeInTheDocument();
+    expect(mapNode("WU-010")).toHaveFocus();
+    await user.click(screen.getByTestId("map-fold-close"));
+    expect(screen.getAllByTestId("map-fold")).toHaveLength(1);
+  });
+});
+
+describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", () => {
+  it("test_dcb_tc_035_wu_003_ready_on_a_layer_that_is_not_merged_offers_no_button_and_says_why", () => {
+    // In the record fixture, WU-003 is ready on the layer of WU-002.
+    renderTab(viewOf(v3FixtureRecord()));
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(mapNode("WU-003"));
+    expect(mapNode("WU-003")).toHaveAttribute("data-state", "ready");
+    expect(within(bar()).queryByRole("link")).toBeNull();
+    expect(within(bar()).queryByText("Merge on GitHub")).toBeNull();
+    expect(within(bar()).getByTestId("map-cannot")).toHaveTextContent(
+      "WU-003 cannot merge now: WU-002 must merge first.",
+    );
+  });
+});
+
+describe("DCB-TC-036: use the map with the keyboard and read its path as text", () => {
+  it("test_dcb_tc_036_goes_to_a_unit_selects_it_and_closes_the_map_with_the_keyboard_only", async () => {
+    const user = userEvent.setup({ document });
+    const record = v3RecordOfSize(10, 5);
+    expect(record.plan.units).toHaveLength(50);
+    expect(record.stacks).toHaveLength(10);
+    renderTab(viewOf(record));
+    const link = screen.getByRole("button", { name: "Dependencies" });
+    link.focus();
+    await user.keyboard("{Enter}");
+    const canvas = screen.getByRole("group", { name: "Map of the dependencies" });
+
+    // The map is one stop of the Tab key: the first node.
+    for (let press = 0; press < 20 && !canvas.contains(document.activeElement); press += 1) {
+      await user.tab();
+    }
+    expect(mapNode("WU-001")).toHaveFocus();
+    expect(mapNode("WU-001").className).toContain("focus-visible:ring-2");
+    // The arrow keys go from node to node, and each node they reach has the
+    // focus and the stop of the Tab key.
+    await user.keyboard("{ArrowRight}");
+    expect(mapNode("WU-002")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute("data-testid")).toMatch(/^map-(node|fold)$/);
+    expect(focused).toHaveAttribute("tabindex", "0");
+    await user.keyboard("{Home}");
+    expect(mapNode("WU-001")).toHaveFocus();
+
+    // Go to WU-016 and select it with Enter: the bar names each unit it needs
+    // (WU-012 of the stack before) and each unit that needs it.
+    mapNode("WU-016").focus();
+    await user.keyboard("{Enter}");
+    expect(mapNode("WU-016")).toHaveAttribute("aria-pressed", "true");
+    expect(bar()).toHaveAttribute("data-unit", "WU-016");
+    const needs = within(bar()).getByRole("list", { name: "Units that WU-016 needs" });
+    expect(
+      within(needs)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["WU-012"]);
+    const neededBy = within(bar()).getByRole("list", { name: "Units that need WU-016" });
+    expect(
+      within(neededBy)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent?.replace(", ", "")),
+    ).toEqual(["WU-017", "WU-018", "WU-019", "WU-020"]);
+    expect(within(bar()).getByTestId("map-needed-by-count")).toHaveTextContent(
+      "4 units, all in s4",
+    );
+
+    // Escape closes the map, and the focus goes back to the link.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Dependencies" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dependencies" })).toHaveFocus();
+  });
+
+  it("test_dcb_tc_036_back_to_the_board_puts_the_focus_back_on_the_link", async () => {
+    const user = userEvent.setup({ document });
+    renderTab(viewOf(v3FixtureRecord()));
+    await user.click(screen.getByRole("button", { name: "Dependencies" }));
+    await user.click(screen.getByRole("button", { name: "Back to the board" }));
+    expect(screen.getByTestId("stack-board-scroll")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dependencies" })).toHaveFocus();
+  });
+});
+
+describe("DCB-TC-124: show the button in the board, the strip, the prompt at the open cap and the map", () => {
+  it("test_dcb_tc_124_each_button_opens_the_pull_request_of_its_layer", () => {
+    // The ready-cap screen: the open cap is 5, five layers are open, and
+    // WU-002 and WU-004 are ready on the trunk with a valid pr.url.
+    const view = fixtureView("ready-cap");
+    const record: DeliveryV3Record = {
+      ...view.record,
+      open: { ...view.record.open, prompt: true },
+    };
+    expect(record.settings.open_cap).toBe(5);
+    expect(record.open.count).toBe(5);
+    expect(record.open.ready_units).toEqual(["WU-002", "WU-004"]);
+    renderTab({ ...view, record });
+    const label = (unit: string) => `Merge on GitHub: ${unit}, opens in the browser`;
+    const wu002 = "https://github.com/demo/demo/pull/412";
+    const wu004 = "https://github.com/demo/demo/pull/417";
+
+    // The board has one button on WU-002 and one on WU-004.
+    const board = screen.getByRole("region", { name: "Stacks" });
+    expect(within(board).getAllByRole("link", { name: label("WU-002") })).toHaveLength(1);
+    expect(within(board).getAllByRole("link", { name: label("WU-004") })).toHaveLength(1);
+    // The first strip item for the layers that can merge has the button of
+    // WU-002, the lowest layer. At the open cap, that item is the prompt,
+    // which names each ready layer once.
+    const strip = screen.getByRole("region", { name: "Needs you" });
+    const firstMergeItem = within(strip)
+      .getAllByTestId("needs-you-item")
+      .find((item) => within(item).queryAllByTestId("merge-button").length > 0);
+    if (firstMergeItem === undefined) throw new Error("no strip item with a merge");
+    const stripButton = within(firstMergeItem).getAllByTestId("merge-button")[0];
+    expect(stripButton).toHaveAccessibleName(label("WU-002"));
+    // The prompt has one button for WU-002 and one for WU-004.
+    const prompt = within(strip).getByTestId("open-cap-prompt");
+    expect(within(prompt).getAllByRole("link", { name: label("WU-002") })).toHaveLength(1);
+    expect(within(prompt).getAllByRole("link", { name: label("WU-004") })).toHaveLength(1);
+
+    fireEvent.click(within(board).getByRole("link", { name: label("WU-002") }));
+    fireEvent.click(stripButton as HTMLElement);
+    fireEvent.click(within(prompt).getByRole("link", { name: label("WU-002") }));
+
+    // The map: select WU-004, and its button shows in the bar.
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(mapNode("WU-004"));
+    const mapButton = within(bar()).getByRole("link", { name: label("WU-004") });
+    fireEvent.click(mapButton);
+
+    expect(opened.filter((url) => url === wu002)).toHaveLength(3);
+    expect(opened.filter((url) => url === wu004)).toHaveLength(1);
+    expect(opened).toHaveLength(4);
+  });
+});
+
+describe("the map screen fixture", () => {
+  it("dcb_tc_037_the_dense_fixture_holds_42_items_and_a_label_of_77_characters", async () => {
+    const user = userEvent.setup({ document });
+    const view = fixtureView("map");
+    expect(view.record.plan.units).toHaveLength(42);
+    const longest = view.record.plan.units
+      .map((unit) => unit.title)
+      .reduce((a, b) => (b.length > a.length ? b : a), "");
+    expect(longest).toHaveLength(77);
+    renderWithProviders(
+      <DependencyMap
+        record={view.record}
+        now={view.now}
+        forgeOrigin={view.forgeOrigin}
+        initialUnit="WU-004"
+        onBack={() => {}}
+      />,
+    );
+    // Each of the 42 items shows, or shows once its fold opens.
+    for (const fold of screen.getAllByTestId("map-fold")) await user.click(fold);
+    expect(screen.queryAllByTestId("map-fold")).toHaveLength(0);
+    expect(screen.getAllByTestId("map-node")).toHaveLength(42);
+    // A label cut short keeps its full text available.
+    const long = screen
+      .getAllByTestId("map-node")
+      .find((element) => element.getAttribute("title") === longest);
+    expect(long).toBeDefined();
+    expect(within(long as HTMLElement).getByTestId("map-node-title")).toHaveTextContent(longest);
+    // The map opens on WU-004, with its button.
+    expect(bar()).toHaveAttribute("data-unit", "WU-004");
+    expect(within(bar()).getByRole("link")).toHaveAccessibleName(
+      "Merge on GitHub: WU-004, opens in the browser",
+    );
+  });
+});

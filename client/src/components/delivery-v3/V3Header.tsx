@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
+import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 
 // The header of the v3 Delivery tab (DCB-FR-007): the spec slug, the phase of
@@ -15,12 +16,21 @@ import StatusIndicator from "../ui/StatusIndicator";
 //
 // `children` is the bar of the controls of the delivery (DCB-WU-012, see
 // LifecycleBar), on its own row under the facts, inside the header.
+//
+// The link "Dependencies" opens the dependency map (DCB-WU-020, see
+// DependencyMap). The tab passes `mapLinkRef`, so the focus goes back to the
+// link once the map closes.
 
 export default function V3Header({
   record,
+  onOpenMap,
+  mapLinkRef,
   children,
 }: {
   record: DeliveryV3Record;
+  // Opens the dependency map, or undefined for a header with no link to it.
+  onOpenMap?: (() => void) | undefined;
+  mapLinkRef?: Ref<HTMLButtonElement> | undefined;
   children?: ReactNode;
 }) {
   const header = selectV3Header(record);
@@ -48,6 +58,11 @@ export default function V3Header({
         <span data-testid="v3-header-repairs" className="text-12 text-text-secondary">
           {repairs}
         </span>
+      )}
+      {onOpenMap !== undefined && (
+        <Button ref={mapLinkRef} onPress={onOpenMap} data-testid="v3-open-map" className="ml-auto">
+          Dependencies
+        </Button>
       )}
       {children}
     </header>

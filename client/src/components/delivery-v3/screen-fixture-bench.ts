@@ -65,6 +65,7 @@ export function openedViewOf(fixture: ScreenFixture): V3TabView | null {
   if (open.name === "steer") return { name: "steer" };
   if (open.name === "decisions") return { name: "decisions", decision: open.subject };
   if (open.name === "merge" && open.subject !== null) return { name: "merge", unit: open.subject };
+  if (open.name === "map") return { name: "map", unit: open.subject };
   const unit = openedUnitOf(fixture);
   return unit === null ? null : { name: "unit", unit };
 }
