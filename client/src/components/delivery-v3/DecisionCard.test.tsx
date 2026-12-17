@@ -26,6 +26,7 @@ import DecisionCard from "./DecisionCard";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import V3DeliveryTab from "./V3DeliveryTab";
+import V3Rail from "./V3Rail";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -554,7 +555,7 @@ describe("the decisions in the rail", () => {
     }
   });
 
-  it("test_dcb_tc_136_not_met_of_a_gate_case_opens_the_card_for_its_reason, and Met answers from the rail", async () => {
+  it("test_dcb_tc_085_not_met_of_a_gate_case_in_the_rail_opens_the_card_for_its_reason_and_met_answers_from_the_rail", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     railOf(
       recordWith([
@@ -573,6 +574,38 @@ describe("the decisions in the rail", () => {
         { kind: "decision.answer", target: "D-5", data: { option: "Met" } },
       ]),
     );
+  });
+
+  it("shows the error of an answer that the bench could not send, and takes another one", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
+      new api.ApiError("The bench has no delivery to control", 409, "NO_DELIVERY"),
+    );
+    railOf(recordWith([decision()]));
+    const item = screen.getByTestId("v3-rail-decision");
+    fireEvent.click(within(item).getByRole("button", { name: /^unit: answer of decision D-7$/ }));
+    expect(await within(item).findByTestId("v3-rail-answer-error")).toHaveTextContent(
+      "The bench has no delivery to control",
+    );
+    expect(within(item).queryByTestId("v3-rail-answer-control")).toBeNull();
+    for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {
+      expect(option).toBeEnabled();
+    }
+  });
+
+  it("with no decisions screen to open, the rail shows only the options that need no reason", () => {
+    const record = recordWith([
+      decision({ id: "D-5", kind: "gate_case", case: "DCB-TC-013", options: [], default: null }),
+    ]);
+    renderWithProviders(
+      <V3Rail
+        record={record}
+        now={record.updated_at}
+        bench={{ controls: [], projectId: "demo", benchId: 4 }}
+      />,
+    );
+    const options = screen.getAllByTestId("v3-rail-answer-option");
+    expect(options.map((option) => option.getAttribute("data-option"))).toEqual(["Met"]);
+    expect(screen.queryByTestId("v3-open-decisions")).toBeNull();
   });
 
   it("gives one button that opens the card for a decision with no option, a taken one, and a phase that takes no answer", () => {

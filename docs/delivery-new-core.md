@@ -340,7 +340,7 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 ## The rail
 
-The rail holds the decisions that wait for you, the talk and the part **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
+The rail holds three panels: the decisions that wait for you, the talk, and **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
 
 ### Decisions
 

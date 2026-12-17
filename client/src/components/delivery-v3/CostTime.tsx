@@ -6,6 +6,7 @@ import {
   selectTimeSplit,
 } from "@roubo/shared/delivery-v3/selectors/cost-time";
 import { selectRunTime } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The part "Cost and time" of the rail of the v3 Delivery tab (DCB-WU-003):
 //
@@ -31,16 +32,16 @@ const ROW = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-
 
 export default function CostTime({ record, now }: { record: DeliveryV3Record; now: string }) {
   return (
-    <section
-      data-testid="v3-cost-time"
-      aria-labelledby="v3-cost-time-title"
-      className="flex flex-col gap-3 border-t border-border pt-3 first:border-t-0 first:pt-0"
-    >
-      <h3 id="v3-cost-time-title" className={EYEBROW}>
-        Cost and time
-      </h3>
-      <Cost record={record} />
-      <RunTime record={record} now={now} />
+    <section data-testid="v3-cost-time" aria-labelledby="v3-cost-time-title" className={RAIL_PANEL}>
+      <header className={RAIL_PANEL_HEADER}>
+        <h3 id="v3-cost-time-title" className={EYEBROW}>
+          Cost and time
+        </h3>
+      </header>
+      <div className={`${RAIL_PANEL_BODY} gap-3`}>
+        <Cost record={record} />
+        <RunTime record={record} now={now} />
+      </div>
     </section>
   );
 }
@@ -131,12 +132,13 @@ function RunTime({ record, now }: { record: DeliveryV3Record; now: string }) {
           </div>
         )}
         {
-          // With no expected finish, the run says why (`The plan has no
-          // run-time estimate.`); a complete run says how far it was over or
-          // under the estimate.
+          // A run that cannot say how far it is from the estimate says why
+          // (`The plan has no run-time estimate.`), beside an expected finish
+          // too; a complete run says how far it was over or under the
+          // estimate.
           run.state !== "not_started" &&
             run.estimateText !== null &&
-            (run.state === "ended" || run.finishText === null) && (
+            (run.state === "ended" || run.behindText === null) && (
               <div className={ROW}>
                 <dt className="sr-only">Estimate</dt>
                 <dd data-testid="v3-run-time-estimate" className="min-w-0 text-text-secondary">

@@ -13,6 +13,7 @@ import {
 import { useV3Control } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS, INPUT_CLASS } from "../ui/styles";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The talk with the host session of a delivery of contract 3 (DCB-WU-010),
 // after the Discussion thread of DESIGN.md. It shows the `thread` of the
@@ -92,75 +93,82 @@ export default function V3Talk({
       data-region={region ? "talk" : undefined}
       data-testid="v3-talk"
       aria-labelledby={titleId}
-      className="flex min-w-0 flex-col gap-2"
+      className={RAIL_PANEL}
     >
-      <h3 id={titleId} className={`flex flex-wrap items-baseline gap-x-2 ${EYEBROW}`}>
-        Talk{" "}
-        <span className="font-sans text-12 font-normal normal-case tracking-normal">
-          with the host session
-        </span>
-      </h3>
-      {entries.length === 0 ? (
-        <p className="text-13 text-text-secondary">No message yet.</p>
-      ) : (
-        <ol aria-label="Messages" className="flex min-w-0 flex-col gap-2">
-          {entries.map((entry) => (
-            <TalkMessage key={entry.key} entry={entry} />
-          ))}
-        </ol>
-      )}
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        {target !== null && (
-          <p data-testid="talk-target" className="min-w-0 break-words text-12 text-text-secondary">
-            About {aboutName}
-          </p>
-        )}
-        <textarea
-          id={fieldId}
-          data-testid="talk-text"
-          rows={2}
-          value={text}
-          disabled={!availability.available}
-          aria-label={target === null ? "Message" : `Message about ${aboutName}`}
-          aria-describedby={error !== null ? `${noteId} ${errorId}` : noteId}
-          placeholder="Write to the agent"
-          onChange={(event) => setText(event.target.value)}
-          className={INPUT_CLASS}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p id={noteId} data-testid="talk-note" className="min-w-0 text-11 text-text-secondary">
-            {availability.available
-              ? "Arrives at the next yield"
-              : `The delivery is ${phaseLabel(record.phase)}. It takes no message.`}
-          </p>
-          <span className="flex flex-wrap items-center gap-2">
-            {target !== null && onClearTarget !== undefined && (
-              <Button size="sm" data-testid="talk-clear-target" onPress={onClearTarget}>
-                Ask about the delivery
-              </Button>
-            )}
-            <Button
-              type="submit"
-              size="sm"
-              data-testid="talk-send"
-              isDisabled={sending || !availability.available}
-            >
-              Send
-            </Button>
+      <header className={RAIL_PANEL_HEADER}>
+        <h3 id={titleId} className={`flex flex-wrap items-baseline gap-x-2 ${EYEBROW}`}>
+          Talk{" "}
+          <span className="font-sans text-12 font-normal normal-case tracking-normal">
+            with the host session
           </span>
-        </div>
-        {error !== null && (
-          <p id={errorId} role="alert" data-testid="talk-error" className={FIELD_ERROR_CLASS}>
-            {error}
-          </p>
+        </h3>
+      </header>
+      <div className={RAIL_PANEL_BODY}>
+        {entries.length === 0 ? (
+          <p className="text-13 text-text-secondary">No message yet.</p>
+        ) : (
+          <ol aria-label="Messages" className="flex min-w-0 flex-col gap-2">
+            {entries.map((entry) => (
+              <TalkMessage key={entry.key} entry={entry} />
+            ))}
+          </ol>
         )}
-      </form>
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          {target !== null && (
+            <p
+              data-testid="talk-target"
+              className="min-w-0 break-words text-12 text-text-secondary"
+            >
+              About {aboutName}
+            </p>
+          )}
+          <textarea
+            id={fieldId}
+            data-testid="talk-text"
+            rows={2}
+            value={text}
+            disabled={!availability.available}
+            aria-label={target === null ? "Message" : `Message about ${aboutName}`}
+            aria-describedby={error !== null ? `${noteId} ${errorId}` : noteId}
+            placeholder="Write to the agent"
+            onChange={(event) => setText(event.target.value)}
+            className={INPUT_CLASS}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p id={noteId} data-testid="talk-note" className="min-w-0 text-11 text-text-secondary">
+              {availability.available
+                ? "Arrives at the next yield"
+                : `The delivery is ${phaseLabel(record.phase)}. It takes no message.`}
+            </p>
+            <span className="flex flex-wrap items-center gap-2">
+              {target !== null && onClearTarget !== undefined && (
+                <Button size="sm" data-testid="talk-clear-target" onPress={onClearTarget}>
+                  Ask about the delivery
+                </Button>
+              )}
+              <Button
+                type="submit"
+                size="sm"
+                data-testid="talk-send"
+                isDisabled={sending || !availability.available}
+              >
+                Send
+              </Button>
+            </span>
+          </div>
+          {error !== null && (
+            <p id={errorId} role="alert" data-testid="talk-error" className={FIELD_ERROR_CLASS}>
+              {error}
+            </p>
+          )}
+        </form>
+      </div>
     </section>
   );
 }

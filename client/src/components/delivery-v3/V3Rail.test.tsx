@@ -293,6 +293,20 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
   });
 
+  it("with no estimate and a remaining time, shows the finish and says that the plan has no estimate", () => {
+    const base = record();
+    rail(
+      record({
+        plan: { ...base.plan, est_run_minutes: null },
+        timings: { ...base.timings, est_remaining_run_minutes: 370 },
+      }),
+    );
+    expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("18:30 UTC");
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "The plan has no run-time estimate.",
+    );
+  });
+
   it("test_dcb_tc_119_after_completion_shows_10_h_of_9_h_30_min_30_min_over_and_stays", () => {
     const base = record();
     const complete = record({

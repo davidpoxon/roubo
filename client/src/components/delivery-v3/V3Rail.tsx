@@ -14,11 +14,13 @@ import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
 import CostTime from "./CostTime";
+import { RAIL_COLUMN, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import V3Talk from "./V3Talk";
 
-// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): the
+// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): three
+// panels, each a card with a header bar (see ./panel-classes). They are the
 // open decisions (DCB-WU-010), the talk with the host session (DCB-WU-010),
-// then the part "Cost and time" (DCB-WU-003).
+// then "Cost and time" (DCB-WU-003).
 //
 // An open decision is raised, or taken and waiting for the review of the
 // operator. Each one shows as a short card, after the Decision item of
@@ -38,8 +40,9 @@ import V3Talk from "./V3Talk";
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const BADGE =
   "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
+// DESIGN.md Count badge: accent-text on accent-muted.
 const COUNT =
-  "rounded-sm bg-bg-hover px-1.5 py-0.5 font-mono text-11 font-medium text-text-primary";
+  "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 
 /** What the rail needs to send a control: an answer or a message. */
 export interface V3RailBench {
@@ -71,88 +74,96 @@ export default function V3Rail({
       data-region="rail"
       aria-label="Rail"
       tabIndex={0}
-      className={`flex w-full shrink-0 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 lg:max-h-full lg:w-80 lg:overflow-y-auto ${focusRing}`}
+      className={`${RAIL_COLUMN} ${focusRing}`}
     >
       <section
         aria-labelledby="v3-rail-decisions-title"
         data-testid="v3-rail-decisions"
-        className="flex flex-col gap-2"
+        className={RAIL_PANEL}
       >
-        <h3 id="v3-rail-decisions-title" className={`flex items-center gap-2 ${EYEBROW}`}>
-          Decisions{" "}
-          <span data-testid="v3-rail-decisions-count" className={COUNT}>
-            {waiting.length}
-          </span>
-        </h3>
-        {waiting.length === 0 ? (
-          <p data-testid="v3-rail-no-decision" className="text-13 text-text-secondary">
-            No decision waits for you.
-          </p>
-        ) : (
-          <ul aria-label="Open decisions" className="flex flex-col gap-3">
-            {waiting.map((decision) => (
-              <li
-                key={decision.id}
-                data-testid="v3-rail-decision"
-                data-decision={decision.id}
-                className="flex min-w-0 flex-col gap-1"
-              >
-                <p className="flex min-w-0 flex-wrap items-center gap-x-2">
-                  <span className={BADGE}>
-                    {decision.status === "raised" ? "waits for you" : decision.statusLabel}
-                  </span>
-                  <span className="font-mono text-11 text-text-secondary">
-                    {decision.unit ?? decision.id}
-                  </span>
-                </p>
-                <p
-                  data-testid="v3-rail-decision-question"
-                  className="break-words text-13 font-medium text-text-primary"
+        <header className={RAIL_PANEL_HEADER}>
+          <h3 id="v3-rail-decisions-title" className={`flex items-center gap-2 ${EYEBROW}`}>
+            Decisions{" "}
+            <span data-testid="v3-rail-decisions-count" className={COUNT}>
+              {waiting.length}
+            </span>
+          </h3>
+        </header>
+        <div className={RAIL_PANEL_BODY}>
+          {waiting.length === 0 ? (
+            <p data-testid="v3-rail-no-decision" className="text-13 text-text-secondary">
+              No decision waits for you.
+            </p>
+          ) : (
+            <ul aria-label="Open decisions" className="flex flex-col gap-3">
+              {waiting.map((decision) => (
+                <li
+                  key={decision.id}
+                  data-testid="v3-rail-decision"
+                  data-decision={decision.id}
+                  className="flex min-w-0 flex-col gap-1"
                 >
-                  {decision.question}
-                </p>
-                {decision.rationale !== null && (
-                  <p
-                    data-testid="v3-rail-decision-rationale"
-                    className="line-clamp-2 min-w-0 whitespace-pre-wrap break-words text-12 text-text-secondary"
-                  >
-                    {decision.rationale}
+                  <p className="flex min-w-0 flex-wrap items-center gap-x-2">
+                    <span className={BADGE}>
+                      {decision.status === "raised" ? "waits for you" : decision.statusLabel}
+                    </span>
+                    <span className="font-mono text-11 text-text-secondary">
+                      {decision.unit ?? decision.id}
+                    </span>
                   </p>
-                )}
-                {bench !== undefined && answers && decision.answerMode === "options" ? (
-                  <RailAnswer
-                    card={decision}
-                    record={record}
-                    bench={bench}
-                    onOpenDecision={onOpenDecision}
-                  />
-                ) : (
-                  onOpenDecision !== undefined && (
-                    <div>
-                      <Button
-                        size="sm"
-                        onPress={() => onOpenDecision(decision.id)}
-                        // The name starts with the text of the button (WCAG 2.1
-                        // SC 2.5.3).
-                        aria-label={`${decision.status === "taken" ? "Review" : "Answer"} decision ${decision.id}`}
-                        data-testid="v3-rail-open-decision"
-                      >
-                        {decision.status === "taken" ? "Review" : "Answer"}
-                      </Button>
-                    </div>
-                  )
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {onOpenDecision !== undefined && record.decisions.length > 0 && (
-          <div>
-            <Button size="sm" onPress={() => onOpenDecision(null)} data-testid="v3-open-decisions">
-              Open each decision
-            </Button>
-          </div>
-        )}
+                  <p
+                    data-testid="v3-rail-decision-question"
+                    className="break-words text-13 font-medium text-text-primary"
+                  >
+                    {decision.question}
+                  </p>
+                  {decision.rationale !== null && (
+                    <p
+                      data-testid="v3-rail-decision-rationale"
+                      className="line-clamp-2 min-w-0 whitespace-pre-wrap break-words text-12 text-text-secondary"
+                    >
+                      {decision.rationale}
+                    </p>
+                  )}
+                  {bench !== undefined && answers && decision.answerMode === "options" ? (
+                    <RailAnswer
+                      card={decision}
+                      record={record}
+                      bench={bench}
+                      onOpenDecision={onOpenDecision}
+                    />
+                  ) : (
+                    onOpenDecision !== undefined && (
+                      <div>
+                        <Button
+                          size="sm"
+                          onPress={() => onOpenDecision(decision.id)}
+                          // The name starts with the text of the button (WCAG 2.1
+                          // SC 2.5.3).
+                          aria-label={`${decision.status === "taken" ? "Review" : "Answer"} decision ${decision.id}`}
+                          data-testid="v3-rail-open-decision"
+                        >
+                          {decision.status === "taken" ? "Review" : "Answer"}
+                        </Button>
+                      </div>
+                    )
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {onOpenDecision !== undefined && record.decisions.length > 0 && (
+            <div>
+              <Button
+                size="sm"
+                onPress={() => onOpenDecision(null)}
+                data-testid="v3-open-decisions"
+              >
+                Open each decision
+              </Button>
+            </div>
+          )}
+        </div>
       </section>
       {bench !== undefined && (
         <V3Talk
