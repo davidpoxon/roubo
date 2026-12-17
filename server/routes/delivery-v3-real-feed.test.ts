@@ -1,0 +1,164 @@
+// DCB-TC-002: the feed of a real delivery of the new core, given to the bench
+// as the kernel gives it (DCB-WU-010). The record file goes to the v3 reader,
+// and each event of the feed goes to the event endpoint in order.
+//
+// The feed is shared/delivery-v3/fixtures/real-feed: record.json and
+// events.json. Until a recorded feed of a real delivery exists, a stand-in
+// built from the fixtures of contract 3.0.0 in shared/delivery-v3/fixtures
+// takes its place, and events.json says so in `source`. DCB-TC-002 stays
+// open while it does.
+//
+// The Delivery tab half of the case (each stack, layer state, wait reason,
+// decision and cost equals the record) runs in
+// client/src/components/delivery-v3/RealFeed.test.tsx.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bench } from "@roubo/shared";
+import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
+import {
+  parseDeliveryV3Event,
+  parseDeliveryV3Record,
+  type DeliveryV3Event,
+} from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
+
+vi.mock("../services/bench-manager.js", () => ({
+  getBench: vi.fn(),
+  isBenchLive: vi.fn(() => true),
+  whenWorkspaceProvisioned: vi.fn(async () => undefined),
+}));
+vi.mock("../services/state.js", async (importOriginal) => ({
+  updateBench: vi.fn(),
+  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
+    .toPersistedBench,
+}));
+vi.mock("../services/delivery-session-launcher.js", () => ({
+  DeliveryLaunchBlockedError: class extends Error {},
+  deliveryLaunchBlock: vi.fn(),
+  handOutDeliveryToken: vi.fn(),
+  launchDeliverySession: vi.fn(),
+  whenDeliveryBound: vi.fn(async () => undefined),
+}));
+vi.mock("../services/terminal.js", () => ({
+  getSession: vi.fn(),
+}));
+vi.mock("../services/git-helpers.js", () => ({
+  resolveGitIdentity: vi.fn(),
+}));
+
+import * as benchManager from "../services/bench-manager.js";
+import { getSession } from "../services/terminal.js";
+import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
+import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
+import { hashDeliveryToken } from "../services/delivery-token-registry.js";
+import { _resetClientsForTest } from "../services/sse.js";
+import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
+import { _resetV3EventLogsForTest } from "../services/delivery-v3/event-log.js";
+import { makeBench } from "../test/fixtures.js";
+import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
+import deliveryV3Router from "./delivery-v3.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const FEED = path.resolve(here, "../../shared/delivery-v3/fixtures/real-feed");
+const TOKEN = "delivery-token-for-the-real-feed";
+
+interface Feed {
+  source: "stand-in" | "recorded";
+  events: unknown[];
+}
+
+function feedRecord(): unknown {
+  return JSON.parse(fs.readFileSync(path.join(FEED, "record.json"), "utf8")) as unknown;
+}
+
+function feed(): Feed {
+  return JSON.parse(fs.readFileSync(path.join(FEED, "events.json"), "utf8")) as Feed;
+}
+
+let tmp: string;
+let specFolder: string;
+let bench: Bench;
+let app: express.Express;
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-real-feed-"));
+  specFolder = path.join(tmp, ".specifications", "demo-spec");
+  fs.mkdirSync(specFolder, { recursive: true });
+  bench = makeBench({
+    id: 1,
+    projectId: "demo",
+    workspacePath: tmp,
+    variant: "specbench",
+    focusedSpecPath: specFolder,
+    deliveryBindMode: "launch",
+    deliveryTokenHash: hashDeliveryToken(TOKEN),
+  });
+  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
+    projectId === "demo" && id === 1 ? bench : undefined,
+  );
+  vi.mocked(getSession).mockReturnValue(undefined);
+  forgetDeliveryEventLog();
+  forgetDeliveryControlMemory();
+  _resetClientsForTest();
+  _resetRecordServiceForTest();
+  _resetV3EventLogsForTest();
+  app = express();
+  app.use(DELIVERY_EVENT_HOOK_PATH, deliveryEventBodyParser);
+  app.use(express.json());
+  app.use("/api/projects", deliveryV3Router);
+  app.use("/api/hooks", deliveryHooksRouter);
+});
+
+afterEach(() => {
+  _resetRecordServiceForTest();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
+  it("test_dcb_tc_002_names_whether_the_feed_is_recorded_or_a_stand_in", () => {
+    // A stand-in keeps DCB-TC-002 open; a recorded feed closes it.
+    expect(["stand-in", "recorded"]).toContain(feed().source);
+  });
+
+  it("test_dcb_tc_002_the_v3_reader_accepts_the_record_with_no_error", () => {
+    const read = parseDeliveryV3Record(feedRecord());
+    expect(read.ok, read.ok ? "" : read.errors.join("; ")).toBe(true);
+  });
+
+  it("test_dcb_tc_002_the_endpoint_accepts_each_event_in_order_and_the_timeline_shows_each_one_once", async () => {
+    fs.writeFileSync(
+      path.join(specFolder, "delivery-observation.json"),
+      `${JSON.stringify(feedRecord(), null, 2)}\n`,
+    );
+    const events = feed().events;
+    expect(events.length).toBeGreaterThan(0);
+    for (const raw of events) {
+      const parsed = parseDeliveryV3Event(raw);
+      expect(parsed.ok, parsed.ok ? "" : parsed.errors.join("; ")).toBe(true);
+      if (!parsed.ok) return;
+      const res = await request(app)
+        .post(`${DELIVERY_EVENT_HOOK_PATH}?projectId=demo&benchId=1`)
+        .set("Authorization", `Bearer ${TOKEN}`)
+        .send({ events: [raw] });
+      expect(res.status, JSON.stringify(res.body)).toBe(202);
+      expect(res.body).toEqual({ acceptedSeq: parsed.data.seq });
+    }
+    const timeline = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline");
+    expect(timeline.status).toBe(200);
+    const seqs = (timeline.body.events as DeliveryV3Event[]).map((event) => event.seq);
+    expect(seqs).toEqual(events.map((event) => (event as DeliveryV3Event).seq));
+    expect(new Set(seqs).size).toBe(seqs.length);
+
+    // The view of the bench is the record of the feed: each fact comes from it.
+    const res = await request(app).get("/api/projects/demo/benches/1/delivery/view");
+    const view = res.body as DeliveryView;
+    expect(view.contract).toBe("v3");
+    if (view.contract !== "v3") return;
+    expect(view.record).toEqual(feedRecord());
+  });
+});

@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+// DCB-TC-002, step 3: the Delivery tab of the record of the feed of a real
+// delivery of the new core (DCB-WU-010). Each stack, layer state, wait reason,
+// decision and cost equals the record. The reader and the endpoint half of the
+// case runs in server/routes/delivery-v3-real-feed.test.ts, which also says
+// why the feed is a stand-in for now.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { usdText } from "@roubo/shared/delivery-v3/selectors/cost-time";
+import { isOpenDecision } from "@roubo/shared/delivery-v3/selectors/decisions";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import * as api from "../../lib/api";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import V3DeliveryTab from "./V3DeliveryTab";
+
+vi.mock("../../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api")>()),
+  fetchTestbenchPlan: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+});
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const RECORD = path.resolve(here, "../../../../shared/delivery-v3/fixtures/real-feed/record.json");
+
+function feedRecord(): DeliveryV3Record {
+  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
+  if (!read.ok) throw new Error(read.errors.join("; "));
+  return read.data;
+}
+
+function viewOf(record: DeliveryV3Record): DeliveryV3View {
+  return {
+    contract: "v3",
+    now: record.updated_at,
+    record,
+    controls: [],
+    session: { id: null, state: "none", attention: null },
+  };
+}
+
+describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
+  it("test_dcb_tc_002_each_stack_layer_state_wait_reason_decision_and_cost_equals_the_record", () => {
+    const record = feedRecord();
+    renderWithProviders(
+      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+    );
+
+    // Each stack is a column; each layer that is not merged shows its state
+    // and its wait, and each merged one is counted on the trunk.
+    const columns = screen.getAllByTestId("stack-column");
+    expect(columns.map((column) => column.getAttribute("data-stack"))).toEqual(
+      record.stacks.map((stack) => stack.id),
+    );
+    for (const stack of record.stacks) {
+      const column = columns.find((element) => element.getAttribute("data-stack") === stack.id);
+      if (column === undefined) throw new Error(`no column ${stack.id}`);
+      for (const layer of stack.layers) {
+        if (layer.state === "merged") {
+          expect(within(column).getByTestId("stack-trunk").getAttribute("data-merged")).toContain(
+            layer.unit,
+          );
+          continue;
+        }
+        const shown = within(column)
+          .getAllByTestId("stack-layer")
+          .find((element) => element.getAttribute("data-unit") === layer.unit);
+        if (shown === undefined) throw new Error(`no layer ${layer.unit}`);
+        expect(shown).toHaveAttribute("data-state", layer.state);
+        const wait = within(shown).queryByTestId("layer-wait");
+        if (layer.wait === null) expect(wait).toBeNull();
+        else expect(wait).toHaveAttribute("data-reason", layer.wait.reason);
+      }
+    }
+
+    // The cost of the rail is the cost of the record.
+    expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(usdText(record.cost.spent_usd));
+
+    // The rail lists each open decision; the decisions screen has each one
+    // with its status.
+    const open = record.decisions.filter(isOpenDecision).map((decision) => decision.id);
+    expect(
+      screen
+        .getAllByTestId("v3-rail-decision")
+        .map((element) => element.getAttribute("data-decision"))
+        .sort(),
+    ).toEqual([...open].sort());
+    fireEvent.click(screen.getByTestId("v3-open-decisions"));
+    const cards = screen.getAllByTestId("decision-card");
+    expect(
+      cards
+        .map((card) => [card.getAttribute("data-decision"), card.getAttribute("data-status")])
+        .sort(),
+    ).toEqual(record.decisions.map((decision) => [decision.id, decision.status]).sort());
+  });
+});

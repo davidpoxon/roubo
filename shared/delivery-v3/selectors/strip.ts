@@ -6,7 +6,9 @@
 //   2. stopped     the host stopped (see hostStopped in ./session-line)
 //   3. ledger      the ledger changed outside the kernel (`ledger.pending`)
 //   4. merge       each layer that can merge, in record order
-//   5. decision    each open decision, the oldest first
+//   5. decision    each open decision, the oldest first: raised, or taken by
+//                  an agent or the judge and waiting for the review of the
+//                  operator (see isOpenDecision in ./decisions)
 //   6. approval    the final approval, in the phase `awaiting_approval`
 //
 // The first three stop the delivery until the operator acts, so they come
@@ -22,6 +24,7 @@ import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText, prLinkUrl } from "../view";
 import { canMerge } from "./can-merge";
+import { isOpenDecision } from "./decisions";
 import { hostStopped } from "./session-line";
 
 export const STRIP_KINDS = [
@@ -58,6 +61,9 @@ export interface StripItem {
   age: string | null;
   // The unit of a merge or a decision, else null.
   unit: string | null;
+  // The id of the decision of a decision item, else null: its action opens
+  // the card of the decision (DCB-WU-010).
+  decision: string | null;
   // The PR of a merge. `url` is null when it is not a URL on
   // https://github.com/ (see prLinkUrl), so the strip names the PR and gives
   // no link.
@@ -70,7 +76,7 @@ function item(
   text: string,
   since: string | null,
   now: string,
-  extra: Partial<Pick<StripItem, "unit" | "pr">> = {},
+  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision">> = {},
 ): StripItem {
   return {
     kind,
@@ -80,6 +86,7 @@ function item(
     since,
     age: since === null ? null : ageText(since, now),
     unit: extra.unit ?? null,
+    decision: extra.decision ?? null,
     pr: extra.pr ?? null,
   };
 }
@@ -149,7 +156,7 @@ export function selectStrip(
   }
 
   const open = record.decisions
-    .filter((decision) => decision.status === "raised")
+    .filter(isOpenDecision)
     .sort((a, b) => Date.parse(a.raised_at) - Date.parse(b.raised_at));
   for (const decision of open) {
     const subject = decision.unit ?? decision.id;
@@ -157,10 +164,12 @@ export function selectStrip(
       item(
         "decision",
         `decision-${decision.id}`,
-        `${subject}: ${decision.question}`,
+        decision.status === "taken"
+          ? `${subject}: ${decision.question} Taken, it waits for your review.`
+          : `${subject}: ${decision.question}`,
         decision.raised_at,
         now,
-        { unit: decision.unit },
+        { unit: decision.unit, decision: decision.id },
       ),
     );
   }
