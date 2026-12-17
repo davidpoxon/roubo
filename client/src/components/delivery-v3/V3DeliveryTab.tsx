@@ -7,6 +7,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
+import LedgerChange from "./LedgerChange";
 import LifecycleBar from "./LifecycleBar";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
@@ -69,6 +70,11 @@ import V3Summary from "./V3Summary";
 // live, or when the agent plugin no longer declares the kept model (see
 // useHostRelaunch). The strip shows the error of a relaunch; the line shows
 // it while the strip is not on the tab.
+//
+// The changed ledger (DCB-WU-030): the item of the strip for `ledger.pending`
+// opens the change view, a dialog over the tab, with the accept of the change
+// (see LedgerChange). Once the kernel applies the accept, the record has no
+// change and the dialog closes.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -100,6 +106,7 @@ export default function V3DeliveryTab({
   onOpenTerminal?: (() => void) | undefined;
 }) {
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
   // A wound-down delivery starts its host with its `resume` control, so the
@@ -150,6 +157,14 @@ export default function V3DeliveryTab({
             onStart={relaunch.startWith}
           />
         )}
+        {ledgerOpen && view.record.ledger.pending !== null && (
+          <LedgerChange
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            onClose={() => setLedgerOpen(false)}
+          />
+        )}
         {opened === null && confirming && (
           <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
         )}
@@ -162,6 +177,7 @@ export default function V3DeliveryTab({
                 projectId={projectId}
                 benchId={benchId}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+                onOpenLedger={() => setLedgerOpen(true)}
                 onRelaunch={relaunch.relaunch}
                 onChangeModel={relaunch.changeModel}
                 isRelaunching={relaunch.isStarting}

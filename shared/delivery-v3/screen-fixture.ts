@@ -101,6 +101,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `relaunch-model` screen: the change of the model and the effort before
   // the host starts again (DCB-WU-011).
   { kind: "dialog", name: "relaunch-model", needsSubject: false },
+  // The `ledger-changed` and `ledger-error` screens: the change view of the
+  // changed ledger of the record, with or without its error (DCB-WU-030).
+  { kind: "dialog", name: "ledger", needsSubject: false },
   // The `steer` screen: the steering notes of the operator and the directives
   // of the kernel (DCB-WU-012).
   { kind: "view", name: "steer", needsSubject: false },

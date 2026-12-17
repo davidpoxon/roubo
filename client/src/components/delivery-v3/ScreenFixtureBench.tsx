@@ -7,16 +7,23 @@ import {
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
+import { selectLedgerChange } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { useScreenFixture } from "../../hooks/useScreenFixture";
 import Callout from "../ui/Callout";
 import { TAB_CLASS } from "../ui/Tabs";
 import VariantBadge from "../VariantBadge";
 import SpecBenchSetupModal from "../delivery/SpecBenchSetupModal";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
+import { LedgerChangeDialog } from "./LedgerChange";
 import RelaunchDialog from "./RelaunchDialog";
 import { openedDialogOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
 
 function noop(): void {}
+
+// The change view of the changed ledger of the fixture's record, or null.
+function fixtureLedger(view: Extract<ScreenFixtureResponse, { found: true }>["view"]) {
+  return view.contract === "v3" ? selectLedgerChange(view.record, view.now) : null;
+}
 
 // How long the host of the fixture's record gives no sign of life, at the time
 // of the record.
@@ -35,6 +42,8 @@ function fixtureSilence(view: Extract<ScreenFixtureResponse, { found: true }>["v
 // view: the dialog is the screen. It creates no bench. A fixture that opens the
 // `relaunch` or the `relaunch-model` dialog (DCB-WU-011) shows the dialog of
 // the relaunch of the host of its record the same way. It starts no session.
+// A fixture that opens the `ledger` dialog (DCB-WU-030) shows the change view
+// of the changed ledger of its record the same way. It sends no accept.
 //
 // The fixture bench has no workspace, no session and no other tab. Without a
 // fixture bench on the server, or with no `delivery-state`, the page shows
@@ -104,6 +113,9 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                   onStart={noop}
                 />
               )}
+            {state.state === "found" && openedDialogOf(state.fixture) === "ledger" && (
+              <FixtureLedger view={state.view} />
+            )}
             {state.state === "found" && openedDialogOf(state.fixture) === null && (
               <DeliveryViewTab
                 key={state.screen}
@@ -117,5 +129,26 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
         </Tabs>
       </div>
     </div>
+  );
+}
+
+// The change view of the fixture's changed ledger. A fixture record with no
+// change shows nothing.
+function FixtureLedger({
+  view,
+}: {
+  view: Extract<ScreenFixtureResponse, { found: true }>["view"];
+}) {
+  const change = fixtureLedger(view);
+  if (change === null) return null;
+  return (
+    <LedgerChangeDialog
+      change={change}
+      state={null}
+      isSending={false}
+      error={null}
+      onAccept={noop}
+      onClose={noop}
+    />
   );
 }

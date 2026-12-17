@@ -26,6 +26,8 @@ import type { StatusTone } from "../ui/styles";
 // session", it counts on from the `now` of the view (see useViewClock).
 //
 // The action of a decision item opens the card of its decision (DCB-WU-010).
+// The action of the item of a changed ledger opens the change view, where the
+// operator reads each change and accepts it (DCB-WU-030, see LedgerChange).
 //
 // The item of a stopped host has the relaunch, the one primary button of the
 // strip, with the change of the model beside it (DCB-WU-011, see
@@ -51,6 +53,7 @@ export default function NeedsYouStrip({
   projectId,
   benchId,
   onOpenDecision,
+  onOpenLedger,
   onRelaunch,
   onChangeModel,
   isRelaunching = false,
@@ -64,6 +67,8 @@ export default function NeedsYouStrip({
   benchId?: number | undefined;
   // Opens the card of a decision.
   onOpenDecision?: ((decision: string) => void) | undefined;
+  // Opens the change view of a changed ledger.
+  onOpenLedger?: (() => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
   onRelaunch?: (() => void) | undefined;
   onChangeModel?: (() => void) | undefined;
@@ -120,6 +125,16 @@ export default function NeedsYouStrip({
               )}
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
+              )}
+              {item.kind === "ledger" && onOpenLedger !== undefined && (
+                <Button
+                  className="shrink-0"
+                  aria-label="Open the change of the ledger"
+                  data-testid="needs-you-open-ledger"
+                  onPress={onOpenLedger}
+                >
+                  Open
+                </Button>
               )}
               {item.kind === "approval" &&
                 projectId !== undefined &&

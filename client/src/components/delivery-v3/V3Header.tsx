@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
 import StatusIndicator from "../ui/StatusIndicator";
 
@@ -7,6 +8,10 @@ import StatusIndicator from "../ui/StatusIndicator";
 // the delivery with its status indicator, the open layers with a meter of the
 // open cap and the count of the ready ones (`4 of 5 open · 2 ready`), and the
 // mode. Each fact comes from the record.
+//
+// With one repair of the ledger or more, the header counts them: `2 repairs
+// accepted` (DCB-WU-030, see selectors/ledger.ts). A delivery with none shows
+// no count.
 //
 // `children` is the bar of the controls of the delivery (DCB-WU-012, see
 // LifecycleBar), on its own row under the facts, inside the header.
@@ -19,6 +24,7 @@ export default function V3Header({
   children?: ReactNode;
 }) {
   const header = selectV3Header(record);
+  const repairs = repairsText(record);
   return (
     <header
       data-region="header"
@@ -38,6 +44,11 @@ export default function V3Header({
       <span data-testid="v3-header-mode" className="text-12 text-text-secondary">
         {header.mode} mode
       </span>
+      {repairs !== null && (
+        <span data-testid="v3-header-repairs" className="text-12 text-text-secondary">
+          {repairs}
+        </span>
+      )}
       {children}
     </header>
   );
