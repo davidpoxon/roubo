@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { screenFixturePath } from "./_support/scripted-kernel.js";
 
@@ -10,6 +13,16 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 // state from a `permission_prompt` notification of a live host.
 
 const ENTRY = "DCB-WU-027 session asks";
+
+const SCREEN_FIXTURES = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../shared/delivery-v3/fixtures/screens",
+);
+
+/** Whether `screen` has a fixture file yet. A later unit adds the rest. */
+function hasFixture(screen: string): boolean {
+  return fs.existsSync(path.join(SCREEN_FIXTURES, `${screen}.json`));
+}
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -83,7 +96,15 @@ test("dcb_wu_027 the session-asks screen stays apart from the other screens", as
     "no-delivery",
     "version",
   ]) {
+    // A screen with no fixture file yet shows only the missing-fixture line,
+    // so a check of it would pass for any code. It joins the check once its
+    // unit adds the file.
+    if (!hasFixture(screen)) continue;
     await openScreen(page, screen);
+    await expect(
+      page.getByTestId("screen-fixture-missing"),
+      `${ENTRY}: ${screen} opens from its fixture`,
+    ).toHaveCount(0);
     await expect(
       page.locator('[data-region="main-session"][data-state="asks"]'),
       `${ENTRY}: ${screen} shows no state asks`,

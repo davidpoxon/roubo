@@ -247,9 +247,10 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     expect(noteWaitingNotification(bench, session.id, "agent_completed")).toBe(false);
   });
 
-  it("dcb_tc_101 the quiescence fallback of the hook-wired host of a live v3 delivery raises no alert", async () => {
+  it("dcb_tc_101 the quiescence fallback of a hook-wired live v3 host that sends the type raises no alert", async () => {
     const session = await launch();
     host(session.id, true);
+    expect(noteWaitingNotification(bench, session.id, "idle_prompt")).toBe(false);
     vi.useFakeTimers();
     lastPty()._emit("data", "done");
     vi.advanceTimersByTime(60_000);
@@ -307,9 +308,28 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(noteWaitingNotification(bench, session.id, "idle_prompt")).toBe(true);
   });
 
+  it("dcb_tc_102 the quiescence fallback of a hook-wired live v3 host that sends no type raises the alert of today", async () => {
+    const session = await launch();
+    host(session.id, true);
+    // Its hook sends notifications, but never with a type of the table.
+    expect(noteWaitingNotification(bench, session.id, undefined)).toBe(true);
+    vi.mocked(notificationService.createNotification).mockClear();
+    vi.useFakeTimers();
+    lastPty()._emit("data", "done");
+    vi.advanceTimersByTime(8_000);
+    expect(notificationService.createNotification).toHaveBeenCalledWith(
+      bench,
+      "agent-waiting",
+      session.id,
+      { label: session.label },
+    );
+  });
+
   it("dcb_tc_102 the quiescence fallback of an old delivery host raises the alert of today", async () => {
     const session = await launch();
     host(session.id, false);
+    noteWaitingNotification(bench, session.id, "idle_prompt");
+    vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
     lastPty()._emit("data", "done");
     vi.advanceTimersByTime(8_000);
@@ -324,6 +344,9 @@ describe("DCB-TC-102 keep the alerts of today", () => {
   it("dcb_tc_102 the quiescence fallback of a live v3 host with another wiring raises the alert of today", async () => {
     const session = await launch(SPAWNED_NOTIFIER);
     host(session.id, true);
+    // It sends the type, so only its wiring keeps the fallback.
+    noteWaitingNotification(bench, session.id, "agent_completed");
+    vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
     lastPty()._emit("data", "done");
     vi.advanceTimersByTime(8_000);

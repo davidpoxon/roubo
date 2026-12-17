@@ -198,6 +198,11 @@ interface InternalSession {
   // notification (DCB-FR-054), or null when nothing is known. Kept in memory
   // only: a session restored after a restart is not live, so it asks nothing.
   attention: SessionAttention | null;
+  // Whether the agent has sent a notification of a type that the table of
+  // NOTIFICATION_TYPE_ATTENTION holds. Only then does a quiet terminal of a
+  // live v3 host raise no alert (DCB-FR-055): without the type, an idle
+  // session and a permission request look equal.
+  sendsNotificationType: boolean;
 }
 
 const sessions = new Map<string, InternalSession>();
@@ -511,17 +516,25 @@ function setAttention(
 export function noteWaitingNotification(bench: Bench, sessionId: string, type: unknown): boolean {
   const kind = attentionOfNotificationType(type);
   const internal = sessions.get(sessionId);
-  if (internal !== undefined) setAttention(internal, kind, bench);
+  if (internal !== undefined) {
+    if (kind !== null) internal.sendsNotificationType = true;
+    setAttention(internal, kind, bench);
+  }
   return !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
 }
 
 // Whether the quiescence fallback of a session raises no alert: the session
-// is the hook-wired host of a live delivery of contract 3. Its hook reports a
-// permission request, so a quiet terminal is an idle host. An agent with
-// another wiring keeps the fallback of today, so none of its permission
-// requests goes silent.
+// is the hook-wired host of a live delivery of contract 3, and its agent has
+// sent the type of a notification. Its hook then reports a permission request
+// as one, so a quiet terminal is an idle host. An agent that sends no type,
+// or that has another wiring, keeps the fallback of today, so none of its
+// permission requests goes silent.
 function isQuietHost(internal: InternalSession, bench: Bench): boolean {
-  return internal.hookNotification && isLiveDeliveryHost(bench, internal.session.id);
+  return (
+    internal.hookNotification &&
+    internal.sendsNotificationType &&
+    isLiveDeliveryHost(bench, internal.session.id)
+  );
 }
 
 function scheduleQuiescenceCheck(id: string): void {
@@ -764,6 +777,7 @@ function registerSession(
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
     attention: null,
+    sendsNotificationType: false,
   };
   const onExit = opts.onExit;
 
@@ -1403,6 +1417,7 @@ export function loadPersistedSessions(): void {
         // So a reconnect after a restart still shows why the session ended.
         ...(persisted.launchFailure !== undefined && { launchFailure: persisted.launchFailure }),
         attention: null,
+        sendsNotificationType: false,
       };
 
       sessions.set(persisted.session.id, internal);
