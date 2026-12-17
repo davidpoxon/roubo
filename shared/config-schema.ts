@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectRepoProblem } from "./project-repo";
 
 // ── Sub-schemas ──
 
@@ -28,7 +29,17 @@ export const ProjectConfigSchema = z
     // modal. Optional here so a fresh project saves cleanly with name +
     // displayName only; the user fills these in from the active plugin's tab
     // afterwards.
-    repo: z.string().min(1, "Required").optional(),
+    // `owner/name` for a repository on github.com, or the full URL
+    // `https://<host>/<owner>/<name>` for one on another forge host, such as
+    // a GitHub Enterprise host (see project-repo.ts).
+    repo: z
+      .string()
+      .min(1, "Required")
+      .superRefine((repo, ctx) => {
+        const problem = projectRepoProblem(repo);
+        if (problem !== null) ctx.addIssue({ code: "custom", message: problem });
+      })
+      .optional(),
     github: z.object({ project: z.int() }).strict().optional(),
     jigSettings: JigSettingsSchema.optional(),
   })

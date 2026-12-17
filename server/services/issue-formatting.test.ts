@@ -19,7 +19,9 @@ import {
   formatComments,
   buildPersistedIssueContext,
   resolveAssignedIssueContext,
+  assignedIssueFetchId,
 } from "./issue-formatting.js";
+import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import { resolveActivePlugin } from "./active-plugin.js";
 
@@ -316,5 +318,25 @@ describe("assigned issue context (#1461)", () => {
 
     expect(ctx.issueBody).toBe("body of org/sub#12");
     expect(ctx.comments).toBe("");
+  });
+});
+
+describe("the fetch id of a pre-plugin bench (DCB-WU-029)", () => {
+  const prePlugin = {
+    number: 12,
+    integrationId: "github-com",
+    externalId: "12",
+    title: "t",
+  } as AssignedIssue;
+
+  it("dcb_wu_029_qualifies_the_bare_number_with_owner_name_of_an_owner_name_repo", () => {
+    expect(assignedIssueFetchId("demo", prePlugin)).toBe("org/root#12");
+  });
+
+  it("dcb_wu_029_qualifies_the_bare_number_with_owner_name_of_a_full_url_repo", () => {
+    vi.mocked(projectRegistry.getProject).mockReturnValueOnce({
+      config: { project: { repo: "https://ghe.example.com/acme/app" } },
+    } as never);
+    expect(assignedIssueFetchId("demo", prePlugin)).toBe("acme/app#12");
   });
 });

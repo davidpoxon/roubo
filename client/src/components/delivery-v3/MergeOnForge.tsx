@@ -146,7 +146,7 @@ export default function MergeOnForge({
   // Opens the unit view of the unit, with its timeline.
   onOpenTimeline?: (() => void) | undefined;
 }) {
-  const facts = selectUnitFacts(view.record, unit, view.now);
+  const facts = selectUnitFacts(view.record, unit, view.now, view.forgeOrigin);
   const offer = facts.merge;
   // The view stays open when the record changes, so it can show a unit that
   // merged after the press of the button.

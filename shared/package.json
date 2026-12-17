@@ -19,6 +19,7 @@
   "exports": {
     ".": "./types.ts",
     "./cut-list-order": "./cut-list-order.ts",
+    "./project-repo": "./project-repo.ts",
     "./agent-launch-descriptor-schema": "./agent-launch-descriptor-schema.ts",
     "./provision-descriptor-schema": "./provision-descriptor-schema.ts",
     "./testbench-contracts": "./testbench-contracts.ts",

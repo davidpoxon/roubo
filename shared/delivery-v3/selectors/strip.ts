@@ -21,6 +21,7 @@
 // Each item has a label that names its kind in text, so the strip reads the
 // same with each color set to gray (DCB-TC-021).
 
+import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText } from "../view";
@@ -107,6 +108,8 @@ export function selectStrip(
   record: DeliveryV3Record,
   session: DeliveryV3SessionView,
   now: string,
+  // The forge origin of the project, from `project.repo` (see ./pr-url).
+  forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
 ): StripItem[] {
   const items: StripItem[] = [];
 
@@ -154,7 +157,7 @@ export function selectStrip(
   const merged = mergedUnitsOf(record);
   for (const stack of record.stacks) {
     for (const layer of stack.layers) {
-      const offer = selectMergeOffer(layer, now, merged);
+      const offer = selectMergeOffer(layer, now, merged, forgeOrigin);
       if (offer === null) continue;
       const pr = layer.pr === null ? "" : ` with PR #${layer.pr.number}`;
       items.push(

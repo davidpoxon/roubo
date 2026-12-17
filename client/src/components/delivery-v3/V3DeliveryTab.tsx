@@ -133,7 +133,7 @@ export default function V3DeliveryTab({
   // A layer opens the merge view when it can merge, else the unit view.
   const openLayer = (unit: string) =>
     setOpened(
-      selectUnitFacts(view.record, unit, view.now).merge !== null
+      selectUnitFacts(view.record, unit, view.now, view.forgeOrigin).merge !== null
         ? { name: "merge", unit }
         : { name: "unit", unit },
     );
@@ -217,7 +217,12 @@ export default function V3DeliveryTab({
               {summary ? (
                 <V3Summary record={view.record} now={view.now} />
               ) : (
-                <StackBoard record={view.record} now={view.now} onSelect={openLayer} />
+                <StackBoard
+                  record={view.record}
+                  now={view.now}
+                  forgeOrigin={view.forgeOrigin}
+                  onSelect={openLayer}
+                />
               )}
               <V3Rail
                 record={view.record}

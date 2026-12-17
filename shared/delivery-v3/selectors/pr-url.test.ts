@@ -1,6 +1,7 @@
 // The check of the URL that the button "Merge on GitHub" opens (DCB-WU-029,
-// DCB-TC-123): only https://github.com/<owner>/<name>/pull/<number>, and the
-// button opens a URL built from the fixed origin and the parts.
+// DCB-TC-123): only <forge origin>/<owner>/<name>/pull/<number>, where the
+// forge origin comes from project.repo (https://github.com by default), and
+// the button opens a URL built from the origin and the checked parts.
 import { describe, expect, it } from "vitest";
 import { mergeUrlOf, parsePrUrl } from "./pr-url";
 
@@ -59,5 +60,48 @@ describe("DCB-TC-123 the check of the URL of a pull request", () => {
       name: "roubo",
       number: 412,
     });
+  });
+
+  it("test_dcb_tc_123_the_owner_and_name_of_an_issue_never_reach_the_url", () => {
+    expect(parsePrUrl("https://github.com/demo/roubo/issues/412")).toBeNull();
+  });
+});
+
+describe("DCB-TC-123 the check against the forge origin of the project", () => {
+  const GHE = "https://ghe.example.com";
+
+  it("test_dcb_tc_123_passes_a_url_of_the_forge_origin_of_the_project", () => {
+    expect(mergeUrlOf("https://ghe.example.com/acme/app/pull/7", GHE)).toBe(
+      "https://ghe.example.com/acme/app/pull/7",
+    );
+    expect(mergeUrlOf("https://GHE.example.com/acme/app/pull/7", GHE)).toBe(
+      "https://ghe.example.com/acme/app/pull/7",
+    );
+    expect(
+      mergeUrlOf("https://ghe.example.com:8443/acme/app/pull/7", "https://ghe.example.com:8443"),
+    ).toBe("https://ghe.example.com:8443/acme/app/pull/7");
+  });
+
+  it.each([
+    ["github.com", "https://github.com/acme/app/pull/7"],
+    ["another host", "https://evil.example.com/acme/app/pull/7"],
+    ["a host that starts with the forge host", "https://ghe.example.com.evil.test/acme/app/pull/7"],
+    ["a user before the forge host", "https://ghe.example.com@evil.test/acme/app/pull/7"],
+    ["another port", "https://ghe.example.com:8443/acme/app/pull/7"],
+    ["http", "http://ghe.example.com/acme/app/pull/7"],
+    ["a query", "https://ghe.example.com/acme/app/pull/7?x=1"],
+  ])("test_dcb_tc_123_refuses_%s_for_a_forge_of_another_host", (_name, url) => {
+    expect(mergeUrlOf(url, GHE)).toBeNull();
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "http://ghe.example.com",
+    "https://ghe.example.com/",
+    "https://ghe.example.com/acme",
+    "https://user@ghe.example.com",
+    "",
+  ])("test_dcb_tc_123_an_origin_that_is_not_https_host_gives_no_url_%s", (origin) => {
+    expect(mergeUrlOf("https://github.com/demo/roubo/pull/412", origin)).toBeNull();
   });
 });

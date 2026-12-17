@@ -7,6 +7,7 @@
 // their count from the record and their results from the timeline, so a round
 // whose events never reached the bench still shows, with no result.
 
+import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import type { DeliveryV3Event, DeliveryV3Layer, DeliveryV3Record } from "../contract";
 import {
   mergedUnitsOf,
@@ -59,7 +60,13 @@ export interface UnitFacts {
 }
 
 /** The facts of one unit of the record at `now`. */
-export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: string): UnitFacts {
+export function selectUnitFacts(
+  record: DeliveryV3Record,
+  unit: string,
+  now: string,
+  // The forge origin of the project, from `project.repo` (see ./pr-url).
+  forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
+): UnitFacts {
   const plan = record.plan.units.find((candidate) => candidate.id === unit);
   const entry = record.units.find((candidate) => candidate.id === unit);
   const places = placesOf(record);
@@ -97,7 +104,7 @@ export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: str
     wait: selectWait(layer?.wait ?? entry?.wait ?? null, now),
     mergeFirst,
     forge: layer === undefined ? null : selectForgeFacts(layer),
-    merge: layer === undefined ? null : selectMergeOffer(layer, now, merged),
+    merge: layer === undefined ? null : selectMergeOffer(layer, now, merged, forgeOrigin),
   };
 }
 

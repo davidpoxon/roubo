@@ -17,6 +17,7 @@
 
 import type { DeliveryV3Layer } from "../contract";
 import { ageText } from "../view";
+import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import { parsePrUrl } from "./pr-url";
 
 export function canMerge(layer: Pick<DeliveryV3Layer, "state" | "base">): boolean {
@@ -82,11 +83,13 @@ export function selectMergeOffer(
   layer: DeliveryV3Layer,
   now: string,
   merged: ReadonlySet<string> = new Set(),
+  // The forge origin of the project, from `project.repo` (see ./pr-url).
+  forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
 ): MergeOffer | null {
   if (!canMerge(layer) || merged.has(layer.unit)) return null;
   // The button opens the PR that the bench names: a URL of another number
   // than `pr.number` is no valid URL of this PR.
-  const parts = parsePrUrl(layer.pr?.url);
+  const parts = parsePrUrl(layer.pr?.url, forgeOrigin);
   return {
     unit: layer.unit,
     pr: layer.pr?.number ?? null,

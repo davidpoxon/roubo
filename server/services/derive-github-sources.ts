@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { RouboConfig, SourceSelection, SourceSelectionEntry } from "@roubo/shared";
+import { repoSlugOf } from "@roubo/shared/project-repo";
 import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import { resolveActivePlugin } from "./active-plugin.js";
@@ -54,14 +55,17 @@ interface ProbeRepoAccessShape {
 
 /**
  * Returns the GitHub repos that the plugin should treat as issue sources for
- * a project: the root repo declared at `project.repo`, plus every submodule
+ * a project: the `owner/name` of the root repo declared at `project.repo`
+ * (also from a full URL of the forge), plus every submodule
  * whose `.gitmodules` URL resolves to a parseable `owner/repo` identifier.
  * Submodules whose URLs cannot be resolved are dropped (with a warning) so a
  * single missing remote does not poison the rest of the derivation.
  */
 export function collectDesiredRepos(config: RouboConfig, repoPath: string): string[] {
   const out: string[] = [];
-  if (config.project.repo) out.push(config.project.repo);
+  // `project.repo` is `owner/name` or a full URL of the forge (project-repo.ts).
+  const root = repoSlugOf(config.project.repo);
+  if (root !== null) out.push(root);
 
   const declared = config.layout.submodules ?? {};
   if (Object.keys(declared).length > 0) {

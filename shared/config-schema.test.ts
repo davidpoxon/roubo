@@ -1271,3 +1271,27 @@ describe("roubo-config JSON Schema agreement (#1442)", () => {
     ]);
   });
 });
+
+describe("project.repo: owner/name or the full URL of a forge (DCB-WU-029)", () => {
+  const withRepo = (repo: string) =>
+    makeConfig({ project: { name: "test-project", displayName: "Test Project", repo } });
+
+  it.each(["acme/app", "https://ghe.example.com/acme/app", "https://github.com/acme/app.git"])(
+    "dcb_wu_029_accepts_%s",
+    (repo) => {
+      expect(RouboConfigSchema.safeParse(withRepo(repo)).success).toBe(true);
+    },
+  );
+
+  it.each(["https://ghe.example.com/acme", "https://user@ghe.example.com/acme/app"])(
+    "dcb_wu_029_refuses_the_full_url_%s",
+    (repo) => {
+      const result = RouboConfigSchema.safeParse(withRepo(repo));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["project", "repo"]);
+      expect(result.error?.issues[0]?.message).toBe(
+        "A full URL must be https://<host>/<owner>/<name>",
+      );
+    },
+  );
+});

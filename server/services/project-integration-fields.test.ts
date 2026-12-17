@@ -123,6 +123,24 @@ describe("setIntegrationFields", () => {
     expect(written).toMatch(/repo: acme\/other/);
   });
 
+  it("dcb_wu_029_persists_the_full_url_of_a_ghe_repo_and_refuses_one_with_no_name", () => {
+    vi.mocked(projectRegistry.getProject).mockReturnValue(withProject());
+    vi.mocked(resolveActivePlugin).mockReturnValue({
+      pluginId: "ghe",
+      integrationId: "ghe",
+      pageSize: 50,
+    });
+
+    const next = setIntegrationFields("demo", { repo: "https://ghe.example.com/acme/app" });
+    expect(next.repo).toBe("https://ghe.example.com/acme/app");
+    const written = fs.readFileSync(path.join(tmpDir, ".roubo", "roubo.yaml"), "utf-8");
+    expect(written).toMatch(/repo: https:\/\/ghe\.example\.com\/acme\/app/);
+
+    expect(() => setIntegrationFields("demo", { repo: "https://ghe.example.com/acme" })).toThrow(
+      "A full URL must be https://<host>/<owner>/<name>",
+    );
+  });
+
   it("clears fields when an explicit null is provided", () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(withProject());
     vi.mocked(resolveActivePlugin).mockReturnValue({

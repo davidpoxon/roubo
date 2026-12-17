@@ -13,9 +13,11 @@
 //   {contract: "invalid", error}
 //                            a record with no readable version, or a v3 record
 //                            that stayed unreadable past the grace time
-//   {contract: "v3", now, record, controls, history, session}
+//   {contract: "v3", now, record, controls, history, session, forgeOrigin}
 //                            a record of contract 3: each fact of the view
-//                            comes from the record file, never from an event
+//                            comes from the record file, never from an event,
+//                            but for `forgeOrigin`, which comes from
+//                            `project.repo` of the project
 //
 // The `controls` of a v3 view come from the v3 control store of the bench
 // (DCB-WU-009): the controls that the kernel has not handled yet. The
@@ -71,6 +73,11 @@ export interface DeliveryV3View {
   // `control_seq`. It holds each control of `controls` too.
   history: DeliveryV3ViewControls;
   session: DeliveryV3SessionView;
+  // The forge origin of the project, `https://<host>`, from `project.repo`
+  // of `.roubo/roubo.yaml` and not from the record (DCB-WU-029): the button
+  // "Merge on GitHub" opens a pull request only on it. Absent, it is
+  // https://github.com.
+  forgeOrigin?: string;
 }
 
 export type DeliveryView =

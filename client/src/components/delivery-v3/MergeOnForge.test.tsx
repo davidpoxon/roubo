@@ -220,6 +220,28 @@ describe("DCB-TC-123 a URL that fails the check gives no button", () => {
     expect(within(merge).queryByRole("link")).toBeNull();
   });
 
+  it("test_dcb_tc_123_opens_the_pr_on_the_forge_origin_of_the_project_and_no_other_host", async () => {
+    const GHE_URL = "https://ghe.example.com/acme/app/pull/412";
+    const user = userEvent.setup();
+    const ghe = (record: DeliveryV3Record): DeliveryV3View => ({
+      ...viewOf(record),
+      forgeOrigin: "https://ghe.example.com",
+    });
+    const { write } = render(ghe(recordOf(wu002({ pr: { number: 412, url: GHE_URL } }))));
+    const link = within(layerOf("WU-002")).getByRole("link", { name: BUTTON });
+    expect(link).toHaveAttribute("href", GHE_URL);
+    expect(within(strip()).getByRole("link", { name: BUTTON })).toHaveAttribute("href", GHE_URL);
+    await user.click(link);
+    expect(opened).toEqual([GHE_URL]);
+
+    // A URL of github.com is of another host than the forge of the project.
+    write(ghe(recordOf()));
+    expect(within(layerOf("WU-002")).queryByRole("link")).toBeNull();
+    expect(within(strip()).queryByRole("link")).toBeNull();
+    expect(layerOf("WU-002")).toHaveTextContent(NO_VALID_PR_URL_TEXT);
+    expect(opened).toEqual([GHE_URL]);
+  });
+
   it("test_dcb_tc_123_gives_no_button_for_a_url_of_another_pr_than_the_number", () => {
     // The bench names PR #412, so a URL of PR #415 is no valid URL of it.
     render(

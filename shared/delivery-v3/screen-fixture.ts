@@ -27,6 +27,7 @@
 // that record file, with the time of the record as `now`, so an age on the
 // screen does not change from one run to the next.
 
+import { DEFAULT_FORGE_ORIGIN } from "../project-repo";
 import { z } from "zod";
 import { selectDeliveryReader } from "../delivery-bench";
 import {
@@ -212,6 +213,8 @@ export function screenFixtureView(fixture: ScreenFixture): DeliveryView {
       controls: fixture.controls,
       history: fixture.history,
       session: fixture.session,
+      // The fixture project `demo` names its repo as owner/name.
+      forgeOrigin: DEFAULT_FORGE_ORIGIN,
     };
   }
   if (reader.reader === "unknown") {

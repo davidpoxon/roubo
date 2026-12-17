@@ -72,7 +72,7 @@ export default function UnitView({
     refetchInterval: DELIVERY_VIEW_REFETCH_MS,
   });
   const events = timeline.data?.events ?? [];
-  const facts = selectUnitFacts(view.record, unit, view.now);
+  const facts = selectUnitFacts(view.record, unit, view.now, view.forgeOrigin);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">

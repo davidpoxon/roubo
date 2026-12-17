@@ -85,8 +85,8 @@ export default function NeedsYouStrip({
 }) {
   const now = useViewClock(view.now, countOn);
   const items = useMemo(
-    () => selectStrip(view.record, view.session, now),
-    [view.record, view.session, now],
+    () => selectStrip(view.record, view.session, now, view.forgeOrigin),
+    [view.record, view.session, now, view.forgeOrigin],
   );
   // The first merge item has the primary button, unless a relaunch or the
   // final approval has it.

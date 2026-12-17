@@ -24,6 +24,7 @@
 //             and each layer has its forge facts (DCB-WU-029, see
 //             ./can-merge).
 
+import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import {
   V3_WAIT_REASONS,
   type DeliveryV3Layer,
@@ -197,7 +198,12 @@ export function selectMergeFirst(
 }
 
 /** The board of the record at `now`, the server time of the view. */
-export function selectBoard(record: DeliveryV3Record, now: string): BoardModel {
+export function selectBoard(
+  record: DeliveryV3Record,
+  now: string,
+  // The forge origin of the project, from `project.repo` (see ./pr-url).
+  forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
+): BoardModel {
   const places = placesOf(record);
   const merged = mergedUnitsOf(record);
   const titles = new Map(record.plan.units.map((unit) => [unit.id, unit.title]));
@@ -222,7 +228,7 @@ export function selectBoard(record: DeliveryV3Record, now: string): BoardModel {
         // A unit that the record shows as merged has no merge left, also
         // while its layer is still ready.
         canMerge: canMerge(layer) && !merged.has(layer.unit),
-        merge: selectMergeOffer(layer, now, merged),
+        merge: selectMergeOffer(layer, now, merged, forgeOrigin),
         forge: selectForgeFacts(layer),
         wait: selectWait(layer.wait, now),
         owed: owedText(layer.owed, roundLimit),

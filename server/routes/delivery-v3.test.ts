@@ -44,10 +44,15 @@ vi.mock("../services/terminal.js", () => ({
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
+vi.mock("../services/project-registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/project-registry.js")>();
+  return { ...actual, getProject: vi.fn(actual.getProject) };
+});
 
 import * as benchManager from "../services/bench-manager.js";
 import { getSession, getSessionAttention } from "../services/terminal.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
+import * as projectRegistry from "../services/project-registry.js";
 import {
   deliveryControlsOf,
   forgetDeliveryControlMemory,
@@ -186,16 +191,41 @@ describe("GET /view", () => {
     expect(Object.keys(body).sort()).toEqual([
       "contract",
       "controls",
+      "forgeOrigin",
       "history",
       "now",
       "record",
       "session",
     ]);
+    // A project with no repo in its config has the forge origin of github.com.
+    expect(body.forgeOrigin).toBe("https://github.com");
     expect(body.record).toEqual(v3Record());
     expect(body.controls).toEqual([]);
     expect(body.history).toEqual([]);
     expect(body.session).toEqual({ id: null, state: "none", attention: null });
     expect(Number.isNaN(Date.parse(body.now))).toBe(false);
+  });
+
+  it("dcb_wu_029_gives_the_forge_origin_of_the_project_from_its_repo_and_not_from_the_record", async () => {
+    const config = { project: { repo: "https://ghe.example.com/acme/app" } };
+    vi.mocked(projectRegistry.getProject).mockImplementation(
+      (projectId) =>
+        (projectId === "demo" ? { config } : undefined) as ReturnType<
+          typeof projectRegistry.getProject
+        >,
+    );
+    try {
+      writeRecord(v3Record());
+      const body = await view();
+      expect(body.contract === "v3" && body.forgeOrigin).toBe("https://ghe.example.com");
+
+      config.project.repo = "acme/app";
+      _resetRecordServiceForTest();
+      const next = await view();
+      expect(next.contract === "v3" && next.forgeOrigin).toBe("https://github.com");
+    } finally {
+      vi.mocked(projectRegistry.getProject).mockRestore();
+    }
   });
 
   it("names the live main session of the bench", async () => {
