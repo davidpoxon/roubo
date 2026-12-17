@@ -92,7 +92,7 @@ export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: str
     layerState: layer?.state ?? null,
     base: layer?.base ?? null,
     pr: layer?.pr ?? entry?.pr ?? null,
-    canMerge: layer !== undefined && canMerge(layer),
+    canMerge: layer !== undefined && canMerge(layer) && !merged.has(unit),
     owes: owedText(layer?.owed ?? null, record.settings.round_limit),
     wait: selectWait(layer?.wait ?? entry?.wait ?? null, now),
     mergeFirst,

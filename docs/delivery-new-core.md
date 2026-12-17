@@ -290,10 +290,10 @@ Press a layer to open its unit. A layer that can merge opens [its merge](#merge-
 Roubo runs no merge command and has no merge route. You merge a layer on the forge. For a layer that can merge, the button **Merge on GitHub** opens its pull request in your browser. A press writes no control and starts no process. The button shows on the layer of the board, in the strip, in the merge view of the layer and in its unit view.
 
 - The button shows only for a layer that can merge: it is `ready` and stands on the trunk. A stopped host and a wound-down delivery keep it.
-- The button opens the `pr.url` of the layer only when it has the form `https://<host>/<owner>/<name>/pull/<number>`. For any other URL the bench shows `The record gives no valid pull request URL` and no button.
+- The button opens the `pr.url` of the layer only when it has the form `https://<host>/<owner>/<name>/pull/<number>` and its number is the `pr.number` of the layer. For any other URL the bench shows `The record gives no valid pull request URL` and no button.
 - The merge view shows the facts of the forge from the record: the pull request, the merge state, the draft flag, the head and each required check with its result.
 - The note `Merge one layer at a time. The kernel moves each layer above.` shows in full in the strip, the merge view and the unit view. On the board it is the tooltip of the button.
-- The layer shows `Waits for the merge` with the age of its wait until the record shows the unit as merged. A merge queue or an automatic merge on the forge can delay the merge.
+- The layer shows `Waits for the merge` with the age of its wait until the record shows the unit as merged. A merge queue or an automatic merge on the forge can delay the merge. When the record shows the unit as merged, the layer shows no `can merge`, and an open merge view says `The record shows <unit> as merged.`
 
 ## The rail
 

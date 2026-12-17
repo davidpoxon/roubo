@@ -33,6 +33,11 @@ describe("DCB-TC-123 the check of the URL of a pull request", () => {
     ["a backslash", "https://github.com\\demo/roubo/pull/412"],
     ["a data URL", "data:text/html,https://github.com/demo/roubo/pull/412"],
     ["a port out of range", "https://github.com:70000/demo/roubo/pull/412"],
+    ["a vbscript URL", "vbscript:msgbox(1)"],
+    ["a URL with no scheme", "//github.com/demo/roubo/pull/412"],
+    ["a path with no host", "/pull/412"],
+    ["a double slash after the host", "https://github.com//example.com/roubo/pull/412"],
+    ["a tab", "https://github.com/\t/roubo/pull/412"],
   ])("test_dcb_tc_123_refuses_%s", (_name, url) => {
     expect(mergeUrlOf(url)).toBeNull();
   });

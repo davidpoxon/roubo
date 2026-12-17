@@ -219,7 +219,9 @@ export function selectBoard(record: DeliveryV3Record, now: string): BoardModel {
         base: layer.base,
         pr: layer.pr,
         checks: layer.checks,
-        canMerge: canMerge(layer),
+        // A unit that the record shows as merged has no merge left, also
+        // while its layer is still ready.
+        canMerge: canMerge(layer) && !merged.has(layer.unit),
         merge: selectMergeOffer(layer, now, merged),
         forge: selectForgeFacts(layer),
         wait: selectWait(layer.wait, now),

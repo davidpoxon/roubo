@@ -7,6 +7,7 @@ import {
   MERGE_WAIT_TEXT,
   NO_VALID_PR_URL_TEXT,
   mergeButtonLabel,
+  mergedText,
   type MergeOffer,
 } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
@@ -67,6 +68,7 @@ export function MergeButton({
       aria-label={mergeButtonLabel(unit)}
       title={title}
       data-testid="merge-button"
+      data-variant={variant}
       className={buttonClass(variant, `${LINK_HOVER[variant]} ${className ?? ""}`)}
     >
       {MERGE_BUTTON_TEXT}
@@ -146,6 +148,9 @@ export default function MergeOnForge({
 }) {
   const facts = selectUnitFacts(view.record, unit, view.now);
   const offer = facts.merge;
+  // The view stays open when the record changes, so it can show a unit that
+  // merged after the press of the button.
+  const merged = facts.status === "merged" || facts.layerState === "merged";
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <UnitTitle unit={facts.unit} title={facts.title} onBack={onBack}>
@@ -178,7 +183,9 @@ export default function MergeOnForge({
         </header>
         <div className="flex flex-col gap-3 p-3">
           {facts.forge === null ? (
-            <p className="text-13 text-text-secondary">No layer of {unit} is in the record</p>
+            !merged && (
+              <p className="text-13 text-text-secondary">No layer of {unit} is in the record</p>
+            )
           ) : (
             <dl
               data-testid="merge-facts"
@@ -220,6 +227,10 @@ export default function MergeOnForge({
               <MergeNote />
               <MergeAction offer={offer} variant="primary" hint />
             </>
+          ) : merged ? (
+            <p data-testid="merge-merged" className="text-13 text-text-body">
+              {mergedText(unit)}
+            </p>
           ) : (
             facts.layerState !== null && (
               <p data-testid="merge-cannot" className="text-12 text-text-secondary">

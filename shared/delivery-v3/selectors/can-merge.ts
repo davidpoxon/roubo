@@ -17,7 +17,7 @@
 
 import type { DeliveryV3Layer } from "../contract";
 import { ageText } from "../view";
-import { mergeUrlOf } from "./pr-url";
+import { parsePrUrl } from "./pr-url";
 
 export function canMerge(layer: Pick<DeliveryV3Layer, "state" | "base">): boolean {
   return layer.state === "ready" && layer.base === null;
@@ -43,6 +43,11 @@ export const MERGE_QUEUE_TEXT =
 
 /** What the button does. */
 export const MERGE_HINT = "Opens the pull request in your browser. Roubo runs no merge command.";
+
+/** The text of a unit that the record shows as merged. */
+export function mergedText(unit: string): string {
+  return `The record shows ${unit} as merged.`;
+}
 
 /** The text in place of the button when the URL fails the check. */
 export const NO_VALID_PR_URL_TEXT = "The record gives no valid pull request URL";
@@ -79,10 +84,13 @@ export function selectMergeOffer(
   merged: ReadonlySet<string> = new Set(),
 ): MergeOffer | null {
   if (!canMerge(layer) || merged.has(layer.unit)) return null;
+  // The button opens the PR that the bench names: a URL of another number
+  // than `pr.number` is no valid URL of this PR.
+  const parts = parsePrUrl(layer.pr?.url);
   return {
     unit: layer.unit,
     pr: layer.pr?.number ?? null,
-    url: mergeUrlOf(layer.pr?.url),
+    url: parts !== null && parts.number === layer.pr?.number ? parts.url : null,
     wait:
       layer.wait === null
         ? null

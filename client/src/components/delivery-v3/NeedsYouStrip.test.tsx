@@ -127,6 +127,25 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(nth(texts, 6)).toContain("WU-004: Which name does the strip use?");
   });
 
+  it("dcb_wu_029_gives_the_primary_button_to_the_first_merge_only_when_no_relaunch_or_approval_shows", () => {
+    const variants = () =>
+      within(screen.getByRole("region", { name: "Needs you" }))
+        .getAllByTestId("merge-button")
+        .map((button) => button.getAttribute("data-variant"));
+    // A stopped host has the primary button: each merge button is secondary.
+    const { rerender } = render(<NeedsYouStrip view={viewOf(urgentRecord())} />);
+    expect(items().map((item) => item.getAttribute("data-kind"))).toContain("stopped");
+    expect(variants()).toEqual(["secondary", "secondary"]);
+
+    // With the host live, the first merge button is the primary one.
+    const live = urgentRecord();
+    rerender(
+      <NeedsYouStrip view={viewOf({ ...live, host: { ...live.host, run_seen_at: NOW } })} />,
+    );
+    expect(items().map((item) => item.getAttribute("data-kind"))).not.toContain("stopped");
+    expect(variants()).toEqual(["primary", "secondary"]);
+  });
+
   it("dcb_tc_014_a_record_in_awaiting_approval_with_no_other_open_item_shows_the_final_approval_only", () => {
     const record = v3FixtureRecord();
     const done: DeliveryV3Record = {

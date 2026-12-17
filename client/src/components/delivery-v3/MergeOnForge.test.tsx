@@ -219,6 +219,18 @@ describe("DCB-TC-123 a URL that fails the check gives no button", () => {
     expect(merge).toHaveTextContent(NO_VALID_PR_URL_TEXT);
     expect(within(merge).queryByRole("link")).toBeNull();
   });
+
+  it("test_dcb_tc_123_gives_no_button_for_a_url_of_another_pr_than_the_number", () => {
+    // The bench names PR #412, so a URL of PR #415 is no valid URL of it.
+    render(
+      viewOf(
+        recordOf(wu002({ pr: { number: 412, url: "https://github.com/demo/roubo/pull/415" } })),
+      ),
+    );
+    expect(within(layerOf("WU-002")).queryByRole("link")).toBeNull();
+    expect(within(strip()).queryByRole("link")).toBeNull();
+    expect(layerOf("WU-002")).toHaveTextContent(NO_VALID_PR_URL_TEXT);
+  });
 });
 
 describe("DCB-TC-125 the forge facts and the note beside the button", () => {
@@ -333,9 +345,45 @@ describe("DCB-TC-126 the wait for the merge with its age and the merge queue tex
     );
     expect(screen.queryByText(/Waits for the merge/)).toBeNull();
     expect(screen.queryByTestId("merge-button")).toBeNull();
+    // A merged unit has no merge left: the layer shows no "can merge".
+    expect(layerOf("WU-002")).toHaveAttribute("data-can-merge", "false");
+    expect(within(layerOf("WU-002")).queryByTestId("layer-can-merge")).toBeNull();
 
     write(viewOf(recordOf(wu002({ state: "merged", wait: null }))));
     expect(document.querySelector('[data-unit="WU-002"]')).toBeNull();
+    expect(screen.queryByText(/Waits for the merge/)).toBeNull();
+  });
+});
+
+describe("DCB-TC-121 the merge view after the merge", () => {
+  it("test_dcb_tc_121_the_open_merge_view_shows_the_unit_as_merged", async () => {
+    const user = userEvent.setup();
+    const { write } = render(viewOf(recordOf()));
+    await user.click(within(layerOf("WU-002")).getAllByRole("button")[0] as HTMLElement);
+    expect(screen.getByRole("link", { name: BUTTON })).toBeInTheDocument();
+
+    // The record shows the unit as merged while its layer is still ready.
+    const unitMerged = recordOf();
+    write(
+      viewOf({
+        ...unitMerged,
+        units: unitMerged.units.map((unit) =>
+          unit.id === "WU-002" ? { ...unit, status: "merged" as const } : unit,
+        ),
+      }),
+    );
+    expect(screen.getByTestId("merge-merged")).toHaveTextContent(
+      "The record shows WU-002 as merged.",
+    );
+    expect(screen.queryByTestId("merge-cannot")).toBeNull();
+    expect(screen.queryByRole("link", { name: BUTTON })).toBeNull();
+
+    // The layer is merged too.
+    write(viewOf(recordOf(wu002({ state: "merged", wait: null }))));
+    expect(screen.getByTestId("merge-merged")).toHaveTextContent(
+      "The record shows WU-002 as merged.",
+    );
+    expect(screen.queryByTestId("merge-cannot")).toBeNull();
     expect(screen.queryByText(/Waits for the merge/)).toBeNull();
   });
 });
