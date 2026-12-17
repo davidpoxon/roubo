@@ -230,7 +230,7 @@ When the open layers fill the open cap, the strip shows the item `The open cap i
 
 ## Decisions and the talk
 
-An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions. The item of the strip, or a decision of the rail, opens the decisions screen on the card of that decision. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. The screen shows the open cards first, the oldest first, then the closed ones, with the talk beside them.
+An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions (see [The rail](#the-rail)). The item of the strip, or **Open each decision** in the rail, opens the decisions screen on the oldest open card. A decision of the rail that cannot take its answer there has a button that opens its own card. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. The screen shows the open cards first, the oldest first, then the closed ones, with the talk beside them.
 
 ### The decision card
 
@@ -251,9 +251,9 @@ A decision of the kind `fix_rounds` is raised when a unit has used its fix round
 
 ### The talk
 
-**Talk with the agent** shows the messages of the delivery, the oldest first. Your messages are on the card ground, and the replies of the agent on the inset ground, each with its author, its time and the decision that it is about. The talk is in the rail, and beside the cards on the decisions screen.
+**Talk**, with the host session, shows the messages of the delivery, the oldest first. Your messages are on the card ground, and the replies of the agent on the inset ground, each with its author, its time and the decision that it is about. The talk is in the rail, and beside the cards on the decisions screen.
 
-Write a message and press **Send**. It is about the delivery, or about a decision when you pressed **Discuss** on its card. **Ask about the delivery** sets the target back. An empty message sends no control. The kernel reads the message at its next yield, so until then the message shows `Sent. It arrives at the next yield.` A message that the kernel refuses shows `The kernel refused the message:` and the reason.
+Write a message and press **Send**. It is about the delivery, or about a decision when you pressed **Discuss** on its card: the talk then names the decision above the field. **Ask about the delivery** sets the target back. An empty message sends no control. The kernel reads the message at its next yield, as the note `Arrives at the next yield` under the field says, so until then the message shows `Sent. It arrives at the next yield.` In a phase that takes no message, such as a wound-down delivery, the field is off and the note says so. A message that the kernel refuses shows `The kernel refused the message:` and the reason.
 
 ### The state of an answer
 
@@ -340,28 +340,32 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 ## The rail
 
-The rail holds the number of decisions that wait for you with their questions, the talk and the part **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
+The rail holds the decisions that wait for you, the talk and the part **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
+
+### Decisions
+
+The head shows the number of decisions that wait for you. Each one shows its mark (`waits for you`, or `taken, waits for your review`), its unit, its question and, where the record has one, its rationale. A raised decision with options has one small button for each option, and a press sends that answer from the rail. The line under the buttons then shows the state of the answer, and the reason of the kernel when it refuses it. An option that needs a reason, such as **Not met** of a gate case, opens the card of the decision, where the reason field is. A decision with no option, a taken decision, and a decision in a phase that takes no answer have one button, **Answer** or **Review**, that opens the card. The evidence and the affected units are on the card.
+
+**Open each decision** opens the decisions screen. With no decision that waits, the rail reads `No decision waits for you.`
 
 ### Cost
 
-The cost so far against the soft budget, such as `USD 21.40 of USD 60`, with a meter. Above the budget the rail says by how much, such as `USD 4.60 above the soft budget`. The budget is soft: going over it stops nothing. A delivery with no budget shows the cost alone, with `no soft budget`.
+The cost so far as the large figure, with the soft budget beside it, such as `USD 21.40` and `of 60 soft budget`, and a meter. Above the budget the rail says by how much, such as `USD 4.60 above the soft budget`. The budget is soft: going over it stops nothing. A delivery with no budget shows the cost alone, with `no soft budget`.
 
 ### Run time against the estimate
 
-The run time against the estimate of the plan, such as `3 h 40 min of 9 h 30 min`. The times come from the server, and a time of day is in UTC.
+The run time as the large figure, with the estimate of the plan beside it, such as `3 h 40 min` and `of 9 h 30 min run time`, and a meter of the share of the estimate that has run. The times come from the server, and a time of day is in UTC.
 
-| The run         | What the rail adds                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| Has not started | Nothing: it reads `The run has not started`                                                      |
-| Goes on         | The expected finish, and how far it is behind or ahead of the estimate. A pause does not stop it |
-| Has ended       | How far it was over or under the estimate                                                        |
-| Was wound down  | Nothing: the run time shows alone, since the delivery stopped before its plan was done           |
+| The run         | What the rail adds                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| Has not started | Nothing: it reads `The run has not started`                                                    |
+| Goes on         | The row **Expected finish**, such as `18:30 UTC, 20 min behind`. A pause does not stop the run |
+| Has ended       | How far it was over or under the estimate                                                      |
+| Was wound down  | Nothing: the run time shows alone, since the delivery stopped before its plan was done         |
 
 While the run goes on, the rail also says when the plan has no estimate or the record has no remaining time. A run that ended with no estimate in the plan shows its run time alone.
 
-### Time split
-
-The time of the units added together, split into **Agent working**, **Checks**, **Waiting on your merge**, **Kernel** and **Other wait**, with a bar and one line for each. Where the record has them, it also shows the share of the run with no agent working and the median time of a unit from its start to its merge.
+Where the record has them, two more rows show **Median to merged**, the median time of a unit from its start to its merge, and **Idle share**, the share of the run with no agent working. The time split of the units is on the screen [Cases, time and digest](#cases-time-and-digest).
 
 ## Control the delivery
 
@@ -432,9 +436,10 @@ When the kernel cannot read the changed ledger, the dialog shows its error and o
 
 ## Cases, time and digest
 
-**Cases, time and digest** in the header opens three panels.
+**Cases, time and digest** in the header opens four panels.
 
 - **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**.
+- **Time split**: the time of the units added together, split into **Agent working**, **Checks**, **Waiting on your merge**, **Kernel** and **Other wait**, with a bar, one line for each and the total.
 - **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 - **Time of each unit**: each unit of the plan with its status, time and cost. **Open** takes you to the unit view.
 
@@ -446,7 +451,7 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 
 1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose **New delivery core** in the field **Delivery kernel**. The launch prompt then names `/product-dev:deliver-next`. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
 2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed** shows, read the new plan and press **I have seen the new plan** first. See [Confirm the plan](#confirm-the-plan).
-3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
+3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
 5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
 6. **Change the open cap or the round limit** in the panel **Settings** of **Steer and control**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).

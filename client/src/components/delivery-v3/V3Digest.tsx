@@ -14,6 +14,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Digest } from "../../hooks/useV3Digest";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
+import TimeSplit from "./TimeSplit";
 import V3CasesView from "./V3CasesView";
 
 // The `digest` screen of the v3 Delivery tab (DCB-WU-003): the cases, the time
@@ -25,6 +26,8 @@ import V3CasesView from "./V3CasesView";
 //                          units, the decisions, the gates and the drift.
 //                          "Mark seen" marks the delivery seen
 //                          (POST .../v3/digest/seen).
+//   time split             the time of the units by part, with the total
+//                          (see TimeSplit)
 //   cases                  each case of the test plan of the workspace with
 //                          its result (see V3CasesView)
 //   time of each unit      the time and the cost of each unit of the plan,
@@ -78,6 +81,7 @@ export default function V3Digest({
             benchId={benchId}
             onOpenUnit={onOpenUnit}
           />
+          <TimeSplit record={view.record} className={PANEL} />
           <div className={PANEL}>
             <V3CasesView projectId={projectId} benchId={benchId} />
           </div>

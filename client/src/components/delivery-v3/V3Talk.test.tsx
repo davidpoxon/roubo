@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The talk with the agent of the v3 Delivery tab (DCB-WU-010, DCB-TC-095): a
+// The talk with the host session of the v3 Delivery tab (DCB-WU-010, DCB-TC-095): a
 // message goes to the kernel as a thread.message, shows as sent until the
 // kernel handles it, and the reply of the record shows under it, with the
 // name of the decision that the talk is about.
@@ -53,7 +53,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("test_dcb_tc_095_a_message_sends_thread_message_with_a_target_of_null_and_shows_that_it_arrives_at_the_next_yield", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message about the delivery"), {
+    fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: QUESTION },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -68,13 +68,17 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     expect(within(message as HTMLElement).getByTestId("talk-entry-pending")).toHaveTextContent(
       "Sent. It arrives at the next yield.",
     );
-    expect(screen.getByLabelText("Message about the delivery")).toHaveValue("");
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    // The field says when a message arrives, before one is sent.
+    expect(screen.getByLabelText("Message")).toHaveAccessibleDescription(
+      "Arrives at the next yield",
+    );
   });
 
   it("test_dcb_tc_095_the_reply_of_the_record_shows_under_the_message", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const { rerender } = renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message about the delivery"), {
+    fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: QUESTION },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -117,9 +121,13 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
       <V3DeliveryTab view={viewOf(rec)} projectId="demo" benchId={4} countOn={false} />,
     );
     // Open the decision from the rail, and ask about it.
-    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    fireEvent.click(screen.getByTestId("v3-open-decisions"));
     fireEvent.click(screen.getByRole("button", { name: "Discuss" }));
     const field = screen.getByLabelText(/^Message about D-1 · /);
+    // The talk names the decision above the field.
+    expect(screen.getByTestId("talk-target")).toHaveTextContent(
+      "About D-1 · Where does the bench show the reason of a refused control?",
+    );
     fireEvent.change(field, { target: { value: "Why not in the talk?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
@@ -168,12 +176,12 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     const { rerender } = renderWithProviders(
       <V3DeliveryTab view={viewOf(base)} projectId="demo" benchId={4} countOn={false} />,
     );
-    fireEvent.change(screen.getByLabelText("Message about the delivery"), {
+    fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: QUESTION },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
-    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    fireEvent.click(screen.getByTestId("v3-open-decisions"));
     // The kernel refuses the message while the decisions screen is open.
     rerender(
       <V3DeliveryTab
@@ -207,7 +215,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("sends no control for an empty message", async () => {
     renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message about the delivery"), {
+    fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: "   " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -226,14 +234,23 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     );
     const rail = screen.getByRole("complementary", { name: "Rail" });
     expect(within(rail).getByTestId("v3-rail-decisions")).toBeInTheDocument();
-    expect(within(rail).getByText("Talk with the agent")).toBeInTheDocument();
+    expect(
+      within(rail).getByRole("heading", { name: "Talk with the host session" }),
+    ).toBeInTheDocument();
     expect(within(rail).getByTestId("v3-cost-time")).toBeInTheDocument();
     expect(within(rail).getByTestId("talk-entry")).toHaveTextContent(QUESTION);
   });
 
-  it("dims the composer in a phase that permits no message, and says why", () => {
-    renderWithProviders(talk(record({ phase: "complete" })));
-    expect(screen.getByLabelText("Message about the delivery")).toBeDisabled();
-    expect(screen.getByText(/The phase complete does not permit thread.message/)).toBeVisible();
+  it("dims the composer in a phase that permits no message, and says why in plain words", () => {
+    renderWithProviders(talk(record({ phase: "wound_down" })));
+    expect(screen.getByLabelText("Message")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByTestId("talk-note")).toHaveTextContent(
+      "The delivery is wound down. It takes no message.",
+    );
+    // The name of the control and the list of its phases are not for the
+    // operator.
+    expect(screen.queryByText(/thread\.message/)).toBeNull();
+    expect(screen.queryByText("Arrives at the next yield")).toBeNull();
   });
 });

@@ -266,7 +266,7 @@ export default function V3DeliveryTab({
                 record={view.record}
                 now={view.now}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
-                talk={{ controls: view.controls, projectId, benchId }}
+                bench={{ controls: view.controls, projectId, benchId }}
               />
             </div>
           </>

@@ -50,6 +50,12 @@ describe("DCB-TC-118: the run time against the run-time estimate while the deliv
     expect(run.finishText).toBe("18:30 UTC");
     expect(run.behindMinutes).toBe(20);
     expect(run.estimateText).toBe("20 min behind the estimate");
+    // The same facts as the rail shows them: the run time, the estimate
+    // beside it with its share, and the finish with how far the run is behind.
+    expect(run.valueText).toBe("3 h 40 min");
+    expect(run.ofEstimateText).toBe("of 9 h 30 min run time");
+    expect(run.share).toBeCloseTo(220 / 570);
+    expect(run.behindText).toBe("20 min behind");
   });
 
   it("test_dcb_tc_118_the_run_time_runs_on_while_the_delivery_is_paused", () => {
@@ -71,6 +77,7 @@ describe("DCB-TC-118: the run time against the run-time estimate while the deliv
     expect(run.finishText).toBe("17:20 UTC");
     expect(run.behindMinutes).toBe(-50);
     expect(run.estimateText).toBe("50 min ahead of the estimate");
+    expect(run.behindText).toBe("50 min ahead");
   });
 
   it("is on the estimate when the run time and the time left add up to it", () => {
@@ -95,6 +102,13 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(run.estimateText).toBe("the plan has no run-time estimate");
     expect(run.finishAt).toBeNull();
     expect(run.finishText).toBeNull();
+    // With no estimate the rail has no share to show and no word on behind.
+    expect(run).toMatchObject({
+      valueText: "3 h 40 min",
+      ofEstimateText: "run time",
+      share: null,
+      behindText: null,
+    });
   });
 
   it("test_dcb_tc_119_after_completion_shows_10_h_of_9_h_30_min_and_30_min_over", () => {
@@ -106,6 +120,10 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       text: "10 h of 9 h 30 min",
       overMinutes: 30,
       estimateText: "30 min over the estimate",
+      // The share stops at the whole estimate.
+      valueText: "10 h",
+      ofEstimateText: "of 9 h 30 min run time",
+      share: 1,
     });
     // The run time does not change when the time of the server moves on.
     expect(selectRunTime(complete, "2026-12-16T09:00:00Z")).toEqual(run);
@@ -122,6 +140,9 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       overMinutes: null,
       estimateText: null,
       estimateMinutes: null,
+      valueText: "10 h",
+      ofEstimateText: "run time",
+      share: null,
     });
   });
 
@@ -145,7 +166,11 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
         record("running", 570, { est_remaining_run_minutes: left }),
         AT_12_20,
       );
-      expect(run).toMatchObject({ behindMinutes: 0, estimateText: "on the estimate" });
+      expect(run).toMatchObject({
+        behindMinutes: 0,
+        estimateText: "on the estimate",
+        behindText: "on the estimate",
+      });
     }
     const late = selectRunTime(
       record("running", 570, { est_remaining_run_minutes: 351 }),

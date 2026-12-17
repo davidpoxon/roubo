@@ -185,6 +185,31 @@ test("DCB-TC-137 dcb_tc_137 the built delivery screen has the placement map and 
   await expect(layer.getByTestId("layer-open"), VISUAL).toBeVisible();
   await expect(layer.getByTestId("layer-forge"), VISUAL).toContainText("required passed");
   await expect(layer.getByTestId("merge-button"), VISUAL).toHaveText(/^Merge on GitHub/);
+  // The rail: the decision with a button for each option, the talk with the
+  // host session, then the cost and the run time as the large figures.
+  const rail = page.locator('[data-region="rail"]');
+  const decision = rail.getByTestId("v3-rail-decision");
+  await expect(decision, VISUAL).toHaveCount(1);
+  await expect(decision, VISUAL).toContainText("waits for you");
+  await expect(decision.getByTestId("v3-rail-decision-rationale"), VISUAL).toHaveText(
+    "The coder took no option. The kernel refuses a control with one line of text.",
+  );
+  await expect(decision.getByTestId("v3-rail-answer-option"), VISUAL).toHaveText([
+    "On the control",
+    "In the talk",
+    "In a notice",
+  ]);
+  await expect(rail.getByTestId("v3-open-decisions"), VISUAL).toHaveText("Open each decision");
+  await expect(
+    rail.getByRole("heading", { name: "Talk with the host session" }),
+    VISUAL,
+  ).toBeVisible();
+  await expect(rail.getByTestId("talk-note"), VISUAL).toHaveText("Arrives at the next yield");
+  await expect(rail.getByTestId("v3-cost"), VISUAL).toHaveText("USD 9.40 of 20 soft budget");
+  await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("of 2 h run time");
+  await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("Expected finish");
+  await expect(rail.getByTestId("v3-idle-share"), VISUAL).toHaveText("Idle share20%");
+  await expect(rail.getByTestId("v3-time-split"), VISUAL).toHaveCount(0);
 });
 
 test("DCB-TC-138 dcb_tc_138 the built ready-cap screen has the placement map and the prompt of its prototype screen", async ({

@@ -34,6 +34,12 @@ export type V3RunTime =
       estimateMinutes: number | null;
       // `3 h 40 min of 9 h 30 min`, or `3 h 40 min` with no estimate.
       text: string;
+      // The run time alone (`3 h 40 min`), the estimate beside it (`of 9 h 30
+      // min run time`, or `run time` with no estimate), and the share of the
+      // estimate that has run, from 0 to 1, or null with no estimate.
+      valueText: string;
+      ofEstimateText: string;
+      share: number | null;
       // The expected finish (ISO 8601), or null when it cannot be told.
       finishAt: string | null;
       // `18:30 UTC`, or null.
@@ -44,6 +50,9 @@ export type V3RunTime =
       // estimate`, `the plan has no run-time estimate`, or `no remaining time
       // in the record`.
       estimateText: string;
+      // The same beside the expected finish: `20 min behind`, `20 min ahead`
+      // or `on the estimate`, or null when the record cannot tell it.
+      behindText: string | null;
     }
   | {
       state: "ended";
@@ -51,6 +60,10 @@ export type V3RunTime =
       runMinutes: number;
       estimateMinutes: number | null;
       text: string;
+      // As for a run that goes on.
+      valueText: string;
+      ofEstimateText: string;
+      share: number | null;
       // The minutes the run was over the estimate (below 0: under), or null
       // after a wind-down or with no estimate.
       overMinutes: number | null;
@@ -71,6 +84,18 @@ function wholeMinutes(minutes: number): number {
 /** The hour and the minute of a time in UTC: `18:30 UTC`. */
 export function utcClockText(iso: string): string {
   return `${new Date(iso).toISOString().slice(11, 16)} UTC`;
+}
+
+// The estimate beside the run time, and the share of it that has run.
+function besideEstimate(
+  minutes: number,
+  estimate: number | null,
+): { valueText: string; ofEstimateText: string; share: number | null } {
+  return {
+    valueText: durationText(minutes),
+    ofEstimateText: estimate === null ? "run time" : `of ${durationText(estimate)} run time`,
+    share: estimate === null || estimate <= 0 ? null : Math.min(1, minutes / estimate),
+  };
 }
 
 function ofEstimate(minutes: number, estimate: number | null): string {
@@ -96,6 +121,7 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
       estimateMinutes: record.phase === "wound_down" ? null : estimate,
       text:
         record.phase === "wound_down" ? durationText(runMinutes) : ofEstimate(runMinutes, estimate),
+      ...besideEstimate(runMinutes, record.phase === "wound_down" ? null : estimate),
       overMinutes: over,
       estimateText:
         over === null
@@ -119,6 +145,7 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
     elapsedMinutes: elapsed,
     estimateMinutes: estimate,
     text: ofEstimate(elapsed, estimate),
+    ...besideEstimate(elapsed, estimate),
     finishAt,
     finishText: finishAt === null ? null : utcClockText(finishAt),
     behindMinutes: behind,
@@ -132,5 +159,11 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
             : behind > 0
               ? `${durationText(behind)} behind the estimate`
               : `${durationText(behind)} ahead of the estimate`,
+    behindText:
+      behind === null
+        ? null
+        : behind === 0
+          ? "on the estimate"
+          : `${durationText(behind)} ${behind > 0 ? "behind" : "ahead"}`,
   };
 }
