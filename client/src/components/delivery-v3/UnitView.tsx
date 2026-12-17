@@ -248,7 +248,18 @@ function UnitPanel({ facts }: { facts: UnitFacts }) {
           {facts.attempt !== null && <FactRow label="Attempt">{facts.attempt}</FactRow>}
           {facts.kind !== null && <FactRow label="Kind">{facts.kind}</FactRow>}
           {facts.checks !== null && <FactRow label="Checks">{facts.checks}</FactRow>}
-          {facts.forge !== null && <ForgeFactRows facts={facts.forge} />}
+          {/* A layer with no PR shows the number of the PR from `units[]`,
+              when the record gives one there. */}
+          {facts.forge !== null && (
+            <ForgeFactRows
+              facts={facts.forge}
+              prText={
+                facts.forge.pr === null && facts.pr !== null ? (
+                  <span className="font-mono">#{facts.pr.number}</span>
+                ) : undefined
+              }
+            />
+          )}
           {/* A unit with no layer, such as a merged one, keeps the number of
               its pull request from the record. */}
           {facts.forge === null && facts.pr !== null && (

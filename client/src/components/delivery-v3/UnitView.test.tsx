@@ -198,6 +198,38 @@ describe("the unit view", () => {
     expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent("09:31");
   });
 
+  it("dcb_wu_029_shows_the_pull_request_of_the_unit_for_a_layer_with_no_pr_and_the_kind", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const view: DeliveryV3View = {
+      ...v3View(),
+      record: {
+        ...record,
+        // The layer of WU-005 names no PR; its unit does.
+        units: record.units.map((unit) =>
+          unit.id === "WU-005"
+            ? { ...unit, pr: { number: 420, url: "https://github.com/demo/roubo/pull/420" } }
+            : unit,
+        ),
+      },
+    };
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: "WU-005" }}
+      />,
+    );
+    expect(screen.getByTestId("forge-pr")).toHaveTextContent("#420");
+    expect(screen.queryByTestId("unit-pr")).toBeNull();
+    const labels = [...screen.getByTestId("unit-facts").querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(labels).toContain("Kind");
+    expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
+  });
+
   it("dcb_wu_029_shows_the_back_control_and_the_id_and_title_of_the_unit_above_the_two_columns", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
