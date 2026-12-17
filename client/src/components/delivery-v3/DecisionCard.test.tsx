@@ -14,7 +14,10 @@ import type {
   DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
-import { selectDecisionCard } from "@roubo/shared/delivery-v3/selectors/decisions";
+import {
+  selectDecisionCard,
+  selectDecisionCards,
+} from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
@@ -556,6 +559,20 @@ describe("the decisions screen and the ways to it", () => {
     const control = screen.getByTestId("decision-control");
     expect(control).toHaveAttribute("data-control-status", "refused");
     expect(control).toHaveTextContent("The gate of the decision is closed");
+  });
+
+  it("opens All decisions on the oldest open card, which holds the primary action", () => {
+    const view = screenView("decisions");
+    const oldest = selectDecisionCards(view.record).open[0];
+    if (oldest === undefined) throw new Error("no open decision");
+    expect(selectDecisionCards(view.record).open.length).toBeGreaterThan(1);
+    const { container } = renderWithProviders(
+      <V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />,
+    );
+    fireEvent.click(screen.getByTestId("v3-open-decisions"));
+    const opened = container.querySelectorAll('[data-opened="true"]');
+    expect(opened).toHaveLength(1);
+    expect(opened[0]?.querySelector("[data-decision]")).toHaveAttribute("data-decision", oldest.id);
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the stacks", () => {

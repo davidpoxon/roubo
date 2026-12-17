@@ -1,6 +1,6 @@
 {
   "source": "stand-in",
-  "note": "A stand-in for the feed of a real delivery of the new core, built from the S3 fixtures of contract 3.0.0. A recorded feed, with each private name replaced, takes its place, and sets source to recorded. Until then DCB-TC-002 stays open.",
+  "note": "A stand-in for the feed of a real delivery of the new core, built from the fixtures of contract 3.0.0 in shared/delivery-v3/fixtures. A recorded feed, with each private name replaced, takes its place, and sets source to recorded. Until then DCB-TC-002 stays open.",
   "events": [
     {
       "contract": "3.0.0",

@@ -4,8 +4,9 @@
 //
 // The feed is shared/delivery-v3/fixtures/real-feed: record.json and
 // events.json. Until a recorded feed of a real delivery exists, a stand-in
-// built from the S3 fixtures of contract 3.0.0 takes its place, and
-// events.json says so in `source`. DCB-TC-002 stays open while it does.
+// built from the fixtures of contract 3.0.0 in shared/delivery-v3/fixtures
+// takes its place, and events.json says so in `source`. DCB-TC-002 stays
+// open while it does.
 //
 // The Delivery tab half of the case (each stack, layer state, wait reason,
 // decision and cost equals the record) runs in
