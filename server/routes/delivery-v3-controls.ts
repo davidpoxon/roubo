@@ -221,7 +221,10 @@ router.post(
 // invalid control starts no session. The host session starts next, and the
 // control is written once it started, so a refused start leaves no `resume`
 // for a later host. The record is read again after the start, for the number
-// of the control: the kernel may have written it in the meantime.
+// of the control: the kernel may have written it in the meantime. When that
+// read finds no v3 record, such as a record that the new host is writing, the
+// record of the checks gives the number: the session started, so the control
+// is written.
 async function resumeWoundDown(
   bench: Bench,
   record: DeliveryV3Record,
@@ -236,8 +239,9 @@ async function resumeWoundDown(
   }
   const started = await startV3Host(res, bench, record);
   if (started === undefined) return;
-  const current = v3RecordOrRefuse(bench, res);
-  if (current === undefined) return;
+  const view = readBenchDeliveryView(bench);
+  const current =
+    view.contract === "v3" && view.record.delivery_id === record.delivery_id ? view.record : record;
   issueAndAnswer(
     bench,
     current,

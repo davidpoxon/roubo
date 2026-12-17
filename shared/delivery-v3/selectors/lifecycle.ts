@@ -59,7 +59,7 @@ function actionOf(kind: LifecycleKind, record: Pick<DeliveryV3Record, "mode">): 
     case "pause":
       return { kind, label: "Pause", request: { kind, target: null, data: {} } };
     case "resume":
-      return { kind, label: "Resume", request: { kind, target: null, data: {} } };
+      return { kind, label: "Resume", request: RESUME_REQUEST };
     case "wind_down":
       return { kind, label: "Wind down", request: { kind, target: null, data: {} } };
   }
@@ -83,6 +83,9 @@ export function canSteer(record: Pick<DeliveryV3Record, "phase">): boolean {
 export function canApprove(record: Pick<DeliveryV3Record, "phase">): boolean {
   return controlAvailability(record.phase, "approval").available;
 }
+
+/** The resume of a paused or a wound-down delivery. */
+export const RESUME_REQUEST: V3ControlRequest = { kind: "resume", target: null, data: {} };
 
 /** The final approval: an `approval` with a target of null. */
 export const APPROVAL_REQUEST: V3ControlRequest = { kind: "approval", target: null, data: {} };

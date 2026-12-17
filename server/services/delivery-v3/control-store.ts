@@ -80,17 +80,18 @@ export function v3ControlLatestSeq(
 type StoreEntry = DeliveryV3ControlStore["controls"][number];
 
 // The handled list with the entries that left: the last
-// DELIVERY_V3_HISTORY_MAX of the delivery, and each entry of another delivery.
+// DELIVERY_V3_HISTORY_MAX of the delivery. The view shows the history of the
+// delivery of the record only, so the entries of another delivery go, and the
+// list never grows past one delivery.
 function handledWith(
   handled: readonly StoreEntry[],
   left: readonly StoreEntry[],
   deliveryId: string,
 ): StoreEntry[] {
-  const ofDelivery = [...handled, ...left]
+  return [...handled, ...left]
     .filter((entry) => entry.delivery_id === deliveryId)
     .sort((a, b) => a.control.control_seq - b.control.control_seq)
     .slice(-DELIVERY_V3_HISTORY_MAX);
-  return [...handled.filter((entry) => entry.delivery_id !== deliveryId), ...ofDelivery];
 }
 
 /**

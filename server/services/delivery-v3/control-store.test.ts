@@ -238,6 +238,20 @@ describe("the read of the controls", () => {
     expect(seqs(v3ControlHistory(bench, recordOf("delivery-b")))).toEqual([1]);
   });
 
+  it("dcb_wu_012_the_history_of_a_new_delivery_drops_the_handled_controls_of_the_last", () => {
+    issueV3Control(bench, recordOf("delivery-a"), PAUSE, "Ada");
+    readV3Controls(bench, recordOf("delivery-a", 1), 1);
+    expect(bench.deliveryV3Controls?.handled).toHaveLength(1);
+    issueV3Control(bench, recordOf("delivery-b"), PAUSE, "Ada");
+    readV3Controls(bench, recordOf("delivery-b", 1), 1);
+    expect(
+      bench.deliveryV3Controls?.handled?.map((entry) => [
+        entry.delivery_id,
+        entry.control.control_seq,
+      ]),
+    ).toEqual([["delivery-b", 1]]);
+  });
+
   it("dcb_wu_009_forgets_the_store_with_the_bench", () => {
     issueV3Control(bench, recordOf("delivery-a"), PAUSE, "Ada");
     forgetV3Controls(bench);

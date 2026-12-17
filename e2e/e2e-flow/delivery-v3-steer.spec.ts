@@ -73,9 +73,7 @@ async function openScreen(page: Page, screen: string, ready: Locator): Promise<v
   });
 }
 
-// What marks each screen that the `approval` screen stays apart from. A screen
-// with no fixture file (session-asks) is checked one way only: its marker is
-// not on the approval screen.
+// What marks each screen that the `approval` screen stays apart from.
 function markersOf(page: Page): Record<string, Locator> {
   return {
     "plan-changed": page.locator('[data-region="plan"]'),
@@ -223,11 +221,12 @@ test.describe("the screens of the controls of the delivery", () => {
         0,
       );
     }
-    // Each other screen that has a fixture file, and what shows once it is drawn.
+    // Each other screen, and what shows once it is drawn.
     const drawn: Record<string, Locator> = {
       "plan-changed": page.locator('[data-region="plan"]'),
       steer: page.locator('[data-region="steer"]'),
       "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
+      "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
       "session-long": page.getByTestId("session-yield-warning"),
       "session-outside": page.getByTestId("session-outside"),
       nothing: page.getByTestId("needs-you-nothing"),

@@ -6,6 +6,7 @@ import {
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import type { DeliveryV3ControlKind } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { AGENT_PARAM_UNDECLARED } from "../../hooks/useHostRelaunch";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
@@ -30,6 +31,10 @@ import ControlState from "./ControlState";
 // on. The route refuses it while a session of the bench is live.
 //
 // A resume of a wound-down delivery starts its host session too (DCB-TC-105).
+// When the start is refused because the bench keeps a model or an effort that
+// the agent plugin no longer declares, the bar hands the error to
+// `onModelRefused`, which opens the model dialog of the tab: the dialog saves
+// the new choice and sends the resume again.
 // The buttons are secondary, so the view keeps one primary (DESIGN.md
 // Attention item).
 
@@ -38,14 +43,18 @@ export default function LifecycleBar({
   projectId,
   benchId,
   onSteer,
+  onModelRefused,
 }: {
   view: Pick<DeliveryV3View, "record" | "controls" | "history">;
   projectId: string;
   benchId: number;
   // Opens the `steer` screen; the bar offers no steering without it.
   onSteer?: (() => void) | undefined;
+  // Opens the model dialog with the error of the agent plugin, after a resume
+  // that the start of the host refused with AGENT_PARAM_UNDECLARED.
+  onModelRefused?: ((pluginError: string) => void) | undefined;
 }) {
-  const { send, sending, error, sent } = useV3Control(projectId, benchId);
+  const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const entries = useV3ControlEntries(view, sent);
   const { record } = view;
   const actions = selectLifecycleActions(record);
@@ -90,7 +99,14 @@ export default function LifecycleBar({
             key={action.kind}
             data-testid={`lifecycle-${action.kind.replace(".", "-")}`}
             isDisabled={sending || waits(action.kind)}
-            onPress={() => void send(action.request)}
+            onPress={() =>
+              void send(action.request, (code, message) => {
+                if (code !== AGENT_PARAM_UNDECLARED || onModelRefused === undefined) return;
+                // The dialog shows the error, so the bar does not.
+                setError(null);
+                onModelRefused(message);
+              })
+            }
           >
             {action.label}
           </Button>

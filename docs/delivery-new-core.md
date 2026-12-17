@@ -203,9 +203,9 @@ Each control goes to the kernel, which reads it at its next read of the controls
 
 A complete delivery takes no more controls.
 
-The last control of the header shows its state under the buttons: **sent** until the kernel handles it, then **applied**, or **refused** with the reason of the kernel. The header then shows the phase and the mode that the kernel wrote. The bench keeps the last 50 controls of each delivery, so a reload of the page shows the same states.
+The last control of the header shows its state under the buttons: **sent** until the kernel handles it, then **applied**, or **refused** with the reason of the kernel. The header then shows the phase and the mode that the kernel wrote. The bench keeps the last 50 controls of the delivery of its record, so a reload of the page shows the same states.
 
-A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first.
+A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
 ### Steer the delivery
 

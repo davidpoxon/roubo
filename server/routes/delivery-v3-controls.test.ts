@@ -618,6 +618,21 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     expect(storedCount()).toBe(0);
   });
 
+  it("dcb_wu_012_a_host_that_started_gets_its_resume_when_the_record_is_not_v3_after_the_start", async () => {
+    writeRecord(v3Record({ phase: "wound_down" }));
+    vi.mocked(launchDeliverySession).mockImplementation(async () => {
+      // The read after the start finds no record of contract 3.
+      fs.rmSync(path.join(specFolder, "delivery-observation.json"));
+      return { sessionId: "host-2" };
+    });
+    const res = await postControl({ kind: "resume", target: null, data: {} });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
+    expect(bench.deliveryV3Controls?.controls.map((entry) => entry.control.kind)).toEqual([
+      "resume",
+    ]);
+  });
+
   it("test_dcb_tc_105_a_host_that_does_not_start_leaves_no_resume", async () => {
     vi.mocked(launchDeliverySession).mockRejectedValue(new Error("no agent"));
     writeRecord(v3Record({ phase: "wound_down" }));

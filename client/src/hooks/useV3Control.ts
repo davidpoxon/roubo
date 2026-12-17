@@ -76,7 +76,12 @@ export function useV3Control(projectId: string, benchId: number) {
     [all, projectId, benchId],
   );
 
-  async function send(request: V3ControlRequest): Promise<number | null> {
+  // `onRefused` gets the code and the message of a refused send, for a caller
+  // that offers a way on, such as the model dialog after AGENT_PARAM_UNDECLARED.
+  async function send(
+    request: V3ControlRequest,
+    onRefused?: (code: string | undefined, message: string) => void,
+  ): Promise<number | null> {
     setSending(true);
     setError(null);
     try {
@@ -86,7 +91,9 @@ export function useV3Control(projectId: string, benchId: number) {
       else shared.add(control);
       return answer.control_seq;
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      onRefused?.(err instanceof api.ApiError ? err.code : undefined, message);
       return null;
     } finally {
       setSending(false);

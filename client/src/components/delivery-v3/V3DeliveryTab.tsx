@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
+import { RESUME_REQUEST } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
+import * as api from "../../lib/api";
 import LifecycleBar from "./LifecycleBar";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
@@ -100,7 +102,15 @@ export default function V3DeliveryTab({
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
-  const relaunch = useHostRelaunch(projectId, benchId, view.session.state === "live");
+  // A wound-down delivery starts its host with its `resume` control, so the
+  // model dialog sends that control after it saved the new choice.
+  const woundDown = view.record.phase === "wound_down";
+  const relaunch = useHostRelaunch(
+    projectId,
+    benchId,
+    view.session.state === "live",
+    woundDown ? () => api.sendDeliveryV3Control(projectId, benchId, RESUME_REQUEST) : undefined,
+  );
   const complete = view.record.phase === "complete";
   const summary = showsSummary(view.record);
   const stripShown = opened === null && !confirming && !complete;
@@ -114,6 +124,7 @@ export default function V3DeliveryTab({
             projectId={projectId}
             benchId={benchId}
             onSteer={() => setOpened({ name: "steer" })}
+            onModelRefused={relaunch.askModel}
           />
         </V3Header>
         <SessionLine
