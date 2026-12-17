@@ -107,7 +107,20 @@ To run another stream of work in parallel, set up a second bench from a differen
 
 ## Following a delivery
 
-A Spec Bench shows its delivery in the **Delivery** tab. For a delivery of the new delivery core, the tab shows the main session, what needs you, a board of the stacks, and the cost and the time so far. See [The Delivery tab of the new delivery core](./delivery-new-core.md) for what each part shows and which record versions Roubo reads.
+A Spec Bench shows its delivery in the **Delivery** tab.
+
+At set-up, the dialog **Set up Spec Bench** offers the kernel of the delivery, the model and the effort of its main session, and the skill that the launch prompt names. The default kernel is the current one. Choose **New delivery core** to run the delivery on the new core. A bench with a record keeps the kernel of that record.
+
+For a delivery of the new delivery core, the tab shows:
+
+- the plan, which you read and confirm before the delivery starts
+- the main session, and whether it asks for a permission, waits at its prompt, or stopped and needs a restart
+- what needs you: a permission request, a decision, a layer that can merge, and the final approval
+- the decision cards and the talk with the agent
+- the controls: steer, switch the mode, pause, resume and wind down
+- a board of the stacks, and the cost and the time so far
+
+See [The Delivery tab of the new delivery core](./delivery-new-core.md) for what each part shows, how to go back to the old kernel, and which record versions Roubo reads.
 
 ## Configuring AI agents
 
