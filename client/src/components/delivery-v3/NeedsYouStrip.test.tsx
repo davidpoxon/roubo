@@ -144,6 +144,19 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     );
     expect(items().map((item) => item.getAttribute("data-kind"))).not.toContain("stopped");
     expect(variants()).toEqual(["primary", "secondary"]);
+
+    // The final approval has the primary button: each merge button is secondary.
+    rerender(
+      <NeedsYouStrip
+        view={viewOf({
+          ...live,
+          phase: "awaiting_approval",
+          host: { ...live.host, run_seen_at: NOW },
+        })}
+      />,
+    );
+    expect(items().map((item) => item.getAttribute("data-kind"))).toContain("approval");
+    expect(variants()).toEqual(["secondary", "secondary"]);
   });
 
   it("dcb_tc_014_a_record_in_awaiting_approval_with_no_other_open_item_shows_the_final_approval_only", () => {
