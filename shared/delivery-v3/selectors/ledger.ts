@@ -11,11 +11,18 @@
 // (DCB-TC-131).
 //
 // Each value shows as its JSON text: a string keeps its quotes, so "2" and 2
-// read apart, and a control character such as the escape of a terminal shows
-// as its escape (`\u001b`), never as a raw character (DCB-TC-096).
+// read apart. In a value, a path and an error, a character that a reader
+// cannot see shows as its escape (`\u001b`), never as a raw character: the
+// control characters, such as the escape of a terminal, and the format
+// characters that hide text or turn its direction, such as U+202E
+// (DCB-TC-096).
+//
+// The phase decides the accept too: a phase that does not permit
+// ledger.accept (see ./controls) offers no accept, and the view says why.
 
 import type { DeliveryV3Record } from "../contract";
 import { ageText } from "../view";
+import { controlAvailability } from "./controls";
 
 /** The body of POST .../delivery/v3/ledger-accept: the digest the view showed. */
 export interface LedgerAcceptRequest {
@@ -46,9 +53,12 @@ export interface LedgerChangeModel {
   // The error of the kernel about the change, or null.
   error: string | null;
   rows: LedgerChangeRow[];
-  // True when the change has no error, so the operator can accept it.
+  // True when the change has no error and the phase permits ledger.accept,
+  // so the operator can accept it.
   canAccept: boolean;
-  // What the view says under the rows: LEDGER_ACCEPT_TEXT or LEDGER_HELD_TEXT.
+  // What the view says under the rows: LEDGER_HELD_TEXT for a change with an
+  // error, the reason of the phase when it does not permit the accept, else
+  // LEDGER_ACCEPT_TEXT.
   note: string;
 }
 
@@ -63,41 +73,63 @@ export function ledgerValueText(value: unknown): string {
     const text = JSON.stringify(value);
     // JSON.stringify gives undefined for a function or a symbol: no value of
     // a parsed record, but the text stays defined.
-    return text === undefined ? String(value) : escapeControls(text);
+    return visibleText(text === undefined ? String(value) : text);
   } catch {
-    return String(value);
+    return visibleText(String(value));
   }
 }
 
-// JSON escapes the control characters below U+0020, but not DEL or the C1
-// controls (U+007F to U+009F), which a terminal also reads.
-function escapeControls(text: string): string {
-  return text.replace(
-    /[\u007f-\u009f]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+// Whether a reader cannot see the character: a control character (C0, DEL,
+// C1), a zero-width or direction mark, a line or paragraph separator, a
+// direction embedding, override or isolate, or the byte order mark.
+function isHidden(code: number, keepLines: boolean): boolean {
+  if (keepLines && (code === 0x0a || code === 0x09)) return false;
+  return (
+    code < 0x20 ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0x200b && code <= 0x200f) ||
+    (code >= 0x2028 && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069) ||
+    code === 0xfeff
   );
+}
+
+/**
+ * The text with each character that a reader cannot see as its escape, such
+ * as `\u001b` or `\u202e`. With `keepLines`, a line break and a tab stay, for
+ * a text of several lines such as an error.
+ */
+export function visibleText(text: string, keepLines = false): string {
+  let out = "";
+  for (const char of text) {
+    const code = char.charCodeAt(0);
+    out += isHidden(code, keepLines) ? `\\u${code.toString(16).padStart(4, "0")}` : char;
+  }
+  return out;
 }
 
 /** The change view of the record, or null when `ledger.pending` is null. */
 export function selectLedgerChange(
-  record: Pick<DeliveryV3Record, "ledger">,
+  record: Pick<DeliveryV3Record, "ledger" | "phase">,
   now: string,
 ): LedgerChangeModel | null {
   const pending = record.ledger.pending;
   if (pending === null) return null;
-  const canAccept = pending.error === null;
+  const phase = controlAvailability(record.phase, "ledger.accept");
+  const note =
+    pending.error !== null ? LEDGER_HELD_TEXT : phase.available ? LEDGER_ACCEPT_TEXT : phase.reason;
   return {
     digest: pending.digest,
     since: pending.since,
     age: ageText(pending.since, now),
-    error: pending.error,
+    error: pending.error === null ? null : visibleText(pending.error, true),
     rows: pending.changes.map((change) => ({
-      path: change.path,
+      path: visibleText(change.path),
       before: ledgerValueText(change.before),
       after: ledgerValueText(change.after),
     })),
-    canAccept,
-    note: canAccept ? LEDGER_ACCEPT_TEXT : LEDGER_HELD_TEXT,
+    canAccept: pending.error === null && phase.available,
+    note,
   };
 }
 

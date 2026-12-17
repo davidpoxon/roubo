@@ -165,6 +165,38 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(screen.getByTestId("v3-header-repairs")).toHaveTextContent("3 repairs accepted");
   });
 
+  it("dcb_wu_030_a_resolved_change_closes_the_view_and_a_later_change_does_not_open_it_by_itself", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    await openChange(user);
+    rerender(tab(viewOf(recordOf(null, 3))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    rerender(tab(viewOf(recordOf({ ...changed(), digest: "c9a0f11" }, 3))));
+    expect(ledgerItem()).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The operator opens the new change from the strip.
+    const dialog = await openChange(user);
+    expect(within(dialog).getByTestId("ledger-digest")).toHaveTextContent("c9a0f11");
+  });
+
+  it("dcb_wu_030_a_change_of_another_digest_closes_the_view_that_showed_the_old_one", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    await openChange(user);
+    rerender(tab(viewOf(recordOf({ ...changed(), digest: "c9a0f11" }))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("dcb_wu_030_a_phase_that_does_not_permit_the_accept_offers_none_and_says_why", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(tab(viewOf(recordOf(changed(), 2, { phase: "wound_down" }))));
+    const dialog = await openChange(user);
+    expect(within(dialog).queryByTestId("ledger-accept")).toBeNull();
+    expect(within(dialog).getByTestId("ledger-note")).toHaveTextContent(
+      "does not permit ledger.accept",
+    );
+  });
+
   it("dcb_wu_030_a_refused_accept_shows_the_reason_of_the_bench", async () => {
     vi.mocked(api.acceptDeliveryV3Ledger).mockRejectedValue(
       new api.ApiError(

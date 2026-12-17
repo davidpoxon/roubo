@@ -12,6 +12,7 @@ import {
   ledgerValueText,
   repairsText,
   selectLedgerChange,
+  visibleText,
 } from "./ledger";
 
 const RECORD = path.join(
@@ -73,6 +74,24 @@ describe("selectLedgerChange", () => {
     expect(change?.note).toBe("Nothing starts or moves until the file is corrected or restored.");
   });
 
+  it("dcb_wu_030_a_phase_that_does_not_permit_ledger_accept_offers_no_accept_and_says_why", () => {
+    const record = { ...changedRecord(), phase: "complete" as const };
+    const change = selectLedgerChange(record, NOW);
+    expect(change?.canAccept).toBe(false);
+    expect(change?.note).toContain("does not permit ledger.accept");
+  });
+
+  it("dcb_tc_096_shows_a_hidden_character_of_a_path_and_an_error_as_its_escape", () => {
+    const record = changedRecord("bad\u202eline one\nline two\u001b[0m");
+    const pending = record.ledger.pending;
+    if (pending === null) throw new Error("no change");
+    pending.changes = [{ path: "units.WU-007.\u202etitle", before: 1, after: 2 }];
+    const change = selectLedgerChange(record, NOW);
+    expect(change?.rows[0]?.path).toBe("units.WU-007.\\u202etitle");
+    // An error keeps its line breaks and escapes the rest.
+    expect(change?.error).toBe("bad\\u202eline one\nline two\\u001b[0m");
+  });
+
   it("dcb_wu_030_has_no_change_view_with_ledger_pending_null", () => {
     expect(selectLedgerChange(fixture(), NOW)).toBeNull();
   });
@@ -93,6 +112,14 @@ describe("ledgerValueText", () => {
 
   it("dcb_tc_096_escapes_del_and_the_c1_controls_that_json_leaves_raw", () => {
     expect(ledgerValueText("a\u007fb\u009bc")).toBe('"a\\u007fb\\u009bc"');
+  });
+
+  it("dcb_tc_096_escapes_the_direction_and_zero_width_characters_in_a_value", () => {
+    expect(ledgerValueText("a\u202eb\u200bc\u2066d\ufeff")).toBe(
+      '"a\\u202eb\\u200bc\\u2066d\\ufeff"',
+    );
+    expect(visibleText("a\tb\nc", true)).toBe("a\tb\nc");
+    expect(visibleText("a\tb\nc")).toBe("a\\u0009b\\u000ac");
   });
 
   it.each([

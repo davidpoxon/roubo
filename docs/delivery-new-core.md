@@ -352,9 +352,9 @@ When each gate has passed, the phase becomes awaiting approval. A summary takes 
 
 ### Accept a changed ledger
 
-When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Open** on the item of the strip shows the change: each changed path with its value before and its value after, and the digest of the change. Each value shows as its JSON text, so a string keeps its quotes, and markup or a terminal escape in a value shows as text.
+When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Open** on the item of the strip shows the change: each changed path with its value before and its value after, and the digest of the change. Each value shows as its JSON text, so a string keeps its quotes. Markup shows as text, and a character that you cannot see, such as a terminal escape or a mark that turns the direction of the text, shows as its escape, such as `\u001b`.
 
-**Accept change** sends the accept with the digest that the dialog shows. The server refuses the accept and sends nothing to the kernel when the ledger changed again after the dialog showed it, or when the record holds no change. The accept then shows its state: **sent** until the kernel reads it, then **applied**, or **refused** with the reason of the kernel. Once the kernel applies it, the item leaves the strip, the dialog closes, and the header counts one more repair.
+**Accept change** sends the accept with the digest that the dialog shows. The server refuses the accept and sends nothing to the kernel when the ledger changed again after the dialog showed it, or when the record holds no change. When the ledger changes again, the dialog closes, and **Open** shows the new change. A wound-down or complete delivery offers no accept, and the dialog says why. The accept then shows its state: **sent** until the kernel reads it, then **applied**, or **refused** with the reason of the kernel. Once the kernel applies it, the item leaves the strip, the dialog closes, and the header counts one more repair.
 
 When the kernel cannot read the changed ledger, the dialog shows its error and offers no accept. Correct or restore the file: nothing starts or moves until then.
 

@@ -74,7 +74,9 @@ import V3Summary from "./V3Summary";
 // The changed ledger (DCB-WU-030): the item of the strip for `ledger.pending`
 // opens the change view, a dialog over the tab, with the accept of the change
 // (see LedgerChange). Once the kernel applies the accept, the record has no
-// change and the dialog closes.
+// change and the dialog closes. The dialog stays with the change it opened
+// on: a record that holds another change closes it, and the operator opens
+// the new change from the strip.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -106,7 +108,12 @@ export default function V3DeliveryTab({
   onOpenTerminal?: (() => void) | undefined;
 }) {
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
-  const [ledgerOpen, setLedgerOpen] = useState(false);
+  // The digest of the change of the ledger that the operator opened, or null.
+  // The dialog shows only while the record holds that change, so a change
+  // that the kernel resolves closes it, and a later change does not open it
+  // by itself.
+  const [openedLedger, setOpenedLedger] = useState<string | null>(null);
+  const pendingLedger = view.record.ledger.pending;
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
   // A wound-down delivery starts its host with its `resume` control, so the
@@ -157,12 +164,12 @@ export default function V3DeliveryTab({
             onStart={relaunch.startWith}
           />
         )}
-        {ledgerOpen && view.record.ledger.pending !== null && (
+        {openedLedger !== null && pendingLedger?.digest === openedLedger && (
           <LedgerChange
             view={view}
             projectId={projectId}
             benchId={benchId}
-            onClose={() => setLedgerOpen(false)}
+            onClose={() => setOpenedLedger(null)}
           />
         )}
         {opened === null && confirming && (
@@ -177,7 +184,7 @@ export default function V3DeliveryTab({
                 projectId={projectId}
                 benchId={benchId}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
-                onOpenLedger={() => setLedgerOpen(true)}
+                onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
                 onRelaunch={relaunch.relaunch}
                 onChangeModel={relaunch.changeModel}
                 isRelaunching={relaunch.isStarting}
