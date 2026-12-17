@@ -4,9 +4,15 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan, answers the decisions, talks with the agent, steers the delivery, switches its mode, pauses, resumes and winds it down, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk) and [Control the delivery](#control-the-delivery).
+The tab sends controls to the kernel too. It confirms the plan, answers the decisions, talks with the agent, steers the delivery, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
-The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval).
+The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
+
+## What you do and what Roubo does
+
+- **You merge each layer on the forge.** Roubo starts no merge command and has no merge route. The button **Merge on GitHub** opens the pull request of a layer in your browser, and you merge it there, one layer at a time. See [Merge on the forge](#merge-on-the-forge).
+- **The kernel moves the work.** It reads the controls that the tab writes, and it writes the record that the tab reads. A control that the tab sent shows as [sent, applied or refused](#the-state-of-a-control).
+- **The Roubo API has no authentication.** The bench, project, component, tool and delivery routes trust the machine: the server listens on `127.0.0.1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
 
 ## Choose the kernel at set-up
 
@@ -310,7 +316,7 @@ Roubo runs no merge command and has no merge route. You merge a layer on the for
 The map shows why a unit waits. **Dependencies** in the header opens it in place of the strip, the board and the rail, or in place of the plan before you confirm it. It has one lane for each stack, in the order of the record, and a last lane `no stack` for a unit with no stack. The work goes from left to right: a unit stands to the right of each unit that it needs. A line joins a unit to each unit that it needs.
 
 - A run of two or more planned units in a row of one lane, with no unit of another lane that they need or that needs them, is one node, such as `WU-024 to WU-027` with `4 planned units`. Press it to show its units, and **Fold** beside the name of the lane to fold them again.
-- Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The side panel names the unit, its state and its title, the open units that it needs, and each unit that needs it with the count of those in other stacks.
+- Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The path is drawn on the map, and it has a text form in the bar under the map, so you need no color or line to read it. The bar names the unit, its state and its title, then **Needs** (the open units that it needs, or `nothing that is open`) and **Needed by** (each unit that needs it, at any depth, with the count of those in other stacks, such as `12 units, 5 in other stacks`, or `no unit`). A screen reader hears the same as one line, such as `WU-003 needs WU-002. Needed by 2 units, all in s1.` With no unit selected, the bar reads `Select a unit to see what it needs and what needs it.`
 - For a unit whose layer can merge, the side panel shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
 - Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node or opens a fold. Escape or **Back to the board** (**Back to the plan** before you confirm the plan) closes the map, and the focus goes back to **Dependencies**.
 
@@ -346,6 +352,7 @@ Each control goes to the kernel, which reads it at its next read of the controls
 | Control                 | Open in the phases                                                                           |
 | ----------------------- | -------------------------------------------------------------------------------------------- |
 | **Steer**               | each phase but wound down and complete                                                       |
+| **Change the settings** | awaiting confirmation, running and paused, in the screen **Steer**                           |
 | **Switch to auto mode** | each phase but wound down and complete; in auto mode the button switches to the attended one |
 | **Pause**               | running and verifying                                                                        |
 | **Resume**              | paused and wound down                                                                        |
@@ -376,6 +383,23 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 
 **Steer** opens the steer screen. Write a steering note, choose the units it is for, and press **Send the note**. With no unit chosen, the note goes to each unit. An empty note sends no control. Each note shows its state and, once the kernel applies it, the directive that the kernel wrote from it. A directive that came from no note of the bench, such as one from the session, shows on its own. The screen also lists each control that the bench sent, the newest first, with its state.
 
+### Change the settings of a running delivery
+
+The screen **Steer** holds a panel **Settings** with two fields, and with no field for another setting:
+
+| Field           | What it sets                             | Limit                     |
+| --------------- | ---------------------------------------- | ------------------------- |
+| **Open cap**    | The layers open at one time. 0 is no cap | A whole number, 0 or more |
+| **Round limit** | The rounds of review of a layer          | A whole number, 1 or more |
+
+Each field shows the value of the record. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields and the header show the values of the record.
+
+- A field with a value that is not allowed names its error, such as `Open cap: 0 or more` or `Round limit: 1 or more`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
+- The button is disabled while no field differs from the record, and while the last change of the settings is sent and the kernel has not read it, so one press writes one control.
+- The panel is open in the phases awaiting confirmation, running and paused. In another phase it is disabled and says why.
+- The tab sends the new value, and the kernel decides what it does with the layers. See [The open cap](#the-open-cap) for what the tab shows while the cap is reached.
+- The bench refuses a change that breaks a limit with 400 `INVALID_CONTROL` and the same words as the field, and writes no control. The route has no authentication (see [What you do and what Roubo does](#what-you-do-and-what-roubo-does)).
+
 ### The final approval
 
 When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When the host is stopped too, the item **host stopped** with its relaunch holds the one primary button and the approval is a secondary one, since a stopped host reads no control. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
@@ -398,6 +422,30 @@ The button of the rail opens three panels.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.
 
+## A first delivery, step by step
+
+With this page alone, you can run a delivery from set-up to its end. Each step names the part of the page that holds the details.
+
+1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose **New delivery core** in the field **Delivery kernel**. The launch prompt then names `/product-dev:deliver-next`. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
+2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed** shows, read the new plan and press **I have seen the new plan** first. See [Confirm the plan](#confirm-the-plan).
+3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
+4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
+5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **open cap reached** names the layers to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
+6. **Change the open cap or the round limit** in the panel **Settings** of **Steer**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
+7. **Accept a changed ledger.** When the strip shows the item **ledger changed**, press **Open**, read each changed path with its value before and after, and press **Accept change**. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
+8. **Start the host again.** When the line **Main session** reads `stopped` and the strip shows the item **host stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
+9. **Give the final approval.** When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
+
+### The way back, step by step
+
+1. Check the bench. The way back is open while the bench has no record of a delivery. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel.
+2. Open **Set up Spec Bench** and choose the mode **Launch a delivery**.
+3. Leave the field **Delivery kernel** on **Current kernel**, or choose it. It is the default.
+4. Check that the launch prompt starts with `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`, and start the delivery.
+5. Each relaunch and each resume of a record of the old contract then names `/product-dev:deliver-spec`, and the tab is the old Delivery tab.
+
+See [The way back to the old kernel](#the-way-back-to-the-old-kernel) for the rule that decides the kernel of a bench.
+
 ## Open each screen from a fixture record
 
 For development and tests, each screen of the tab can be opened from a fixture file, with no project, bench or delivery. Start Roubo from source with `ROUBO_E2E=1`:
@@ -414,33 +462,36 @@ http://localhost:3334/projects/demo/benches/fixture?delivery-state=delivery
 
 The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/delivery-v3/fixtures/screens/), one `<screen>.json` for each screen:
 
-| `delivery-state`  | The screen                                 |
-| ----------------- | ------------------------------------------ |
-| `delivery`        | The tab with its board and rail            |
-| `session-long`    | The line "Main session" with a lot of work |
-| `nothing`         | A delivery where nothing needs you         |
-| `unit`            | The unit view                              |
-| `map`             | The dependency map, with 42 units          |
-| `digest`          | Cases, time and digest                     |
-| `steer`           | The steer screen                           |
-| `setup`           | The **Set up Spec Bench** dialog           |
-| `plan`            | The plan confirmation                      |
-| `plan-changed`    | A plan that changed after you saw it       |
-| `decisions`       | The decision cards and the talk            |
-| `session-asks`    | A host that asks for a permission          |
-| `host-stopped`    | A stopped host                             |
-| `session-outside` | A host that runs outside Roubo             |
-| `relaunch`        | The dialog of a session that is still open |
-| `relaunch-model`  | The dialog that changes the model          |
-| `ledger-home`     | A delivery held by a changed ledger        |
-| `ledger-changed`  | The change of the ledger, with its accept  |
-| `ledger-error`    | A changed ledger with an error             |
-| `paused`          | A paused delivery                          |
-| `wound-down`      | A wound-down delivery                      |
-| `approval`        | The final approval                         |
-| `complete`        | A complete delivery                        |
-| `no-delivery`     | A bench with no delivery                   |
-| `version`         | The version message                        |
+| `delivery-state`  | The screen                                               |
+| ----------------- | -------------------------------------------------------- |
+| `delivery`        | The tab with its board and rail                          |
+| `session-long`    | The line "Main session" with a lot of work               |
+| `nothing`         | A delivery where nothing needs you                       |
+| `unit`            | The unit view                                            |
+| `map`             | The dependency map, with 42 units                        |
+| `merge-ready`     | The merge view of a layer that can merge                 |
+| `merge-no-url`    | The merge view of a layer with no valid pull request URL |
+| `ready-cap`       | The prompt at the open cap                               |
+| `digest`          | Cases, time and digest                                   |
+| `steer`           | The steer screen                                         |
+| `setup`           | The **Set up Spec Bench** dialog                         |
+| `plan`            | The plan confirmation                                    |
+| `plan-changed`    | A plan that changed after you saw it                     |
+| `decisions`       | The decision cards and the talk                          |
+| `session-asks`    | A host that asks for a permission                        |
+| `host-stopped`    | A stopped host                                           |
+| `session-outside` | A host that runs outside Roubo                           |
+| `relaunch`        | The dialog of a session that is still open               |
+| `relaunch-model`  | The dialog that changes the model                        |
+| `ledger-home`     | A delivery held by a changed ledger                      |
+| `ledger-changed`  | The change of the ledger, with its accept                |
+| `ledger-error`    | A changed ledger with an error                           |
+| `paused`          | A paused delivery                                        |
+| `wound-down`      | A wound-down delivery                                    |
+| `approval`        | The final approval                                       |
+| `complete`        | A complete delivery                                      |
+| `no-delivery`     | A bench with no delivery                                 |
+| `version`         | The version message                                      |
 
 A fixture file holds four keys, and may hold a fifth, `history`:
 
@@ -448,7 +499,7 @@ A fixture file holds four keys, and may hold a fifth, `history`:
 - `controls`: the controls of the view that the kernel has not handled
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"` or `"map"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen opens on, or `null` for the rest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"`, `"merge"` or `"map"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view or the merge view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen opens on, or `null` for the rest
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

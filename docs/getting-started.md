@@ -115,12 +115,17 @@ For a delivery of the new delivery core, the tab shows:
 
 - the plan, which you read and confirm before the delivery starts
 - the main session, and whether it asks for a permission, waits at its prompt, or stopped and needs a restart
-- what needs you: a permission request, a decision, a layer that can merge, and the final approval
+- what needs you: a permission request, a stopped host, a changed ledger, the open cap, a decision, a layer that can merge, and the final approval
 - the decision cards and the talk with the agent
-- the controls: steer, switch the mode, pause, resume and wind down
+- the controls: steer, change the open cap and the round limit, switch the mode, pause, resume and wind down
+- a map of the dependencies, which shows why a unit waits
 - a board of the stacks, and the cost and the time so far
 
-See [The Delivery tab of the new delivery core](./delivery-new-core.md) for what each part shows, how to go back to the old kernel, and which record versions Roubo reads.
+You merge each layer on the forge. When a layer can merge, press **Merge on GitHub**: it opens the pull request of the layer in your browser, and you merge it there. Roubo starts no merge command. When the ledger of the delivery changes outside the kernel, press **Open** on the item **ledger changed** and **Accept change**. When the host stops, press **Start the host again**.
+
+The Roubo API has no authentication. It listens on `127.0.0.1` only, so treat it as a local service that each program on your machine can call.
+
+See [The Delivery tab of the new delivery core](./delivery-new-core.md) for what each part shows, [a first delivery, step by step](./delivery-new-core.md#a-first-delivery-step-by-step), how to go back to the old kernel, and which record versions Roubo reads.
 
 ## Configuring AI agents
 
