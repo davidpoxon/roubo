@@ -191,7 +191,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 
 1. **permission request**: the session asks for a permission
 2. **host stopped**: as in the line above
-3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
+3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Open** shows the change (see [Accept a changed ledger](#accept-a-changed-ledger))
 4. **can merge**: each layer that can merge, in the order of the record, with a link to its pull request
 5. **open decision**: each decision that waits for you, the oldest first
 6. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
