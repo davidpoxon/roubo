@@ -35,6 +35,17 @@
 // the current one. Once a record exists, its major version decides, and the
 // stored kernel is not read: a record of contract 3 is the new core's, and a
 // record of the old contract is the current kernel's.
+//
+// The relaunch (DCB-WU-011). A relaunch of a stopped host is a resume: one
+// host session for each bench, so deliveryLaunchBlock refuses it while the
+// session of the bench is live in Roubo, and the bench offers the terminal of
+// that session instead (DCB-TC-103). Before each launch the launcher checks
+// the model and the effort that the bench keeps against the values that the
+// agent plugin declares now. A value that the plugin no longer declares
+// refuses the launch with DeliveryAgentParamUndeclaredError, which names the
+// value and the values of the plugin: no session starts with a model that the
+// operator did not choose, and the bench opens the choice of the model
+// (DCB-TC-107).
 import type {
   Bench,
   DeliveryAgentParams,
@@ -64,6 +75,12 @@ import {
 import { toLaunchPermissions } from "./agent-permissions.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import { forgetDeliveryEventLog } from "./delivery-event-log.js";
+import {
+  deliveryAgentIdOf,
+  findUndeclaredAgentParam,
+  undeclaredAgentParamText,
+  type UndeclaredAgentParam,
+} from "./delivery-agent-params.js";
 import {
   readBenchDeliveryRecordContract,
   type BenchDeliveryRecordContract,
@@ -312,13 +329,26 @@ export function deliveryKernelOf(
 }
 
 /**
+ * Thrown by launchDeliverySession when the bench keeps a model or an effort
+ * that its agent plugin no longer declares (DCB-TC-107). The launch mints
+ * nothing and starts nothing.
+ */
+export class DeliveryAgentParamUndeclaredError extends Error {
+  constructor(readonly undeclared: UndeclaredAgentParam) {
+    super(undeclaredAgentParamText(undeclared));
+    this.name = "DeliveryAgentParamUndeclaredError";
+  }
+}
+
+/**
  * Mints a token and launches the main delivery session in the bench workspace,
  * then records the launched session's id on the bench. `resume` is the
  * record's resume argument when the session continues a delivery. `kernel` is
  * the kernel of a record that the caller already read, so a resume does not
  * read the record a second time; absent, deliveryKernelOf decides. Throws
  * DeliveryLaunchBlockedError, launching nothing and minting nothing, when
- * deliveryLaunchBlock refuses.
+ * deliveryLaunchBlock refuses, and DeliveryAgentParamUndeclaredError the same
+ * way when the agent plugin no longer declares the kept model or effort.
  */
 export async function launchDeliverySession(
   bench: Bench,
@@ -326,6 +356,14 @@ export async function launchDeliverySession(
 ): Promise<DeliveryLaunchResult> {
   const block = deliveryLaunchBlock(bench);
   if (block !== undefined) throw new DeliveryLaunchBlockedError(block);
+  // The agent is resolved only for a bench that keeps a model or an effort.
+  const undeclared = perLaunchParams(bench.deliveryAgentParams)
+    ? findUndeclaredAgentParam(
+        bench.deliveryAgentParams,
+        deliveryAgentIdOf(bench.deliveryAgentPluginId),
+      )
+    : undefined;
+  if (undeclared !== undefined) throw new DeliveryAgentParamUndeclaredError(undeclared);
   const k = bindingKey(bench.projectId, bench.id);
   launching.add(k);
   try {

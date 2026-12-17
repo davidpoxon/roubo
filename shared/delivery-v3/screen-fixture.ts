@@ -91,6 +91,12 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `decisions` screen: the card of each decision and the talk
   // (DCB-WU-010). The subject is the decision it opens on, or null.
   { kind: "view", name: "decisions", needsSubject: false },
+  // The `relaunch` screen: the relaunch of a stopped host while the session of
+  // the bench is live in Roubo, which offers its terminal (DCB-WU-011).
+  { kind: "dialog", name: "relaunch", needsSubject: false },
+  // The `relaunch-model` screen: the change of the model and the effort before
+  // the host starts again (DCB-WU-011).
+  { kind: "dialog", name: "relaunch-model", needsSubject: false },
 ];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */

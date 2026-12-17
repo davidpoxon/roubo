@@ -27,7 +27,7 @@ import {
   isAgentNotAvailable,
   resolveAgent,
 } from "../services/agent-plugin-registry.js";
-import { checkDeliveryAgentParams, deliveryAgentIdOf } from "./delivery-v3-agent-params.js";
+import { checkDeliveryAgentParams, deliveryAgentIdOf } from "../services/delivery-agent-params.js";
 import {
   BENCH_VARIANTS,
   DEFAULT_DELIVERY_KERNEL,

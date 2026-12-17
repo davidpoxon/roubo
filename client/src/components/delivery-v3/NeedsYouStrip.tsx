@@ -18,6 +18,10 @@ import type { StatusTone } from "../ui/styles";
 // session", it counts on from the `now` of the view (see useViewClock).
 //
 // The action of a decision item opens the card of its decision (DCB-WU-010).
+//
+// The item of a stopped host has the relaunch, the one primary button of the
+// strip, with the change of the model beside it (DCB-WU-011, see
+// useHostRelaunch). The error of a relaunch shows under it.
 
 const KIND_TONE: Record<StripKind, StatusTone> = {
   permission: "error",
@@ -32,11 +36,21 @@ export default function NeedsYouStrip({
   view,
   countOn = true,
   onOpenDecision,
+  onRelaunch,
+  onChangeModel,
+  isRelaunching = false,
+  relaunchError = null,
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
   // Opens the card of a decision.
   onOpenDecision?: ((decision: string) => void) | undefined;
+  // Starts a stopped host again, or opens the dialog of the model first.
+  onRelaunch?: (() => void) | undefined;
+  onChangeModel?: (() => void) | undefined;
+  isRelaunching?: boolean;
+  // The error of the last relaunch, or null.
+  relaunchError?: string | null;
 }) {
   const now = useViewClock(view.now, countOn);
   const items = useMemo(
@@ -88,6 +102,14 @@ export default function NeedsYouStrip({
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
               )}
+              {item.kind === "stopped" && (
+                <RelaunchActions
+                  onRelaunch={onRelaunch}
+                  onChangeModel={onChangeModel}
+                  isRelaunching={isRelaunching}
+                  relaunchError={relaunchError}
+                />
+              )}
             </li>
           ))}
         </ol>
@@ -115,5 +137,46 @@ function DecisionAction({
     >
       Open
     </Button>
+  );
+}
+
+// The actions of the item of a stopped host: the change of the model and the
+// relaunch, the one primary button of the strip, with the error of the last
+// relaunch on its own line.
+function RelaunchActions({
+  onRelaunch,
+  onChangeModel,
+  isRelaunching,
+  relaunchError,
+}: {
+  onRelaunch: (() => void) | undefined;
+  onChangeModel: (() => void) | undefined;
+  isRelaunching: boolean;
+  relaunchError: string | null;
+}) {
+  return (
+    <>
+      {onChangeModel !== undefined && (
+        <Button className="shrink-0" onPress={onChangeModel} data-testid="needs-you-change-model">
+          Change model
+        </Button>
+      )}
+      {onRelaunch !== undefined && (
+        <Button
+          className="shrink-0"
+          variant="primary"
+          onPress={onRelaunch}
+          isDisabled={isRelaunching}
+          data-testid="needs-you-relaunch"
+        >
+          Start the host again
+        </Button>
+      )}
+      {relaunchError !== null && (
+        <p role="alert" className="w-full text-12 text-danger-text">
+          {relaunchError}
+        </p>
+      )}
+    </>
   );
 }

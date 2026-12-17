@@ -779,6 +779,22 @@ export function resumeDelivery(
   });
 }
 
+// Keeps the model and the effort of the bench's main delivery session for each
+// later launch, resume and relaunch (DCB-WU-008, DCB-WU-011). A key that is
+// absent leaves the setting of the project or of Roubo in effect, so `{}`
+// clears the choice. 400 INVALID_AGENT_PARAMS names a value that the delivery
+// agent does not declare.
+export function setDeliveryAgentParams(
+  projectId: string,
+  benchId: number,
+  agentParams: DeliveryAgentParams,
+): Promise<{ agentParams: DeliveryAgentParams }> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/agent-params`, {
+    method: "PUT",
+    body: JSON.stringify(agentParams),
+  });
+}
+
 // A launch-mode bench with no record yet launches its session again, with no
 // resume argument (the create-time launch failed, or the session ended before
 // it wrote the record).

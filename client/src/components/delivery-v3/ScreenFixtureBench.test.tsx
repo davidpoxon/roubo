@@ -83,7 +83,18 @@ const PATH = "/projects/demo/benches/fixture";
 beforeEach(() => {
   vi.mocked(api.fetchScreenFixture).mockReset();
   vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) =>
-    ["delivery", "digest", "no-delivery", "setup", "unit", "version"].includes(name)
+    [
+      "delivery",
+      "digest",
+      "host-stopped",
+      "no-delivery",
+      "relaunch",
+      "relaunch-model",
+      "session-outside",
+      "setup",
+      "unit",
+      "version",
+    ].includes(name)
       ? responseOf(name)
       : { screen: name, found: false },
   );
@@ -215,6 +226,66 @@ describe("DCB-WU-003 the view that a fixture opens", () => {
     expect(openedDialogOf(fixtureOf("setup"))).toBe("setup");
     expect(openedDialogOf(fixtureOf("no-delivery"))).toBeNull();
     expect(openedDialogOf(fixtureOf("digest"))).toBeNull();
+  });
+});
+
+// DCB-WU-011: the screens of the host session. The stopped host and the host
+// outside Roubo show the tab with its regions; each relaunch dialog is the
+// screen, with no region of the tab behind it.
+describe("DCB-WU-011 the screens of the host session", () => {
+  function regions(): string[] {
+    return [...document.querySelectorAll("[data-region]")].map(
+      (element) => element.getAttribute("data-region") ?? "",
+    );
+  }
+
+  it("dcb_wu_011_the_host_stopped_screen_shows_the_stopped_host_in_the_line_and_the_strip", async () => {
+    open(`${PATH}?delivery-state=host-stopped`);
+    await screen.findByTestId("v3-delivery-tab");
+    expect(regions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    expect(screen.getByTestId("session-state")).toHaveTextContent("stopped");
+    expect(screen.getByTestId("session-seen")).toHaveTextContent("last sign of life 4 min ago");
+    const stopped = screen.getAllByTestId("needs-you-item")[0];
+    expect(stopped).toHaveAttribute("data-kind", "stopped");
+    expect(within(stopped).getByRole("button", { name: "Start the host again" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("session-outside")).toBeNull();
+  });
+
+  it("dcb_wu_011_the_session_outside_screen_shows_the_host_outside_roubo_with_no_terminal_and_no_relaunch", async () => {
+    open(`${PATH}?delivery-state=session-outside`);
+    await screen.findByTestId("v3-delivery-tab");
+    expect(regions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    expect(screen.getByTestId("session-outside")).toHaveTextContent("runs outside Roubo");
+    expect(screen.queryByRole("button", { name: "Start the host again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open the terminal" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("dcb_wu_011_the_relaunch_screen_shows_the_dialog_of_a_live_session_alone", async () => {
+    open(`${PATH}?delivery-state=relaunch`);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("A session of this delivery is still open");
+    expect(dialog).toHaveTextContent("It shows no sign of life for 4 minutes.");
+    expect(within(dialog).getByRole("button", { name: "Open the terminal" })).toBeInTheDocument();
+    expect(regions()).toEqual(["dialog"]);
+    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+  });
+
+  it("dcb_wu_011_the_relaunch_model_screen_shows_the_dialog_of_the_model_alone", async () => {
+    open(`${PATH}?delivery-state=relaunch-model`);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Start the host again");
+    expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeInTheDocument();
+    expect(regions()).toEqual(["dialog"]);
+    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+  });
+
+  it("dcb_wu_011_opens_each_relaunch_dialog_only_for_its_screen", () => {
+    expect(openedDialogOf(fixtureOf("relaunch"))).toBe("relaunch");
+    expect(openedDialogOf(fixtureOf("relaunch-model"))).toBe("relaunch-model");
+    expect(openedDialogOf(fixtureOf("host-stopped"))).toBeNull();
+    expect(openedDialogOf(fixtureOf("session-outside"))).toBeNull();
   });
 });
 

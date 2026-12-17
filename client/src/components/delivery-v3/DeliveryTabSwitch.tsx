@@ -109,6 +109,9 @@ export function DeliveryViewTab({
           benchId={bench.id}
           initialView={initialView}
           countOn={countOn}
+          agentPluginId={bench.deliveryAgentPluginId}
+          agentParams={bench.deliveryAgentParams}
+          onOpenTerminal={onOpenTerminal}
         />
       );
   }

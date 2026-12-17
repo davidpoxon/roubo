@@ -40,10 +40,16 @@ export function openedUnitOf(fixture: ScreenFixture): string | null {
   return open?.kind === "view" && open.name === "unit" ? open.subject : null;
 }
 
+/** A dialog that a fixture opens over the bench. */
+export type ScreenFixtureDialog = "setup" | "relaunch" | "relaunch-model";
+
+const FIXTURE_DIALOGS: readonly ScreenFixtureDialog[] = ["setup", "relaunch", "relaunch-model"];
+
 /** The dialog that the fixture opens over the bench, or null. */
-export function openedDialogOf(fixture: ScreenFixture): "setup" | null {
+export function openedDialogOf(fixture: ScreenFixture): ScreenFixtureDialog | null {
   const { open } = fixture;
-  return open?.kind === "dialog" && open.name === "setup" ? "setup" : null;
+  if (open?.kind !== "dialog") return null;
+  return FIXTURE_DIALOGS.find((name) => name === open.name) ?? null;
 }
 
 /** The screen that the fixture opens in place of the board, or null. */

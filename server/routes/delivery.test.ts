@@ -34,6 +34,7 @@ vi.mock("../services/bench-manager.js", () => ({
 // The read routes launch nothing; the launcher is mocked so its own
 // collaborators (terminals, the token registry) stay out of this file.
 vi.mock("../services/delivery-session-launcher.js", () => ({
+  DeliveryAgentParamUndeclaredError: class extends Error {},
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
   handOutDeliveryToken: vi.fn(),

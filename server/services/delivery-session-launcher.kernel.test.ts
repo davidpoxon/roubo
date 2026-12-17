@@ -50,6 +50,7 @@ vi.mock("./agent-project-overrides.js", async (importOriginal) => ({
 }));
 
 import * as terminal from "./terminal.js";
+import { listAgents } from "./agent-plugin-registry.js";
 import { saveProjectAgentOverride } from "./agent-project-overrides.js";
 import { resolveEffectiveAgentConfig } from "./agent-launch-pipeline.js";
 import { makeBench } from "../test/fixtures.js";
@@ -202,7 +203,23 @@ describe("DCB-TC-113: the settings of the project hold when the operator makes n
     // The project sets the model A for the agent, and Roubo sets the effort medium.
     hoisted.appDefaults = { model: "model-r", effort: "medium" };
     hoisted.projectOverrides = { model: "model-a" };
+    // The agent declares the models, so a kept model B passes the check of
+    // the launch (DCB-TC-107).
+    vi.mocked(listAgents).mockReturnValue([
+      {
+        id: "agent-x",
+        name: "Agent X",
+        configSchema: {
+          type: "object",
+          properties: { model: { type: "string", enum: ["model-a", "model-b", "model-r"] } },
+        },
+      },
+    ] as unknown as ReturnType<typeof listAgents>);
     resetDeliveryLaunchExecutor();
+  });
+
+  afterEach(() => {
+    vi.mocked(listAgents).mockReturnValue([]);
   });
 
   async function startedWith(bench: Bench): Promise<Record<string, unknown>> {
