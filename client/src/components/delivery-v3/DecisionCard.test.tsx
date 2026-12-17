@@ -573,6 +573,12 @@ describe("the decisions screen and the ways to it", () => {
     const opened = container.querySelectorAll('[data-opened="true"]');
     expect(opened).toHaveLength(1);
     expect(opened[0]?.querySelector("[data-decision]")).toHaveAttribute("data-decision", oldest.id);
+    // The one primary button of the screen is on that card.
+    const primaries = [...container.querySelectorAll('[data-region="decisions"] button')].filter(
+      (button) => button.className.split(/\s+/).includes("bg-accent"),
+    );
+    expect(primaries.length).toBeGreaterThan(0);
+    expect(primaries.every((button) => opened[0]?.contains(button))).toBe(true);
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the stacks", () => {
