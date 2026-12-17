@@ -168,6 +168,25 @@ describe("DCB-TC-134: change the open cap of a running delivery", () => {
   });
 });
 
+describe("the fields of Steer follow the record", () => {
+  it("dcb_wu_031_a_new_value_of_the_record_replaces_the_typed_text_also_when_it_goes_back", () => {
+    const base = record();
+    const { rerender } = openSteer(viewOf(base));
+    type("Open cap", "6");
+    expect(within(panel()).getByLabelText("Open cap")).toHaveValue("6");
+
+    // The record moves to 7 from elsewhere: the field shows 7, and nothing goes.
+    rerender(tab(viewOf({ ...base, settings: { ...base.settings, open_cap: 7 } })));
+    expect(within(panel()).getByLabelText("Open cap")).toHaveValue("7");
+    expect(sendButton()).toBeDisabled();
+
+    // The record goes back to 5: the text typed against 5 does not come back.
+    rerender(tab(viewOf(base)));
+    expect(within(panel()).getByLabelText("Open cap")).toHaveValue("5");
+    expect(sendButton()).toBeDisabled();
+  });
+});
+
 describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () => {
   it("test_dcb_tc_135_names_the_error_of_each_value_and_disables_the_send", () => {
     openSteer(viewOf(record()));

@@ -36,7 +36,8 @@ export function isSettableSetting(key: string): key is DeliveryV3SettableSetting
  */
 export function settingValueError(key: DeliveryV3SettableSetting, value: unknown): string | null {
   const label = SETTING_LABELS[key];
-  if (typeof value !== "number" || !Number.isInteger(value)) return `${label}: a whole number`;
+  // A safe integer, as `z.number().int()` of the control type takes it.
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return `${label}: a whole number`;
   const min = V3_SETTING_MIN[key];
   return value < min ? `${label}: ${min} or more` : null;
 }

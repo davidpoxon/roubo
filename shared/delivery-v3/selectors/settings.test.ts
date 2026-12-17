@@ -64,6 +64,7 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
     ["2.5", "Open cap: a whole number"],
     ["", "Open cap: a whole number"],
     ["six", "Open cap: a whole number"],
+    ["99999999999999999999", "Open cap: a whole number"],
   ])("dcb_wu_031_an_open_cap_of_%j_is_an_error", (text, error) => {
     expect(settingsChange({ open_cap: text, round_limit: "3" }, SETTINGS).errors).toEqual({
       open_cap: error,
@@ -75,6 +76,7 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
     expect(settingsSetErrors({ round_limit: 0 })).toEqual(["Round limit: 1 or more"]);
     expect(settingsSetErrors({ open_cap: 2.5 })).toEqual(["Open cap: a whole number"]);
     expect(settingsSetErrors({ open_cap: "6" })).toEqual(["Open cap: a whole number"]);
+    expect(settingsSetErrors({ round_limit: 1e20 })).toEqual(["Round limit: a whole number"]);
     expect(settingsSetErrors({ branch_prefix: "x/" })).toEqual([
       "A settings.set has no setting branch_prefix: it sets open_cap and round_limit",
     ]);

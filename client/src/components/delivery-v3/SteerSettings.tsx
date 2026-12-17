@@ -24,8 +24,9 @@ import ControlState from "./ControlState";
 //
 // Each field shows the value of the record until the operator types in it.
 // What the operator typed stays until the record holds another value for that
-// setting, such as once the kernel applied the change, and then the field
-// shows the new value of the record.
+// setting, such as once the kernel applied the change. Then the bench drops
+// it, and the field shows the value of the record, also when the record later
+// goes back to the value that the operator typed against.
 //
 // A field with an invalid value names its error, such as "Open cap: 0 or
 // more", and the send is disabled. The send is disabled too while no setting
@@ -66,6 +67,12 @@ export default function SteerSettings({
   const availability = controlAvailability(view.record.phase, "settings.set");
   const settings = view.record.settings;
   const [typed, setTyped] = useState<Typed>({});
+  // The record moved away from the value that a typed text was typed against:
+  // drop that text (an update during render, as React advises for state that
+  // follows a prop).
+  if (V3_SETTABLE_SETTINGS.some((key) => isStale(typed, key, settings[key]))) {
+    setTyped((current) => withoutStale(current, settings));
+  }
   const ids = { open_cap: useId(), round_limit: useId() };
   const errorIds = { open_cap: useId(), round_limit: useId() };
   const hintIds = { open_cap: useId(), round_limit: useId() };
@@ -170,9 +177,25 @@ export default function SteerSettings({
   );
 }
 
+// Whether the operator typed in the field against a value that the record no
+// longer holds.
+function isStale(typed: Typed, key: DeliveryV3SettableSetting, value: number): boolean {
+  const entry = typed[key];
+  return entry !== undefined && entry.base !== value;
+}
+
+function withoutStale(typed: Typed, settings: Record<DeliveryV3SettableSetting, number>): Typed {
+  const kept: Typed = {};
+  for (const key of V3_SETTABLE_SETTINGS) {
+    const entry = typed[key];
+    if (entry !== undefined && !isStale(typed, key, settings[key])) kept[key] = entry;
+  }
+  return kept;
+}
+
 // The text of a field: what the operator typed against the value that the
 // record holds now, else that value.
 function textOf(typed: Typed, key: DeliveryV3SettableSetting, value: number): string {
   const entry = typed[key];
-  return entry !== undefined && entry.base === value ? entry.text : String(value);
+  return entry !== undefined && !isStale(typed, key, value) ? entry.text : String(value);
 }

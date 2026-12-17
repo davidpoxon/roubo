@@ -621,6 +621,7 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
     ["open_cap -1", { open_cap: -1 }, "Open cap: 0 or more"],
     ["round_limit 0", { round_limit: 0 }, "Round limit: 1 or more"],
     ["open_cap 2.5", { open_cap: 2.5 }, "Open cap: a whole number"],
+    ["open_cap 1e20", { open_cap: 1e20 }, "Open cap: a whole number"],
     [
       "branch_prefix x/",
       { branch_prefix: "x/" },
