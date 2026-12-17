@@ -143,11 +143,23 @@ export default function DependencyMap({
     [record, now, forgeOrigin],
   );
   const [selected, setSelected] = useState<string | null>(initialUnit);
-  // The folds that the operator opened, and the fold of the first unit.
-  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => {
+  // The units of the folds that the operator opened, with the fold of the
+  // first unit. A fold is open while it holds one of them. The id of a fold
+  // comes from its first unit, so it changes when the kernel starts that
+  // unit: the units keep the fold open over a new record.
+  const [openUnits, setOpenUnits] = useState<ReadonlySet<string>>(() => {
     const fold = model.folds.find((candidate) => candidate.units.includes(initialUnit ?? ""));
-    return new Set(fold === undefined ? [] : [fold.id]);
+    return new Set(fold?.units ?? []);
   });
+  const openFolds = useMemo<ReadonlySet<string>>(
+    () =>
+      new Set(
+        model.folds
+          .filter((fold) => fold.units.some((unit) => openUnits.has(unit)))
+          .map((fold) => fold.id),
+      ),
+    [model, openUnits],
+  );
   const view = useMemo(() => selectMapView(model, openFolds), [model, openFolds]);
   const path = useMemo(
     () => selectMapPath(model, selected, openFolds),
@@ -192,21 +204,25 @@ export default function DependencyMap({
     if (target !== null && target !== undefined) goTo(target);
   }
 
-  function openFold(id: string, first: string): void {
-    setOpenFolds((open) => new Set([...open, id]));
+  function openFold(units: readonly string[], first: string): void {
+    setOpenUnits((open) => new Set([...open, ...units]));
     setActive(first);
     focusNext.current = first;
   }
 
+  // Folds each open fold of the lane. The button Fold goes with them, so the
+  // focus goes to the fold that holds the active unit, else the first one.
   function closeFolds(lane: string): void {
     const closing = model.folds.filter((fold) => fold.lane === lane && openFolds.has(fold.id));
-    setOpenFolds((open) => {
+    setOpenUnits((open) => {
       const next = new Set(open);
-      for (const fold of closing) next.delete(fold.id);
+      for (const fold of closing) for (const unit of fold.units) next.delete(unit);
       return next;
     });
-    const holder = closing.find((fold) => fold.units.includes(active ?? ""));
-    if (holder !== undefined) setActive(holder.id);
+    const holder = closing.find((fold) => fold.units.includes(active ?? "")) ?? closing[0];
+    if (holder === undefined) return;
+    setActive(holder.id);
+    focusNext.current = holder.id;
   }
 
   return (
@@ -310,7 +326,7 @@ export default function DependencyMap({
               onFocus={() => setActive(item.id)}
               onKeyDown={(event) => onItemKey(event, item)}
               onPress={() => {
-                if (item.kind === "fold") openFold(item.fold.id, item.fold.units[0] ?? item.id);
+                if (item.kind === "fold") openFold(item.fold.units, item.fold.units[0] ?? item.id);
                 else setSelected(item.node.unit);
               }}
             />
@@ -419,24 +435,30 @@ function MapItemButton({
 }
 
 // The bar under the map: the selected unit, the path in text, and the merge.
+// The live region is there before the first selection, so a screen reader
+// announces that selection too.
 function MapBar({ model, node }: { model: DependencyMapModel; node: MapNode | null }) {
+  const count = node === null ? "" : neededByCountText(model, node);
+  const live = (
+    <p className="sr-only" aria-live="polite" data-testid="map-bar-live">
+      {node === null ? "" : `${node.unit} needs ${needsText(node)}. Needed by ${count}.`}
+    </p>
+  );
   if (node === null) {
     return (
       <div data-testid="map-bar" className="border-t border-border px-3 py-3">
+        {live}
         <p className="text-13 text-text-secondary">{SELECT_A_UNIT_TEXT}</p>
       </div>
     );
   }
-  const count = neededByCountText(model, node);
   return (
     <div
       data-testid="map-bar"
       data-unit={node.unit}
       className="flex max-h-56 flex-wrap items-start gap-x-6 gap-y-3 overflow-auto border-t border-border px-3 py-3"
     >
-      <p className="sr-only" aria-live="polite">
-        {`${node.unit} needs ${needsText(node)}. Needed by ${count}.`}
-      </p>
+      {live}
       <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1">
         <span className="flex items-center gap-3">
           <span className="font-mono text-12 text-text-body">{node.unit}</span>

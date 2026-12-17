@@ -57,7 +57,8 @@ import V3Summary from "./V3Summary";
 //
 // The link "Dependencies" of the header opens the dependency map (DCB-WU-020,
 // the `map` screen) the same way: the map takes the place of the strip, the
-// board and the rail. Once the map closes, the focus goes back to the link.
+// board and the rail, or of the plan before its confirmation. Once the map
+// closes, the focus goes back to the link.
 //
 // `initialView` opens the tab on the `unit`, the `merge`, the `digest`, the
 // `decisions`, the `steer` or the `map` screen, as the fixture of that screen
@@ -177,7 +178,7 @@ export default function V3DeliveryTab({
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
         <V3Header
           record={view.record}
-          onOpenMap={confirming ? undefined : () => setOpened({ name: "map", unit: null })}
+          onOpenMap={() => setOpened({ name: "map", unit: null })}
           mapLinkRef={mapLink}
         >
           <LifecycleBar

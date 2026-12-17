@@ -243,6 +243,20 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
   });
 });
 
+describe("the map before the confirmation of the plan", () => {
+  it("opens the map from the header in place of the plan, and goes back to the plan", () => {
+    const view = fixtureView("plan");
+    expect(view.record.phase).toBe("awaiting_confirmation");
+    renderTab(view);
+    expect(screen.getByTestId("plan-confirmation")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    expect(screen.queryByTestId("plan-confirmation")).toBeNull();
+    expect(screen.getAllByTestId("map-lane").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId("map-back"));
+    expect(screen.getByTestId("plan-confirmation")).toBeInTheDocument();
+  });
+});
+
 describe("DCB-TC-034: fold a run of planned units into one node", () => {
   // Stack s2 has four planned units in a row, with no dependency on another
   // stack. Stack s3 has three planned units, and the second one needs a unit
@@ -284,6 +298,35 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
     await user.click(screen.getByTestId("map-fold-close"));
     expect(screen.getAllByTestId("map-fold")).toHaveLength(1);
   });
+
+  it("test_dcb_tc_034_an_open_fold_stays_open_when_the_kernel_starts_its_first_unit", async () => {
+    const user = userEvent.setup({ document });
+    const record = tc034Record();
+    const { rerender } = renderWithProviders(
+      <DependencyMap record={record} now={NOW} onBack={() => {}} />,
+    );
+    await user.click(screen.getByTestId("map-fold"));
+    expect(mapNode("WU-012")).toBeInTheDocument();
+    // WU-010 starts: the run left is WU-011 to WU-013, a fold with a new id.
+    const started: DeliveryV3Record = {
+      ...record,
+      stacks: record.stacks.map((stack) =>
+        stack.id === "s2"
+          ? {
+              ...stack,
+              layers: stack.layers.map((layer) =>
+                layer.unit === "WU-010" ? { ...layer, state: "open" as const } : layer,
+              ),
+            }
+          : stack,
+      ),
+    };
+    rerender(<DependencyMap record={started} now={NOW} onBack={() => {}} />);
+    expect(screen.queryByTestId("map-fold")).toBeNull();
+    for (const unit of ["WU-010", "WU-011", "WU-012", "WU-013"]) {
+      expect(mapNode(unit)).toBeInTheDocument();
+    }
+  });
 });
 
 describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", () => {
@@ -302,6 +345,38 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
 });
 
 describe("DCB-TC-036: use the map with the keyboard and read its path as text", () => {
+  it("test_dcb_tc_036_opens_a_fold_with_enter_and_folds_it_again_with_the_focus_on_the_fold", async () => {
+    const user = userEvent.setup({ document });
+    const record = recordOf([
+      { id: "WU-001", stack: "s1", state: "ready", layer: { pr: PR(401) } },
+      { id: "WU-010", stack: "s2" },
+      { id: "WU-011", stack: "s2", needs: ["WU-010"] },
+      { id: "WU-012", stack: "s2", needs: ["WU-011"] },
+    ]);
+    renderWithProviders(<DependencyMap record={record} now={NOW} onBack={() => {}} />);
+    screen.getByTestId("map-fold").focus();
+    await user.keyboard("{Enter}");
+    expect(mapNode("WU-010")).toHaveFocus();
+    expect(mapNode("WU-012")).toBeInTheDocument();
+    // The button Fold of the lane comes before the units in the order of Tab.
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(screen.getByTestId("map-fold-close")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByTestId("map-fold-close")).toBeNull();
+    expect(screen.getByTestId("map-fold")).toHaveFocus();
+  });
+
+  it("test_dcb_tc_036_the_live_region_is_there_before_the_first_selection", async () => {
+    const user = userEvent.setup({ document });
+    renderWithProviders(<DependencyMap record={v3FixtureRecord()} now={NOW} onBack={() => {}} />);
+    const live = screen.getByTestId("map-bar-live");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("");
+    await user.click(mapNode("WU-003"));
+    expect(screen.getByTestId("map-bar-live")).toBe(live);
+    expect(live).toHaveTextContent("WU-003 needs");
+  });
+
   it("test_dcb_tc_036_goes_to_a_unit_selects_it_and_closes_the_map_with_the_keyboard_only", async () => {
     const user = userEvent.setup({ document });
     const record = v3RecordOfSize(10, 5);

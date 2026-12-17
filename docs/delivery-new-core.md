@@ -307,7 +307,7 @@ Roubo runs no merge command and has no merge route. You merge a layer on the for
 
 ### The dependency map
 
-The map shows why a unit waits. **Dependencies** in the header opens it in place of the strip, the board and the rail. It has one lane for each stack, in the order of the record, and a last lane `no stack` for a unit with no stack. The work goes from left to right: a unit stands to the right of each unit that it needs. A line joins a unit to each unit that it needs.
+The map shows why a unit waits. **Dependencies** in the header opens it in place of the strip, the board and the rail, or in place of the plan before you confirm it. It has one lane for each stack, in the order of the record, and a last lane `no stack` for a unit with no stack. The work goes from left to right: a unit stands to the right of each unit that it needs. A line joins a unit to each unit that it needs.
 
 - A run of two or more planned units in a row of one lane, with no unit of another lane that they need or that needs them, is one node, such as `WU-024 to WU-027` with `4 planned units`. Press it to show its units, and **Fold** beside the name of the lane to fold them again.
 - Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The side panel names the unit, its state and its title, the open units that it needs, and each unit that needs it with the count of those in other stacks.
