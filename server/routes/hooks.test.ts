@@ -8,6 +8,7 @@ vi.mock("../services/terminal.js", () => ({
   isHookNotificationEligible: vi.fn(),
   resolveNotifierSession: vi.fn(),
   isNotifierNotificationEligible: vi.fn(),
+  noteWaitingNotification: vi.fn(),
 }));
 
 vi.mock("../services/notification.js", () => ({
@@ -34,6 +35,9 @@ beforeEach(() => {
   // Default: a live, hook-wired session. The rejection rows below opt out.
   vi.mocked(terminalService.isHookNotificationEligible).mockReturnValue(true);
   vi.mocked(terminalService.isNotifierNotificationEligible).mockReturnValue(true);
+  // Default: each notification raises the alert of today. hooks.attention.test.ts
+  // covers the attention and the quiet host with the real terminal service.
+  vi.mocked(terminalService.noteWaitingNotification).mockReturnValue(true);
 });
 
 describe("POST /claude-notification", () => {

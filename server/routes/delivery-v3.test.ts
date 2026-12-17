@@ -39,13 +39,14 @@ vi.mock("../services/delivery-session-launcher.js", () => ({
 }));
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
+  getSessionAttention: vi.fn(() => null),
 }));
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
 
 import * as benchManager from "../services/bench-manager.js";
-import { getSession } from "../services/terminal.js";
+import { getSession, getSessionAttention } from "../services/terminal.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
 import {
   deliveryControlsOf,
@@ -201,6 +202,19 @@ describe("GET /view", () => {
       state: "live",
       attention: null,
     });
+  });
+
+  it("dcb_tc_101 names what the live main session asks of the operator", async () => {
+    bench.deliverySessionId = "s-1";
+    vi.mocked(getSession).mockReturnValue({ id: "s-1", status: "live" } as ReturnType<
+      typeof getSession
+    >);
+    const attention = { kind: "asks" as const, since: "2026-12-15T09:00:00.000Z" };
+    vi.mocked(getSessionAttention).mockReturnValueOnce(attention);
+    writeRecord(v3Record());
+    const body = await view();
+    expect(getSessionAttention).toHaveBeenCalledWith("s-1");
+    expect(body.contract === "v3" && body.session).toEqual({ id: "s-1", state: "live", attention });
   });
 
   it("answers invalid for a record with no readable version", async () => {

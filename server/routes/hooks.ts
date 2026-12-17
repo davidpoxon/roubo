@@ -5,11 +5,39 @@ import * as benchManager from "../services/bench-manager.js";
 
 const router = Router();
 
+/**
+ * The `notification_type` of a notifier payload: the event JSON of the agent,
+ * which the notifier forwards as a string. A payload that is not a JSON object
+ * with a string type has no type.
+ */
+function payloadType(payload: unknown): string | undefined {
+  let event: unknown = payload;
+  if (typeof payload === "string") {
+    try {
+      event = JSON.parse(payload);
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof event !== "object" || event === null) return undefined;
+  const type = (event as { notification_type?: unknown }).notification_type;
+  return typeof type === "string" ? type : undefined;
+}
+
 // The endpoint every `http-hook` agent descriptor POSTs its waiting events to.
 // The path is a stable published contract that shipped plugin manifests already
 // carry, so it keeps its name; nothing about the handler is agent-specific.
+//
+// The body is the event of the agent, unchanged. Its `notification_type` sets
+// the attention of the session: a permission request asks, an idle prompt is
+// idle (DCB-FR-054, see NOTIFICATION_TYPE_ATTENTION in the terminal service).
+// Each notification raises the alert of today, but an idle one of the host of
+// a live delivery of contract 3 (DCB-FR-055).
 router.post("/claude-notification", (req, res) => {
-  const { session_id } = req.body as { session_id?: unknown };
+  const { session_id, notification_type } = req.body as {
+    session_id?: unknown;
+    notification_type?: unknown;
+  };
 
   if (!session_id || typeof session_id !== "string") {
     res.status(400).json({ error: "Missing or invalid session_id" });
@@ -52,7 +80,9 @@ router.post("/claude-notification", (req, res) => {
   }
 
   try {
-    notificationService.createNotification(bench, "agent-waiting", session_id);
+    if (terminalService.noteWaitingNotification(bench, session_id, notification_type)) {
+      notificationService.createNotification(bench, "agent-waiting", session_id);
+    }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     return;
@@ -67,15 +97,16 @@ router.post("/claude-notification", (req, res) => {
  * One agent-generic endpoint rather than a route per agent: the body carries a
  * correlation token, core trades it for the session that registered it at
  * launch, and nothing here knows which agent spawned the notifier. `payload` is
- * the event JSON the agent appended to the notifier's argv; it is accepted and
- * ignored, exactly as the handler above ignores the hook's own event fields,
- * because the signal is the arrival, not the contents.
+ * the event JSON the agent appended to the notifier's argv, as a string. Its
+ * `notification_type`, when the event has one, is read as the handler above
+ * reads it (DCB-FR-054); each other field is ignored, because the signal is the
+ * arrival, not the contents.
  *
  * Unauthenticated for the same reason its sibling is: the live correlation token
  * is the bearer, and it is spent the moment the session's PTY exits.
  */
 router.post("/agent-notification", (req, res) => {
-  const { token } = req.body as { token?: unknown };
+  const { token, payload } = req.body as { token?: unknown; payload?: unknown };
 
   if (!token || typeof token !== "string") {
     res.status(400).json({ error: "Missing or invalid token" });
@@ -116,7 +147,9 @@ router.post("/agent-notification", (req, res) => {
     // A turn-complete event is the agent handing control back, which is the same
     // user-facing state a waiting hook reports, so it reuses that notification
     // type rather than minting one the client has no rendering for.
-    notificationService.createNotification(bench, "agent-waiting", session.id);
+    if (terminalService.noteWaitingNotification(bench, session.id, payloadType(payload))) {
+      notificationService.createNotification(bench, "agent-waiting", session.id);
+    }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     return;

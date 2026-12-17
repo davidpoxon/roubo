@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import * as pty from "node-pty";
 import type { WebSocket } from "ws";
 import type {
+  Bench,
   TerminalSession,
   PersistedTerminalSession,
   AgentLaunchFailure,
@@ -20,6 +21,7 @@ import { AgentCommandNotFoundError, getLoginShell, resolveAgentCommand } from ".
 import { ensureNotifierInstalled } from "./agent-notifier.js";
 import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
+import { broadcastDeliveryFrame } from "./sse.js";
 import { resolveTemplate, type ResolvedTemplateContext } from "./config-parser.js";
 import {
   collectWorkspaceWrites,
@@ -192,6 +194,10 @@ interface InternalSession {
   // caller's own exit hook is unaffected, so a closed tab still raises what it
   // always did.
   deliberateEnd?: boolean;
+  // What the session asks of the operator, from the type of its last waiting
+  // notification (DCB-FR-054), or null when nothing is known. Kept in memory
+  // only: a session restored after a restart is not live, so it asks nothing.
+  attention: SessionAttention | null;
 }
 
 const sessions = new Map<string, InternalSession>();
@@ -391,6 +397,133 @@ function isAgentWaitingSession(internal: InternalSession): boolean {
   return isNotificationWiredSession(internal) || internal.waitingDetection !== undefined;
 }
 
+// ── Session attention (DCB-FR-054, DCB-FR-055) ──
+
+/** What a session asks of the operator: a permission or an answer, or nothing (idle). */
+export type SessionAttentionKind = "asks" | "idle";
+
+export interface SessionAttention {
+  kind: SessionAttentionKind;
+  // When the session began to ask or to be idle, ISO 8601.
+  since: string;
+}
+
+/**
+ * The attention that the type of a waiting notification gives a session. The
+ * agent plugin passes the event of its agent on unchanged, so the hook handler
+ * reads the type from it. The names are data in this one table and not a test
+ * of an agent name: an agent whose events use another name for the same state
+ * adds a row. Each other type, and a notification with no type, gives no
+ * attention, so its session keeps the alert of today.
+ */
+export const NOTIFICATION_TYPE_ATTENTION: Readonly<Record<string, SessionAttentionKind>> = {
+  permission_prompt: "asks",
+  elicitation_dialog: "asks",
+  elicitation_url_dialog: "asks",
+  agent_needs_input: "asks",
+  idle_prompt: "idle",
+  agent_completed: "idle",
+};
+
+/** The attention of a notification type, or null for each other type or none. */
+export function attentionOfNotificationType(type: unknown): SessionAttentionKind | null {
+  if (typeof type !== "string" || !Object.hasOwn(NOTIFICATION_TYPE_ATTENTION, type)) return null;
+  return NOTIFICATION_TYPE_ATTENTION[type] ?? null;
+}
+
+/**
+ * Whether a session hosts a live delivery of contract 3 on its bench: the
+ * session `bench.deliverySessionId` while the record is of contract 3 and its
+ * phase is not `wound_down` or `complete`. The record service owns the answer,
+ * and the server sets it at start (see server/index.ts), so this service reads
+ * no record file itself. Until then, no session is such a host, and each keeps
+ * the alerts of today.
+ */
+export type LiveDeliveryHostCheck = (bench: Bench, sessionId: string) => boolean;
+
+let liveDeliveryHostCheck: LiveDeliveryHostCheck | null = null;
+
+export function setLiveDeliveryHostCheck(check: LiveDeliveryHostCheck | null): void {
+  liveDeliveryHostCheck = check;
+}
+
+function isLiveDeliveryHost(bench: Bench, sessionId: string): boolean {
+  if (liveDeliveryHostCheck === null || bench.deliverySessionId !== sessionId) return false;
+  try {
+    return liveDeliveryHostCheck(bench, sessionId);
+  } catch {
+    // A host that cannot be told keeps the alerts of today, so no permission
+    // request goes silent.
+    return false;
+  }
+}
+
+/** The attention of a live session, or null when it asks nothing that is known. */
+export function getSessionAttention(sessionId: string): SessionAttention | null {
+  const internal = sessions.get(sessionId);
+  if (internal === undefined || internal.pty === null || internal.exitCode !== null) return null;
+  return internal.attention;
+}
+
+// Sets the attention of a session. A change of the attention of the delivery
+// session of a bench sends the delivery frame `record`, so the Delivery tab
+// reads its view again at once.
+function setAttention(
+  internal: InternalSession,
+  kind: SessionAttentionKind | null,
+  bench?: Bench,
+): void {
+  const before = internal.attention;
+  if (kind === null) {
+    if (before === null) return;
+    internal.attention = null;
+  } else {
+    // A repeat of the same state keeps the time it began.
+    if (before?.kind === kind) return;
+    internal.attention = { kind, since: new Date().toISOString() };
+  }
+  const parsed = parseBenchKey(internal.session.benchKey);
+  if (!parsed) return;
+  try {
+    const owner = bench ?? benchManager.getBench(parsed.projectId, parsed.benchId);
+    if (owner?.deliverySessionId !== internal.session.id) return;
+    broadcastDeliveryFrame(parsed.projectId, parsed.benchId, 0, "record");
+  } catch {
+    // Best-effort: the tab reads its view on an interval as well.
+  }
+}
+
+/**
+ * Takes one waiting notification of a session, from its hook or its notifier,
+ * and says whether it raises the alert of today (DCB-FR-054, DCB-FR-055).
+ *
+ * The type of the notification sets the attention of the session (see
+ * NOTIFICATION_TYPE_ATTENTION). A later notification replaces it, so one with
+ * no type, or of a type the table does not hold, clears it.
+ *
+ * Each notification raises the alert, with one exception: an idle
+ * notification of the host of a live delivery of contract 3. An idle host
+ * waits for the kernel, not for the operator, and the strip of the Delivery
+ * tab says what waits for the operator. A permission request of that host
+ * still raises the alert, and so does a notification with no type, because
+ * without the type an idle session and a permission request look equal.
+ */
+export function noteWaitingNotification(bench: Bench, sessionId: string, type: unknown): boolean {
+  const kind = attentionOfNotificationType(type);
+  const internal = sessions.get(sessionId);
+  if (internal !== undefined) setAttention(internal, kind, bench);
+  return !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
+}
+
+// Whether the quiescence fallback of a session raises no alert: the session
+// is the hook-wired host of a live delivery of contract 3. Its hook reports a
+// permission request, so a quiet terminal is an idle host. An agent with
+// another wiring keeps the fallback of today, so none of its permission
+// requests goes silent.
+function isQuietHost(internal: InternalSession, bench: Bench): boolean {
+  return internal.hookNotification && isLiveDeliveryHost(bench, internal.session.id);
+}
+
 function scheduleQuiescenceCheck(id: string): void {
   const internal = sessions.get(id);
   if (!internal) return;
@@ -418,7 +551,7 @@ function scheduleQuiescenceCheck(id: string): void {
     if (!parsed) return;
     try {
       const bench = benchManager.getBench(parsed.projectId, parsed.benchId);
-      if (bench) {
+      if (bench && !isQuietHost(internal, bench)) {
         const type = isAgentWaitingSession(internal) ? "agent-waiting" : "terminal-waiting";
         notificationService.createNotification(bench, type, internal.session.id, {
           label: internal.session.label,
@@ -630,6 +763,7 @@ function registerSession(
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
+    attention: null,
   };
   const onExit = opts.onExit;
 
@@ -678,6 +812,8 @@ function registerSession(
     internal.session.status = "ended";
     internal.session.exitCode = exitCode;
     cancelQuiescenceCheck(internal);
+    // An ended session asks nothing.
+    setAttention(internal, null);
     // Classified before persistence and before the caller's onExit hook, so
     // whatever runs next already sees the verdict. This registration is made at
     // session creation, ahead of handleWebSocket's own onExit listener, and
@@ -1266,6 +1402,7 @@ export function loadPersistedSessions(): void {
         hookNotification: false,
         // So a reconnect after a restart still shows why the session ended.
         ...(persisted.launchFailure !== undefined && { launchFailure: persisted.launchFailure }),
+        attention: null,
       };
 
       sessions.set(persisted.session.id, internal);
@@ -1389,6 +1526,9 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // fire a fresh notification instead of being suppressed by the
         // reconnect/quiescence guards.
         internal.lastNotifiedAt = null;
+        // The operator answered in the terminal, so the session no longer asks
+        // (DCB-TC-101), and no longer sits idle.
+        if (internal.exitCode === null) setAttention(internal, null);
         // Only a live process can be "engaged with". The socket stays open after the
         // PTY exits, so a keystroke into a dead terminal would otherwise clear the
         // notices that record how it died, including an unexpected exit that is
