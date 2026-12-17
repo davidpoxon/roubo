@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
 import Button from "../ui/Button";
@@ -11,8 +12,11 @@ import V3Talk from "./V3Talk";
 // screen with the cases, the time of each unit and the digest.
 //
 // An open decision is raised, or taken and waiting for the review of the
-// operator. Each one shows its question and opens its card on the
-// `decisions` screen. The buttons of the rail are secondary only, so the view
+// operator. Each one shows as a short card, after the Decision item of
+// DESIGN.md: its status, its unit, the question, the options, the evidence,
+// the rationale (only when the record has one) and the affected units. Its
+// button opens the full card on the `decisions` screen, where the operator
+// answers it. The buttons of the rail are secondary only, so the view
 // keeps one primary (DESIGN.md Attention item).
 //
 // Beside the board, the rail is no taller than the board's row and scrolls
@@ -20,6 +24,8 @@ import V3Talk from "./V3Talk";
 // takes the focus, as the board's scroller does, so the keyboard scrolls it.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
+const BADGE =
+  "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 
 /** What the talk of the rail needs to send a message. */
 export interface V3RailTalk {
@@ -70,12 +76,40 @@ export default function V3Rail({
                 data-decision={decision.id}
                 className="flex min-w-0 flex-col gap-1"
               >
-                <p className="break-words text-13 text-text-body">
-                  <span className="font-mono text-text-secondary">
+                <p className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <span className={BADGE}>{decision.statusLabel}</span>
+                  <span className="font-mono text-11 text-text-secondary">
                     {decision.unit ?? decision.id}
-                  </span>{" "}
+                  </span>
+                </p>
+                <p
+                  data-testid="v3-rail-decision-question"
+                  className="break-words text-13 font-medium text-text-primary"
+                >
                   {decision.question}
                 </p>
+                <dl className="flex min-w-0 flex-col gap-1 text-12">
+                  {decision.options.length > 0 && (
+                    <RailFact label="Options" testId="v3-rail-decision-options">
+                      {decision.options.join(" · ")}
+                    </RailFact>
+                  )}
+                  {decision.evidence !== null && (
+                    <RailFact label="Evidence" testId="v3-rail-decision-evidence">
+                      {decision.evidence}
+                    </RailFact>
+                  )}
+                  {decision.rationale !== null && (
+                    <RailFact label="Rationale" testId="v3-rail-decision-rationale">
+                      {decision.rationale}
+                    </RailFact>
+                  )}
+                  <RailFact label="Affected units" testId="v3-rail-decision-affected">
+                    {decision.affectedUnits.length === 0
+                      ? "none"
+                      : decision.affectedUnits.join(", ")}
+                  </RailFact>
+                </dl>
                 {onOpenDecision !== undefined && (
                   <div>
                     <Button
@@ -114,5 +148,26 @@ export default function V3Rail({
         </Button>
       )}
     </aside>
+  );
+}
+
+// One fact of a decision in the rail. A long text stops at three lines; the
+// full card on the `decisions` screen shows all of it.
+function RailFact({
+  label,
+  testId,
+  children,
+}: {
+  label: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <div data-testid={testId} className="flex min-w-0 flex-col">
+      <dt className={EYEBROW}>{label}</dt>
+      <dd className="line-clamp-3 min-w-0 whitespace-pre-wrap break-words text-text-body">
+        {children}
+      </dd>
+    </div>
   );
 }

@@ -57,9 +57,15 @@ export default function V3Talk({
   const titleId = useId();
   const fieldId = useId();
   const errorId = useId();
-  const { send, sending, error, setError } = useV3Control(projectId, benchId);
+  const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const [text, setText] = useState("");
-  const [own, setOwn] = useState<SentMessage[]>([]);
+  // The messages that the bench sent, kept by the tab, so a refused one still
+  // shows in the talk of the other screen.
+  const own: SentMessage[] = sent.flatMap((control) =>
+    control.request.kind === "thread.message" && typeof control.request.data.text === "string"
+      ? [{ seq: control.seq, text: control.request.data.text, target: control.request.target }]
+      : [],
+  );
 
   const entries = selectTalk(record, controls, own);
   const availability = controlAvailability(record.phase, "thread.message");
@@ -73,7 +79,6 @@ export default function V3Talk({
     }
     const seq = await send(built.request);
     if (seq === null) return;
-    setOwn((current) => [...current, { seq, text: text.trim(), target }]);
     setText("");
   }
 

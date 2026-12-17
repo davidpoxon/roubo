@@ -161,6 +161,49 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     );
   });
 
+  it("shows the refusal of a message sent from the rail in the talk of the decisions screen", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
+    const base = record();
+    const { rerender } = renderWithProviders(
+      <V3DeliveryTab view={viewOf(base)} projectId="demo" benchId={4} countOn={false} />,
+    );
+    fireEvent.change(screen.getByLabelText("Message about the delivery"), {
+      target: { value: QUESTION },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByTestId("talk-entry-pending");
+    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    // The kernel refuses the message while the decisions screen is open.
+    rerender(
+      <V3DeliveryTab
+        view={viewOf({
+          ...base,
+          controls: {
+            handled_seq: 3,
+            refused: [
+              {
+                source: "bench",
+                seq: 3,
+                kind: "thread.message",
+                reason: "The talk is closed",
+                at: "2026-12-15T09:42:00Z",
+              },
+            ],
+          },
+        })}
+        projectId="demo"
+        benchId={4}
+        countOn={false}
+      />,
+    );
+    const [message] = entries();
+    expect(message).toHaveTextContent(QUESTION);
+    expect(message).toHaveAttribute("data-state", "refused");
+    expect(within(message as HTMLElement).getByTestId("talk-entry-refused")).toHaveTextContent(
+      "The talk is closed",
+    );
+  });
+
   it("sends no control for an empty message", async () => {
     renderWithProviders(talk(record()));
     fireEvent.change(screen.getByLabelText("Message about the delivery"), {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
 import SessionLine from "./SessionLine";
@@ -28,7 +29,9 @@ import V3Rail from "./V3Rail";
 // The decision item of the strip and each open decision of the rail open the
 // `decisions` screen on the card of that decision (DCB-WU-010): the cards and
 // the talk take the place of the strip, the board and the rail. The rail has
-// the talk with the agent too.
+// the talk with the agent too. The tab keeps each control that a card or a
+// talk sent (V3SentControlsProvider), so a refusal of the kernel still shows
+// after the screen changes and the card or the talk mounts again.
 //
 // `initialView` opens the tab on the `unit`, the `digest` or the `decisions`
 // screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
@@ -64,63 +67,65 @@ export default function V3DeliveryTab({
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
   return (
-    <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
-      <V3Header record={view.record} />
-      <SessionLine view={view} countOn={countOn} />
-      {opened === null && confirming && (
-        <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
-      )}
-      {opened === null && !confirming && (
-        <>
-          <NeedsYouStrip
-            view={view}
-            countOn={countOn}
-            onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
-          />
-          <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
-            <StackBoard
-              record={view.record}
-              now={view.now}
-              onSelect={(unit) => setOpened({ name: "unit", unit })}
-            />
-            <V3Rail
-              record={view.record}
-              now={view.now}
-              onOpenDigest={() => setOpened({ name: "digest" })}
+    <V3SentControlsProvider>
+      <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
+        <V3Header record={view.record} />
+        <SessionLine view={view} countOn={countOn} />
+        {opened === null && confirming && (
+          <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+        )}
+        {opened === null && !confirming && (
+          <>
+            <NeedsYouStrip
+              view={view}
+              countOn={countOn}
               onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
-              talk={{ controls: view.controls, projectId, benchId }}
             />
-          </div>
-        </>
-      )}
-      {opened?.name === "unit" && (
-        <UnitView
-          view={view}
-          projectId={projectId}
-          benchId={benchId}
-          unit={opened.unit}
-          onBack={back}
-        />
-      )}
-      {opened?.name === "decisions" && (
-        <V3DecisionsView
-          key={opened.decision ?? ""}
-          view={view}
-          projectId={projectId}
-          benchId={benchId}
-          decision={opened.decision}
-          onBack={back}
-        />
-      )}
-      {opened?.name === "digest" && (
-        <V3Digest
-          view={view}
-          projectId={projectId}
-          benchId={benchId}
-          onBack={back}
-          onOpenUnit={(unit) => setOpened({ name: "unit", unit })}
-        />
-      )}
-    </div>
+            <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
+              <StackBoard
+                record={view.record}
+                now={view.now}
+                onSelect={(unit) => setOpened({ name: "unit", unit })}
+              />
+              <V3Rail
+                record={view.record}
+                now={view.now}
+                onOpenDigest={() => setOpened({ name: "digest" })}
+                onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+                talk={{ controls: view.controls, projectId, benchId }}
+              />
+            </div>
+          </>
+        )}
+        {opened?.name === "unit" && (
+          <UnitView
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            unit={opened.unit}
+            onBack={back}
+          />
+        )}
+        {opened?.name === "decisions" && (
+          <V3DecisionsView
+            key={opened.decision ?? ""}
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            decision={opened.decision}
+            onBack={back}
+          />
+        )}
+        {opened?.name === "digest" && (
+          <V3Digest
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            onBack={back}
+            onOpenUnit={(unit) => setOpened({ name: "unit", unit })}
+          />
+        )}
+      </div>
+    </V3SentControlsProvider>
   );
 }

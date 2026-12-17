@@ -213,6 +213,21 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     });
   });
 
+  it("overturns a taken decision with no options with a new text and an optional reason", () => {
+    const card = selectDecisionCard({ ...taken, options: [], answer: "Keep the old name" });
+    expect(
+      asControl(overturnRequest(card, { text: " Use the new name ", reason: "It is public" })),
+    ).toMatchObject({
+      kind: "decision.overturn",
+      target: "D-7",
+      data: { text: "Use the new name", reason: "It is public" },
+    });
+    expect(asControl(overturnRequest(card, { text: "Use the new name" }))).toMatchObject({
+      data: { text: "Use the new name" },
+    });
+    expect(overturnRequest(card, { text: " " })).toEqual({ ok: false, error: EMPTY_ANSWER_ERROR });
+  });
+
   it("test_dcb_tc_084_once_overturned_the_card_shows_the_new_answer_by_the_operator", () => {
     const card = selectDecisionCard({
       ...taken,

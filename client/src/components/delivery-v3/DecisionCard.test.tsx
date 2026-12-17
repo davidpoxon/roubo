@@ -452,6 +452,47 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
   });
 });
 
+describe("the decisions in the rail", () => {
+  it("test_dcb_wu_010_the_rail_of_a_record_with_one_open_decision_shows_its_card", () => {
+    const view = screenView("decisions");
+    const open = view.record.decisions.find((entry) => entry.id === "D-1");
+    if (open === undefined) throw new Error("no decision D-1");
+    const record = { ...view.record, decisions: [open] };
+    renderWithProviders(
+      <V3DeliveryTab view={{ ...view, record }} projectId="demo" benchId={4} countOn={false} />,
+    );
+    const rail = screen.getByRole("complementary", { name: "Rail" });
+    const items = within(rail).getAllByTestId("v3-rail-decision");
+    expect(items.map((item) => item.getAttribute("data-decision"))).toEqual(["D-1"]);
+    const item = items[0] as HTMLElement;
+    expect(within(item).getByTestId("v3-rail-decision-question")).toHaveTextContent(open.question);
+    expect(within(item).getByTestId("v3-rail-decision-options")).toHaveTextContent(
+      "On the control · In the talk · In a notice",
+    );
+    expect(within(item).getByTestId("v3-rail-decision-evidence")).toHaveTextContent(
+      open.evidence ?? "no evidence",
+    );
+    expect(within(item).getByTestId("v3-rail-decision-rationale")).toHaveTextContent(
+      open.rationale ?? "no rationale",
+    );
+    expect(within(item).getByTestId("v3-rail-decision-affected")).toHaveTextContent(
+      "WU-005, WU-006",
+    );
+  });
+
+  it("shows no rationale part in the rail for a decision whose rationale is null", () => {
+    const view = screenView("decisions");
+    const open = view.record.decisions.find((entry) => entry.id === "D-1");
+    if (open === undefined) throw new Error("no decision D-1");
+    const record = { ...view.record, decisions: [{ ...open, rationale: null }] };
+    renderWithProviders(
+      <V3DeliveryTab view={{ ...view, record }} projectId="demo" benchId={4} countOn={false} />,
+    );
+    const item = screen.getByTestId("v3-rail-decision");
+    expect(within(item).queryByTestId("v3-rail-decision-rationale")).toBeNull();
+  });
+});
+
 describe("the decisions screen and the ways to it", () => {
   it("opens from the fixture of the decisions screen with header, main session and decisions in column 1", () => {
     const view = screenView("decisions");
@@ -473,6 +514,48 @@ describe("the decisions screen and the ways to it", () => {
     // The card the screen opens on holds the primary action.
     const opened = container.querySelector('[data-opened="true"]');
     expect(opened?.querySelector("[data-decision]")).toHaveAttribute("data-decision", "D-2");
+  });
+
+  it("shows the refusal of an answer after the operator goes back to the stacks and opens the card again", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 7 });
+    const base = v3FixtureRecord();
+    const viewOfRecord = (record: DeliveryV3Record): DeliveryV3View => ({
+      contract: "v3",
+      now: record.updated_at,
+      record,
+      controls: [],
+      session: { id: null, state: "none", attention: null },
+    });
+    const { rerender } = renderWithProviders(
+      <V3DeliveryTab view={viewOfRecord(base)} projectId="demo" benchId={4} countOn={false} />,
+    );
+    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    fireEvent.click(screen.getAllByTestId("decision-answer-option")[0] as HTMLElement);
+    await screen.findByTestId("decision-control");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    // The kernel refuses the answer while the card is closed.
+    const refused: DeliveryV3Record = {
+      ...base,
+      controls: {
+        handled_seq: 7,
+        refused: [
+          {
+            source: "bench",
+            seq: 7,
+            kind: "decision.answer",
+            reason: "The gate of the decision is closed",
+            at: "2026-12-15T09:42:00Z",
+          },
+        ],
+      },
+    };
+    rerender(
+      <V3DeliveryTab view={viewOfRecord(refused)} projectId="demo" benchId={4} countOn={false} />,
+    );
+    fireEvent.click(screen.getByTestId("v3-rail-open-decision"));
+    const control = screen.getByTestId("decision-control");
+    expect(control).toHaveAttribute("data-control-status", "refused");
+    expect(control).toHaveTextContent("The gate of the decision is closed");
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the stacks", () => {

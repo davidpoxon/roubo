@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
+  DECISION_CONTROL_KINDS,
   answerRequest,
   lastDecisionControl,
   overturnRequest,
@@ -76,11 +77,19 @@ export default function DecisionCard({
   const reasonId = useId();
   const textId = useId();
   const errorId = useId();
-  const { send, sending, error, setError } = useV3Control(projectId, benchId);
-  const [own, setOwn] = useState<SentControl[]>([]);
+  const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const [reason, setReason] = useState("");
   const [text, setText] = useState("");
 
+  // The controls that the bench sent about this decision, kept by the tab, so
+  // a refusal still shows after the card unmounts and opens again.
+  const own: SentControl[] = sent
+    .filter(
+      (control) =>
+        control.request.target === card.id &&
+        (DECISION_CONTROL_KINDS as readonly string[]).includes(control.request.kind),
+    )
+    .map((control) => ({ seq: control.seq, kind: control.request.kind }));
   const last = lastDecisionControl(record, controls, card.id, own);
   const waiting = last?.status === "sent";
 
@@ -96,7 +105,6 @@ export default function DecisionCard({
     }
     const seq = await send(built.request);
     if (seq === null) return;
-    setOwn((current) => [...current, { seq, kind: built.request.kind }]);
     setReason("");
     setText("");
   }
