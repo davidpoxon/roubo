@@ -1,4 +1,5 @@
 import type { AssignedIssue, NormalizedComment, NormalizedIssue } from "@roubo/shared";
+import { repoSlugOf } from "@roubo/shared/project-repo";
 import { resolveActivePlugin } from "./active-plugin.js";
 import * as projectRegistry from "./project-registry.js";
 import { ensurePluginActivated } from "./plugin-activation.js";
@@ -56,8 +57,9 @@ export function assignedIssueFetchId(projectId: string, assignedIssue: AssignedI
   if (integrationId !== "github-com" || number == null || externalId !== String(number)) {
     return externalId;
   }
-  const repo = projectRegistry.getProject(projectId)?.config?.project?.repo;
-  return repo ? `${repo}#${number}` : externalId;
+  // `project.repo` is `owner/name` or a full URL of the forge (project-repo.ts).
+  const repo = repoSlugOf(projectRegistry.getProject(projectId)?.config?.project?.repo);
+  return repo !== null ? `${repo}#${number}` : externalId;
 }
 
 /**

@@ -1,20 +1,33 @@
-import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Event, DeliveryV3UnitStatus } from "@roubo/shared/delivery-v3/contract";
 import { waitLine } from "@roubo/shared/delivery-v3/selectors/board";
+import { MERGE_QUEUE_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import {
   eventText,
   selectUnitFacts,
   selectUnitRounds,
+  type UnitFacts,
 } from "@roubo/shared/delivery-v3/selectors/unit";
 import { ageText, type DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
-import Button from "../ui/Button";
+import StatusIndicator from "../ui/StatusIndicator";
+import type { StatusTone } from "../ui/styles";
+import { FactRow, ForgeFactRows } from "./ForgeFacts";
+import { MergeAction, MergeNote, MergeWait } from "./MergeOnForge";
+import UnitTitle from "./UnitTitle";
 
-// The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen): the
-// timeline of one unit in the first column, and its facts in the second, with
-// the row "Owes" and the panel "Rounds".
+// The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen). The
+// back control and the title of the unit (its id and its title) stand above
+// two columns: the timeline of the unit in the first, and the panels UNIT and
+// ROUNDS in the second, each as high as its content.
+//
+// The panel UNIT gives the facts State, Waits for, Owes, Stack, Agent, Cost,
+// Needs and Needed by, in this order, then the other facts of the unit: its
+// layer, the layers that must merge first, its attempt, and the forge facts
+// of its layer (DCB-WU-029). For a layer that can merge, it gives the wait for
+// the merge with the merge queue text, the note to merge one layer at a time
+// and the button "Merge on GitHub".
 //
 // The facts come from the record of the view. The timeline comes from GET
 // .../delivery/v3/timeline?unit=, and is read again on each delivery frame
@@ -22,6 +35,17 @@ import Button from "../ui/Button";
 // view. A timeline that cannot be read leaves the facts in place.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
+const PANEL = "flex flex-col rounded-control border border-border bg-bg-surface";
+const PANEL_HEADER = "flex flex-wrap items-baseline gap-x-2 border-b border-border px-3 py-2";
+
+const STATUS_TONE: Record<DeliveryV3UnitStatus, StatusTone> = {
+  planned: "idle",
+  started: "preparing",
+  done: "active",
+  merged: "idle",
+  skipped: "idle",
+  retired: "idle",
+};
 
 // Under the bench's delivery key, so each delivery frame reads it again.
 function timelineQueryKey(projectId: string, benchId: number, unit: string) {
@@ -48,28 +72,40 @@ export default function UnitView({
     refetchInterval: DELIVERY_VIEW_REFETCH_MS,
   });
   const events = timeline.data?.events ?? [];
+  const facts = selectUnitFacts(view.record, unit, view.now, view.forgeOrigin);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 lg:flex-row">
-      <section
-        data-region="timeline"
-        aria-labelledby="unit-timeline-title"
-        className="flex min-h-64 min-w-0 flex-1 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 lg:min-h-0"
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onPress={onBack}>Back to the stacks</Button>
-          <h3 id="unit-timeline-title" className={EYEBROW}>
-            Timeline of <span className="text-text-primary">{unit}</span>
-          </h3>
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <UnitTitle unit={facts.unit} title={facts.title} onBack={onBack} />
+      <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 lg:flex-row lg:items-start">
+        <section
+          data-region="timeline"
+          aria-labelledby="unit-timeline-title"
+          className={`${PANEL} min-w-0 flex-1 lg:max-h-full lg:min-h-0`}
+        >
+          <header className={PANEL_HEADER}>
+            <h3 id="unit-timeline-title" className={EYEBROW}>
+              Timeline <span className="sr-only">of {unit}</span>
+            </h3>
+            <span className="text-12 text-text-secondary">
+              from the events, oldest first, times in UTC
+            </span>
+          </header>
+          <Timeline
+            events={events}
+            now={view.now}
+            roundLimit={view.record.settings.round_limit}
+            state={timeline.isPending ? "pending" : timeline.isError ? "error" : "ready"}
+          />
+        </section>
+        <div
+          data-region="unit-facts"
+          className="flex w-full shrink-0 flex-col items-stretch gap-4 lg:w-80"
+        >
+          <UnitPanel facts={facts} />
+          <RoundsPanel view={view} unit={unit} events={events} />
         </div>
-        <Timeline
-          events={events}
-          now={view.now}
-          roundLimit={view.record.settings.round_limit}
-          state={timeline.isPending ? "pending" : timeline.isError ? "error" : "ready"}
-        />
-      </section>
-      <UnitFactsPanel view={view} unit={unit} events={events} />
+      </div>
     </div>
   );
 }
@@ -87,34 +123,46 @@ function Timeline({
 }) {
   if (state === "pending") {
     return (
-      <p role="status" className="text-13 text-text-secondary">
+      <p role="status" className="p-3 text-13 text-text-secondary">
         Reading the timeline...
       </p>
     );
   }
   if (state === "error") {
     return (
-      <p role="alert" className="text-13 text-danger-text">
+      <p role="alert" className="p-3 text-13 text-danger-text">
         The timeline of this unit cannot be read now. The tab reads it again on its own.
       </p>
     );
   }
   if (events.length === 0) {
-    return <p className="text-13 text-text-secondary">No event of this unit reached the bench</p>;
+    return (
+      <p className="p-3 text-13 text-text-secondary">No event of this unit reached the bench</p>
+    );
   }
+  const newest = events.at(-1)?.seq;
   return (
-    <ol data-testid="unit-timeline" className="min-h-0 flex-1 overflow-auto">
+    <ol data-testid="unit-timeline" className="min-h-0 overflow-auto">
       {events.map((event) => (
         <li
           key={event.seq}
           data-seq={event.seq}
           data-kind={event.kind}
-          className="flex min-w-0 gap-3 border-b border-border py-1.5 text-12 last:border-b-0"
+          className={`flex min-w-0 items-baseline gap-3 border-b border-l-2 border-b-border px-3 py-2 text-13 last:border-b-0 ${
+            event.seq === newest ? "border-l-accent" : "border-l-transparent"
+          }`}
         >
-          <time dateTime={event.at} className="w-20 shrink-0 text-text-secondary">
-            {ageText(event.at, now)}
+          <time
+            dateTime={event.at}
+            title={ageText(event.at, now)}
+            className="w-11 shrink-0 font-mono text-11 text-text-secondary"
+          >
+            {utcTime(event.at)}
           </time>
-          <span className="w-28 shrink-0 truncate font-mono text-text-secondary" title={event.kind}>
+          <span
+            className="max-w-32 shrink-0 truncate rounded-control border border-border px-1.5 text-11 text-text-body"
+            title={event.kind}
+          >
             {event.kind}
           </span>
           <span className="min-w-0 break-words text-text-body">{eventText(event, roundLimit)}</span>
@@ -124,7 +172,118 @@ function Timeline({
   );
 }
 
-function UnitFactsPanel({
+// The hour and the minute of a time in UTC, whatever offset the record gives.
+function utcTime(at: string): string {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? at : new Date(time).toISOString().slice(11, 16);
+}
+
+function stackText(facts: UnitFacts): string {
+  if (facts.stack === null) return "no stack";
+  if (facts.layerState === null) return facts.stack;
+  return facts.base === null
+    ? `${facts.stack}, on the trunk`
+    : `${facts.stack}, above ${facts.base}`;
+}
+
+function costText(facts: UnitFacts): string {
+  if (facts.costUsd === null) return "no cost in the record";
+  const cost = `USD ${facts.costUsd.toFixed(2)}`;
+  return facts.estCostUsd === null ? cost : `${cost} of ${facts.estCostUsd.toFixed(2)}`;
+}
+
+function UnitPanel({ facts }: { facts: UnitFacts }) {
+  const agent = [facts.role, facts.model, facts.effort].filter((part) => part !== null).join(" · ");
+  const offer = facts.merge;
+  return (
+    <section aria-labelledby="unit-facts-title" className={PANEL}>
+      <header className={PANEL_HEADER}>
+        <h3 id="unit-facts-title" className={EYEBROW}>
+          Unit
+        </h3>
+      </header>
+      <div className="flex flex-col gap-3 p-3">
+        <dl data-testid="unit-facts" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-12">
+          <FactRow label="State" testId="unit-state">
+            {facts.status === null ? (
+              "not in the record"
+            ) : (
+              <StatusIndicator
+                tone={STATUS_TONE[facts.status as DeliveryV3UnitStatus] ?? "idle"}
+                label={facts.status}
+                pulse={false}
+              />
+            )}
+          </FactRow>
+          <FactRow label="Waits for" testId="unit-wait">
+            {facts.wait === null ? "nothing" : waitLine(facts.wait)}
+          </FactRow>
+          <FactRow label="Owes" testId="unit-owes">
+            {facts.owes ?? "nothing"}
+          </FactRow>
+          <FactRow label="Stack" testId="unit-stack">
+            {stackText(facts)}
+          </FactRow>
+          <FactRow label="Agent" testId="unit-agent">
+            {agent === "" ? "no agent in the plan" : agent}
+          </FactRow>
+          <FactRow label="Cost" testId="unit-cost">
+            {costText(facts)}
+          </FactRow>
+          <FactRow label="Needs" testId="unit-needs">
+            {facts.needs.length === 0 ? "no unit" : facts.needs.join(", ")}
+          </FactRow>
+          <FactRow label="Needed by" testId="unit-needed-by">
+            {facts.neededBy.length === 0 ? "no unit" : facts.neededBy.join(", ")}
+          </FactRow>
+          <FactRow label="Layer" testId="unit-layer">
+            {facts.layerState === null ? "no layer" : facts.layerState}
+            {facts.canMerge && " · can merge"}
+          </FactRow>
+          {facts.mergeFirst !== null && (
+            <FactRow label="First" testId="unit-merge-first">
+              {facts.mergeFirst.text}
+            </FactRow>
+          )}
+          {facts.attempt !== null && <FactRow label="Attempt">{facts.attempt}</FactRow>}
+          {facts.kind !== null && <FactRow label="Kind">{facts.kind}</FactRow>}
+          {facts.checks !== null && <FactRow label="Checks">{facts.checks}</FactRow>}
+          {/* A layer with no PR shows the number of the PR from `units[]`,
+              when the record gives one there. */}
+          {facts.forge !== null && (
+            <ForgeFactRows
+              facts={facts.forge}
+              prText={
+                facts.forge.pr === null && facts.pr !== null ? (
+                  <span className="font-mono">#{facts.pr.number}</span>
+                ) : undefined
+              }
+            />
+          )}
+          {/* A unit with no layer, such as a merged one, keeps the number of
+              its pull request from the record. */}
+          {facts.forge === null && facts.pr !== null && (
+            <FactRow label="Pull request" testId="unit-pr">
+              <span className="font-mono">#{facts.pr.number}</span>
+            </FactRow>
+          )}
+        </dl>
+        {offer !== null && (
+          <div data-testid="unit-merge" className="flex flex-col items-start gap-2">
+            <p className="text-12 text-text-body">
+              <MergeWait offer={offer} testId="unit-merge-wait" />
+              <span data-testid="unit-merge-queue"> {MERGE_QUEUE_TEXT}</span>
+            </p>
+            <MergeNote />
+            <MergeAction offer={offer} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function RoundsPanel({
   view,
   unit,
   events,
@@ -133,74 +292,29 @@ function UnitFactsPanel({
   unit: string;
   events: readonly DeliveryV3Event[];
 }) {
-  const facts = selectUnitFacts(view.record, unit, view.now);
   const rounds = selectUnitRounds(view.record, unit, events);
-  const agent = [facts.role, facts.model, facts.effort].filter((part) => part !== null).join(" · ");
-
+  const limit = view.record.settings.round_limit;
   return (
-    <aside
-      data-region="unit-facts"
-      aria-labelledby="unit-facts-title"
-      className="flex w-full shrink-0 flex-col gap-3 overflow-auto rounded-control border border-border bg-bg-surface p-3 lg:w-80"
-    >
-      <div className="min-w-0">
-        <h3 id="unit-facts-title" className="font-mono text-14 font-medium text-text-primary">
-          {facts.unit}
-        </h3>
-        {facts.title !== null && (
-          <p className="break-words text-13 text-text-body">{facts.title}</p>
-        )}
-      </div>
-      <dl data-testid="unit-facts" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-12">
-        <Fact label="Owes" testId="unit-owes">
-          {facts.owes ?? "nothing"}
-        </Fact>
-        <Fact label="Layer" testId="unit-layer">
-          {facts.layerState === null
-            ? "no layer"
-            : facts.stack === null
-              ? facts.layerState
-              : `${facts.layerState} in ${facts.stack}`}
-          {facts.canMerge && " · can merge"}
-        </Fact>
-        {facts.wait !== null && (
-          <Fact label="Wait" testId="unit-wait">
-            {waitLine(facts.wait)}
-          </Fact>
-        )}
-        {facts.mergeFirst !== null && (
-          <Fact label="First" testId="unit-merge-first">
-            {facts.mergeFirst.text}
-          </Fact>
-        )}
-        <Fact label="Status">{facts.status ?? "not in the record"}</Fact>
-        {facts.pr !== null && (
-          <Fact label="PR" testId="unit-pr">
-            {/* The number only, as text: the URL comes from the record file, so
-                the unit view makes no link of it. */}
-            #{facts.pr.number}
-          </Fact>
-        )}
-        {facts.checks !== null && <Fact label="Checks">{facts.checks}</Fact>}
-        {facts.attempt !== null && <Fact label="Attempt">{facts.attempt}</Fact>}
-        {facts.kind !== null && <Fact label="Kind">{facts.kind}</Fact>}
-        {agent !== "" && <Fact label="Agent">{agent}</Fact>}
-        {facts.costUsd !== null && <Fact label="Cost">${facts.costUsd.toFixed(2)}</Fact>}
-      </dl>
-      <section aria-labelledby="unit-rounds-title" data-testid="unit-rounds">
-        <h4 id="unit-rounds-title" className={EYEBROW}>
+    <section aria-labelledby="unit-rounds-title" data-testid="unit-rounds" className={PANEL}>
+      <header className={PANEL_HEADER}>
+        <h3 id="unit-rounds-title" className={EYEBROW}>
           Rounds{" "}
           <span className="text-text-primary">
-            {rounds.length} of {view.record.settings.round_limit}
+            {rounds.length} of {limit}
           </span>
-        </h4>
+        </h3>
+        <span className="text-12 text-text-secondary">against the round limit of {limit}</span>
+      </header>
+      <div className="flex flex-col gap-2 p-3">
         {rounds.length === 0 ? (
-          <p className="mt-1 text-12 text-text-secondary">No round yet</p>
+          <p className="text-12 text-text-secondary">No round yet</p>
         ) : (
-          <ol className="mt-1 flex flex-col gap-1 text-12">
+          <ol className="flex flex-col gap-1 text-12">
             {rounds.map((round) => (
-              <li key={round.round} data-round={round.round} className="flex gap-2">
-                <span className="w-16 shrink-0 text-text-secondary">Round {round.round}</span>
+              <li key={round.round} data-round={round.round} className="flex min-w-0 gap-4">
+                <span className="w-16 shrink-0 font-mono text-text-secondary">
+                  Round {round.round}
+                </span>
                 <span className="min-w-0 break-words text-text-body">
                   {round.result ?? (round.current ? "in progress" : "no result in the timeline")}
                 </span>
@@ -208,26 +322,10 @@ function UnitFactsPanel({
             ))}
           </ol>
         )}
-      </section>
-    </aside>
-  );
-}
-
-function Fact({
-  label,
-  testId,
-  children,
-}: {
-  label: string;
-  testId?: string;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <dt className="text-text-secondary">{label}</dt>
-      <dd data-testid={testId} className="min-w-0 break-words text-text-body">
-        {children}
-      </dd>
-    </>
+        <p className="text-12 text-text-secondary">
+          At the limit, the kernel asks you to give more rounds or to skip the unit.
+        </p>
+      </div>
+    </section>
   );
 }

@@ -3,12 +3,14 @@ import type { DeliveryAgentParams } from "@roubo/shared";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { RESUME_REQUEST } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
+import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
 import LedgerChange from "./LedgerChange";
 import LifecycleBar from "./LifecycleBar";
+import MergeOnForge from "./MergeOnForge";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
 import RelaunchDialog from "./RelaunchDialog";
@@ -45,8 +47,15 @@ import V3Summary from "./V3Summary";
 // after the screen changes and the card or the talk mounts again. The list is
 // keyed by the delivery: a new delivery on the bench starts with none.
 //
-// `initialView` opens the tab on the `unit`, the `digest`, the `decisions` or
-// the `steer` screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
+// A layer that can merge opens the merge view in the same way (DCB-WU-029, the
+// `merge-ready` screen): its forge facts, the wait for the merge, the note to
+// merge one layer at a time and the button "Merge on GitHub" take the place
+// of the strip, the board and the rail. The view stays open when the record
+// changes, so a layer that can no longer merge shows its facts with no
+// button. Its button "Timeline of the unit" opens the unit view.
+//
+// `initialView` opens the tab on the `unit`, the `merge`, the `digest`, the
+// `decisions` or the `steer` screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
 // keeps the clock of the line "Main session" and the strip at the `now` of
 // the view, as a screen fixture needs (see useViewClock).
 //
@@ -81,6 +90,7 @@ import V3Summary from "./V3Summary";
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
   | { name: "unit"; unit: string }
+  | { name: "merge"; unit: string }
   | { name: "digest" }
   | { name: "decisions"; decision: string | null }
   | { name: "steer" };
@@ -120,6 +130,13 @@ export default function V3DeliveryTab({
     setOpenedLedger(null);
   }
   const back = () => setOpened(null);
+  // A layer opens the merge view when it can merge, else the unit view.
+  const openLayer = (unit: string) =>
+    setOpened(
+      selectUnitFacts(view.record, unit, view.now, view.forgeOrigin).merge !== null
+        ? { name: "merge", unit }
+        : { name: "unit", unit },
+    );
   const confirming = view.record.phase === "awaiting_confirmation";
   // A wound-down delivery starts its host with its `resume` control, so the
   // model dialog sends that control after it saved the new choice.
@@ -203,7 +220,8 @@ export default function V3DeliveryTab({
                 <StackBoard
                   record={view.record}
                   now={view.now}
-                  onSelect={(unit) => setOpened({ name: "unit", unit })}
+                  forgeOrigin={view.forgeOrigin}
+                  onSelect={openLayer}
                 />
               )}
               <V3Rail
@@ -223,6 +241,14 @@ export default function V3DeliveryTab({
             benchId={benchId}
             unit={opened.unit}
             onBack={back}
+          />
+        )}
+        {opened?.name === "merge" && (
+          <MergeOnForge
+            view={view}
+            unit={opened.unit}
+            onBack={back}
+            onOpenTimeline={() => setOpened({ name: "unit", unit: opened.unit })}
           />
         )}
         {opened?.name === "decisions" && (

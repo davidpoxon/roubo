@@ -16,6 +16,7 @@ import {
   parseScreenFixture,
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import { mergeUrlOf } from "@roubo/shared/delivery-v3/selectors/pr-url";
 import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import screenFixturesRouter from "../../routes/screen-fixtures.js";
 import {
@@ -26,6 +27,7 @@ import {
   registerScreenFixturesAtStart,
   resolveScreenFixturesDir,
   screenFixtureRegistration,
+  screenFixtureTimeline,
   unregisterScreenFixtures,
 } from "./screen-fixtures.js";
 
@@ -44,6 +46,8 @@ const PROTOTYPE_SCREENS = [
   "ledger-changed",
   "ledger-error",
   "ledger-home",
+  "merge-no-url",
+  "merge-ready",
   "no-delivery",
   "nothing",
   "paused",
@@ -114,10 +118,11 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     "dcb_wu_028_the_%s_file_holds_record_controls_session_and_open",
     (screen) => {
       const raw = readJson(path.join(SCREENS, `${screen}.json`)) as Record<string, unknown>;
-      // `history` is the one key a fixture may leave out (DCB-WU-012).
+      // `history` (DCB-WU-012) and `events` (DCB-WU-029) are the keys a
+      // fixture may leave out.
       expect(
         Object.keys(raw)
-          .filter((key) => key !== "history")
+          .filter((key) => key !== "history" && key !== "events")
           .sort(),
       ).toEqual(["controls", "open", "record", "session"]);
       const parsed = parseScreenFixture(raw);
@@ -189,6 +194,43 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     const layers = read.view.record.stacks.flatMap((stack) => stack.layers.map((l) => l.unit));
     expect(layers).toContain(read.fixture.open?.subject);
   });
+
+  it("dcb_wu_029_the_unit_file_gives_a_unit_with_timeline_events_and_rounds", () => {
+    const read = found(SCREENS, "unit");
+    const subject = read.fixture.open?.subject;
+    if (read.view.contract !== "v3" || subject === null || subject === undefined) {
+      throw new Error("no unit view");
+    }
+    const unit = read.view.record.units.find((entry) => entry.id === subject);
+    expect(unit?.rounds).toBeGreaterThanOrEqual(2);
+    expect(read.fixture.events.length).toBeGreaterThanOrEqual(4);
+    for (const event of read.fixture.events) {
+      expect(event.delivery_id).toBe(read.view.record.delivery_id);
+      expect(event.seq).toBeLessThan(read.view.record.seq);
+    }
+  });
+
+  it.each(["merge-ready", "merge-no-url"])(
+    "dcb_wu_029_the_%s_file_opens_the_merge_view_of_a_layer_that_can_merge",
+    (screen) => {
+      const read = found(SCREENS, screen);
+      expect(read.fixture.open).toEqual({ kind: "view", name: "merge", subject: "WU-002" });
+      if (read.view.contract !== "v3") throw new Error("not a v3 view");
+      const layer = read.view.record.stacks
+        .flatMap((stack) => stack.layers)
+        .find((entry) => entry.unit === "WU-002");
+      expect(layer?.state).toBe("ready");
+      expect(layer?.base).toBeNull();
+      expect(layer?.forge?.required.map((context) => context.name)).toEqual([
+        "test",
+        "lint",
+        "DCO",
+      ]);
+      expect(mergeUrlOf(layer?.pr?.url)).toBe(
+        screen === "merge-ready" ? "https://github.com/demo/demo/pull/412" : null,
+      );
+    },
+  );
 });
 
 describe("DCB-WU-009: the fixtures of the plan screens", () => {
@@ -372,13 +414,34 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     });
   });
 
-  it("dcb_wu_028_answers_an_empty_timeline_for_the_unit_view", async () => {
+  it("dcb_wu_028_answers_an_empty_timeline_for_a_unit_that_no_event_names", async () => {
     registerScreenFixtures(SCREENS);
     const res = await request(appOf()).get(
       "/api/projects/demo/benches/0/delivery/v3/timeline?unit=WU-002",
     );
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ events: [] });
+  });
+
+  it("dcb_wu_029_serves_the_events_of_the_unit_fixture_as_the_timeline_of_its_unit", async () => {
+    registerScreenFixtures(SCREENS);
+    const unit = found(SCREENS, "unit");
+    const subject = unit.fixture.open?.subject;
+    if (subject === null || subject === undefined) throw new Error("no unit");
+    const res = await request(appOf()).get(
+      `/api/projects/demo/benches/0/delivery/v3/timeline?unit=${subject}`,
+    );
+    expect(res.status).toBe(200);
+    const events = (res.body as { events: Array<{ seq: number }> }).events;
+    expect(events.length).toBeGreaterThan(0);
+    expect(events).toEqual(unit.fixture.events);
+    // Oldest first, as the timeline of a real bench.
+    expect(events.map((event) => event.seq)).toEqual(
+      [...events.map((event) => event.seq)].sort((a, b) => a - b),
+    );
+    expect(screenFixtureTimeline(SCREENS, subject)).toEqual(unit.fixture.events);
+    const none = await request(appOf()).get("/api/projects/demo/benches/0/delivery/v3/timeline");
+    expect(none.body).toEqual({ events: [] });
   });
 
   it("dcb_wu_003_answers_an_empty_digest_and_takes_a_mark_for_the_digest_screen", async () => {

@@ -128,9 +128,9 @@ describe("DCB-WU-028 the fixture bench", () => {
 
   it("dcb_wu_028_opens_the_unit_view_of_one_layer_for_the_unit_screen", async () => {
     open(`${PATH}?delivery-state=unit`);
-    expect(await screen.findByText(/Timeline of/)).toHaveTextContent("Timeline of WU-002");
+    expect(await screen.findByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
     expect(screen.getByTestId("unit-facts")).toBeInTheDocument();
-    expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-002");
+    expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-005");
   });
 
   it("dcb_wu_003_opens_the_digest_screen_with_the_header_the_main_session_then_the_digest", async () => {
@@ -203,7 +203,8 @@ describe("DCB-WU-028 the bench of a fixture", () => {
   });
 
   it("dcb_wu_028_opens_a_unit_only_for_the_unit_view", () => {
-    expect(openedUnitOf(fixtureOf("unit"))).toBe("WU-002");
+    expect(openedUnitOf(fixtureOf("unit"))).toBe("WU-005");
+    expect(openedUnitOf(fixtureOf("merge-ready"))).toBeNull();
     expect(openedUnitOf(fixtureOf("delivery"))).toBeNull();
     expect(
       openedUnitOf({
@@ -217,7 +218,9 @@ describe("DCB-WU-028 the bench of a fixture", () => {
 describe("DCB-WU-003 the view that a fixture opens", () => {
   it("dcb_wu_003_opens_the_digest_view_and_the_unit_view", () => {
     expect(openedViewOf(fixtureOf("digest"))).toEqual({ name: "digest" });
-    expect(openedViewOf(fixtureOf("unit"))).toEqual({ name: "unit", unit: "WU-002" });
+    expect(openedViewOf(fixtureOf("unit"))).toEqual({ name: "unit", unit: "WU-005" });
+    expect(openedViewOf(fixtureOf("merge-ready"))).toEqual({ name: "merge", unit: "WU-002" });
+    expect(openedViewOf(fixtureOf("merge-no-url"))).toEqual({ name: "merge", unit: "WU-002" });
     expect(openedViewOf(fixtureOf("delivery"))).toBeNull();
     expect(openedViewOf(fixtureOf("setup"))).toBeNull();
   });

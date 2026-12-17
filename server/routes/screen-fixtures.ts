@@ -16,14 +16,16 @@
 //            when no fixture file has the name of the screen
 //        500 INVALID_FIXTURE: the fixture file cannot be read as a fixture
 //
-//   GET /demo/benches/0/delivery/v3/timeline
-//     -> 200 {events: []}: the timeline that the unit view of the fixture
-//            bench reads. A fixture holds no event.
+//   GET /demo/benches/0/delivery/v3/timeline?unit=
+//     -> 200 {events}: the timeline that the unit view of the fixture bench
+//            reads: the events about the unit in the `events` of the fixture
+//            files (DCB-WU-029, see screenFixtureTimeline). With no unit, or
+//            a unit that no event names, the list is empty.
 //
 //   GET /demo/benches/0/delivery/v3/digest
 //     -> 200 {lastViewedSeq: null, seq: 0, complete: true, entries: []}: the digest that the
-//            `digest` screen of the fixture bench reads. A fixture holds no
-//            event, so the digest lists nothing.
+//            `digest` screen of the fixture bench reads. The digest lists
+//            nothing: the events of a fixture feed only the timeline.
 //
 //   POST /demo/benches/0/delivery/v3/digest/seen
 //     -> 204 and nothing kept: the fixture bench has no state to mark.
@@ -44,6 +46,7 @@ import {
   ScreenFixtureError,
   listScreenFixtures,
   readScreenFixture,
+  screenFixtureTimeline,
   screenFixtureRegistration,
 } from "../services/delivery-v3/screen-fixtures.js";
 
@@ -84,9 +87,11 @@ router.get(
   },
 );
 
-router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (_req, res, next) => {
-  if (screenFixtureRegistration() === undefined) return next();
-  res.json({ events: [] });
+router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const unit = typeof req.query.unit === "string" ? req.query.unit : "";
+  res.json({ events: unit === "" ? [] : screenFixtureTimeline(registration.dir, unit) });
 });
 
 router.get("/demo/benches/0/delivery/v3/digest", screenFixtureRateLimiter, (_req, res, next) => {

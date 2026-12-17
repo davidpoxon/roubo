@@ -21,10 +21,12 @@
 // Each item has a label that names its kind in text, so the strip reads the
 // same with each color set to gray (DCB-TC-021).
 
+import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
-import { ageText, prLinkUrl } from "../view";
-import { canMerge } from "./can-merge";
+import { ageText } from "../view";
+import { mergedUnitsOf } from "./board";
+import { selectMergeOffer, type MergeOffer } from "./can-merge";
 import { controlAvailability } from "./controls";
 import { isOpenDecision } from "./decisions";
 import { visibleText } from "./ledger";
@@ -67,10 +69,12 @@ export interface StripItem {
   // The id of the decision of a decision item, else null: its action opens
   // the card of the decision (DCB-WU-010).
   decision: string | null;
-  // The PR of a merge. `url` is null when it is not a URL on
-  // https://github.com/ (see prLinkUrl), so the strip names the PR and gives
-  // no link.
+  // The PR of a merge. `url` is null when it fails the check of a URL of a
+  // pull request (see ./pr-url), so the strip names the PR and gives no link.
   pr: { number: number; url: string | null } | null;
+  // The offer of the merge of a merge item, else null (DCB-WU-029): the
+  // button "Merge on GitHub" of the strip opens its URL.
+  merge: MergeOffer | null;
 }
 
 function item(
@@ -79,7 +83,7 @@ function item(
   text: string,
   since: string | null,
   now: string,
-  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision">> = {},
+  extra: Partial<Pick<StripItem, "unit" | "pr" | "decision" | "merge">> = {},
 ): StripItem {
   return {
     kind,
@@ -91,6 +95,7 @@ function item(
     unit: extra.unit ?? null,
     decision: extra.decision ?? null,
     pr: extra.pr ?? null,
+    merge: extra.merge ?? null,
   };
 }
 
@@ -103,6 +108,8 @@ export function selectStrip(
   record: DeliveryV3Record,
   session: DeliveryV3SessionView,
   now: string,
+  // The forge origin of the project, from `project.repo` (see ./pr-url).
+  forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
 ): StripItem[] {
   const items: StripItem[] = [];
 
@@ -147,9 +154,11 @@ export function selectStrip(
     items.push(item("ledger", `ledger-${pending.digest}`, text, pending.since, now));
   }
 
+  const merged = mergedUnitsOf(record);
   for (const stack of record.stacks) {
     for (const layer of stack.layers) {
-      if (!canMerge(layer)) continue;
+      const offer = selectMergeOffer(layer, now, merged, forgeOrigin);
+      if (offer === null) continue;
       const pr = layer.pr === null ? "" : ` with PR #${layer.pr.number}`;
       items.push(
         item(
@@ -160,8 +169,8 @@ export function selectStrip(
           now,
           {
             unit: layer.unit,
-            pr:
-              layer.pr === null ? null : { number: layer.pr.number, url: prLinkUrl(layer.pr.url) },
+            pr: layer.pr === null ? null : { number: layer.pr.number, url: offer.url },
+            merge: offer,
           },
         ),
       );

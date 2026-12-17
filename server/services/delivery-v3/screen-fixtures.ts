@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import {
   SCREEN_FIXTURE_BENCH,
   SCREEN_FIXTURE_BENCH_ID,
@@ -24,6 +25,7 @@ import {
   screenFixtureView,
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import { isAboutUnit } from "@roubo/shared/delivery-v3/selectors/unit";
 
 /** The folder of the fixture files, relative to the root of the repository. */
 export const SCREEN_FIXTURES_RELATIVE_DIR = path.join(
@@ -144,4 +146,30 @@ export function readScreenFixture(dir: string, screen: string): ScreenFixtureRes
   const parsed = parseScreenFixture(raw);
   if (!parsed.ok) throw new ScreenFixtureError(screen, parsed.error);
   return { screen, found: true, fixture: parsed.fixture, view: screenFixtureView(parsed.fixture) };
+}
+
+/**
+ * The timeline of a unit on the fixture bench (DCB-WU-029): the events of each
+ * fixture file that are about the unit, by `seq`, oldest first, as the
+ * timeline route of a real bench answers them. The fixture bench serves one
+ * timeline for each unit, as it has no screen in the path of the route, so
+ * the files that hold events give each event a `seq` of its own. A file that
+ * cannot be read as a fixture gives no event.
+ */
+export function screenFixtureTimeline(dir: string, unit: string): DeliveryV3Event[] {
+  const bySeq = new Map<number, DeliveryV3Event>();
+  for (const screen of listScreenFixtures(dir)) {
+    let read: ScreenFixtureResponse;
+    try {
+      read = readScreenFixture(dir, screen);
+    } catch (err) {
+      if (err instanceof ScreenFixtureError) continue;
+      throw err;
+    }
+    if (!read.found) continue;
+    for (const event of read.fixture.events) {
+      if (isAboutUnit(event, unit) && !bySeq.has(event.seq)) bySeq.set(event.seq, event);
+    }
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }

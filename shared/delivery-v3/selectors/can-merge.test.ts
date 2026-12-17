@@ -11,7 +11,14 @@ import {
   type DeliveryV3Record,
 } from "../contract";
 import { selectBoard } from "./board";
-import { canMerge } from "./can-merge";
+import {
+  MERGE_NOTE,
+  canMerge,
+  mergeButtonLabel,
+  selectForgeFacts,
+  selectMergeOffer,
+  waitAgeText,
+} from "./can-merge";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -50,5 +57,92 @@ describe("canMerge", () => {
         .map((layer) => [layer.unit, layer.canMerge]);
       expect(after, phase).toEqual(before);
     }
+  });
+});
+
+describe("DCB-WU-029 the offer of the merge on the forge", () => {
+  const NOW = "2026-12-15T10:00:00Z";
+  function layer() {
+    const found = fixture()
+      .stacks.flatMap((stack) => stack.layers)
+      .find((entry) => entry.unit === "WU-002");
+    if (found === undefined) throw new Error("no WU-002");
+    return {
+      ...found,
+      pr: { number: 412, url: "https://github.com/demo/roubo/pull/412" },
+      wait: { reason: "operator_merge", since: "2026-12-15T09:48:00Z", on: [] },
+    };
+  }
+
+  it("test_dcb_tc_126_offers_the_merge_of_a_layer_that_can_merge_with_the_age_of_its_wait", () => {
+    expect(selectMergeOffer(layer(), NOW)).toEqual({
+      unit: "WU-002",
+      pr: 412,
+      url: "https://github.com/demo/roubo/pull/412",
+      wait: { since: "2026-12-15T09:48:00Z", age: "12 min" },
+    });
+    expect(selectMergeOffer(layer(), "2026-12-15T10:05:00Z")?.wait?.age).toBe("17 min");
+  });
+
+  it("test_dcb_tc_122_offers_no_merge_off_the_trunk_or_before_ready", () => {
+    expect(selectMergeOffer({ ...layer(), base: "WU-001" }, NOW)).toBeNull();
+    expect(selectMergeOffer({ ...layer(), state: "published" }, NOW)).toBeNull();
+  });
+
+  it("test_dcb_tc_126_offers_no_merge_once_the_record_shows_the_unit_as_merged", () => {
+    expect(selectMergeOffer(layer(), NOW, new Set(["WU-002"]))).toBeNull();
+    expect(selectMergeOffer({ ...layer(), state: "merged" }, NOW)).toBeNull();
+  });
+
+  it("test_dcb_tc_123_offers_the_merge_with_no_url_for_a_url_that_fails_the_check", () => {
+    const offer = selectMergeOffer(
+      { ...layer(), pr: { number: 412, url: "javascript:alert(1)" } },
+      NOW,
+    );
+    expect(offer?.url).toBeNull();
+    expect(offer?.pr).toBe(412);
+    expect(selectMergeOffer({ ...layer(), pr: null }, NOW)).toMatchObject({ pr: null, url: null });
+  });
+
+  it("names the button for its unit and keeps the note in full", () => {
+    expect(mergeButtonLabel("WU-002")).toBe("Merge WU-002 on GitHub, opens in the browser");
+    expect(MERGE_NOTE).toBe("Merge one layer at a time. The kernel moves each layer above.");
+    expect(waitAgeText("2026-12-15T09:59:30Z", NOW)).toBe("30 s");
+  });
+
+  it("test_dcb_tc_125_gives_the_merge_state_the_draft_flag_the_short_head_and_each_context", () => {
+    const facts = selectForgeFacts({
+      pr: { number: 412, url: "https://github.com/demo/roubo/pull/412" },
+      head: "a1b2c3d4e5",
+      forge: {
+        merge_state: "clean",
+        draft: false,
+        required: [
+          { name: "test", source: "check_run", result: "passed" },
+          { name: "lint", source: "check_run", result: "failed" },
+          { name: "DCO", source: "status", result: "passed" },
+        ],
+      },
+    });
+    expect(facts).toEqual({
+      pr: 412,
+      mergeState: "clean",
+      draft: "no",
+      head: "a1b2c3d",
+      required: [
+        { name: "test", source: "check_run", result: "passed" },
+        { name: "lint", source: "check_run", result: "failed" },
+        { name: "DCO", source: "status", result: "passed" },
+      ],
+      passed: 2,
+    });
+    expect(selectForgeFacts({ pr: null, head: null, forge: null })).toEqual({
+      pr: null,
+      mergeState: null,
+      draft: null,
+      head: null,
+      required: [],
+      passed: 0,
+    });
   });
 });

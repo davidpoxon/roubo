@@ -117,13 +117,46 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(nth(texts, 2)).toContain("The ledger changed outside the kernel");
     expect(nth(texts, 3)).toContain("WU-002 can merge");
     expect(nth(texts, 4)).toContain("WU-006 can merge");
-    expect(within(nth(items(), 4)).getByRole("link", { name: "Open PR #420" })).toHaveAttribute(
-      "href",
-      "https://github.com/demo/demo/pull/420",
-    );
+    expect(
+      within(nth(items(), 4)).getByRole("link", {
+        name: "Merge WU-006 on GitHub, opens in the browser",
+      }),
+    ).toHaveAttribute("href", "https://github.com/demo/demo/pull/420");
     // The open decisions, the oldest first.
     expect(nth(texts, 5)).toContain("WU-005: Where does the bench show the reason");
     expect(nth(texts, 6)).toContain("WU-004: Which name does the strip use?");
+  });
+
+  it("dcb_wu_029_gives_the_primary_button_to_the_first_merge_only_when_no_relaunch_or_approval_shows", () => {
+    const variants = () =>
+      within(screen.getByRole("region", { name: "Needs you" }))
+        .getAllByTestId("merge-button")
+        .map((button) => button.getAttribute("data-variant"));
+    // A stopped host has the primary button: each merge button is secondary.
+    const { rerender } = render(<NeedsYouStrip view={viewOf(urgentRecord())} />);
+    expect(items().map((item) => item.getAttribute("data-kind"))).toContain("stopped");
+    expect(variants()).toEqual(["secondary", "secondary"]);
+
+    // With the host live, the first merge button is the primary one.
+    const live = urgentRecord();
+    rerender(
+      <NeedsYouStrip view={viewOf({ ...live, host: { ...live.host, run_seen_at: NOW } })} />,
+    );
+    expect(items().map((item) => item.getAttribute("data-kind"))).not.toContain("stopped");
+    expect(variants()).toEqual(["primary", "secondary"]);
+
+    // The final approval has the primary button: each merge button is secondary.
+    rerender(
+      <NeedsYouStrip
+        view={viewOf({
+          ...live,
+          phase: "awaiting_approval",
+          host: { ...live.host, run_seen_at: NOW },
+        })}
+      />,
+    );
+    expect(items().map((item) => item.getAttribute("data-kind"))).toContain("approval");
+    expect(variants()).toEqual(["secondary", "secondary"]);
   });
 
   it("dcb_tc_014_a_record_in_awaiting_approval_with_no_other_open_item_shows_the_final_approval_only", () => {
@@ -172,7 +205,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
 });
 
 describe("the link of a PR in the strip", () => {
-  it("gives no link for a PR whose URL is not on https://github.com/, and still names the PR", () => {
+  it("gives no link for a PR whose URL fails the check, and still names the PR", () => {
     const record = urgentRecord();
     const layer = record.stacks[2]?.layers[0];
     if (layer === undefined) throw new Error("no layer WU-006");

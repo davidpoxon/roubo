@@ -23,13 +23,16 @@ const MERGED_SHOWN = 3;
 export default function StackBoard({
   record,
   now,
+  forgeOrigin,
   onSelect,
 }: {
   record: DeliveryV3Record;
   now: string;
+  // The forge origin of the project (see DeliveryV3View.forgeOrigin).
+  forgeOrigin?: string | undefined;
   onSelect: (unit: string) => void;
 }) {
-  const board = useMemo(() => selectBoard(record, now), [record, now]);
+  const board = useMemo(() => selectBoard(record, now, forgeOrigin), [record, now, forgeOrigin]);
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const opened = useRef(false);

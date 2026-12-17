@@ -19,6 +19,7 @@
   "exports": {
     ".": "./types.ts",
     "./cut-list-order": "./cut-list-order.ts",
+    "./project-repo": "./project-repo.ts",
     "./agent-launch-descriptor-schema": "./agent-launch-descriptor-schema.ts",
     "./provision-descriptor-schema": "./provision-descriptor-schema.ts",
     "./testbench-contracts": "./testbench-contracts.ts",
@@ -51,6 +52,7 @@
     "./delivery-v3/selectors/lifecycle": "./delivery-v3/selectors/lifecycle.ts",
     "./delivery-v3/selectors/owed": "./delivery-v3/selectors/owed.ts",
     "./delivery-v3/selectors/plan": "./delivery-v3/selectors/plan.ts",
+    "./delivery-v3/selectors/pr-url": "./delivery-v3/selectors/pr-url.ts",
     "./delivery-v3/selectors/run-time": "./delivery-v3/selectors/run-time.ts",
     "./delivery-v3/selectors/session-line": "./delivery-v3/selectors/session-line.ts",
     "./delivery-v3/selectors/settings": "./delivery-v3/selectors/settings.ts",

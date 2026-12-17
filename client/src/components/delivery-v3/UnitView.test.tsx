@@ -78,7 +78,8 @@ describe("the unit view", () => {
     const timeline = await screen.findByTestId("unit-timeline");
     const rows = within(timeline).getAllByRole("listitem");
     expect(rows.map((row) => row.getAttribute("data-seq"))).toEqual(["7", "9"]);
-    expect(rows[0]).toHaveTextContent("9 min ago");
+    expect(rows[0]).toHaveTextContent("09:31");
+    expect(rows[0]?.querySelector("time")).toHaveAttribute("title", "9 min ago");
     expect(rows[0]).toHaveTextContent("owes code · coder, round 1 of 3");
     expect(rows[1]).toHaveTextContent("agent started as coder");
     expect(screen.getByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
@@ -156,42 +157,133 @@ describe("the unit view", () => {
       "The timeline of this unit cannot be read now",
     );
     expect(screen.getByTestId("unit-owes")).toHaveTextContent("nothing");
-    expect(screen.getByTestId("unit-merge-first")).toHaveTextContent("merge WU-002 first");
+    expect(screen.getByTestId("unit-merge-first")).toHaveTextContent("WU-002 must merge first");
     expect(screen.getByTestId("unit-wait")).toHaveTextContent(
       "waits for the units it depends on · 10 min ago · on WU-002",
     );
     expect(within(screen.getByTestId("unit-rounds")).getByText("No round yet")).toBeInTheDocument();
   });
 
-  it("shows the number of the pull request of the unit as text, and makes no link of a URL from the record", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-    const user = userEvent.setup();
+  it("dcb_wu_029_keeps_the_pull_request_of_a_unit_with_no_layer_and_shows_each_time_in_utc", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({
+      events: [{ ...(EVENTS[0] as DeliveryV3Event), at: "2026-12-15T11:31:00+02:00" }],
+    });
     const record = v3FixtureRecord();
-    const withUrl = (url: string): DeliveryV3View => ({
+    const view: DeliveryV3View = {
       ...v3View(),
       record: {
         ...record,
+        // The layer of WU-005 left its stack; its unit still names its PR.
         stacks: record.stacks.map((stack) => ({
           ...stack,
-          layers: stack.layers.map((layer) =>
-            layer.unit === "WU-002" ? { ...layer, pr: { number: 412, url } } : layer,
-          ),
+          layers: stack.layers.filter((layer) => layer.unit !== "WU-005"),
         })),
+        units: record.units.map((unit) =>
+          unit.id === "WU-005"
+            ? { ...unit, pr: { number: 420, url: "https://github.com/demo/roubo/pull/420" } }
+            : unit,
+        ),
       },
-    });
-    const { rerender } = renderWithProviders(
+    };
+    renderWithProviders(
       <V3DeliveryTab
-        view={withUrl("https://github.com/demo/demo/pull/412")}
+        view={view}
         projectId="demo"
         benchId={4}
+        initialView={{ name: "unit", unit: "WU-005" }}
       />,
     );
-    await user.click(openLayer("WU-002"));
-    expect(screen.getByTestId("unit-pr")).toHaveTextContent("#412");
-    expect(within(screen.getByTestId("unit-pr")).queryByRole("link")).toBeNull();
+    expect(screen.getByTestId("unit-pr")).toHaveTextContent("#420");
+    const timeline = await screen.findByTestId("unit-timeline");
+    expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent("09:31");
+  });
 
-    rerender(<V3DeliveryTab view={withUrl("javascript:alert(1)")} projectId="demo" benchId={4} />);
-    expect(screen.getByTestId("unit-pr")).toHaveTextContent("#412");
-    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+  it("dcb_wu_029_shows_the_pull_request_of_the_unit_for_a_layer_with_no_pr_and_the_kind", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const view: DeliveryV3View = {
+      ...v3View(),
+      record: {
+        ...record,
+        // The layer of WU-005 names no PR; its unit does.
+        units: record.units.map((unit) =>
+          unit.id === "WU-005"
+            ? { ...unit, pr: { number: 420, url: "https://github.com/demo/roubo/pull/420" } }
+            : unit,
+        ),
+      },
+    };
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: "WU-005" }}
+      />,
+    );
+    expect(screen.getByTestId("forge-pr")).toHaveTextContent("#420");
+    expect(screen.queryByTestId("unit-pr")).toBeNull();
+    const labels = [...screen.getByTestId("unit-facts").querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(labels).toContain("Kind");
+    expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
+  });
+
+  it("dcb_wu_029_shows_the_back_control_and_the_id_and_title_of_the_unit_above_the_two_columns", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const user = userEvent.setup();
+    const { container } = renderWithProviders(
+      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
+    );
+    await user.click(openLayer("WU-005"));
+    const title = screen.getByTestId("unit-title");
+    const title005 = v3FixtureRecord().plan.units.find((unit) => unit.id === "WU-005")?.title;
+    expect(title).toHaveTextContent(`WU-005${title005 ?? ""}`);
+    const back = screen.getByRole("button", { name: "Back to the stacks" });
+    const columns = container.querySelector('[data-region="timeline"]')?.parentElement;
+    if (columns === null || columns === undefined) throw new Error("no columns");
+    // The back control and the title come before the two columns, and stand
+    // in neither of them.
+    for (const element of [back, title]) {
+      expect(columns.contains(element)).toBe(false);
+      expect(
+        element.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("dcb_wu_029_gives_the_panels_unit_and_rounds_in_column_2_with_the_facts_in_order", async () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const user = userEvent.setup();
+    const { container } = renderWithProviders(
+      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
+    );
+    await user.click(openLayer("WU-005"));
+    const column = container.querySelector('[data-region="unit-facts"]');
+    if (column === null) throw new Error("no column 2");
+    const headings = within(column as HTMLElement).getAllByRole("heading", { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      "Unit",
+      expect.stringMatching(/^Rounds/),
+    ]);
+    // Each panel is as high as its content: the column does not stretch them.
+    expect(column.className).toContain("items-stretch");
+    expect(column.parentElement?.className).toContain("lg:items-start");
+    const labels = [...screen.getByTestId("unit-facts").querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(labels.slice(0, 8)).toEqual([
+      "State",
+      "Waits for",
+      "Owes",
+      "Stack",
+      "Agent",
+      "Cost",
+      "Needs",
+      "Needed by",
+    ]);
+    expect(screen.getByTestId("unit-stack")).toHaveTextContent("s2, above WU-004");
+    expect(screen.getByTestId("unit-needs")).toHaveTextContent("WU-004");
   });
 });

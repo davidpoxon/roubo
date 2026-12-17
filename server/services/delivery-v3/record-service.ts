@@ -49,7 +49,9 @@ import {
   deliverySpecFolder,
   readCommittedDeliveryRecordText,
 } from "../../lib/delivery-record-loader.js";
+import { forgeOriginOf } from "@roubo/shared/project-repo";
 import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
+import * as projectRegistry from "../project-registry.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
 import { getSession, getSessionAttention } from "../terminal.js";
 import { pendingV3Controls, v3ControlHistory } from "./control-store.js";
@@ -270,7 +272,7 @@ function sessionOf(bench: Pick<Bench, "deliverySessionId">): DeliveryV3SessionVi
 // The view of the bench from its state at `now`, without reading anything.
 function viewOf(
   state: BenchRecordState,
-  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
+  bench: Pick<Bench, "projectId" | "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   const read = state.read ?? { kind: "none" };
@@ -296,7 +298,7 @@ function viewOf(
 
 function v3View(
   record: DeliveryV3Record,
-  bench: Pick<Bench, "deliverySessionId" | "deliveryV3Controls">,
+  bench: Pick<Bench, "projectId" | "deliverySessionId" | "deliveryV3Controls">,
   now: number,
 ): DeliveryView {
   return {
@@ -309,6 +311,9 @@ function v3View(
     // The last controls that the bench wrote, handled or not (DCB-WU-012).
     history: v3ControlHistory(bench, record),
     session: sessionOf(bench),
+    // The forge origin comes from `project.repo` of the project, not from
+    // the record (DCB-WU-029).
+    forgeOrigin: forgeOriginOf(projectRegistry.getProject(bench.projectId)?.config?.project.repo),
   };
 }
 
@@ -450,7 +455,7 @@ export function pollWatchedBenches(now: number = Date.now()): void {
     // Each bench on its own: a fault of one bench never stops the others.
     try {
       refresh(state, now);
-      tell(state, viewOf(state, { deliverySessionId: undefined }, now));
+      tell(state, viewOf(state, { projectId: state.projectId, deliverySessionId: undefined }, now));
     } catch (err) {
       // A constant format string: the project id comes from a request.
       console.error(

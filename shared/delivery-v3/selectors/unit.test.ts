@@ -60,7 +60,7 @@ describe("selectUnitFacts", () => {
 
   it("names the layer that must merge first and the merge the operator owes", () => {
     const record = fixture();
-    expect(selectUnitFacts(record, "WU-003", NOW).mergeFirst?.text).toBe("merge WU-002 first");
+    expect(selectUnitFacts(record, "WU-003", NOW).mergeFirst?.text).toBe("WU-002 must merge first");
     const lowest = selectUnitFacts(record, "WU-002", NOW);
     expect(lowest.canMerge).toBe(true);
     expect(lowest.owes).toBe("owes merge · you");

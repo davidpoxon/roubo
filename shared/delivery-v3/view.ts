@@ -13,9 +13,11 @@
 //   {contract: "invalid", error}
 //                            a record with no readable version, or a v3 record
 //                            that stayed unreadable past the grace time
-//   {contract: "v3", now, record, controls, history, session}
+//   {contract: "v3", now, record, controls, history, session, forgeOrigin}
 //                            a record of contract 3: each fact of the view
-//                            comes from the record file, never from an event
+//                            comes from the record file, never from an event,
+//                            but for `forgeOrigin`, which comes from
+//                            `project.repo` of the project
 //
 // The `controls` of a v3 view come from the v3 control store of the bench
 // (DCB-WU-009): the controls that the kernel has not handled yet. The
@@ -71,6 +73,11 @@ export interface DeliveryV3View {
   // `control_seq`. It holds each control of `controls` too.
   history: DeliveryV3ViewControls;
   session: DeliveryV3SessionView;
+  // The forge origin of the project, `https://<host>`, from `project.repo`
+  // of `.roubo/roubo.yaml` and not from the record (DCB-WU-029): the button
+  // "Merge on GitHub" opens a pull request only on it. Absent, it is
+  // https://github.com.
+  forgeOrigin?: string;
 }
 
 export type DeliveryView =
@@ -158,24 +165,4 @@ export function ageText(since: string, now: string): string {
   if (seconds < 60) return `${Math.max(0, seconds)} s ago`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   return `${Math.floor(seconds / 3600)} h ago`;
-}
-
-/** The origin of each PR link the tab opens: the forge of the delivery core. */
-const PR_LINK_ORIGIN = "https://github.com/";
-
-/**
- * The URL of the link of a PR of the record, or null. The record's `url` of a
- * PR passes the contract with any scheme and any host, so a record with
- * `javascript:` in it would run script from the link, and one with another
- * host would send the operator there. The forge of the delivery core is
- * GitHub, so a link opens only a path on https://github.com/; the href is
- * that fixed origin and the path of the record's URL.
- */
-export function prLinkUrl(url: string): string | null {
-  if (!url.startsWith("https://github.com/")) return null;
-  const path = url.slice(PR_LINK_ORIGIN.length);
-  // A path with a leading slash, a backslash, a tab or a line break, which a
-  // browser may read as another root, is no path of a PR.
-  if (path === "" || path.startsWith("/") || /[\s\\]/.test(path)) return null;
-  return "https://github.com/" + path;
 }

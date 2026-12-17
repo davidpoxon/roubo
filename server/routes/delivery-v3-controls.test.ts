@@ -268,6 +268,20 @@ describe("POST /v3/controls", () => {
   });
 });
 
+describe("DCB-TC-127: no merge command and no merge route", () => {
+  it("test_dcb_tc_127_answers_404_for_post_v3_merges_and_400_for_a_merge_request_control", async () => {
+    writeRecord(v3Record());
+    const merges = await request(app).post(`${BASE}/v3/merges`).send({ unit: "WU-002" });
+    expect(merges.status).toBe(404);
+    const control = await postControl({ kind: "merge.request", target: "WU-002", data: {} });
+    expect(control.status).toBe(400);
+    expect(control.body).toMatchObject({ code: "UNKNOWN_KIND", kind: "merge.request" });
+    // The control store has no new control, and no process started.
+    expect(storedCount()).toBe(0);
+    expect(launchDeliverySession).not.toHaveBeenCalled();
+  });
+});
+
 describe("DCB-TC-091: refuse a control in a phase that does not permit it", () => {
   // Each phase in turn, with one kind it permits and one it refuses. The
   // whole table is in shared/delivery-v3/selectors/controls.test.ts; the

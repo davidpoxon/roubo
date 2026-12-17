@@ -118,7 +118,9 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
           owed: { kind: "merge", by: "operator", round: 0, limit: 3 },
         }),
         state: "ready",
-        wait: "waits for you to merge it · 4 min ago",
+        // A layer that can merge shows the wait for the merge (DCB-WU-029).
+        wait: "Waits for the merge · 4 min",
+        waitTestId: "layer-merge-wait",
       },
     ];
     for (const step of steps) {
@@ -128,7 +130,10 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
         step.state,
         { timeout: 15_000 },
       );
-      await expect(layer(page, "WU-001").getByTestId("layer-wait"), BOARD).toHaveText(step.wait);
+      await expect(
+        layer(page, "WU-001").getByTestId("waitTestId" in step ? step.waitTestId : "layer-wait"),
+        BOARD,
+      ).toHaveText(step.wait);
     }
     await expect(layer(page, "WU-001").getByTestId("layer-owed"), BOARD).toHaveText(
       "owes merge · you",

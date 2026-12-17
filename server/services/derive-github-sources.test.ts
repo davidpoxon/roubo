@@ -95,6 +95,12 @@ describe("collectDesiredRepos", () => {
     expect(collectDesiredRepos(config, tmpDir)).toEqual(["acme/demo"]);
   });
 
+  it("dcb_wu_029_takes_owner_name_from_the_path_of_a_full_url_repo", () => {
+    const config = baseConfig();
+    config.project.repo = "https://ghe.example.com/acme/demo";
+    expect(collectDesiredRepos(config, tmpDir)).toEqual(["acme/demo"]);
+  });
+
   it("includes submodules whose .gitmodules URL parses to owner/repo", () => {
     const config = baseConfig();
     config.layout = {

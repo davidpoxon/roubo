@@ -34,12 +34,19 @@ project:
     project: 1 # optional, GitHub Project (v2) number
 ```
 
-| Field            | Required | Type    | Notes                                                         |
-| ---------------- | -------- | ------- | ------------------------------------------------------------- |
-| `name`           | yes      | string  | Must match `^[a-z0-9-]+$`. Used as the workspace folder name. |
-| `displayName`    | yes      | string  | Human-readable title.                                         |
-| `repo`           | yes      | string  | `owner/repo` form. Used for GitHub integration.               |
-| `github.project` | no       | integer | GitHub Projects v2 number. Used for issue assignment.         |
+| Field            | Required | Type    | Notes                                                                                       |
+| ---------------- | -------- | ------- | ------------------------------------------------------------------------------------------- |
+| `name`           | yes      | string  | Must match `^[a-z0-9-]+$`. Used as the workspace folder name.                               |
+| `displayName`    | yes      | string  | Human-readable title.                                                                       |
+| `repo`           | yes      | string  | `owner/repo`, or the full URL `https://<host>/<owner>/<repo>`. Used for GitHub integration. |
+| `github.project` | no       | integer | GitHub Projects v2 number. Used for issue assignment.                                       |
+
+`repo` takes one of two forms:
+
+- `owner/repo` names a repository on `https://github.com`.
+- `https://<host>/<owner>/<repo>` names a repository on another forge host, such as a GitHub Enterprise host: `repo: https://ghe.example.com/acme/app`. A value that starts with `https://` must have this form, or the config fails validation.
+
+The forge origin of the project is `https://<host>` of a full URL, and `https://github.com` for `owner/repo` or no `repo`. The Delivery tab opens the pull request of a layer only on that origin. Each reader that needs `owner/repo`, such as the derived issue sources, takes it from the path of a full URL.
 
 ---
 
