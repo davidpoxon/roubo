@@ -131,7 +131,7 @@ A bench terminal session is either working, waiting on you, or gone. Roubo turns
 
 **Quiescence.** No hook, so Roubo infers waiting from silence: if a session's PTY produces no output for a debounce window, it is treated as waiting. A plugin tunes its own window with `capabilities.waitingDetection`, either `quiescence-only` with a `debounceMs`, or `hook-driven` with a `quiescenceFallbackMs` used as a safety net behind its hook (an agent TUI redraws while it works, so the fallback window is deliberately long, defaulting to 8000ms). A session declaring nothing gets the generic 2000ms terminal window and a plain `terminal-waiting` notification.
 
-The two compose: a hook-driven agent still arms the quiescence timer, because a hook covers the states the agent knows to report and quiescence covers the rest.
+The two compose: a hook-driven agent still arms the quiescence timer, because a hook covers the states the agent knows to report and quiescence covers the rest. The one exception is the hook-wired host session of a live delivery of contract 3 whose agent sends the type of its notifications: its quiescence raises no notification, and neither does an idle hook event, because its hook reports each permission prompt as one and an idle host waits for the kernel, not for the operator. Until the agent sends a type, the host keeps its quiescence alert.
 
 ### Correlation
 

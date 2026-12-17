@@ -64,6 +64,7 @@ vi.mock("./services/terminal.js", () => ({
   destroyAllSessions: vi.fn(),
   hasSession: vi.fn(() => false),
   handleWebSocket: vi.fn(),
+  setLiveDeliveryHostCheck: vi.fn(),
 }));
 vi.mock("./services/jig-manager.js", () => ({
   startAppJigsWatcher: vi.fn(),
@@ -173,6 +174,17 @@ describe("startServer", { concurrent: false }, () => {
       }),
     );
 
+    await handle.shutdown();
+  });
+
+  it("dcb_tc_101 tells the terminal service which session hosts a live v3 delivery (DCB-FR-055)", async () => {
+    const terminal = await import("./services/terminal.js");
+    const { isLiveV3DeliveryHost } = await import("./services/delivery-v3/record-service.js");
+    vi.mocked(terminal.setLiveDeliveryHostCheck).mockClear();
+
+    const handle = await startServer({ port: 0 });
+
+    expect(terminal.setLiveDeliveryHostCheck).toHaveBeenCalledWith(isLiveV3DeliveryHost);
     await handle.shutdown();
   });
 
@@ -312,6 +324,7 @@ describe("startServer", { concurrent: false }, () => {
         destroyAllSessions: vi.fn(),
         hasSession: vi.fn(() => false),
         handleWebSocket: vi.fn(),
+        setLiveDeliveryHostCheck: vi.fn(),
       }));
       vi.doMock("./services/jig-manager.js", () => ({
         startAppJigsWatcher: vi.fn(),

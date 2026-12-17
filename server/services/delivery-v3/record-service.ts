@@ -51,7 +51,7 @@ import {
 } from "../../lib/delivery-record-loader.js";
 import { UnsafePathError, assertRealpathWithin } from "../../lib/safe-path.js";
 import { broadcastDeliveryFrame, getClientCount } from "../sse.js";
-import { getSession } from "../terminal.js";
+import { getSession, getSessionAttention } from "../terminal.js";
 import { pendingV3Controls } from "./control-store.js";
 
 export const POLL_INTERVAL_MS = 1_000;
@@ -261,7 +261,10 @@ function sessionOf(bench: Pick<Bench, "deliverySessionId">): DeliveryV3SessionVi
   const id = bench.deliverySessionId ?? null;
   if (id === null) return { id: null, state: "none", attention: null };
   const session = getSession(id);
-  return { id, state: session?.status === "live" ? "live" : "ended", attention: null };
+  if (session?.status !== "live") return { id, state: "ended", attention: null };
+  // What the session asks of the operator, from the type of its last waiting
+  // notification (DCB-FR-054).
+  return { id, state: "live", attention: getSessionAttention(id) };
 }
 
 // The view of the bench from its state at `now`, without reading anything.
@@ -498,6 +501,33 @@ export function _resetRecordServiceForTest(): void {
   counters.polls = 0;
   counters.stats = 0;
   counters.reads = 0;
+}
+
+/** The phases of a delivery of contract 3 that is no longer live. */
+const ENDED_V3_PHASES: ReadonlySet<DeliveryV3Record["phase"]> = new Set(["wound_down", "complete"]);
+
+/**
+ * Whether `sessionId` hosts a live delivery of contract 3 on the bench
+ * (DCB-FR-055): it is the delivery session of the bench, and the record file
+ * in the bench workspace is of contract 3 with a phase that is not
+ * `wound_down` or `complete`. The terminal service asks it for a waiting
+ * notification and a quiet terminal, both rare, so it reads the file each
+ * time and keeps nothing. A record that cannot be read gives false, so the
+ * session keeps the alerts of today.
+ */
+export function isLiveV3DeliveryHost(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath" | "deliverySessionId">,
+  sessionId: string,
+): boolean {
+  if (bench.deliverySessionId !== sessionId) return false;
+  try {
+    const specFolder = deliverySpecFolder(bench);
+    const recordPath = deliveryRecordPath(specFolder);
+    const read = readFile(specFolder, recordPath, signatureOf(recordPath));
+    return read.kind === "v3" && !ENDED_V3_PHASES.has(read.record.phase);
+  } catch {
+    return false;
+  }
 }
 
 /**

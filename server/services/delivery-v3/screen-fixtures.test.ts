@@ -41,6 +41,7 @@ const PROTOTYPE_SCREENS = [
   "nothing",
   "plan",
   "plan-changed",
+  "session-asks",
   "session-long",
   "setup",
   "unit",
@@ -134,6 +135,19 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     if (read.view.contract !== "v3") return;
     const kinds = read.view.record.decisions.map((decision) => decision.kind);
     expect(kinds).toEqual(expect.arrayContaining(["choice", "fix_rounds", "gate_case"]));
+  });
+
+  it("dcb_wu_027_the_session_asks_screen_is_the_delivery_screen_with_a_host_that_asks", () => {
+    const read = found(SCREENS, "session-asks");
+    const delivery = found(SCREENS, "delivery");
+    expect(read.view.contract).toBe("v3");
+    expect(read.fixture.open).toBeNull();
+    expect(read.fixture.record).toEqual(delivery.fixture.record);
+    expect(read.fixture.session).toEqual({
+      id: "fixture-main-session",
+      state: "live",
+      attention: { kind: "asks", since: "2026-12-15T09:39:52Z" },
+    });
   });
 
   it("dcb_wu_028_the_no_delivery_screen_has_no_record", () => {

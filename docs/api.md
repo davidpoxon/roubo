@@ -580,7 +580,7 @@ Content-Type: application/json
 { "session_id": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. Extra fields (`notification_type`, `message`, `title`) are accepted and ignored.
+The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. The body is the event of the agent. Its `notification_type` sets what the session asks of the operator, from one table in the terminal service: `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` give "asks", and `idle_prompt` and `agent_completed` give idle. Each other type, and no type, gives neither. Each call raises the waiting notification, except an idle one from the host session of a live delivery of contract 3: an idle host waits for the kernel, and the Delivery tab shows what waits for the operator. Other fields (`message`, `title`) are accepted and ignored.
 
 `session_id` is the correlation key and must be the id Roubo minted for the session. It is honoured only when that session is still live and its agent declared hook wiring in its launch descriptor. Everything else is rejected and logged, raising no notification: an id for a session that never existed, one whose session has since exited or was restored after a server restart (its token is spent), and one for a session with no hook wiring. The endpoint keeps its historical path because shipped plugin manifests already point at it; nothing about the handler is agent-specific.
 
@@ -588,7 +588,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 
 | Status | Reason                                                                      |
 | ------ | --------------------------------------------------------------------------- |
-| `200`  | Notification raised (or already present)                                    |
+| `200`  | Notification raised (or already present), or none for an idle v3 host       |
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
@@ -603,7 +603,7 @@ Content-Type: application/json
 { "token": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-The other half of the same idea, for an agent that cannot POST anywhere itself. Such an agent spawns a configured program when its turn ends, so Roubo installs one (`~/.roubo/bin/roubo-notify`), tells the agent to spawn it with a correlation token, and this is where that program reports in. Like the endpoint above it is meant for the agent's own machinery, not for an integrator. A `payload` field carrying the event JSON the agent appended is accepted and ignored.
+The other half of the same idea, for an agent that cannot POST anywhere itself. Such an agent spawns a configured program when its turn ends, so Roubo installs one (`~/.roubo/bin/roubo-notify`), tells the agent to spawn it with a correlation token, and this is where that program reports in. Like the endpoint above it is meant for the agent's own machinery, not for an integrator. A `payload` field carries the event JSON the agent appended. Its `notification_type`, when it has one, is read as the endpoint above reads it, and its other fields are ignored.
 
 `token` is the correlation key, and it is whatever the agent plugin's launch descriptor declared as its `correlation.template` resolved to at launch: usually the session id, but it need not be. Roubo registers the token against the session at launch and trades it back here, so the same rules apply as above: the token is honoured only while its session is live, and an unregistered or expired token raises nothing. A token is registered to one session at a time, so a plugin that declares a constant rather than a session-derived template gets one owner and not two: the second session to claim a token a live session already holds is refused it at launch and falls back on quiescence, and any call quoting that token, including one from the refused session's own notifier, is attributed to the session that owns it.
 

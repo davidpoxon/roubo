@@ -21,7 +21,10 @@ import { isAlertExternalId } from "./services/alert-external-id.js";
 import * as processManager from "./services/process-manager.js";
 import * as terminalService from "./services/terminal.js";
 import { releaseDeliveryControlWaiters } from "./services/delivery-control-outbox.js";
-import { stopDeliveryRecordWatch } from "./services/delivery-v3/record-service.js";
+import {
+  isLiveV3DeliveryHost,
+  stopDeliveryRecordWatch,
+} from "./services/delivery-v3/record-service.js";
 import { resumeGateSittingWatches } from "./services/gate-pin.js";
 import projectsRouter from "./routes/projects.js";
 import benchesRouter from "./routes/benches.js";
@@ -361,6 +364,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
 
   console.log("Loading persisted terminal sessions...");
   terminalService.loadPersistedSessions();
+  // An idle host of a live v3 delivery raises no alert (DCB-FR-055): the
+  // terminal service asks the record service which session is such a host.
+  terminalService.setLiveDeliveryHostCheck(isLiveV3DeliveryHost);
 
   console.log("Starting jig watchers...");
   jigManager.startAppJigsWatcher();

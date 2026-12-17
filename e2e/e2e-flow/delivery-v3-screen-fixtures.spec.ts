@@ -119,7 +119,8 @@ test("the setup screen shows the set-up dialog with the kernel field, after the 
   // for the dialog rather than the tab.
   const res = await page.goto(screenFixturePath("setup"));
   expect(res?.status(), `${ENTRY}: the path of setup loads`).toBe(200);
-  const dialog = page.getByRole("dialog");
+  // Scoped by its name, as a select popover also carries role="dialog".
+  const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
   await expect(dialog).toBeVisible({ timeout: 20_000 });
   await expect(dialog.getByRole("button", { name: /delivery kernel/i })).toContainText(
     "Current kernel · /product-dev:deliver-spec",

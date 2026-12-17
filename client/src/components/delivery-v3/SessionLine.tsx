@@ -12,6 +12,10 @@ import StatusIndicator from "../ui/StatusIndicator";
 //
 // The line stays on the `unit` screen too, above the timeline of the unit.
 //
+// A host that asks for a permission (DCB-FR-054) pulses its dot, as DESIGN.md
+// gives for the state "asks": it can do no new work until the operator
+// answers in the terminal. Each other state keeps a still dot.
+//
 // The line counts on from the `now` of the view each second (see
 // useViewClock), so a host that stops beating shows as stopped between two
 // reads of the view. `countOn` false keeps the `now` of the view.
@@ -42,7 +46,7 @@ export default function SessionLine({
         <StatusIndicator
           tone={line.tone}
           label={line.stateText}
-          pulse={false}
+          pulse={line.state === "asks"}
           data-testid="session-state"
         />
         {line.permissionMode !== null && (
