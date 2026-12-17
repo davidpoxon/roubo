@@ -103,7 +103,26 @@ export interface DecisionCardModel {
   overturnOptions: string[];
 }
 
-const IMAGE_EVIDENCE = /\.(png|jpe?g|gif|webp|svg)(\?[^\s]*)?$/i;
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
+
+/**
+ * Whether the evidence names an image: its last word ends with an image
+ * extension, or has one just before a query (`shot.png?size=2`). The record
+ * is not trusted, so the scan is linear in the length of the text; a regular
+ * expression with no anchor at its start took a time quadratic in it.
+ */
+export function isImageEvidence(evidence: string): boolean {
+  const text = evidence.trim();
+  let start = text.length;
+  while (start > 0 && !/\s/.test(text.charAt(start - 1))) start -= 1;
+  const word = text.slice(start).toLowerCase();
+  const before = (end: number) => IMAGE_EXTENSIONS.some((ext) => word.endsWith(ext, end));
+  if (before(word.length)) return true;
+  for (let index = word.indexOf("?"); index !== -1; index = word.indexOf("?", index + 1)) {
+    if (before(index)) return true;
+  }
+  return false;
+}
 
 /** Whether a decision waits for the operator: raised, or taken and not reviewed. */
 export function isOpenDecision(decision: Pick<DeliveryV3Decision, "status">): boolean {
@@ -135,7 +154,7 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
     defaultOption:
       decision.default !== null && options.includes(decision.default) ? decision.default : null,
     evidence,
-    evidenceIsImage: evidence !== null && IMAGE_EVIDENCE.test(evidence.trim()),
+    evidenceIsImage: evidence !== null && isImageEvidence(evidence),
     rationale:
       decision.rationale === null || decision.rationale.trim() === "" ? null : decision.rationale,
     affectedUnits: decision.affected_units,

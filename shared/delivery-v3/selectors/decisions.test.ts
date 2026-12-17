@@ -15,6 +15,7 @@ import {
 } from "../contract";
 import {
   EMPTY_ANSWER_ERROR,
+  isImageEvidence,
   GATE_CASE_MET,
   GATE_CASE_NOT_MET,
   NO_OPTION_ERROR,
@@ -325,6 +326,27 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     expect(
       selectDecisionCard({ ...gate, evidence: "The strip shows two items." }).evidenceIsImage,
     ).toBe(false);
+  });
+
+  it("knows a screenshot from text as the evidence of a gate case", () => {
+    expect(isImageEvidence("screenshots/dcb-tc-013-strip.png")).toBe(true);
+    expect(isImageEvidence("  The screenshot is screenshots/strip.JPEG  ")).toBe(true);
+    expect(isImageEvidence("screenshots/strip.webp?size=2")).toBe(true);
+    expect(isImageEvidence("shots/a.png?x.gif?y")).toBe(true);
+    expect(isImageEvidence("The strip shows two items.")).toBe(false);
+    expect(isImageEvidence("strip.png and more text")).toBe(false);
+    expect(isImageEvidence("strip.pngx")).toBe(false);
+    expect(isImageEvidence("")).toBe(false);
+  });
+
+  it("reads a long evidence of the record in linear time", () => {
+    // A regular expression with no anchor at its start took a time quadratic
+    // in this text (CodeQL js/polynomial-redos).
+    const hostile = `.png?${".gif?".repeat(200_000)} `;
+    const started = performance.now();
+    expect(isImageEvidence(hostile)).toBe(true);
+    expect(isImageEvidence(`${hostile}x`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("test_dcb_tc_085_met_gives_a_decision_answer_with_the_option_met", () => {
