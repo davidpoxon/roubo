@@ -220,8 +220,12 @@ export default function V3DeliveryTab({
             onClose={() => setOpenedLedger(null)}
           />
         )}
-        {opened === null && confirming && (
-          <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+        {/* The map hides the plan and keeps it mounted, so the edits, the
+            plan that the operator saw and the sent confirmation stay. */}
+        {confirming && (opened === null || opened.name === "map") && (
+          <div className={opened === null ? "contents" : "hidden"}>
+            <PlanConfirmation view={view} projectId={projectId} benchId={benchId} />
+          </div>
         )}
         {opened === null && !confirming && (
           <>
@@ -294,6 +298,7 @@ export default function V3DeliveryTab({
             now={view.now}
             forgeOrigin={view.forgeOrigin}
             initialUnit={opened.unit}
+            backLabel={confirming ? "Back to the plan" : "Back to the board"}
             onBack={closeMap}
           />
         )}

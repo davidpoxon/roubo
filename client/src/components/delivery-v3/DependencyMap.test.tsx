@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -244,16 +244,48 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
 });
 
 describe("the map before the confirmation of the plan", () => {
-  it("opens the map from the header in place of the plan, and goes back to the plan", () => {
+  // The map hides the plan, so the class `hidden` of its wrapper is what
+  // jsdom can read of it.
+  const planHidden = () => screen.getByTestId("plan-confirmation").closest(".hidden") !== null;
+
+  it("opens the map from the header in place of the plan, and keeps the edits of the plan", () => {
     const view = fixtureView("plan");
     expect(view.record.phase).toBe("awaiting_confirmation");
     renderTab(view);
-    expect(screen.getByTestId("plan-confirmation")).toBeInTheDocument();
+    expect(planHidden()).toBe(false);
+    fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-b" } });
+    fireEvent.change(screen.getByLabelText("Soft budget (USD)"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
-    expect(screen.queryByTestId("plan-confirmation")).toBeNull();
+    expect(planHidden()).toBe(true);
     expect(screen.getAllByTestId("map-lane").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("map-back")).toHaveTextContent("Back to the plan");
     fireEvent.click(screen.getByTestId("map-back"));
-    expect(screen.getByTestId("plan-confirmation")).toBeInTheDocument();
+    expect(screen.queryByTestId("map-lane")).toBeNull();
+    expect(planHidden()).toBe(false);
+    expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
+    expect(screen.getByLabelText<HTMLInputElement>("Soft budget (USD)").value).toBe("60");
+  });
+
+  it("shows the change of a plan that changed while the map was open", () => {
+    const view = fixtureView("plan");
+    const { rerender } = renderTab(view);
+    expect(screen.queryByTestId("plan-changed-note")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    const record = view.record;
+    const changed: DeliveryV3View = {
+      ...view,
+      record: {
+        ...record,
+        plan: {
+          ...record.plan,
+          hash: "plan-a2",
+          roles: { ...record.plan.roles, coder: { model: "model-b", effort: "medium" } },
+        },
+      },
+    };
+    rerender(<DeliveryViewTab view={changed} bench={screenFixtureBench(undefined)} />);
+    fireEvent.click(screen.getByTestId("map-back"));
+    expect(screen.getByTestId("plan-changed-note")).toBeInTheDocument();
   });
 });
 
@@ -272,6 +304,23 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
       { id: "WU-021", stack: "s3", needs: ["WU-020", "WU-001"] },
       { id: "WU-022", stack: "s3", needs: ["WU-021"] },
     ]);
+  }
+
+  // The record once the kernel starts WU-010, the first unit of the run of s2.
+  function startWu010(record: DeliveryV3Record): DeliveryV3Record {
+    return {
+      ...record,
+      stacks: record.stacks.map((stack) =>
+        stack.id === "s2"
+          ? {
+              ...stack,
+              layers: stack.layers.map((layer) =>
+                layer.unit === "WU-010" ? { ...layer, state: "open" as const } : layer,
+              ),
+            }
+          : stack,
+      ),
+    };
   }
 
   it("test_dcb_tc_034_stack_s2_shows_one_node_for_its_four_planned_units_and_s3_keeps_its_second_unit", async () => {
@@ -307,25 +356,29 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
     );
     await user.click(screen.getByTestId("map-fold"));
     expect(mapNode("WU-012")).toBeInTheDocument();
+    await user.click(mapNode("WU-012"));
+    expect(mapNode("WU-012")).toHaveFocus();
     // WU-010 starts: the run left is WU-011 to WU-013, a fold with a new id.
-    const started: DeliveryV3Record = {
-      ...record,
-      stacks: record.stacks.map((stack) =>
-        stack.id === "s2"
-          ? {
-              ...stack,
-              layers: stack.layers.map((layer) =>
-                layer.unit === "WU-010" ? { ...layer, state: "open" as const } : layer,
-              ),
-            }
-          : stack,
-      ),
-    };
-    rerender(<DependencyMap record={started} now={NOW} onBack={() => {}} />);
+    rerender(<DependencyMap record={startWu010(record)} now={NOW} onBack={() => {}} />);
     expect(screen.queryByTestId("map-fold")).toBeNull();
     for (const unit of ["WU-010", "WU-011", "WU-012", "WU-013"]) {
       expect(mapNode(unit)).toBeInTheDocument();
     }
+    expect(mapNode("WU-012")).toHaveFocus();
+  });
+
+  it("test_dcb_tc_034_a_closed_fold_with_the_focus_keeps_it_when_the_kernel_starts_its_first_unit", () => {
+    const record = tc034Record();
+    const { rerender } = renderWithProviders(
+      <DependencyMap record={record} now={NOW} onBack={() => {}} />,
+    );
+    act(() => screen.getByTestId("map-fold").focus());
+    expect(screen.getByTestId("map-fold")).toHaveAttribute("data-fold", "fold:WU-010");
+    rerender(<DependencyMap record={startWu010(record)} now={NOW} onBack={() => {}} />);
+    const fold = screen.getByTestId("map-fold");
+    expect(fold).toHaveAttribute("data-fold", "fold:WU-011");
+    expect(fold).toHaveFocus();
+    expect(fold).toHaveAttribute("tabindex", "0");
   });
 });
 

@@ -128,6 +128,7 @@ export default function DependencyMap({
   now,
   forgeOrigin,
   initialUnit = null,
+  backLabel = "Back to the board",
   onBack,
 }: {
   record: DeliveryV3Record;
@@ -136,6 +137,8 @@ export default function DependencyMap({
   forgeOrigin?: string | undefined;
   // The unit that the map opens on, or null for none.
   initialUnit?: string | null;
+  // The text of the button that closes the map: it names what shows again.
+  backLabel?: string;
   onBack: () => void;
 }) {
   const model = useMemo(
@@ -167,21 +170,36 @@ export default function DependencyMap({
   );
   const node = model.nodes.find((candidate) => candidate.unit === selected) ?? null;
 
-  // The item that holds the one stop of the Tab key in the map.
-  const [active, setActive] = useState<string | null>(null);
+  // The item that holds the one stop of the Tab key in the map, with its
+  // units. The id of a fold changes when the kernel starts its first unit,
+  // so the item that holds one of the units takes the stop then.
+  const [active, setActive] = useState<{ id: string; units: readonly string[] } | null>(null);
   const activeId =
-    view.items.find((item) => item.id === active)?.id ??
+    view.items.find((item) => item.id === active?.id)?.id ??
+    heirOf(view.items, active?.units ?? [])?.id ??
     view.items.find((item) => item.id === selected)?.id ??
     view.items[0]?.id ??
     null;
+  const activate = (item: MapItem) => setActive({ id: item.id, units: unitsOf(item) });
   const refs = useRef(new Map<string, HTMLButtonElement>());
-  // The item to focus once it shows, after a fold opens. The effect runs
-  // after each render, and the button of the item exists once it shows.
+  // The item to focus once it shows, after a fold opens or closes. The effect
+  // runs after each render, and the button of the item exists once it shows.
   const focusNext = useRef<string | null>(null);
+  // Whether an item of the map has the focus. A button that a new record
+  // removes fires no blur, so the focus then goes to the item of the stop.
+  const itemFocused = useRef(false);
+  const canvas = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focusNext.current === null) return;
-    refs.current.get(focusNext.current)?.focus();
-    focusNext.current = null;
+    if (focusNext.current !== null) {
+      refs.current.get(focusNext.current)?.focus();
+      focusNext.current = null;
+    } else if (
+      itemFocused.current &&
+      activeId !== null &&
+      !(canvas.current?.contains(document.activeElement) ?? false)
+    ) {
+      refs.current.get(activeId)?.focus();
+    }
   });
 
   const byId = new Map(view.items.map((item) => [item.id, item]));
@@ -189,7 +207,7 @@ export default function DependencyMap({
   const height = Math.max(model.lanes.length, 1) * LANE_H;
 
   function goTo(item: MapItem): void {
-    setActive(item.id);
+    activate(item);
     refs.current.get(item.id)?.focus();
     if (item.kind === "node") setSelected(item.node.unit);
   }
@@ -206,7 +224,7 @@ export default function DependencyMap({
 
   function openFold(units: readonly string[], first: string): void {
     setOpenUnits((open) => new Set([...open, ...units]));
-    setActive(first);
+    setActive({ id: first, units: [first] });
     focusNext.current = first;
   }
 
@@ -219,9 +237,10 @@ export default function DependencyMap({
       for (const fold of closing) for (const unit of fold.units) next.delete(unit);
       return next;
     });
-    const holder = closing.find((fold) => fold.units.includes(active ?? "")) ?? closing[0];
+    const holder =
+      closing.find((fold) => fold.units.some((unit) => active?.units.includes(unit))) ?? closing[0];
     if (holder === undefined) return;
-    setActive(holder.id);
+    setActive({ id: holder.id, units: holder.units });
     focusNext.current = holder.id;
   }
 
@@ -244,7 +263,7 @@ export default function DependencyMap({
           left to right in the order of the work, one lane for each stack
         </span>
         <Button onPress={onBack} className="ml-auto" data-testid="map-back">
-          Back to the board
+          {backLabel}
         </Button>
       </header>
       <div data-testid="map-scroll" className="min-h-0 flex-1 overflow-auto">
@@ -252,6 +271,7 @@ export default function DependencyMap({
           role="group"
           aria-label="Map of the dependencies"
           data-testid="map-canvas"
+          ref={canvas}
           className="relative"
           style={{ width, height }}
         >
@@ -323,7 +343,13 @@ export default function DependencyMap({
                 if (element === null) refs.current.delete(item.id);
                 else refs.current.set(item.id, element);
               }}
-              onFocus={() => setActive(item.id)}
+              onFocus={() => {
+                itemFocused.current = true;
+                activate(item);
+              }}
+              onBlur={() => {
+                itemFocused.current = false;
+              }}
               onKeyDown={(event) => onItemKey(event, item)}
               onPress={() => {
                 if (item.kind === "fold") openFold(item.fold.units, item.fold.units[0] ?? item.id);
@@ -338,6 +364,27 @@ export default function DependencyMap({
   );
 }
 
+// The units of an item: the unit of a node, or each unit of a fold.
+function unitsOf(item: MapItem): readonly string[] {
+  return item.kind === "fold" ? item.fold.units : [item.node.unit];
+}
+
+// The item that holds the most of `units`, the first one on a tie, or
+// undefined when no item holds one: the heir of a fold that a new record
+// changed, such as the fold of the units left after its first unit started.
+function heirOf(items: readonly MapItem[], units: readonly string[]): MapItem | undefined {
+  let heir: MapItem | undefined;
+  let most = 0;
+  for (const item of items) {
+    const held = unitsOf(item).filter((unit) => units.includes(unit)).length;
+    if (held > most) {
+      heir = item;
+      most = held;
+    }
+  }
+  return heir;
+}
+
 function MapItemButton({
   item,
   path,
@@ -345,6 +392,7 @@ function MapItemButton({
   tabStop,
   buttonRef,
   onFocus,
+  onBlur,
   onKeyDown,
   onPress,
 }: {
@@ -354,6 +402,7 @@ function MapItemButton({
   tabStop: boolean;
   buttonRef: (element: HTMLButtonElement | null) => void;
   onFocus: () => void;
+  onBlur: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onPress: () => void;
 }) {
@@ -377,6 +426,7 @@ function MapItemButton({
         tabIndex={tabStop ? 0 : -1}
         title={fold.units.join(", ")}
         onFocus={onFocus}
+        onBlur={onBlur}
         onKeyDown={onKeyDown}
         onClick={onPress}
         style={style}
@@ -406,6 +456,7 @@ function MapItemButton({
       tabIndex={tabStop ? 0 : -1}
       title={node.title ?? node.unit}
       onFocus={onFocus}
+      onBlur={onBlur}
       onKeyDown={onKeyDown}
       onClick={onPress}
       style={style}

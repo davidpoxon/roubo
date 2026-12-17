@@ -312,7 +312,7 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 - A run of two or more planned units in a row of one lane, with no unit of another lane that they need or that needs them, is one node, such as `WU-024 to WU-027` with `4 planned units`. Press it to show its units, and **Fold** beside the name of the lane to fold them again.
 - Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The side panel names the unit, its state and its title, the open units that it needs, and each unit that needs it with the count of those in other stacks.
 - For a unit whose layer can merge, the side panel shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
-- Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node or opens a fold. Escape or **Back to the board** closes the map, and the focus goes back to **Dependencies**.
+- Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node or opens a fold. Escape or **Back to the board** (**Back to the plan** before you confirm the plan) closes the map, and the focus goes back to **Dependencies**.
 
 ## The rail
 
