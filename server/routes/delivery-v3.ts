@@ -7,8 +7,8 @@
 //   GET /view
 //     -> 200 DeliveryView (see @roubo/shared/delivery-v3/view): the reader of
 //            the bench's record file and, for a record of contract 3, the
-//            view {contract: "v3", now, record, controls, session}. Each fact
-//            of the view comes from the record file. A bench with no record
+//            view {contract: "v3", now, record, controls, history,
+//            session}. Each fact of the view comes from the record file. A bench with no record
 //            answers {contract: "none"}, a record of the old contract
 //            {contract: "old"}, one of a major Roubo does not read
 //            {contract: "unknown", found, supported}, and one that cannot be

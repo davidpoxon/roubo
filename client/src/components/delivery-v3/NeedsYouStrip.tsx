@@ -125,7 +125,12 @@ export default function NeedsYouStrip({
                 projectId !== undefined &&
                 benchId !== undefined &&
                 canApprove(view.record) && (
-                  <ApprovalAction view={view} projectId={projectId} benchId={benchId} />
+                  <ApprovalAction
+                    view={view}
+                    projectId={projectId}
+                    benchId={benchId}
+                    primary={!items.some((other) => other.kind === "stopped")}
+                  />
                 )}
               {item.kind === "stopped" && (
                 <RelaunchActions
@@ -166,15 +171,20 @@ function DecisionAction({
 }
 
 // The action of the item of the final approval: the approval, and the state of
-// the last approval that the bench sent, with the error of a refused send.
+// the last approval that the bench sent, with the error of a refused send. The
+// approval is the primary button of the strip unless a stopped host shows too:
+// the relaunch then keeps the one primary, since a stopped host reads no
+// control.
 function ApprovalAction({
   view,
   projectId,
   benchId,
+  primary,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
+  primary: boolean;
 }) {
   const { send, sending, error, sent } = useV3Control(projectId, benchId);
   const entries = useV3ControlEntries(view, sent);
@@ -183,7 +193,7 @@ function ApprovalAction({
     <>
       <Button
         className="shrink-0"
-        variant="primary"
+        variant={primary ? "primary" : "secondary"}
         isDisabled={sending || last?.status === "sent"}
         onPress={() => void send(APPROVAL_REQUEST)}
         data-testid="needs-you-approve"
@@ -191,9 +201,9 @@ function ApprovalAction({
         Give the final approval
       </Button>
       {last !== null && (
-        <span className="w-full">
+        <div className="w-full">
           <ControlState entry={last} testId="needs-you-approval-state" />
-        </span>
+        </div>
       )}
       {error !== null && (
         <p role="alert" className={`w-full ${FIELD_ERROR_CLASS}`}>

@@ -608,6 +608,15 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     expect(storedCount()).toBe(0);
   });
 
+  it("dcb_wu_012_an_invalid_resume_in_wound_down_starts_no_host_session_and_writes_nothing", async () => {
+    writeRecord(v3Record({ phase: "wound_down" }));
+    const res = await postControl({ kind: "resume", target: "WU-1", data: {} });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_CONTROL");
+    expect(launchDeliverySession).not.toHaveBeenCalled();
+    expect(storedCount()).toBe(0);
+  });
+
   it("test_dcb_tc_105_a_host_that_does_not_start_leaves_no_resume", async () => {
     vi.mocked(launchDeliverySession).mockRejectedValue(new Error("no agent"));
     writeRecord(v3Record({ phase: "wound_down" }));

@@ -34,6 +34,8 @@
 //   and writes the control only once the session started:
 //     -> 201 {control_seq, sessionId?}: the host session started, and the
 //            store wrote the one `resume` that the new host reads
+//        400 INVALID_CONTROL + errors: checked before the start, so no
+//            session started and the store writes nothing
 //        409 DELIVERY_SESSION_LIVE, BENCH_UNAVAILABLE, AGENT_PARAM_UNDECLARED
 //            and 502 DELIVERY_LAUNCH_FAILED, as POST .../delivery/resume: no
 //            session started, and the store writes nothing (see
@@ -49,7 +51,11 @@ import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryV3ControlKind, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, isV3ControlKind } from "@roubo/shared/delivery-v3/selectors/controls";
-import { issueV3Control, type V3ControlInput } from "../services/delivery-v3/control-store.js";
+import {
+  issueV3Control,
+  v3ControlErrors,
+  type V3ControlInput,
+} from "../services/delivery-v3/control-store.js";
 import { readBenchDeliveryView } from "../services/delivery-v3/record-service.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
 import { startV3Host } from "./delivery-launch-answers.js";
@@ -121,14 +127,18 @@ export function issueAndAnswer(
 ): void {
   const issued = issueV3Control(bench, record, input, author);
   if (!issued.ok) {
-    res.status(400).json({
-      error: `The control fails the control type of contract 3.0.0: ${issued.errors.join("; ")}`,
-      code: "INVALID_CONTROL",
-      errors: issued.errors,
-    });
+    invalidControl(res, issued.errors);
     return;
   }
   res.status(201).json({ control_seq: issued.control.control_seq, ...extra });
+}
+
+function invalidControl(res: Response, errors: string[]): void {
+  res.status(400).json({
+    error: `The control fails the control type of contract 3.0.0: ${errors.join("; ")}`,
+    code: "INVALID_CONTROL",
+    errors,
+  });
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -193,7 +203,8 @@ router.post(
       });
       return;
     }
-    // The author comes first: nothing awaits between the checks and the write.
+    // The author comes first: for each control but the resume of a wound-down
+    // delivery, nothing awaits between the checks and the write.
     const author = await v3AuthorOf(bench);
     const record = v3RecordOrRefuse(bench, res);
     if (record === undefined) return;
@@ -206,7 +217,8 @@ router.post(
   },
 );
 
-// The resume of a wound-down delivery: the host session starts first, and the
+// The resume of a wound-down delivery: the control is checked first, so an
+// invalid control starts no session. The host session starts next, and the
 // control is written once it started, so a refused start leaves no `resume`
 // for a later host. The record is read again after the start, for the number
 // of the control: the kernel may have written it in the meantime.
@@ -217,6 +229,11 @@ async function resumeWoundDown(
   author: string,
   res: Response,
 ): Promise<void> {
+  const errors = v3ControlErrors(input, author);
+  if (errors.length > 0) {
+    invalidControl(res, errors);
+    return;
+  }
   const started = await startV3Host(res, bench, record);
   if (started === undefined) return;
   const current = v3RecordOrRefuse(bench, res);

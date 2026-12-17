@@ -123,6 +123,9 @@ describe("DCB-TC-088: pause a delivery", () => {
     const { rerender } = renderWithProviders(tab(viewOf(record({ phase: "running" }))));
     await press("Pause");
     expect(sentRequests()).toEqual([{ kind: "pause", target: null, data: {} }]);
+    // A second press waits for the kernel: the pause is sent once.
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeDisabled();
+    expect(within(bar()).getByRole("button", { name: "Wind down" })).toBeEnabled();
 
     rerender(
       tab(
@@ -294,6 +297,28 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
       ).toBe(false);
     }
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});
+
+describe("the final approval beside a stopped host", () => {
+  it("dcb_wu_012_the_relaunch_keeps_the_one_primary_button_of_the_strip", () => {
+    const base = v3FixtureRecord();
+    const waiting = record({
+      phase: "awaiting_approval",
+      host: { ...base.host, run_seen_at: "2026-12-15T09:00:00Z" },
+      updated_at: "2026-12-15T09:40:00Z",
+    });
+    renderWithProviders(tab(viewOf(waiting, [], ENDED)));
+    const kinds = screen
+      .getAllByTestId("needs-you-item")
+      .map((item) => item.getAttribute("data-kind"));
+    expect(kinds).toEqual(expect.arrayContaining(["stopped", "approval"]));
+    const strip = document.querySelector('[data-region="needs-you"]') as HTMLElement;
+    const primaries = within(strip)
+      .getAllByRole("button")
+      .filter((button) => button.className.split(/\s+/).includes("bg-accent"));
+    expect(primaries.map((button) => button.textContent)).not.toContain("Give the final approval");
+    expect(screen.getByRole("button", { name: "Give the final approval" })).toBeEnabled();
   });
 });
 

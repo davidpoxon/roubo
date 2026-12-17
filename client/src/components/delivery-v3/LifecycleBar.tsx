@@ -1,6 +1,7 @@
 import {
   LIFECYCLE_KINDS,
   canSteer,
+  lastControlOf,
   selectLifecycleActions,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -18,7 +19,8 @@ import ControlState from "./ControlState";
 // (DCB-TC-092). The final approval is the action of the strip, not of the bar.
 //
 // The last control of the bar shows its state under the buttons: sent, then
-// applied or refused with the reason of the kernel. The header shows what the
+// applied or refused with the reason of the kernel. A button waits while the
+// last control of its kind is sent, so one press writes one control. The header shows what the
 // kernel applied, as the phase and the mode of the record.
 //
 // A resume of a wound-down delivery starts its host session too (DCB-TC-105).
@@ -77,7 +79,7 @@ export default function LifecycleBar({
           <Button
             key={action.kind}
             data-testid={`lifecycle-${action.kind.replace(".", "-")}`}
-            isDisabled={sending}
+            isDisabled={sending || lastControlOf(entries, action.kind)?.status === "sent"}
             onPress={() => void send(action.request)}
           >
             {action.label}

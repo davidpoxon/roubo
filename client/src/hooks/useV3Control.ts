@@ -71,8 +71,9 @@ export function useV3Control(projectId: string, benchId: number) {
   const [error, setError] = useState<string | null>(null);
 
   const all = shared === null ? local : shared.sent;
-  const sent = all.filter(
-    (control) => control.projectId === projectId && control.benchId === benchId,
+  const sent = useMemo(
+    () => all.filter((control) => control.projectId === projectId && control.benchId === benchId),
+    [all, projectId, benchId],
   );
 
   async function send(request: V3ControlRequest): Promise<number | null> {
