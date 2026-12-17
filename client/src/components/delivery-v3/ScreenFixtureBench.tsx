@@ -6,7 +6,7 @@ import Callout from "../ui/Callout";
 import { TAB_CLASS } from "../ui/Tabs";
 import VariantBadge from "../VariantBadge";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
-import { openedUnitOf, screenFixtureBench } from "./screen-fixture-bench";
+import { openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
 
 // The bench `fixture` of the project `demo` (DCB-WU-028): with ROUBO_E2E=1,
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery
@@ -59,9 +59,10 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
             )}
             {state.state === "found" && (
               <DeliveryViewTab
+                key={state.screen}
                 view={state.view}
                 bench={bench}
-                initialUnit={openedUnitOf(state.fixture)}
+                initialView={openedViewOf(state.fixture)}
                 countOn={false}
               />
             )}

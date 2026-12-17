@@ -33,7 +33,15 @@ const REPO = path.resolve(here, "../../..");
 const SCREENS = path.join(REPO, "shared/delivery-v3/fixtures/screens");
 const SCHEMAS = path.join(REPO, "shared/delivery-v3/schemas");
 
-const PROTOTYPE_SCREENS = ["delivery", "no-delivery", "nothing", "session-long", "unit", "version"];
+const PROTOTYPE_SCREENS = [
+  "delivery",
+  "digest",
+  "no-delivery",
+  "nothing",
+  "session-long",
+  "unit",
+  "version",
+];
 
 function readJson(file: string): unknown {
   return JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
@@ -135,6 +143,26 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     if (read.view.contract !== "v3") return;
     const layers = read.view.record.stacks.flatMap((stack) => stack.layers.map((l) => l.unit));
     expect(layers).toContain(read.fixture.open?.subject);
+  });
+});
+
+describe("DCB-TC-024: the dense fixture of the digest screen", () => {
+  it("test_dcb_tc_024_the_digest_file_opens_the_digest_view_with_28_items_and_a_label_of_67_characters", () => {
+    const read = found(SCREENS, "digest");
+    expect(read.fixture.open).toEqual({ kind: "view", name: "digest", subject: null });
+    expect(read.view.contract).toBe("v3");
+    if (read.view.contract !== "v3") return;
+    const titles = read.view.record.plan.units.map((unit) => unit.title);
+    expect(titles).toHaveLength(28);
+    expect(Math.max(...titles.map((title) => title.length))).toBe(67);
+  });
+
+  it("test_dcb_tc_017_the_digest_record_holds_a_cost_of_usd_21_40_of_a_soft_budget_of_usd_60", () => {
+    const read = found(SCREENS, "digest");
+    if (read.view.contract !== "v3") throw new Error("not v3");
+    expect(read.view.record.cost).toMatchObject({ spent_usd: 21.4, soft_budget_usd: 60 });
+    const unitCost = read.view.record.units.reduce((sum, unit) => sum + unit.cost_usd, 0);
+    expect(unitCost).toBeCloseTo(21.4);
   });
 });
 
@@ -269,6 +297,17 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(res.body).toEqual({ events: [] });
   });
 
+  it("dcb_wu_003_answers_an_empty_digest_and_takes_a_mark_for_the_digest_screen", async () => {
+    registerScreenFixtures(SCREENS);
+    const read = await request(appOf()).get("/api/projects/demo/benches/0/delivery/v3/digest");
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual({ lastViewedSeq: null, seq: 0, complete: true, entries: [] });
+    const seen = await request(appOf())
+      .post("/api/projects/demo/benches/0/delivery/v3/digest/seen")
+      .send({});
+    expect(seen.status).toBe(204);
+  });
+
   it("dcb_wu_028_answers_500_for_a_fixture_that_fails_its_check", async () => {
     const dir = tempDir();
     try {
@@ -288,6 +327,7 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
       base,
       `${base}/delivery/screens/delivery`,
       "/api/projects/demo/benches/0/delivery/v3/timeline",
+      "/api/projects/demo/benches/0/delivery/v3/digest",
     ]) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(404);

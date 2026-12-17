@@ -101,6 +101,7 @@ import {
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 import {
   SCREEN_FIXTURE_BENCH,
@@ -615,6 +616,25 @@ export function fetchDeliveryV3Timeline(
   return request(
     `/projects/${projectId}/benches/${benchId}/delivery/v3/timeline?unit=${encodeURIComponent(unit)}`,
   );
+}
+
+// The digest of a v3 delivery (DCB-WU-003): what changed since the operator
+// last viewed it, read from the v3 event log of the bench.
+export function fetchDeliveryV3Digest(projectId: string, benchId: number): Promise<V3Digest> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/digest`);
+}
+
+// Marks the v3 delivery viewed up to `seq` (absent: the current seq), so the
+// next digest lists only what comes after it: 204.
+export function markDeliveryV3DigestSeen(
+  projectId: string,
+  benchId: number,
+  seq?: number,
+): Promise<void> {
+  return requestVoid(`/projects/${projectId}/benches/${benchId}/delivery/v3/digest/seen`, {
+    method: "POST",
+    body: JSON.stringify(seq === undefined ? {} : { seq }),
+  });
 }
 
 // Spec Bench delivery (SB-FR-009). The read answers the folded snapshot, or a

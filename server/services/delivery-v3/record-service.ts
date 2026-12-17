@@ -356,6 +356,25 @@ export function readBenchDeliveryView(
   return view;
 }
 
+/**
+ * The delivery id of the bench's v3 record, or undefined with no readable v3
+ * record. Unlike readBenchDeliveryView it watches nothing, tells no client
+ * and keeps no state: each call reads the record file once, so the answer is
+ * never older than the file, whether or not a client views the bench.
+ */
+export function peekBenchV3DeliveryId(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
+): string | undefined {
+  try {
+    const specFolder = deliverySpecFolder(bench);
+    const recordPath = deliveryRecordPath(specFolder);
+    const read = readFile(specFolder, recordPath, signatureOf(recordPath));
+    return read.kind === "v3" ? read.record.delivery_id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // One poll of each watched bench.
 export function pollWatchedBenches(now: number = Date.now()): void {
   counters.polls += 1;

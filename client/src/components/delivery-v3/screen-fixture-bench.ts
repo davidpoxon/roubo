@@ -5,8 +5,9 @@ import {
   SCREEN_FIXTURE_PROJECT_ID,
   type ScreenFixture,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import type { V3TabView } from "./V3DeliveryTab";
 
-// The bench and the opened unit of a screen fixture (DCB-WU-028), for the
+// The bench and the opened view of a screen fixture (DCB-WU-028), for the
 // page of the fixture bench (see ScreenFixtureBench).
 
 /** The Spec Bench that the tab of a fixture draws. */
@@ -37,4 +38,13 @@ export function screenFixtureBench(fixture: ScreenFixture | undefined): Bench {
 export function openedUnitOf(fixture: ScreenFixture): string | null {
   const { open } = fixture;
   return open?.kind === "view" && open.name === "unit" ? open.subject : null;
+}
+
+/** The screen that the fixture opens in place of the board, or null. */
+export function openedViewOf(fixture: ScreenFixture): V3TabView | null {
+  const { open } = fixture;
+  if (open?.kind !== "view") return null;
+  if (open.name === "digest") return { name: "digest" };
+  const unit = openedUnitOf(fixture);
+  return unit === null ? null : { name: "unit", unit };
 }

@@ -81,6 +81,18 @@ describe("ingestV3Events", () => {
     expect(v3Timeline("demo", 1, "next").map((e) => e.seq)).toEqual([1, 2, 3]);
   });
 
+  it("never drops the log of the delivery of the record for late batches of earlier ones", () => {
+    // The logs of B and of C, the delivery of the record.
+    ingestV3Events("demo", 1, [phaseEvent(1, "B")], "C");
+    ingestV3Events("demo", 1, [phaseEvent(1, "C")], "C");
+    // Late batches of B, then of an older delivery A.
+    ingestV3Events("demo", 1, [phaseEvent(2, "B")], "C");
+    ingestV3Events("demo", 1, [phaseEvent(1, "A")], "C");
+    expect(v3Timeline("demo", 1, "C").map((e) => e.seq)).toEqual([1]);
+    expect(v3Timeline("demo", 1, "A").map((e) => e.seq)).toEqual([1]);
+    expect(v3Timeline("demo", 1, "B")).toEqual([]);
+  });
+
   it("keeps the logs of the deliveries that sent a batch last, up to its limit", () => {
     const ids = Array.from({ length: DELIVERY_V3_EVENT_LOG_DELIVERIES + 1 }, (_, i) => `d${i}`);
     for (const id of ids) ingestV3Events("demo", 1, [phaseEvent(1, id)]);

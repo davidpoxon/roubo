@@ -27,6 +27,7 @@ import {
   _resetRecordServiceForTest,
   committedV3SpecDelivery,
   forgetBenchDeliveryRecord,
+  peekBenchV3DeliveryId,
   pollWatchedBenches,
   readBenchDeliveryView,
   recordServiceCounters,
@@ -292,6 +293,31 @@ describe("the watch", () => {
     const stats = recordServiceCounters().stats;
     pollWatchedBenches(t0 + WATCH_IDLE_MS + 2);
     expect(recordServiceCounters().stats).toBe(stats);
+  });
+
+  it("peeks at the delivery id of a bench and watches nothing", () => {
+    writeRecord(v3Record());
+    expect(peekBenchV3DeliveryId(bench)).toBe(v3Record().delivery_id);
+    // The peek tells no client and starts no watch: a poll stats no file.
+    expect(broadcastDeliveryFrame).not.toHaveBeenCalled();
+    const stats = recordServiceCounters().stats;
+    pollWatchedBenches();
+    expect(recordServiceCounters().stats).toBe(stats);
+    // A watched bench answers from its record file too, so the answer is
+    // never older than the file, also once no client is connected.
+    readBenchDeliveryView(bench);
+    vi.mocked(getClientCount).mockReturnValue(0);
+    writeRecord({ ...v3Record(), delivery_id: "demo-delivery-4" });
+    expect(peekBenchV3DeliveryId(bench)).toBe("demo-delivery-4");
+  });
+
+  it("peeks no delivery id for a record that is missing, old or unreadable", () => {
+    expect(peekBenchV3DeliveryId(bench)).toBeUndefined();
+    write(fs.readFileSync(OLD_RECORD, "utf8"));
+    expect(peekBenchV3DeliveryId(bench)).toBeUndefined();
+    write("{ not json");
+    expect(peekBenchV3DeliveryId(bench)).toBeUndefined();
+    expect(peekBenchV3DeliveryId({ ...bench, focusedSpecPath: "/etc" })).toBeUndefined();
   });
 
   it("forgets a bench that goes", () => {

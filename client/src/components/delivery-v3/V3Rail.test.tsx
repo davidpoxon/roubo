@@ -1,0 +1,584 @@
+// @vitest-environment jsdom
+// The rail of the v3 Delivery tab and the `digest` screen (DCB-WU-003): the
+// cost against the soft budget, the run time against the estimate, the time
+// split, and the screen of the cases, the time and the digest (DCB-TC-017,
+// DCB-TC-018, DCB-TC-019, DCB-TC-024, DCB-TC-118, DCB-TC-119).
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
+import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import type { Case } from "@roubo/shared/testbench-contracts";
+import * as api from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import V3DeliveryTab from "./V3DeliveryTab";
+import V3Rail from "./V3Rail";
+
+vi.mock("../../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api")>()),
+  fetchDeliveryV3Digest: vi.fn(),
+  markDeliveryV3DigestSeen: vi.fn(async () => undefined),
+  fetchTestbenchPlan: vi.fn(),
+  fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
+}));
+
+// The item at `index`, which the test knows is there.
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no item at ${index}`);
+  return item;
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
+
+// The running record with a cost of USD 21.40 of USD 60, the run of DCB-TC-118
+// and these phase times on its first units.
+function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
+  const base = v3FixtureRecord();
+  const times = [
+    { agent: 30, checks: 10, operator_merge: 5, kernel: 2, other_wait: 3 },
+    { agent: 25, checks: 8, operator_merge: 0, kernel: 1, other_wait: 0 },
+  ];
+  return {
+    ...base,
+    updated_at: "2026-12-15T12:20:00Z",
+    cost: { ...base.cost, spent_usd: 21.4, soft_budget_usd: 60 },
+    plan: { ...base.plan, est_run_minutes: 570 },
+    timings: {
+      ...base.timings,
+      run_started_at: "2026-12-15T08:40:00Z",
+      run_ended_at: null,
+      est_remaining_run_minutes: 370,
+    },
+    units: base.units.map((unit, index) => ({
+      ...unit,
+      phase_times: times[index] ?? unit.phase_times,
+    })),
+    ...patch,
+  };
+}
+
+function view(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z"): DeliveryV3View {
+  return {
+    contract: "v3",
+    now,
+    record: rec,
+    controls: [],
+    session: { id: null, state: "none", attention: null },
+  };
+}
+
+function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
+  return render(<V3Rail record={rec} now={now} onOpenDigest={() => undefined} />);
+}
+
+function planCase(id: string, title: string): Case {
+  return {
+    id,
+    title,
+    area: "delivery",
+    level: 1,
+    type: "functional",
+    steps: [],
+    tags: [],
+    linked_requirement_ids: ["DCB-FR-007"],
+    linked_user_story_ids: [],
+  };
+}
+
+function servePlan(): void {
+  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+    plan: {
+      $schema: "x",
+      schemaVersion: "1.2.0",
+      specSlug: "demo-spec",
+      cases: [
+        planCase("DCB-TC-017", "Show the digest, the cases and the time split"),
+        planCase("DCB-TC-018", "Show the cost with no soft budget"),
+        planCase("DCB-TC-019", "Leave out the old views"),
+        {
+          ...planCase("DCB-TC-900", "A retired case"),
+          lifecycle: { state: "retired", reason: "gone" },
+        },
+      ],
+    },
+    results: {
+      caseResults: {
+        "DCB-TC-017": { observationMarks: {}, derivedStatus: "passed", notes: [] },
+        "DCB-TC-018": {
+          observationMarks: {},
+          derivedStatus: "passed",
+          statusOverride: {
+            status: "failed",
+            author: { name: "Ada", email: "ada@example.test" },
+            timestamp: "2026-12-15T10:00:00Z",
+          },
+          notes: [],
+        },
+      },
+      updatedAt: "2026-12-15T10:00:00Z",
+    },
+    stale: false,
+    planHash: "h",
+    recovered: false,
+  } as api.TestbenchPlanResponse);
+}
+
+const DIGEST: V3Digest = {
+  lastViewedSeq: 40,
+  seq: 44,
+  complete: true,
+  entries: [
+    {
+      kind: "delivery",
+      id: "demo-delivery-3",
+      label: "The delivery",
+      status: "running",
+      events: ["phase.changed"],
+      lastSeq: 41,
+      lastAt: "2026-12-15T09:30:00Z",
+    },
+    {
+      kind: "unit",
+      id: "WU-002",
+      label: "Show the header",
+      status: "done",
+      events: ["unit.status", "layer.state"],
+      lastSeq: 43,
+      lastAt: "2026-12-15T09:35:00Z",
+    },
+    {
+      kind: "decision",
+      id: "D-1",
+      label: "Where does the bench show the reason?",
+      status: "raised",
+      events: ["decision.raised"],
+      lastSeq: 44,
+      lastAt: "2026-12-15T09:38:00Z",
+    },
+  ],
+};
+
+beforeEach(() => {
+  vi.mocked(api.fetchDeliveryV3Digest).mockReset();
+  vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue(DIGEST);
+  vi.mocked(api.markDeliveryV3DigestSeen).mockClear();
+  vi.mocked(api.fetchTestbenchPlan).mockReset();
+  servePlan();
+});
+
+describe("DCB-TC-017: the cost and the time split of the rail", () => {
+  it("test_dcb_tc_017_the_rail_shows_usd_21_40_of_the_soft_budget_of_usd_60 (the demonstration)", () => {
+    rail(record());
+    expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent("USD 21.40 of USD 60");
+    expect(screen.getByTestId("v3-cost-budget")).toHaveTextContent("soft budget USD 60");
+    expect(screen.getByTestId("v3-cost-meter")).toBeInTheDocument();
+    expect(screen.queryByTestId("v3-cost-over")).toBeNull();
+  });
+
+  it("test_dcb_tc_017_the_time_split_adds_up_to_the_total_of_phase_times_and_shows_the_timings", () => {
+    rail(record());
+    expect(screen.getByTestId("v3-time-split-agent")).toHaveTextContent("55 min");
+    expect(screen.getByTestId("v3-time-split-checks")).toHaveTextContent("18 min");
+    expect(screen.getByTestId("v3-time-split-operator_merge")).toHaveTextContent("5 min");
+    expect(screen.getByTestId("v3-time-split-kernel")).toHaveTextContent("3 min");
+    expect(screen.getByTestId("v3-time-split-other_wait")).toHaveTextContent("3 min");
+    expect(screen.getByTestId("v3-time-split-total")).toHaveTextContent("1 h 24 min");
+    expect(screen.getByTestId("v3-time-split-idle")).toHaveTextContent("20% of the run");
+    expect(screen.getByTestId("v3-time-split-median")).toHaveTextContent("34 min");
+  });
+});
+
+describe("DCB-TC-018: the cost with no soft budget and with a passed one", () => {
+  it("test_dcb_tc_018_with_no_soft_budget_the_rail_shows_the_cost_and_no_budget", () => {
+    const base = record();
+    rail(record({ cost: { ...base.cost, soft_budget_usd: 0 } }));
+    expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(/^USD 21\.40$/);
+    expect(screen.getByTestId("v3-cost-budget")).toHaveTextContent("no soft budget");
+    expect(screen.queryByTestId("v3-cost-meter")).toBeNull();
+  });
+
+  it("test_dcb_tc_018_above_the_budget_the_rail_says_so_with_text_and_the_view_shows_no_stop", () => {
+    const base = record();
+    const over = record({ cost: { ...base.cost, spent_usd: 64.6 } });
+    renderWithProviders(<V3DeliveryTab view={view(over)} projectId="demo" benchId={4} />);
+    expect(screen.getByTestId("v3-cost-over")).toHaveTextContent("USD 4.60 above the soft budget");
+    // A soft budget stops nothing: the tab offers no stop, pause or wind-down.
+    expect(screen.queryByRole("button", { name: /stop|pause|wind/i })).toBeNull();
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+  });
+});
+
+describe("DCB-TC-118: the run time against the estimate while the delivery runs", () => {
+  it("test_dcb_tc_118_shows_3_h_40_min_of_9_h_30_min_the_finish_at_18_30_and_20_min_behind", () => {
+    rail(record());
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 40 min of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("18:30 UTC");
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "20 min behind the estimate.",
+    );
+  });
+
+  it("test_dcb_tc_118_a_paused_delivery_at_12_30_shows_3_h_50_min", () => {
+    rail(record({ phase: "paused" }), "2026-12-15T12:30:00Z");
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 50 min of 9 h 30 min");
+  });
+
+  it("test_dcb_tc_118_with_290_min_left_shows_the_finish_at_17_20_and_the_run_ahead", () => {
+    const base = record();
+    rail(
+      record({ timings: { ...base.timings, est_remaining_run_minutes: 290 } }),
+      "2026-12-15T12:30:00Z",
+    );
+    expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("17:20 UTC");
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "50 min ahead of the estimate.",
+    );
+  });
+
+  it("test_dcb_tc_118_reads_the_run_time_from_the_time_of_the_server_in_the_view", () => {
+    renderWithProviders(
+      <V3DeliveryTab view={view(record(), "2026-12-15T12:30:00Z")} projectId="demo" benchId={4} />,
+    );
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 50 min");
+  });
+});
+
+describe("DCB-TC-119: the run time with no estimate and after the end", () => {
+  it("test_dcb_tc_119_with_no_estimate_shows_the_run_time_says_so_and_no_finish", () => {
+    const base = record();
+    rail(
+      record({
+        plan: { ...base.plan, est_run_minutes: null },
+        timings: { ...base.timings, est_remaining_run_minutes: null },
+      }),
+    );
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^3 h 40 min$/);
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "The plan has no run-time estimate.",
+    );
+    expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
+  });
+
+  it("test_dcb_tc_119_after_completion_shows_10_h_of_9_h_30_min_30_min_over_and_stays", () => {
+    const base = record();
+    const complete = record({
+      phase: "complete",
+      timings: { ...base.timings, run_ended_at: "2026-12-15T18:40:00Z" },
+    });
+    const { rerender } = rail(complete, "2026-12-15T19:00:00Z");
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("10 h of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "30 min over the estimate.",
+    );
+    expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
+    rerender(<V3Rail record={complete} now="2026-12-16T09:00:00Z" />);
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("10 h of 9 h 30 min");
+  });
+
+  it("test_dcb_tc_119_after_a_wind_down_shows_the_run_time_only", () => {
+    const base = record();
+    rail(
+      record({
+        phase: "wound_down",
+        timings: { ...base.timings, run_ended_at: "2026-12-15T18:40:00Z" },
+      }),
+    );
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^10 h$/);
+    expect(screen.queryByTestId("v3-run-time-estimate")).toBeNull();
+  });
+});
+
+describe("DCB-TC-017: the digest screen of the new core", () => {
+  function openDigest(rec = record()) {
+    const result = renderWithProviders(
+      <V3DeliveryTab view={view(rec)} projectId="demo" benchId={4} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    return result;
+  }
+
+  it("test_dcb_tc_017_the_digest_lists_what_changed_since_the_last_visit", async () => {
+    openDigest();
+    const digest = await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    expect(digest).toHaveTextContent("Show the header");
+    expect(digest).toHaveTextContent("done · unit status, layer state");
+    expect(screen.getByTestId("v3-digest-entry-delivery-demo-delivery-3")).toHaveTextContent(
+      "phase changed",
+    );
+    expect(screen.getByTestId("v3-digest-entry-decision-D-1")).toBeInTheDocument();
+    expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 4);
+    // A digest that lists changes marks nothing until the operator marks it seen.
+    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Mark seen" }));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 44));
+  });
+
+  it("test_dcb_tc_017_an_empty_digest_marks_the_delivery_seen_at_once", async () => {
+    // The last view is at 40, and the events above it name nothing the
+    // digest lists.
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      lastViewedSeq: 40,
+      seq: 42,
+      complete: true,
+      entries: [],
+    });
+    openDigest();
+    expect(await screen.findByTestId("v3-digest-empty")).toHaveTextContent(
+      "Nothing changed since your last visit.",
+    );
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+  });
+
+  it("test_dcb_tc_017_a_digest_whose_log_lost_events_says_so_and_marks_nothing_on_its_own", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      lastViewedSeq: 30,
+      seq: 42,
+      complete: false,
+      entries: [],
+    });
+    const { unmount } = openDigest();
+    expect(await screen.findByTestId("v3-digest-incomplete")).toHaveTextContent(
+      "Some events since your last visit are no longer in the event log",
+    );
+    expect(screen.queryByTestId("v3-digest-empty")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark seen" })).toBeInTheDocument();
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+  });
+
+  it("marks nothing as the screen closes while a digest of changes is on screen", async () => {
+    const { unmount } = openDigest();
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  });
+
+  it("marks no event seen that arrived while the digest screen was open", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      lastViewedSeq: 40,
+      seq: 42,
+      complete: true,
+      entries: [],
+    });
+    const tab = (seq: number) => (
+      <V3DeliveryTab
+        view={view(record({ seq }))}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "digest" }}
+      />
+    );
+    const { rerender, unmount } = renderWithProviders(tab(42));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    // The record moves on to seq 47 while the digest screen hides the board:
+    // the operator did not see those changes, so neither a hidden page nor
+    // the close of the screen marks them seen.
+    rerender(tab(47));
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    unmount();
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a digest of changes seen at its own seq, not at a later seq of the record", async () => {
+    const tab = (seq: number) => (
+      <V3DeliveryTab
+        view={view(record({ seq }))}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "digest" }}
+      />
+    );
+    const { rerender } = renderWithProviders(tab(44));
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    rerender(tab(49));
+    fireEvent.click(screen.getByRole("button", { name: "Mark seen" }));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 44));
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks nothing from the digest of an earlier visit as the screen opens again", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValueOnce({
+      lastViewedSeq: 40,
+      seq: 42,
+      complete: true,
+      entries: [],
+    });
+    const tab = (seq: number) => (
+      <V3DeliveryTab view={view(record({ seq }))} projectId="demo" benchId={4} />
+    );
+    const { rerender } = renderWithProviders(tab(42));
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    // Events arrive while the board is on screen, and the screen opens again.
+    // Until the new digest is read, the empty one of the earlier visit marks
+    // nothing: the new one lists those events.
+    rerender(tab(47));
+    let resolve: (digest: V3Digest) => void = () => undefined;
+    vi.mocked(api.fetchDeliveryV3Digest).mockImplementationOnce(
+      () => new Promise<V3Digest>((done) => (resolve = done)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    await waitFor(() => expect(api.fetchDeliveryV3Digest).toHaveBeenCalledTimes(2));
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ ...DIGEST, lastViewedSeq: 42, seq: 47 }));
+    expect(await screen.findByTestId("v3-digest-entry-unit-WU-002")).toBeInTheDocument();
+    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_dcb_tc_017_the_cases_view_shows_each_case_of_the_plan_with_its_result", async () => {
+    openDigest();
+    const passed = await screen.findByTestId("v3-case-DCB-TC-017");
+    expect(passed).toHaveAttribute("data-status", "passed");
+    expect(passed).toHaveTextContent("passed");
+    // An override of the result wins over the derived status.
+    expect(screen.getByTestId("v3-case-DCB-TC-018")).toHaveAttribute("data-status", "failed");
+    expect(screen.getByTestId("v3-case-DCB-TC-019")).toHaveTextContent("not run");
+    // A retired case is left out.
+    expect(screen.queryByTestId("v3-case-DCB-TC-900")).toBeNull();
+    expect(screen.getByTestId("v3-cases-counts")).toHaveTextContent(
+      "3 cases · 1 passed · 1 failed · 1 not run",
+    );
+    expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
+  });
+
+  it("test_dcb_tc_017_the_time_of_each_unit_adds_up_to_the_time_split", async () => {
+    openDigest();
+    const units = await screen.findByTestId("v3-unit-times");
+    expect(within(units).getByTestId("v3-unit-time-WU-001")).toHaveTextContent("50 min");
+    expect(within(units).getByTestId("v3-unit-time-WU-002")).toHaveTextContent("34 min");
+    expect(within(units).getByTestId("v3-unit-time-WU-001")).toHaveTextContent("USD 2.10");
+  });
+
+  it("says when the workspace has no test plan, and keeps the digest and the time", async () => {
+    vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new ApiError("Not found", 404));
+    openDigest();
+    expect(await screen.findByTestId("v3-cases-unread")).toHaveTextContent(
+      "The workspace has no test plan to read.",
+    );
+    expect(screen.getByTestId("v3-unit-times")).toBeInTheDocument();
+  });
+
+  it("lays out the digest screen: the header, the main session, then the digest region", async () => {
+    const { container } = openDigest();
+    await screen.findByTestId("v3-digest");
+    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
+      element.getAttribute("data-region"),
+    );
+    expect(regions).toEqual(["header", "main-session", "digest"]);
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    expect(container.querySelector('[data-region="stack-board"]')).not.toBeNull();
+  });
+
+  it("opens the unit screen of a row of the time of each unit", async () => {
+    openDigest();
+    const row = await screen.findByTestId("v3-unit-time-WU-003");
+    fireEvent.click(within(row).getByRole("button", { name: "Open unit WU-003" }));
+    expect(await screen.findByText(/Timeline of/)).toHaveTextContent("Timeline of WU-003");
+  });
+});
+
+describe("DCB-TC-019: the new core leaves out the old views", () => {
+  it("test_dcb_tc_019_no_view_has_the_cross_check_the_gate_sitting_or_the_force_layout", async () => {
+    const base = record();
+    const decision = at(base.decisions, 0);
+    const rec = record({
+      gates: [{ unit: "WU-007", status: "running", passed: 1, failed: 1, undecided: 2 }],
+      decisions: [
+        ...base.decisions,
+        {
+          ...decision,
+          id: "D-9",
+          kind: "gate_case",
+          unit: "WU-007",
+          case: "DCB-TC-017",
+          status: "raised",
+        },
+      ],
+    });
+    const absent = () => {
+      for (const id of [
+        "delivery-crosscheck-chip",
+        "delivery-crosscheck-body",
+        "delivery-gate-sitting",
+        "delivery-graph",
+        "delivery-graph-canvas",
+      ]) {
+        expect(screen.queryByTestId(id), id).toBeNull();
+      }
+      expect(screen.queryByText(/cross-check/i)).toBeNull();
+      expect(screen.queryByText(/gate sitting/i)).toBeNull();
+    };
+    renderWithProviders(<V3DeliveryTab view={view(rec)} projectId="demo" benchId={4} />);
+    absent();
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    await screen.findByTestId("v3-digest");
+    absent();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(within(at(screen.getAllByTestId("stack-layer"), 0)).getByRole("button"));
+    await screen.findByText(/Timeline of/);
+    absent();
+  });
+});
+
+describe("DCB-TC-024: the dense fixture of the digest screen", () => {
+  it("test_dcb_tc_024_shows_each_of_the_28_items_and_keeps_the_full_text_of_the_label_of_67_characters", async () => {
+    const parsed = parseScreenFixture(
+      JSON.parse(fs.readFileSync(path.join(SCREENS, "digest.json"), "utf8")),
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    const fixtureView = screenFixtureView(parsed.fixture);
+    if (fixtureView.contract !== "v3") throw new Error("not v3");
+    await act(async () => {
+      renderWithProviders(
+        <V3DeliveryTab
+          view={fixtureView}
+          projectId="demo"
+          benchId={0}
+          initialView={{ name: "digest" }}
+        />,
+      );
+    });
+    const units = await screen.findByTestId("v3-unit-times");
+    const rows = within(units).getAllByRole("listitem");
+    expect(rows).toHaveLength(28);
+    const longest = fixtureView.record.plan.units
+      .map((unit) => unit.title)
+      .reduce((a, b) => (b.length > a.length ? b : a));
+    expect(longest).toHaveLength(67);
+    const label = within(units).getByText(longest);
+    // The label shows its whole text: it wraps inside its row, and nothing
+    // cuts it to one line or hides its overflow.
+    expect(label).toHaveTextContent(longest);
+    expect(label.className).toMatch(/\bbreak-words\b/);
+    expect(label.className).not.toMatch(
+      /\b(truncate|overflow-hidden|text-ellipsis|line-clamp-\d)\b/,
+    );
+    for (const row of rows) {
+      // The control of each item stays inside the item's row.
+      const button = within(row).getByRole("button", { name: /^Open unit / });
+      expect(row.contains(button)).toBe(true);
+    }
+    // The region scrolls, so each item is reached.
+    expect(document.querySelector('[data-region="digest"]')?.className).toMatch(
+      /\boverflow-auto\b/,
+    );
+  });
+});

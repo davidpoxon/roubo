@@ -49,6 +49,66 @@ test("the unit screen opens the unit view of one layer", async ({ page }) => {
   await expect(page.getByTestId("unit-facts")).toBeVisible();
 });
 
+// DCB-TC-024: the dense fixture of the digest screen holds 28 units, and the
+// longest title has 67 characters. Each item shows or is reached by scrolling,
+// the long label shows whole inside its row with no text cut, and the control
+// of each row stays inside the row.
+test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 67 characters with no overlap", async ({
+  page,
+}) => {
+  await openScreen(page, "digest");
+  const region = page.locator('[data-region="digest"]');
+  await expect(region).toBeVisible();
+  const rows = page.getByTestId("v3-unit-times").getByRole("listitem");
+  await expect(rows).toHaveCount(28);
+  const record = screenFixtureRecord("digest") as {
+    plan: { units: Array<{ title: string }> };
+  } | null;
+  const titles = record?.plan.units.map((unit) => unit.title) ?? [];
+  const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
+  expect(longest).toHaveLength(67);
+  for (let index = 0; index < 28; index += 1) {
+    const row = rows.nth(index);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row, `${ENTRY}: row ${index} is reached`).toBeVisible();
+    const rowBox = await row.boundingBox();
+    const label = row.getByTestId("v3-unit-time-title");
+    const button = row.getByRole("button");
+    const labelBox = await label.boundingBox();
+    const buttonBox = await button.boundingBox();
+    if (rowBox === null || labelBox === null || buttonBox === null) throw new Error("no box");
+    // The label and the control stay inside the row, and do not overlap.
+    expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x - 0.5);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(buttonBox.x + 0.5);
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+    expect(buttonBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
+    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
+  }
+  // The label of 67 characters shows whole: no text is cut, so its box holds
+  // all of its text and nothing overflows it.
+  const long = page.getByTestId("v3-unit-times").getByText(longest, { exact: true });
+  await expect(long).toHaveText(longest);
+  const clipped = await long.evaluate(
+    (element) =>
+      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
+  );
+  expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
+});
+
+test("the digest screen lays out the header, the main session and the digest in one column", async ({
+  page,
+}) => {
+  await openScreen(page, "digest");
+  await expect(page.locator('[data-region="digest"]')).toBeVisible();
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-region]")].map((element) =>
+      element.getAttribute("data-region"),
+    ),
+  );
+  expect(order).toEqual(["sidebar", "header", "main-session", "digest"]);
+  await expect(page.getByTestId("v3-cost-time")).toHaveCount(0);
+});
+
 test("a screen with no fixture file is named in the tab", async ({ page }) => {
   await openScreen(page, "no-such-screen");
   await expect(page.getByRole("tabpanel")).toContainText("No fixture for no-such-screen");

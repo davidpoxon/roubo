@@ -147,6 +147,7 @@ import { applyDeliverySittingPreparation } from "../services/delivery-sitting.js
 import { applyFixUnitBlockerClearing } from "../lib/specbench-testbench-adapter.js";
 import { refreshDeliveryCrossCheckOnEvents } from "../services/delivery-cross-check-loader.js";
 import { ingestV3Events } from "../services/delivery-v3/event-log.js";
+import { peekBenchV3DeliveryId } from "../services/delivery-v3/record-service.js";
 import { broadcastBenchDecisionMode, broadcastDeliveryFrame } from "../services/sse.js";
 
 const router = Router();
@@ -251,7 +252,12 @@ function acceptV3Batch(bench: Bench, raw: unknown[], res: Response): void {
     }
     batch.push(event.data);
   }
-  const result = ingestV3Events(bench.projectId, bench.id, batch);
+  // The log of the delivery of the bench's record never leaves for a late
+  // batch of an earlier delivery. A record that cannot be read keeps no log
+  // back: the batch is still taken. The peek watches nothing, so a batch
+  // never keeps a bench watched that no client views.
+  const keep = peekBenchV3DeliveryId(bench);
+  const result = ingestV3Events(bench.projectId, bench.id, batch, keep);
   if (!result.ok) {
     res.status(result.status).json(result.error);
     return;
