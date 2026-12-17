@@ -166,7 +166,7 @@ import { refreshDeliveryCrossCheckOnEvents } from "../services/delivery-cross-ch
 import { ingestV3Events } from "../services/delivery-v3/event-log.js";
 import {
   peekBenchV3DeliveryId,
-  readBenchDeliveryView,
+  peekBenchV3Record,
 } from "../services/delivery-v3/record-service.js";
 import {
   hasServableV3Control,
@@ -412,15 +412,12 @@ const deliveryControlsRateLimiter = rateLimit({
 });
 
 // The record of contract 3 of the bench, or undefined for any other record or
-// none. A record that cannot be read keeps the last good view for its grace,
-// so a v3 delivery keeps its store while the kernel writes the file.
+// none. The peek watches nothing, so the kernel's reads never keep a bench
+// watched that no client views. A record that cannot be read gives the last
+// good record of a view, so a v3 delivery keeps its store while the kernel
+// writes the file.
 function v3RecordOf(bench: Bench): DeliveryV3Record | undefined {
-  try {
-    const view = readBenchDeliveryView(bench);
-    return view.contract === "v3" ? view.record : undefined;
-  } catch {
-    return undefined;
-  }
+  return peekBenchV3Record(bench);
 }
 
 // A read of the v3 control store, held as the read of the old outbox is.

@@ -8,6 +8,7 @@ import type { DeliveryV3Control, DeliveryV3Record } from "../contract";
 import {
   PERMISSION_DENIAL_TEXT,
   SOFT_BUDGET_ERROR,
+  incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
   planChanges,
@@ -266,6 +267,42 @@ describe("the confirmation", () => {
     ]);
   });
 
+  it("dcb_wu_009_an_edit_keeps_only_the_fields_the_operator_set", () => {
+    const base = record().plan;
+    // The operator set the effort of WU-001 only, then the role moved to
+    // model-b: the override follows the role.
+    const moved = {
+      ...base,
+      roles: { ...base.roles, coder: { model: "model-b", effort: "medium" } },
+      units: base.units.map((unit) =>
+        unit.role === "coder" ? { ...unit, model: "model-b" } : unit,
+      ),
+    };
+    expect(planOverrides(moved, { "WU-001": { effort: "low" } })).toEqual([
+      { unit: "WU-001", model: "model-b", effort: "low" },
+    ]);
+  });
+
+  it("dcb_wu_009_a_unit_of_no_role_with_no_model_sends_no_model_that_the_operator_did_not_choose", () => {
+    const base = record().plan;
+    const plan = {
+      ...base,
+      units: base.units.map((unit) =>
+        unit.id === "WU-001" ? { ...unit, role: null, model: null, effort: null } : unit,
+      ),
+    };
+    // The effort alone: no override, and the confirmation waits for the model.
+    expect(planOverrides(plan, { "WU-001": { effort: "high" } })).toEqual([]);
+    expect(incompleteOverrides(plan, { "WU-001": { effort: "high" } })).toEqual(["WU-001"]);
+    // Both fields: the override the operator chose.
+    expect(planOverrides(plan, { "WU-001": { model: "model-b", effort: "high" } })).toEqual([
+      { unit: "WU-001", model: "model-b", effort: "high" },
+    ]);
+    expect(incompleteOverrides(plan, { "WU-001": { model: "model-b", effort: "high" } })).toEqual(
+      [],
+    );
+  });
+
   it("test_dcb_tc_044_no_edit_gives_empty_overrides_and_an_empty_budget_gives_none", () => {
     expect(planOverrides(record().plan, {})).toEqual([]);
     expect(parseSoftBudget("")).toEqual({ ok: true, value: null });
@@ -300,6 +337,15 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
       reason: "The plan hash plan-A is not the plan of now",
       at: "2026-12-15T09:10:00Z",
     });
+  });
+
+  it("test_dcb_tc_042_a_refusal_of_a_confirmation_of_the_session_is_not_the_bench_s", () => {
+    const session = { ...refused(7), source: "session" as const };
+    expect(selectPlanRefusal({ controls: { handled_seq: 1, refused: [session] } }, [])).toBeNull();
+    // The bench refusal stays the one shown beside a session refusal of a higher seq.
+    expect(
+      selectPlanRefusal({ controls: { handled_seq: 2, refused: [refused(2), session] } }, []),
+    ).toMatchObject({ seq: 2 });
   });
 
   it("dcb_wu_009_hides_the_refusal_once_a_later_confirmation_is_sent", () => {

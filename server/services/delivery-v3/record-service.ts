@@ -381,6 +381,33 @@ export function peekBenchV3DeliveryId(
   }
 }
 
+/**
+ * The v3 record of the bench, or undefined for a record of another contract,
+ * no record or an unsafe path. Like peekBenchV3DeliveryId it watches nothing,
+ * tells no client and keeps no state, so a read of the kernel never keeps a
+ * bench watched that no client views. A record that cannot be read gives the
+ * last good v3 record that a view of the bench holds, if any: the kernel
+ * writes the file in place, and its control read keeps its store meanwhile.
+ */
+export function peekBenchV3Record(
+  bench: Pick<Bench, "projectId" | "id" | "workspacePath" | "focusedSpecPath">,
+): DeliveryV3Record | undefined {
+  let read: RecordRead;
+  try {
+    const specFolder = deliverySpecFolder(bench);
+    const recordPath = deliveryRecordPath(specFolder);
+    read = readFile(specFolder, recordPath, signatureOf(recordPath));
+  } catch (err) {
+    if (err instanceof UnsafePathError) return undefined;
+    read = { kind: "unreadable", error: { error: String(err), errors: [String(err)] } };
+  }
+  if (read.kind === "v3") return read.record;
+  if (read.kind === "unreadable" && read.unsafe !== true) {
+    return states.get(keyOf(bench.projectId, bench.id))?.lastGood;
+  }
+  return undefined;
+}
+
 // One poll of each watched bench.
 export function pollWatchedBenches(now: number = Date.now()): void {
   counters.polls += 1;

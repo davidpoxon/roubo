@@ -365,25 +365,64 @@ export function plannedParams(
 }
 
 /**
+ * The fields of a unit that the operator set on the bench. A field that the
+ * operator did not set follows the plan of now, so a later change of the role
+ * moves it too.
+ */
+export type UnitEdit = Partial<UnitParams>;
+
+type Override = { unit: string; model: string; effort: string };
+
+/**
+ * The override of one unit: null when the edit leaves the unit at the value of
+ * the plan, or "incomplete" when the plan names no model or no effort for the
+ * unit and the operator set only the other field, since an override sets both.
+ */
+export function unitOverride(
+  plan: DeliveryV3Plan,
+  unit: Pick<DeliveryV3PlanUnit, "id" | "role" | "model" | "effort">,
+  edit: UnitEdit | undefined,
+): Override | "incomplete" | null {
+  if (edit === undefined) return null;
+  const planned = plannedParams(plan, unit);
+  const model = edit.model ?? planned.model;
+  const effort = edit.effort ?? planned.effort;
+  if (model === planned.model && effort === planned.effort) return null;
+  if (model === null || effort === null) return "incomplete";
+  return { unit: unit.id, model, effort };
+}
+
+/**
  * The `overrides` of a confirmation: each unit whose model or effort the
  * operator set to another value than the plan's, in the order of the plan.
- * The value of the plan is the one of `plannedParams`, so a unit that takes
- * the value of its role and that the operator set to that value is no
- * override. A unit set back to the value of the plan is no override.
+ * The value of the plan is the one of `plannedParams`, and a field that the
+ * operator did not set takes it. A unit set back to the value of the plan is
+ * no override, and an incomplete one (see `incompleteOverrides`) is left out.
  */
 export function planOverrides(
   plan: DeliveryV3Plan,
-  edits: Readonly<Record<string, UnitParams>>,
-): Array<{ unit: string; model: string; effort: string }> {
-  const overrides: Array<{ unit: string; model: string; effort: string }> = [];
+  edits: Readonly<Record<string, UnitEdit>>,
+): Override[] {
+  const overrides: Override[] = [];
   for (const unit of plan.units) {
-    const edit = edits[unit.id];
-    if (edit === undefined) continue;
-    const planned = plannedParams(plan, unit);
-    if (edit.model === planned.model && edit.effort === planned.effort) continue;
-    overrides.push({ unit: unit.id, model: edit.model, effort: edit.effort });
+    const override = unitOverride(plan, unit, edits[unit.id]);
+    if (override !== null && override !== "incomplete") overrides.push(override);
   }
   return overrides;
+}
+
+/**
+ * The units whose override is incomplete: the plan names no model or no
+ * effort for the unit, and the operator set only the other field. The bench
+ * sends no confirmation while one is.
+ */
+export function incompleteOverrides(
+  plan: DeliveryV3Plan,
+  edits: Readonly<Record<string, UnitEdit>>,
+): string[] {
+  return plan.units
+    .filter((unit) => unitOverride(plan, unit, edits[unit.id]) === "incomplete")
+    .map((unit) => unit.id);
 }
 
 export type SoftBudgetParse = { ok: true; value: number | null } | { ok: false; error: string };
@@ -436,8 +475,10 @@ export function selectPlanRefusal(
   record: Pick<DeliveryV3Record, "controls">,
   controls: readonly DeliveryV3Control[],
 ): PlanRefusalModel | null {
+  // Only a refusal of a control of the bench: the controls of the session
+  // have their own numbers, which the bench cannot compare.
   const refused = record.controls.refused
-    .filter((entry) => entry.kind === "plan.confirm")
+    .filter((entry) => entry.source === "bench" && entry.kind === "plan.confirm")
     .reduce<DeliveryV3Record["controls"]["refused"][number] | undefined>(
       (last, entry) => (last === undefined || entry.seq > last.seq ? entry : last),
       undefined,

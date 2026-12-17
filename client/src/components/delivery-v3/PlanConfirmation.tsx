@@ -3,6 +3,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import type { DeliveryV3Mode, DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, controlStatus } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
+  incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
   planChanges,
@@ -11,11 +12,13 @@ import {
   selectPlan,
   selectPlanRefusal,
   unitChanged,
+  unitOverride,
   waitingPlanConfirm,
   waitingPlanEdits,
   type PlanChanges,
   type PlanRoleModel,
   type PlanUnitModel,
+  type UnitEdit,
   type UnitParams,
 } from "@roubo/shared/delivery-v3/selectors/plan";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -88,7 +91,7 @@ function ChoiceSelect({
     >
       {all.map((option) => (
         <option key={option} value={option}>
-          {option}
+          {option === "" ? "Not set" : option}
         </option>
       ))}
     </select>
@@ -111,7 +114,7 @@ export default function PlanConfirmation({
   const confirmNoteId = useId();
 
   const [seen, setSeen] = useState<DeliveryV3Plan>(record.plan);
-  const [edits, setEdits] = useState<Record<string, UnitParams>>({});
+  const [edits, setEdits] = useState<Record<string, UnitEdit>>({});
   const [roleDrafts, setRoleDrafts] = useState<Record<string, UnitParams>>({});
   // The plan.edit controls this tab sent: the control_seq and the role.
   const [ownEdits, setOwnEdits] = useState<Array<{ seq: number; role: string }>>([]);
@@ -159,6 +162,7 @@ export default function PlanConfirmation({
     waitingPlanConfirm(record, controls) !== undefined ||
     (sentSeq !== null && controlStatus(record, sentSeq).status === "sent");
   const phase = controlAvailability(record.phase, "plan.confirm");
+  const incomplete = incompleteOverrides(record.plan, edits);
 
   const blocked: string | null = !phase.available
     ? phase.reason
@@ -170,20 +174,22 @@ export default function PlanConfirmation({
           ? "The confirmation is sent. The delivery starts once the kernel applies it."
           : sending
             ? "Sending the confirmation..."
-            : null;
+            : incomplete.length > 0
+              ? `Set the model and the effort of ${incomplete.join(", ")}: the plan names no value for one of them, and a change of a unit sets both.`
+              : null;
 
   // The model and the effort of `unit` are the ones of `plannedParams`, so a
-  // unit that takes the value of its role shows that value.
+  // unit that takes the value of its role shows that value. A field that the
+  // plan does not name shows empty until the operator sets it.
   const paramsOf = (unit: PlanUnitModel): UnitParams => ({
-    model: edits[unit.id]?.model ?? unit.model ?? choices.models[0] ?? "",
-    effort: edits[unit.id]?.effort ?? unit.effort ?? choices.efforts[0] ?? "",
+    model: edits[unit.id]?.model ?? unit.model ?? "",
+    effort: edits[unit.id]?.effort ?? unit.effort ?? "",
   });
+  // An edit keeps only the fields that the operator set.
   const setUnit = (unit: PlanUnitModel, patch: Partial<UnitParams>) =>
-    setEdits((current) => ({ ...current, [unit.id]: { ...paramsOf(unit), ...patch } }));
-  const unitEdited = (unit: PlanUnitModel) => {
-    const edit = edits[unit.id];
-    return edit !== undefined && (edit.model !== unit.model || edit.effort !== unit.effort);
-  };
+    setEdits((current) => ({ ...current, [unit.id]: { ...current[unit.id], ...patch } }));
+  const unitEdited = (unit: PlanUnitModel) =>
+    unitOverride(record.plan, unit, edits[unit.id]) !== null;
 
   const roleParams = (role: PlanRoleModel): UnitParams =>
     roleDrafts[role.role] ?? { model: role.model, effort: role.effort };

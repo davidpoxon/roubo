@@ -92,9 +92,6 @@ vi.mock("./sse.js", () => ({
   broadcastBenchStatus: vi.fn(),
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
-  // The control read selects its store by the record, whose read watches the
-  // record file while a client listens (DCB-WU-009).
-  getClientCount: vi.fn(() => 0),
 }));
 vi.mock("./claude-settings-local.js", () => ({ injectPermissions: vi.fn() }));
 

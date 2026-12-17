@@ -51,7 +51,11 @@ import {
 } from "../services/delivery-control-outbox.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
-import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
+import {
+  _resetRecordServiceForTest,
+  pollWatchedBenches,
+  recordServiceCounters,
+} from "../services/delivery-v3/record-service.js";
 import { makeBench } from "../test/fixtures.js";
 import deliveryHooksRouter from "./delivery-hooks.js";
 import deliveryV3Router from "./delivery-v3.js";
@@ -295,6 +299,27 @@ describe("the control read of the delivery hooks", () => {
     const read = await kernelRead(0);
     expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual(["pause"]);
     expect(Object.keys(read.body).sort()).toEqual(["controls", "latestSeq"]);
+  });
+
+  it("dcb_wu_009_the_read_of_the_kernel_keeps_no_bench_watched", async () => {
+    writeRecord(v3Record());
+    const read = await kernelRead(0);
+    expect(read.status).toBe(200);
+    // No client read the view, so the poll stats no record file.
+    const stats = recordServiceCounters().stats;
+    pollWatchedBenches();
+    expect(recordServiceCounters().stats).toBe(stats);
+  });
+
+  it("dcb_wu_009_a_record_half_written_keeps_the_v3_store_of_the_last_good_view", async () => {
+    writeRecord(v3Record());
+    await postControl({ kind: "pause", target: null, data: {} });
+    // The kernel writes the file in place: a read finds it half written.
+    written += 1;
+    fs.writeFileSync(path.join(specFolder, "delivery-observation.json"), '{"contract": "3.');
+    const read = await kernelRead(0);
+    expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual(["pause"]);
+    expect(read.body.superseded).toBeUndefined();
   });
 
   it("dcb_wu_009_an_old_delivery_reads_the_old_outbox_as_today", async () => {

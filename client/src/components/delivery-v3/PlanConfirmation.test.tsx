@@ -348,6 +348,31 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     ]);
   });
 
+  it("dcb_wu_009_a_unit_of_no_role_with_no_model_waits_for_both_fields_before_the_confirmation", async () => {
+    const base = record();
+    const rec = record({
+      plan: {
+        ...base.plan,
+        units: base.plan.units.map((unit) =>
+          unit.id === "WU-003" ? { ...unit, role: null, model: null, effort: null } : unit,
+        ),
+      },
+    });
+    renderWithProviders(plan(viewOf(rec)));
+    expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("");
+    fireEvent.change(screen.getByLabelText("Effort of WU-003"), { target: { value: "high" } });
+    // No model that the operator did not choose: the confirmation waits.
+    expect(confirmButton().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("plan-confirm-note").textContent).toContain("WU-003");
+    fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-a" } });
+    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].overrides).toEqual([
+      { unit: "WU-003", model: "model-a", effort: "high" },
+    ]);
+  });
+
   it("test_dcb_tc_040_offers_no_confirmation_between_the_answer_of_the_edit_and_the_next_read", async () => {
     const before = record();
     const { rerender } = renderWithProviders(plan(viewOf(before)));
