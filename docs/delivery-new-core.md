@@ -215,7 +215,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 5. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
 6. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
 7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer whose pull request URL fails its check has no button: the item names it and says that the record gives no valid URL. A layer that the item of the open cap names is not counted again
-8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest one
+8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest decision that needs an answer, or of the oldest one when each waits for your review only
 9. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.

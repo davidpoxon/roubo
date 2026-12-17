@@ -54,7 +54,9 @@ import OpenCapPrompt from "./OpenCapPrompt";
 //               item, which opens its pull request in the browser
 //               (DCB-WU-029). A URL that fails its check gives no button, and
 //               the text that the record gives no valid URL.
-//   decision    opens the card of the oldest decision (DCB-WU-010)
+//   decision    opens the card of the oldest raised decision, or of the
+//               oldest open one when each waits for the review only
+//               (DCB-WU-010)
 //   approval    the final approval (DCB-WU-012, DCB-TC-092): an `approval`
 //               with a target of null, only in the phase awaiting_approval.
 //               It needs the project and the bench to send the control.
