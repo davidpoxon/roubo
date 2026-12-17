@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
 import StatusIndicator from "../ui/StatusIndicator";
@@ -6,13 +7,24 @@ import StatusIndicator from "../ui/StatusIndicator";
 // the delivery with its status indicator, the open layers with a meter of the
 // open cap and the count of the ready ones (`4 of 5 open · 2 ready`), and the
 // mode. Each fact comes from the record.
+//
+// `children` is the bar of the controls of the delivery (DCB-WU-012, see
+// LifecycleBar), on its own row under the facts, inside the header.
 
-export default function V3Header({ record }: { record: DeliveryV3Record }) {
+export default function V3Header({
+  record,
+  children,
+}: {
+  record: DeliveryV3Record;
+  children?: ReactNode;
+}) {
   const header = selectV3Header(record);
   return (
     <header
       data-region="header"
       data-testid="v3-header"
+      data-phase={header.phase}
+      data-mode={header.mode}
       className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2"
     >
       <h2 className="min-w-0 break-all font-mono text-16 font-medium text-text-primary">
@@ -26,6 +38,7 @@ export default function V3Header({ record }: { record: DeliveryV3Record }) {
       <span data-testid="v3-header-mode" className="text-12 text-text-secondary">
         {header.mode} mode
       </span>
+      {children}
     </header>
   );
 }

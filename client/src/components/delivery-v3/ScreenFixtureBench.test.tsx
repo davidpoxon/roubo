@@ -161,9 +161,9 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_names_a_screen_with_no_fixture_file_in_the_tab", async () => {
-    open(`${PATH}?delivery-state=approval`);
+    open(`${PATH}?delivery-state=no-such-screen`);
     const panel = await screen.findByRole("tabpanel");
-    expect(await within(panel).findByText("No fixture for approval")).toBeInTheDocument();
+    expect(await within(panel).findByText("No fixture for no-such-screen")).toBeInTheDocument();
   });
 
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {

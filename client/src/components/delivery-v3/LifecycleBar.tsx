@@ -1,0 +1,95 @@
+import {
+  LIFECYCLE_KINDS,
+  canSteer,
+  selectLifecycleActions,
+} from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
+import Button from "../ui/Button";
+import { FIELD_ERROR_CLASS } from "../ui/styles";
+import ControlState from "./ControlState";
+
+// The bar of the controls of a delivery of contract 3 (DCB-WU-012), in the
+// header of the v3 Delivery tab: the steering, the switch of the mode, the
+// pause, the resume and the wind-down. The bar offers only the controls that
+// the phase of the record permits (see selectors/lifecycle.ts), so a paused
+// delivery offers the resume and no pause (DCB-TC-088), and a wound-down one
+// offers the resume (DCB-TC-090). A complete delivery offers no control
+// (DCB-TC-092). The final approval is the action of the strip, not of the bar.
+//
+// The last control of the bar shows its state under the buttons: sent, then
+// applied or refused with the reason of the kernel. The header shows what the
+// kernel applied, as the phase and the mode of the record.
+//
+// A resume of a wound-down delivery starts its host session too (DCB-TC-105).
+// The buttons are secondary, so the view keeps one primary (DESIGN.md
+// Attention item).
+
+export default function LifecycleBar({
+  view,
+  projectId,
+  benchId,
+  onSteer,
+}: {
+  view: Pick<DeliveryV3View, "record" | "controls" | "history">;
+  projectId: string;
+  benchId: number;
+  // Opens the `steer` screen; the bar offers no steering without it.
+  onSteer?: (() => void) | undefined;
+}) {
+  const { send, sending, error, sent } = useV3Control(projectId, benchId);
+  const entries = useV3ControlEntries(view, sent);
+  const { record } = view;
+  const actions = selectLifecycleActions(record);
+  const steer = onSteer !== undefined && canSteer(record);
+  const last =
+    entries.filter((entry) => (LIFECYCLE_KINDS as readonly string[]).includes(entry.kind)).at(-1) ??
+    null;
+
+  if (record.phase === "complete") {
+    return (
+      <p
+        data-testid="lifecycle-bar"
+        data-phase={record.phase}
+        className="w-full text-12 text-text-secondary"
+      >
+        The delivery is complete. It takes no more controls.
+      </p>
+    );
+  }
+  if (actions.length === 0 && !steer && last === null) return null;
+
+  return (
+    <div
+      data-testid="lifecycle-bar"
+      data-phase={record.phase}
+      role="group"
+      aria-label="Controls of the delivery"
+      className="flex w-full min-w-0 flex-col gap-1"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {steer && (
+          <Button onPress={onSteer} data-testid="lifecycle-steer">
+            Steer
+          </Button>
+        )}
+        {actions.map((action) => (
+          <Button
+            key={action.kind}
+            data-testid={`lifecycle-${action.kind.replace(".", "-")}`}
+            isDisabled={sending}
+            onPress={() => void send(action.request)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+      {last !== null && <ControlState entry={last} testId="lifecycle-control" />}
+      {error !== null && (
+        <p role="alert" data-testid="lifecycle-error" className={FIELD_ERROR_CLASS}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

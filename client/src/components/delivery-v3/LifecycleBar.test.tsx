@@ -1,0 +1,327 @@
+// @vitest-environment jsdom
+// The bar of the controls of a delivery and the final approval of the strip
+// (DCB-WU-012): the switch of the mode, the pause, the resume, the wind-down
+// and the approval go to the kernel as one control each, show as sent, and
+// the header shows the phase and the mode once the kernel applied them.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import * as api from "../../lib/api";
+import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import LifecycleBar from "./LifecycleBar";
+import V3DeliveryTab from "./V3DeliveryTab";
+
+vi.mock("../../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/api")>()),
+  sendDeliveryV3Control: vi.fn(),
+  resumeDelivery: vi.fn(),
+  fetchTestbenchPlan: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.mocked(api.sendDeliveryV3Control).mockReset();
+  vi.mocked(api.resumeDelivery).mockReset();
+  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+});
+
+const AT = "2026-12-15T09:40:00Z";
+const LIVE: DeliveryV3SessionView = { id: "host-1", state: "live", attention: null };
+const ENDED: DeliveryV3SessionView = { id: "host-1", state: "ended", attention: null };
+
+function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
+  return { ...v3FixtureRecord(), ...patch };
+}
+
+function control(seq: number, kind: DeliveryV3Control["kind"], data = {}): DeliveryV3Control {
+  return {
+    contract: "3.0.0",
+    control_seq: seq,
+    at: AT,
+    author: "Ada Operator",
+    kind,
+    target: null,
+    data,
+  } as DeliveryV3Control;
+}
+
+function viewOf(
+  rec: DeliveryV3Record,
+  history: DeliveryV3Control[] = [],
+  session: DeliveryV3SessionView = LIVE,
+): DeliveryV3View {
+  return {
+    contract: "v3",
+    now: rec.updated_at,
+    record: rec,
+    controls: history.filter((entry) => entry.control_seq > rec.controls.handled_seq),
+    history,
+    session,
+  };
+}
+
+function tab(view: DeliveryV3View) {
+  return <V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />;
+}
+
+function sentRequests() {
+  return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , request]) => request);
+}
+
+function header() {
+  return screen.getByTestId("v3-header");
+}
+
+function bar() {
+  return screen.getByTestId("lifecycle-bar");
+}
+
+async function press(name: string) {
+  fireEvent.click(within(bar()).getByRole("button", { name }));
+  await waitFor(() =>
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveAttribute(
+      "data-control-status",
+      "sent",
+    ),
+  );
+}
+
+describe("DCB-TC-087: switch the mode of a delivery", () => {
+  it("test_dcb_tc_087_the_switch_sends_mode_switch_auto_shows_as_sent_then_applied_and_the_header_shows_auto", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const running = record({ phase: "running", mode: "attended" });
+    const { rerender } = renderWithProviders(tab(viewOf(running)));
+    expect(header()).toHaveTextContent("attended mode");
+    await press("Switch to auto mode");
+    expect(sentRequests()).toEqual([{ kind: "mode.switch", target: null, data: { mode: "auto" } }]);
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveTextContent(
+      "mode.switch to auto sent",
+    );
+
+    rerender(
+      tab(
+        viewOf(
+          record({ phase: "running", mode: "auto", controls: { handled_seq: 1, refused: [] } }),
+          [control(1, "mode.switch", { mode: "auto" })],
+        ),
+      ),
+    );
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveAttribute(
+      "data-control-status",
+      "applied",
+    );
+    expect(screen.getByTestId("v3-header-mode")).toHaveTextContent("auto mode");
+    expect(header()).toHaveAttribute("data-mode", "auto");
+    expect(within(bar()).getByRole("button", { name: "Switch to attended mode" })).toBeVisible();
+  });
+});
+
+describe("DCB-TC-088: pause a delivery", () => {
+  it("test_dcb_tc_088_the_pause_sends_one_pause_and_the_paused_header_offers_the_resume_and_no_pause", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const { rerender } = renderWithProviders(tab(viewOf(record({ phase: "running" }))));
+    await press("Pause");
+    expect(sentRequests()).toEqual([{ kind: "pause", target: null, data: {} }]);
+
+    rerender(
+      tab(
+        viewOf(record({ phase: "paused", controls: { handled_seq: 1, refused: [] } }), [
+          control(1, "pause"),
+        ]),
+      ),
+    );
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("paused");
+    expect(header()).toHaveAttribute("data-phase", "paused");
+    expect(within(bar()).getByRole("button", { name: "Resume" })).toBeVisible();
+    expect(within(bar()).queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveTextContent("pause applied.");
+  });
+});
+
+describe("DCB-TC-089: resume a paused delivery", () => {
+  it("test_dcb_tc_089_the_resume_sends_one_resume_starts_no_second_host_and_the_header_shows_running", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    const paused = record({ phase: "paused", controls: { handled_seq: 1, refused: [] } });
+    const { rerender } = renderWithProviders(tab(viewOf(paused, [control(1, "pause")], LIVE)));
+    await press("Resume");
+    expect(sentRequests()).toEqual([{ kind: "resume", target: null, data: {} }]);
+    // The live host reads the resume: the bench starts no session of its own.
+    expect(api.resumeDelivery).not.toHaveBeenCalled();
+
+    rerender(
+      tab(
+        viewOf(
+          record({ phase: "running", controls: { handled_seq: 2, refused: [] } }),
+          [control(1, "pause"), control(2, "resume")],
+          LIVE,
+        ),
+      ),
+    );
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveTextContent("resume applied.");
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeVisible();
+  });
+});
+
+describe("DCB-TC-090: wind down a delivery", () => {
+  it("test_dcb_tc_090_the_wind_down_sends_one_wind_down_and_the_bench_shows_each_phase_with_a_resume_at_wound_down", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const { rerender } = renderWithProviders(tab(viewOf(record({ phase: "running" }))));
+    await press("Wind down");
+    expect(sentRequests()).toEqual([{ kind: "wind_down", target: null, data: {} }]);
+
+    const handled = { handled_seq: 1, refused: [] };
+    rerender(
+      tab(viewOf(record({ phase: "winding_down", controls: handled }), [control(1, "wind_down")])),
+    );
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("winding down");
+    expect(within(bar()).queryByRole("button", { name: "Resume" })).toBeNull();
+
+    rerender(
+      tab(
+        viewOf(
+          record({ phase: "wound_down", controls: handled }),
+          [control(1, "wind_down")],
+          ENDED,
+        ),
+      ),
+    );
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("wound down");
+    expect(within(bar()).getByRole("button", { name: "Resume" })).toBeVisible();
+    expect(within(bar()).queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(within(bar()).queryByRole("button", { name: "Wind down" })).toBeNull();
+  });
+});
+
+describe("DCB-TC-105: resume a delivery after a wind-down", () => {
+  it("test_dcb_tc_105_the_resume_of_a_wound_down_delivery_sends_one_resume_and_the_control_shows_applied", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    const wound = record({ phase: "wound_down", controls: { handled_seq: 1, refused: [] } });
+    const { rerender } = renderWithProviders(tab(viewOf(wound, [control(1, "wind_down")], ENDED)));
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("wound down");
+    await press("Resume");
+    // One control; the server starts the host with it (routes/delivery-v3-controls.ts).
+    expect(sentRequests()).toEqual([{ kind: "resume", target: null, data: {} }]);
+    expect(api.resumeDelivery).not.toHaveBeenCalled();
+
+    rerender(
+      tab(
+        viewOf(
+          record({ phase: "running", controls: { handled_seq: 2, refused: [] } }),
+          [control(1, "wind_down"), control(2, "resume")],
+          LIVE,
+        ),
+      ),
+    );
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    expect(within(bar()).getByTestId("lifecycle-control")).toHaveAttribute(
+      "data-control-status",
+      "applied",
+    );
+  });
+
+  it("dcb_wu_012_a_refused_start_of_the_host_shows_its_error", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
+      new api.ApiError(
+        "The delivery is wound_down and the delivery session of this bench is still running",
+        409,
+      ),
+    );
+    renderWithProviders(tab(viewOf(record({ phase: "wound_down" }), [], LIVE)));
+    fireEvent.click(within(bar()).getByRole("button", { name: "Resume" }));
+    expect(await within(bar()).findByTestId("lifecycle-error")).toHaveTextContent(
+      "the delivery session of this bench is still running",
+    );
+  });
+});
+
+describe("DCB-TC-092: give the final approval only in its phase", () => {
+  it("test_dcb_tc_092_the_approval_shows_only_in_awaiting_approval_sends_a_null_target_and_complete_offers_no_control", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const verifying = record({
+      phase: "verifying",
+      gates: [{ unit: "WU-007", status: "running", passed: 2, failed: 0, undecided: 2 }],
+    });
+    const { rerender } = renderWithProviders(tab(viewOf(verifying)));
+    // 1. No final approval while a gate has not passed.
+    expect(screen.queryByTestId("needs-you-approve")).toBeNull();
+    expect(screen.queryByRole("button", { name: /approval/i })).toBeNull();
+
+    // 2. The kernel writes awaiting_approval: the strip has the approval.
+    const passed = [
+      { unit: "WU-007", status: "passed" as const, passed: 4, failed: 0, undecided: 0 },
+    ];
+    rerender(tab(viewOf(record({ phase: "awaiting_approval", gates: passed }))));
+    const item = document.querySelector('[data-testid="needs-you-item"][data-kind="approval"]');
+    expect(item).not.toBeNull();
+    expect(document.querySelector('[data-region="summary"]')).toHaveAttribute(
+      "data-phase",
+      "awaiting_approval",
+    );
+    expect(document.querySelector('[data-region="stack-board"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Give the final approval" }));
+    await waitFor(() =>
+      expect(sentRequests()).toEqual([{ kind: "approval", target: null, data: {} }]),
+    );
+    expect(await screen.findByTestId("needs-you-approval-state")).toHaveAttribute(
+      "data-control-status",
+      "sent",
+    );
+    // A second press waits for the kernel: the approval is sent once.
+    expect(screen.getByRole("button", { name: "Give the final approval" })).toBeDisabled();
+
+    // 3. The kernel writes complete: the bench shows it and offers no control.
+    rerender(
+      tab(
+        viewOf(
+          record({ phase: "complete", gates: passed, controls: { handled_seq: 1, refused: [] } }),
+          [control(1, "approval")],
+          ENDED,
+        ),
+      ),
+    );
+    const summary = document.querySelector('[data-region="summary"]');
+    expect(summary).toHaveAttribute("data-phase", "complete");
+    expect(summary).toHaveTextContent("The delivery is complete");
+    expect(document.querySelector('[data-region="needs-you"]')).toBeNull();
+    expect(bar()).toHaveTextContent("The delivery is complete. It takes no more controls.");
+    const names = screen.queryAllByRole("button").map((button) => button.textContent ?? "");
+    for (const control of ["Steer", "Pause", "Resume", "Wind down", "Switch", "approval"]) {
+      expect(
+        names.some((name) => name.includes(control)),
+        control,
+      ).toBe(false);
+    }
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});
+
+describe("the bar on its own", () => {
+  it("dcb_wu_012_offers_in_each_phase_only_the_controls_that_it_permits", () => {
+    const cases: Array<[DeliveryV3Record["phase"], string[]]> = [
+      ["planning", ["Steer", "Switch to auto mode"]],
+      ["awaiting_confirmation", ["Steer", "Switch to auto mode", "Wind down"]],
+      ["running", ["Steer", "Switch to auto mode", "Pause", "Wind down"]],
+      ["paused", ["Steer", "Switch to auto mode", "Resume", "Wind down"]],
+      ["winding_down", ["Steer", "Switch to auto mode"]],
+      ["wound_down", ["Resume"]],
+      ["verifying", ["Steer", "Switch to auto mode", "Pause", "Wind down"]],
+      ["awaiting_approval", ["Steer", "Switch to auto mode"]],
+      ["complete", []],
+    ];
+    for (const [phase, buttons] of cases) {
+      const { unmount } = renderWithProviders(
+        <LifecycleBar
+          view={viewOf(record({ phase }))}
+          projectId="demo"
+          benchId={4}
+          onSteer={() => undefined}
+        />,
+      );
+      const names = screen.queryAllByRole("button").map((button) => button.textContent);
+      expect(names, phase).toEqual(buttons);
+      unmount();
+    }
+  });
+});

@@ -4,7 +4,7 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab of the new core only reads. It has no control to answer a decision, accept a change of the ledger, merge a layer or approve a delivery, and Roubo sends no control to such a delivery.
+The tab sends controls to the kernel too: it steers the delivery, switches its mode, pauses, resumes and winds it down, and gives the final approval. See [Control the delivery](#control-the-delivery).
 
 ## Contract versions
 
@@ -53,7 +53,9 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-A layer of the board opens the [unit view](#the-unit-view), and the button of the rail opens [Cases, time and digest](#cases-time-and-digest). Both keep the header and the line **Main session**, and take the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+A layer of the board opens the [unit view](#the-unit-view), the button of the rail opens [Cases, time and digest](#cases-time-and-digest), and **Steer** in the header opens [the steer screen](#steer-the-delivery). Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+
+While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
 
 ## The header
 
@@ -63,6 +65,7 @@ The header shows:
 - the phase of the delivery: planning, awaiting confirmation, running, paused, winding down, wound down, verifying, awaiting approval or complete
 - the open layers against the open cap, with the count of the ready ones, such as `4 of 5 open · 2 ready`, and a meter with one segment for each place under the cap
 - the mode, `attended` or `auto`
+- the controls of the delivery that its phase permits (see [Control the delivery](#control-the-delivery))
 
 ## The line "Main session"
 
@@ -101,7 +104,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 3. **ledger changed**: the ledger changed outside the kernel, and the kernel goes on once you accept the change
 4. **can merge**: each layer that can merge, in the order of the record, with a link to its pull request
 5. **open decision**: each decision that waits for you, the oldest first
-6. **final approval**: the delivery is in the phase awaiting approval
+6. **final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 Each item names its kind in text, and shows its age where the record gives a start time. With no item, the strip reads `Nothing needs you now`.
 
@@ -185,6 +188,29 @@ While the run goes on, the rail also says when the plan has no estimate or the r
 
 The time of the units added together, split into **Agent working**, **Checks**, **Waiting on your merge**, **Kernel** and **Other wait**, with a bar and one line for each. Where the record has them, it also shows the share of the run with no agent working and the median time of a unit from its start to its merge.
 
+## Control the delivery
+
+Each control goes to the kernel, which reads it at its next read of the controls. The header offers only the controls that the phase of the delivery permits:
+
+| Control                 | Open in the phases                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| **Steer**               | each phase but wound down and complete                                                       |
+| **Switch to auto mode** | each phase but wound down and complete; in auto mode the button switches to the attended one |
+| **Pause**               | running and verifying                                                                        |
+| **Resume**              | paused and wound down                                                                        |
+| **Wind down**           | awaiting confirmation, running, paused and verifying                                         |
+| final approval          | awaiting approval only, as the action of the item in the strip                               |
+
+A complete delivery takes no more controls.
+
+The last control of the header shows its state under the buttons: **sent** until the kernel handles it, then **applied**, or **refused** with the reason of the kernel. The header then shows the phase and the mode that the kernel wrote. The bench keeps the last 50 controls of each delivery, so a reload of the page shows the same states.
+
+A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume is refused and starts nothing.
+
+### Steer the delivery
+
+**Steer** opens the steer screen. Write a note, choose the units it is for, and press **Send the note**. With no unit chosen, the note goes to each unit. Each note shows its state and, once the kernel applies it, the directive that the kernel wrote from it. A directive that came from no note of the bench, such as one from the session, shows on its own. The screen also lists each control that the bench sent, the newest first, with its state.
+
 ## Cases, time and digest
 
 The button of the rail opens three panels.
@@ -218,15 +244,21 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `nothing`        | A delivery where nothing needs you         |
 | `unit`           | The unit view                              |
 | `digest`         | Cases, time and digest                     |
+| `steer`          | The steer screen                           |
+| `paused`         | A paused delivery                          |
+| `wound-down`     | A wound-down delivery                      |
+| `approval`       | The final approval                         |
+| `complete`       | A complete delivery                        |
 | `no-delivery`    | A bench with no delivery                   |
 | `version`        | The version message                        |
 
-A fixture file holds four keys:
+A fixture file holds four keys, and may hold a fifth, `history`:
 
 - `record`: a record of contract 3, a record of a major that Roubo does not read, or `null` for no record
-- `controls`: the controls of the view
+- `controls`: the controls of the view that the kernel has not handled
+- `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"`), `name` (`"unit"` or `"digest"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, or `null` for the digest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"`), `name` (such as `"unit"`, `"digest"` or `"steer"`) and `subject`: the unit that the unit view shows, such as `"WU-002"`, or `null` for the digest and the steer screen
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

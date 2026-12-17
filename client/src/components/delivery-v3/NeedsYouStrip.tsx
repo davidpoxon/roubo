@@ -1,13 +1,21 @@
 import { useMemo } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import {
+  APPROVAL_REQUEST,
+  canApprove,
+  lastControlOf,
+} from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import {
   NOTHING_NEEDS_YOU,
   selectStrip,
   type StripKind,
 } from "@roubo/shared/delivery-v3/selectors/strip";
+import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
+import { FIELD_ERROR_CLASS } from "../ui/styles";
+import ControlState from "./ControlState";
 import PrLink from "./PrLink";
 import type { StatusTone } from "../ui/styles";
 
@@ -22,6 +30,11 @@ import type { StatusTone } from "../ui/styles";
 // The item of a stopped host has the relaunch, the one primary button of the
 // strip, with the change of the model beside it (DCB-WU-011, see
 // useHostRelaunch). The error of a relaunch shows under it.
+//
+// The item of the final approval has the approval, the one primary button of
+// the strip (DCB-WU-012, DCB-TC-092): an `approval` with a target of null. It
+// shows only in the phase awaiting_approval, and the state of the approval
+// shows under it. It needs the project and the bench to send the control.
 
 const KIND_TONE: Record<StripKind, StatusTone> = {
   permission: "error",
@@ -35,6 +48,8 @@ const KIND_TONE: Record<StripKind, StatusTone> = {
 export default function NeedsYouStrip({
   view,
   countOn = true,
+  projectId,
+  benchId,
   onOpenDecision,
   onRelaunch,
   onChangeModel,
@@ -43,6 +58,10 @@ export default function NeedsYouStrip({
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
+  // The bench of the view, to send the final approval; with none, the item of
+  // the final approval has no action.
+  projectId?: string | undefined;
+  benchId?: number | undefined;
   // Opens the card of a decision.
   onOpenDecision?: ((decision: string) => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
@@ -102,6 +121,12 @@ export default function NeedsYouStrip({
               {item.decision !== null && onOpenDecision !== undefined && (
                 <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
               )}
+              {item.kind === "approval" &&
+                projectId !== undefined &&
+                benchId !== undefined &&
+                canApprove(view.record) && (
+                  <ApprovalAction view={view} projectId={projectId} benchId={benchId} />
+                )}
               {item.kind === "stopped" && (
                 <RelaunchActions
                   onRelaunch={onRelaunch}
@@ -137,6 +162,45 @@ function DecisionAction({
     >
       Open
     </Button>
+  );
+}
+
+// The action of the item of the final approval: the approval, and the state of
+// the last approval that the bench sent, with the error of a refused send.
+function ApprovalAction({
+  view,
+  projectId,
+  benchId,
+}: {
+  view: DeliveryV3View;
+  projectId: string;
+  benchId: number;
+}) {
+  const { send, sending, error, sent } = useV3Control(projectId, benchId);
+  const entries = useV3ControlEntries(view, sent);
+  const last = lastControlOf(entries, "approval");
+  return (
+    <>
+      <Button
+        className="shrink-0"
+        variant="primary"
+        isDisabled={sending || last?.status === "sent"}
+        onPress={() => void send(APPROVAL_REQUEST)}
+        data-testid="needs-you-approve"
+      >
+        Give the final approval
+      </Button>
+      {last !== null && (
+        <span className="w-full">
+          <ControlState entry={last} testId="needs-you-approval-state" />
+        </span>
+      )}
+      {error !== null && (
+        <p role="alert" className={`w-full ${FIELD_ERROR_CLASS}`}>
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 
