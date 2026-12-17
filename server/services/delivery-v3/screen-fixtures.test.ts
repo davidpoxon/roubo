@@ -35,12 +35,15 @@ const SCREENS = path.join(REPO, "shared/delivery-v3/fixtures/screens");
 const SCHEMAS = path.join(REPO, "shared/delivery-v3/schemas");
 
 const PROTOTYPE_SCREENS = [
+  "approval",
+  "complete",
   "decisions",
   "delivery",
   "digest",
   "host-stopped",
   "no-delivery",
   "nothing",
+  "paused",
   "plan",
   "plan-changed",
   "relaunch",
@@ -49,8 +52,10 @@ const PROTOTYPE_SCREENS = [
   "session-long",
   "session-outside",
   "setup",
+  "steer",
   "unit",
   "version",
+  "wound-down",
 ];
 
 function readJson(file: string): unknown {
@@ -106,7 +111,12 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     "dcb_wu_028_the_%s_file_holds_record_controls_session_and_open",
     (screen) => {
       const raw = readJson(path.join(SCREENS, `${screen}.json`)) as Record<string, unknown>;
-      expect(Object.keys(raw).sort()).toEqual(["controls", "open", "record", "session"]);
+      // `history` is the one key a fixture may leave out (DCB-WU-012).
+      expect(
+        Object.keys(raw)
+          .filter((key) => key !== "history")
+          .sort(),
+      ).toEqual(["controls", "open", "record", "session"]);
       const parsed = parseScreenFixture(raw);
       expect(parsed.ok, parsed.ok ? "" : parsed.error).toBe(true);
     },
@@ -236,7 +246,10 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
 
 describe("DCB-WU-028 the read of a fixture", () => {
   it("dcb_wu_028_a_screen_with_no_fixture_file_is_not_found", () => {
-    expect(readScreenFixture(SCREENS, "approval")).toEqual({ screen: "approval", found: false });
+    expect(readScreenFixture(SCREENS, "no-such-screen")).toEqual({
+      screen: "no-such-screen",
+      found: false,
+    });
   });
 
   it.each(["../screens/delivery", "Delivery", "a.b", ""])(
@@ -408,6 +421,43 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(hostStopped(outside.view.record, outside.view.now)).toBe(false);
     expect(outside.fixture.session.state).toBe("none");
     expect(outside.fixture.open).toBeNull();
+  });
+
+  it("dcb_wu_012_the_steer_file_opens_the_steer_view_with_notes_and_their_directives", () => {
+    const steer = found(SCREENS, "steer");
+    expect(steer.fixture.open).toEqual({ kind: "view", name: "steer", subject: null });
+    if (steer.view.contract !== "v3") throw new Error("steer is not a v3 view");
+    expect(steer.view.record.phase).toBe("running");
+    expect(steer.view.history.map((control) => control.kind)).toEqual([
+      "steering.note",
+      "steering.note",
+      "steering.note",
+    ]);
+    // The first two notes are handled, and each has the directive of its number.
+    expect(steer.view.record.controls.handled_seq).toBe(2);
+    expect(steer.view.controls.map((control) => control.control_seq)).toEqual([3]);
+    const fromBench = steer.view.record.directives.filter((d) => d.source === "bench");
+    expect(fromBench.map((d) => d.seq)).toEqual([1, 2]);
+  });
+
+  it("dcb_wu_012_the_lifecycle_files_hold_the_phase_of_their_screen", () => {
+    const phases: Record<string, string> = {
+      paused: "paused",
+      "wound-down": "wound_down",
+      approval: "awaiting_approval",
+      complete: "complete",
+    };
+    for (const [screen, phase] of Object.entries(phases)) {
+      const read = found(SCREENS, screen);
+      if (read.view.contract !== "v3") throw new Error(`${screen} is not a v3 view`);
+      expect(read.view.record.phase, screen).toBe(phase);
+      expect(read.fixture.open, screen).toBeNull();
+    }
+    const approval = found(SCREENS, "approval");
+    if (approval.view.contract !== "v3") throw new Error("approval is not a v3 view");
+    expect(approval.view.record.gates.every((gate) => gate.status === "passed")).toBe(true);
+    // Without a history in the file, the history is the controls.
+    expect(approval.view.history).toEqual(approval.view.controls);
   });
 
   it("dcb_wu_011_the_relaunch_files_open_the_dialogs_of_the_relaunch", () => {

@@ -8,6 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import {
+  selectControlEntries,
+  type V3ControlEntry,
+} from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import type { V3ControlRequest } from "@roubo/shared/delivery-v3/selectors/plan";
 import * as api from "../lib/api";
 import { deliveryViewQueryKey } from "./useDeliveryView";
@@ -23,6 +28,15 @@ import { deliveryViewQueryKey } from "./useDeliveryView";
 // says what was refused. Under a V3SentControlsProvider the list belongs to
 // the Delivery tab: it outlives a card or a talk that unmounts when the tab
 // changes its screen. With no provider, each component keeps its own list.
+//
+// The view holds a history of the controls of the bench too (DCB-WU-012),
+// which the server keeps, so the state of a control stays after a reload.
+// useV3ControlEntries joins the two: each control that the bench sent, with
+// its state.
+//
+// A resume of a wound-down delivery starts its host session (see
+// routes/delivery-v3-controls.ts), so after a resume the bench list and the
+// terminals of the bench are read again too, as after a relaunch.
 
 /** A control that this bench sent, with its seq. */
 export interface SentV3Control {
@@ -57,11 +71,17 @@ export function useV3Control(projectId: string, benchId: number) {
   const [error, setError] = useState<string | null>(null);
 
   const all = shared === null ? local : shared.sent;
-  const sent = all.filter(
-    (control) => control.projectId === projectId && control.benchId === benchId,
+  const sent = useMemo(
+    () => all.filter((control) => control.projectId === projectId && control.benchId === benchId),
+    [all, projectId, benchId],
   );
 
-  async function send(request: V3ControlRequest): Promise<number | null> {
+  // `onRefused` gets the code and the message of a refused send, for a caller
+  // that offers a way on, such as the model dialog after AGENT_PARAM_UNDECLARED.
+  async function send(
+    request: V3ControlRequest,
+    onRefused?: (code: string | undefined, message: string) => void,
+  ): Promise<number | null> {
     setSending(true);
     setError(null);
     try {
@@ -71,13 +91,39 @@ export function useV3Control(projectId: string, benchId: number) {
       else shared.add(control);
       return answer.control_seq;
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      onRefused?.(err instanceof api.ApiError ? err.code : undefined, message);
       return null;
     } finally {
       setSending(false);
       void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
+      if (request.kind === "resume") {
+        void queryClient?.invalidateQueries({ queryKey: ["benches"] });
+        void queryClient?.invalidateQueries({ queryKey: ["terminals", projectId, benchId] });
+      }
     }
   }
 
   return { send, sending, error, setError, sent };
+}
+
+/**
+ * Each control that the bench sent for the delivery of the view, the oldest
+ * first, with its state: the ones that this page sent (`sent` of
+ * useV3Control) and the ones of the view.
+ */
+export function useV3ControlEntries(
+  view: Pick<DeliveryV3View, "record" | "controls" | "history">,
+  sent: readonly SentV3Control[],
+): V3ControlEntry[] {
+  return useMemo(
+    () =>
+      selectControlEntries(view.record, {
+        controls: view.controls,
+        history: view.history,
+        own: sent.map((control) => ({ seq: control.seq, request: control.request })),
+      }),
+    [view.record, view.controls, view.history, sent],
+  );
 }

@@ -53,6 +53,7 @@ function viewOf(rec: DeliveryV3Record, controls: DeliveryV3Control[] = []): Deli
     now: rec.updated_at,
     record: rec,
     controls,
+    history: controls,
     session: { id: null, state: "none", attention: null },
   };
 }

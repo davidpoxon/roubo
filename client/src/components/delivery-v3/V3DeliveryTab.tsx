@@ -1,19 +1,25 @@
 import { useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
+import { RESUME_REQUEST } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
+import * as api from "../../lib/api";
+import LifecycleBar from "./LifecycleBar";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
 import RelaunchDialog from "./RelaunchDialog";
 import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
+import SteerView from "./SteerView";
 import UnitView from "./UnitView";
 import V3DecisionsView from "./V3DecisionsView";
 import V3Digest from "./V3Digest";
 import V3Header from "./V3Header";
 import V3Rail from "./V3Rail";
+import V3Summary from "./V3Summary";
 
 // The Delivery tab of a delivery of contract 3 (DCB-FR-007, DCB-WU-002). Its
 // regions keep the order of the `delivery` screen: the header, the line "Main
@@ -35,10 +41,11 @@ import V3Rail from "./V3Rail";
 // the talk take the place of the strip, the board and the rail. The rail has
 // the talk with the agent too. The tab keeps each control that a card or a
 // talk sent (V3SentControlsProvider), so a refusal of the kernel still shows
-// after the screen changes and the card or the talk mounts again.
+// after the screen changes and the card or the talk mounts again. The list is
+// keyed by the delivery: a new delivery on the bench starts with none.
 //
-// `initialView` opens the tab on the `unit`, the `digest` or the `decisions`
-// screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
+// `initialView` opens the tab on the `unit`, the `digest`, the `decisions` or
+// the `steer` screen, as the fixture of that screen asks (DCB-WU-028). `countOn` false
 // keeps the clock of the line "Main session" and the strip at the `now` of
 // the view, as a screen fixture needs (see useViewClock).
 //
@@ -47,6 +54,14 @@ import V3Rail from "./V3Rail";
 // the tab, with the confirmation beside it. The record that the kernel writes
 // once it applies the confirmation is in another phase, so the tab shows the
 // board again.
+//
+// The controls of the delivery (DCB-WU-012): the header holds the bar of the
+// steering, the mode, the pause, the resume and the wind-down (LifecycleBar),
+// each as the phase permits it. Its Steer button opens the `steer` screen the
+// same way as the digest. In the phase `awaiting_approval` the summary of the
+// delivery takes the place of the board, and the item of the final approval in
+// the strip gives the approval. In the phase `complete` the summary stays and
+// the strip goes: nothing needs the operator, and the bench offers no control.
 //
 // The host session (DCB-WU-011): the line "Main session" and the item of a
 // stopped host in the strip offer the relaunch (see selectors/host.ts). The
@@ -59,7 +74,8 @@ import V3Rail from "./V3Rail";
 export type V3TabView =
   | { name: "unit"; unit: string }
   | { name: "digest" }
-  | { name: "decisions"; decision: string | null };
+  | { name: "decisions"; decision: string | null }
+  | { name: "steer" };
 
 export default function V3DeliveryTab({
   view,
@@ -86,13 +102,31 @@ export default function V3DeliveryTab({
   const [opened, setOpened] = useState<V3TabView | null>(initialView);
   const back = () => setOpened(null);
   const confirming = view.record.phase === "awaiting_confirmation";
-  const relaunch = useHostRelaunch(projectId, benchId, view.session.state === "live");
-  const stripShown = opened === null && !confirming;
+  // A wound-down delivery starts its host with its `resume` control, so the
+  // model dialog sends that control after it saved the new choice.
+  const woundDown = view.record.phase === "wound_down";
+  const relaunch = useHostRelaunch(
+    projectId,
+    benchId,
+    view.session.state === "live",
+    woundDown ? () => api.sendDeliveryV3Control(projectId, benchId, RESUME_REQUEST) : undefined,
+  );
+  const complete = view.record.phase === "complete";
+  const summary = showsSummary(view.record);
+  const stripShown = opened === null && !confirming && !complete;
   const relaunchError = relaunch.dialog === null ? relaunch.error : null;
   return (
-    <V3SentControlsProvider>
+    <V3SentControlsProvider key={view.record.delivery_id}>
       <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
-        <V3Header record={view.record} />
+        <V3Header record={view.record}>
+          <LifecycleBar
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            onSteer={() => setOpened({ name: "steer" })}
+            onModelRefused={relaunch.askModel}
+          />
+        </V3Header>
         <SessionLine
           view={view}
           countOn={countOn}
@@ -121,21 +155,29 @@ export default function V3DeliveryTab({
         )}
         {opened === null && !confirming && (
           <>
-            <NeedsYouStrip
-              view={view}
-              countOn={countOn}
-              onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
-              onRelaunch={relaunch.relaunch}
-              onChangeModel={relaunch.changeModel}
-              isRelaunching={relaunch.isStarting}
-              relaunchError={relaunchError}
-            />
-            <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
-              <StackBoard
-                record={view.record}
-                now={view.now}
-                onSelect={(unit) => setOpened({ name: "unit", unit })}
+            {stripShown && (
+              <NeedsYouStrip
+                view={view}
+                countOn={countOn}
+                projectId={projectId}
+                benchId={benchId}
+                onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+                onRelaunch={relaunch.relaunch}
+                onChangeModel={relaunch.changeModel}
+                isRelaunching={relaunch.isStarting}
+                relaunchError={relaunchError}
               />
+            )}
+            <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
+              {summary ? (
+                <V3Summary record={view.record} now={view.now} />
+              ) : (
+                <StackBoard
+                  record={view.record}
+                  now={view.now}
+                  onSelect={(unit) => setOpened({ name: "unit", unit })}
+                />
+              )}
               <V3Rail
                 record={view.record}
                 now={view.now}
@@ -164,6 +206,9 @@ export default function V3DeliveryTab({
             decision={opened.decision}
             onBack={back}
           />
+        )}
+        {opened?.name === "steer" && (
+          <SteerView view={view} projectId={projectId} benchId={benchId} onBack={back} />
         )}
         {opened?.name === "digest" && (
           <V3Digest

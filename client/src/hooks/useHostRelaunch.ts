@@ -23,6 +23,12 @@ import { deliveryQueryKey } from "./useDelivery";
 // `live` dialog. AGENT_PARAM_UNDECLARED, a kept model or effort that the agent
 // plugin no longer declares, keeps the error of the plugin and opens the
 // `model` dialog: no session starts with another model (DCB-TC-107).
+//
+// `start` replaces POST /delivery/resume as the start, for a delivery whose
+// host comes back through a control: a wound-down delivery of contract 3
+// starts its host with its `resume` control (DCB-WU-012). `askModel` opens the
+// `model` dialog with the error of the plugin, for a start that another
+// control refused with AGENT_PARAM_UNDECLARED.
 
 export type RelaunchDialogKind = "live" | "model";
 
@@ -35,6 +41,7 @@ export interface HostRelaunch {
   close: () => void;
   relaunch: () => void;
   changeModel: () => void;
+  askModel: (pluginError: string) => void;
   startWith: (agentParams: DeliveryAgentParams) => void;
   isStarting: boolean;
   // The error of the agent plugin that the `model` dialog shows, or null.
@@ -47,18 +54,19 @@ export function useHostRelaunch(
   projectId: string,
   benchId: number,
   sessionLive: boolean,
+  start: () => Promise<unknown> = () => api.resumeDelivery(projectId, benchId),
 ): HostRelaunch {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<RelaunchDialogKind | null>(null);
   const [pluginError, setPluginError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const start = useMutation({
+  const starting = useMutation({
     mutationFn: async (agentParams: DeliveryAgentParams | undefined) => {
       if (agentParams !== undefined) {
         await api.setDeliveryAgentParams(projectId, benchId, agentParams);
       }
-      return api.resumeDelivery(projectId, benchId);
+      return start();
     },
     onMutate: () => setError(null),
     onSuccess: () => {
@@ -97,11 +105,15 @@ export function useHostRelaunch(
         setDialog("live");
         return;
       }
-      start.mutate(undefined);
+      starting.mutate(undefined);
     },
     changeModel: () => setDialog("model"),
-    startWith: (agentParams) => start.mutate(agentParams),
-    isStarting: start.isPending,
+    askModel: (message) => {
+      setPluginError(message);
+      setDialog("model");
+    },
+    startWith: (agentParams) => starting.mutate(agentParams),
+    isStarting: starting.isPending,
     pluginError,
     error,
   };

@@ -45,7 +45,7 @@ function nth<T>(items: readonly T[], index: number): T {
 }
 
 function viewOf(record: DeliveryV3Record, session = NO_SESSION): DeliveryV3View {
-  return { contract: "v3", now: NOW, record, controls: [], session };
+  return { contract: "v3", now: NOW, record, controls: [], history: [], session };
 }
 
 /**

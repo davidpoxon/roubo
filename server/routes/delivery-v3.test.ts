@@ -178,14 +178,22 @@ afterEach(() => {
 });
 
 describe("GET /view", () => {
-  it("answers v3 with now, the record, the controls and the session for a record of contract 3", async () => {
+  it("answers v3 with now, the record, the controls, the history and the session for a record of contract 3", async () => {
     writeRecord(v3Record());
     const body = await view();
     expect(body.contract).toBe("v3");
     if (body.contract !== "v3") return;
-    expect(Object.keys(body).sort()).toEqual(["contract", "controls", "now", "record", "session"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "contract",
+      "controls",
+      "history",
+      "now",
+      "record",
+      "session",
+    ]);
     expect(body.record).toEqual(v3Record());
     expect(body.controls).toEqual([]);
+    expect(body.history).toEqual([]);
     expect(body.session).toEqual({ id: null, state: "none", attention: null });
     expect(Number.isNaN(Date.parse(body.now))).toBe(false);
   });

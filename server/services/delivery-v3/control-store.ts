@@ -34,6 +34,7 @@ import {
   type DeliveryV3ControlReadResponse,
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
+import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
 import { releaseDeliveryControlWaiter } from "../delivery-control-outbox.js";
 import * as stateService from "../state.js";
 
@@ -76,20 +77,41 @@ export function v3ControlLatestSeq(
   return Math.max(store.seqs[record.delivery_id] ?? 0, held, record.controls.handled_seq, refused);
 }
 
+type StoreEntry = DeliveryV3ControlStore["controls"][number];
+
+// The handled list with the entries that left: the last
+// DELIVERY_V3_HISTORY_MAX of the delivery. The view shows the history of the
+// delivery of the record only, so the entries of another delivery go, and the
+// list never grows past one delivery.
+function handledWith(
+  handled: readonly StoreEntry[],
+  left: readonly StoreEntry[],
+  deliveryId: string,
+): StoreEntry[] {
+  return [...handled, ...left]
+    .filter((entry) => entry.delivery_id === deliveryId)
+    .sort((a, b) => a.control.control_seq - b.control.control_seq)
+    .slice(-DELIVERY_V3_HISTORY_MAX);
+}
+
 /**
- * Removes each control of the delivery of the record that its
- * `controls.handled_seq` has reached, and writes the store when one left.
+ * Moves each control of the delivery of the record that its
+ * `controls.handled_seq` has reached to the handled list, and writes the store
+ * when one left.
  */
 export function pruneV3Controls(bench: Bench, record: V3StoreRecord): void {
   const store = bench.deliveryV3Controls;
   if (store === undefined) return;
-  const kept = store.controls.filter(
-    (entry) =>
-      entry.delivery_id !== record.delivery_id ||
-      entry.control.control_seq > record.controls.handled_seq,
-  );
-  if (kept.length === store.controls.length) return;
-  bench.deliveryV3Controls = { seqs: { ...store.seqs }, controls: kept };
+  const reached = (entry: StoreEntry) =>
+    entry.delivery_id === record.delivery_id &&
+    entry.control.control_seq <= record.controls.handled_seq;
+  const left = store.controls.filter(reached);
+  if (left.length === 0) return;
+  bench.deliveryV3Controls = {
+    seqs: { ...store.seqs },
+    controls: store.controls.filter((entry) => !reached(entry)),
+    handled: handledWith(store.handled ?? [], left, record.delivery_id),
+  };
   persist(bench);
 }
 
@@ -102,6 +124,24 @@ export interface V3ControlInput {
 
 export type IssueV3ControlResult =
   { ok: true; control: DeliveryV3Control } | { ok: false; errors: string[] };
+
+/**
+ * The errors of the control against the control type of contract 3.0.0, with a
+ * provisional number, or an empty list. A route checks a control with it
+ * before work that must not happen for a control the store then refuses.
+ */
+export function v3ControlErrors(input: V3ControlInput, author: string): string[] {
+  const checked = validateDeliveryV3Control({
+    contract: DELIVERY_V3_CONTRACT,
+    control_seq: 1,
+    at: new Date().toISOString(),
+    kind: input.kind,
+    target: input.target,
+    data: input.data,
+    author,
+  });
+  return checked.ok ? [] : checked.errors;
+}
 
 /**
  * Writes a control for the delivery of the record with the next control_seq,
@@ -129,6 +169,7 @@ export function issueV3Control(
   if (!checked.ok) return { ok: false, errors: checked.errors };
   const store = storeOf(bench);
   bench.deliveryV3Controls = {
+    ...store,
     seqs: { ...store.seqs, [record.delivery_id]: controlSeq },
     controls: [...store.controls, { delivery_id: record.delivery_id, control: checked.data }],
   };
@@ -146,6 +187,26 @@ export function pendingV3Controls(
   return controlsOf(storeOf(bench), record.delivery_id).filter(
     (control) => control.control_seq > record.controls.handled_seq,
   );
+}
+
+/**
+ * The history of the view: the last DELIVERY_V3_HISTORY_MAX controls that the
+ * bench wrote for the delivery of the record, handled or not, in the order of
+ * their numbers. It reads the store and writes nothing.
+ */
+export function v3ControlHistory(
+  bench: Pick<Bench, "deliveryV3Controls">,
+  record: Pick<DeliveryV3Record, "delivery_id">,
+): DeliveryV3Control[] {
+  const store = storeOf(bench);
+  const bySeq = new Map<number, DeliveryV3Control>();
+  for (const entry of [...(store.handled ?? []), ...store.controls]) {
+    if (entry.delivery_id === record.delivery_id)
+      bySeq.set(entry.control.control_seq, entry.control);
+  }
+  return [...bySeq.values()]
+    .sort((a, b) => a.control_seq - b.control_seq)
+    .slice(-DELIVERY_V3_HISTORY_MAX);
 }
 
 /** Whether a read with the cursor `after` serves any control of the delivery of the record. */

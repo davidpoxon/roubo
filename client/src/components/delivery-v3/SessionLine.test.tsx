@@ -37,6 +37,7 @@ function viewOf(record: DeliveryV3Record, now = NOW): DeliveryV3View {
     now,
     record,
     controls: [],
+    history: [],
     session: { id: null, state: "none", attention: null },
   };
 }

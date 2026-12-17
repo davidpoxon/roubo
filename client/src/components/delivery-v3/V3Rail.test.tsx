@@ -71,6 +71,7 @@ function view(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z"): DeliveryV3Vi
     now,
     record: rec,
     controls: [],
+    history: [],
     session: { id: null, state: "none", attention: null },
   };
 }
@@ -207,11 +208,22 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
 
   it("test_dcb_tc_018_above_the_budget_the_rail_says_so_with_text_and_the_view_shows_no_stop", () => {
     const base = record();
+    const buttonNames = () =>
+      screen.queryAllByRole("button").map((button) => button.textContent ?? "");
+    // The buttons of a delivery within its budget: the pause and the wind-down
+    // of the bar of the controls (DCB-WU-012) are there in each running phase.
+    const budgeted = renderWithProviders(
+      <V3DeliveryTab view={view(base)} projectId="demo" benchId={4} />,
+    );
+    const withinBudget = buttonNames();
+    budgeted.unmount();
     const over = record({ cost: { ...base.cost, spent_usd: 64.6 } });
     renderWithProviders(<V3DeliveryTab view={view(over)} projectId="demo" benchId={4} />);
     expect(screen.getByTestId("v3-cost-over")).toHaveTextContent("USD 4.60 above the soft budget");
-    // A soft budget stops nothing: the tab offers no stop, pause or wind-down.
-    expect(screen.queryByRole("button", { name: /stop|pause|wind/i })).toBeNull();
+    // A soft budget stops nothing: above it, the tab offers no stop, pause or
+    // wind-down that it does not offer within it.
+    expect(buttonNames()).toEqual(withinBudget);
+    expect(screen.queryByRole("button", { name: /stop/i })).toBeNull();
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
   });
 });

@@ -44,6 +44,7 @@ function v3View(): DeliveryV3View {
     now: "2026-12-15T09:40:00Z",
     record: v3FixtureRecord(),
     controls: [],
+    history: [],
     session: { id: null, state: "none", attention: null },
   };
 }

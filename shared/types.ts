@@ -1751,10 +1751,16 @@ export interface DeliveryAgentParams {
  *   controls  the controls that the kernel has not handled yet, in the order
  *             of their control_seq for each delivery. A control leaves only
  *             when the `controls.handled_seq` of the record has reached it.
+ *   handled   the last controls of each delivery that left `controls`, at
+ *             most DELIVERY_V3_HISTORY_MAX of each (DCB-WU-012). The kernel
+ *             never reads them again: they are the history of the view, so the
+ *             state of a control stays after a reload. A store written before
+ *             DCB-WU-012 has none.
  */
 export interface DeliveryV3ControlStore {
   seqs: Record<string, number>;
   controls: Array<{ delivery_id: string; control: DeliveryV3Control }>;
+  handled?: Array<{ delivery_id: string; control: DeliveryV3Control }>;
 }
 
 /** The fields of DeliveryAgentParams, in the order the set-up dialog shows them. */

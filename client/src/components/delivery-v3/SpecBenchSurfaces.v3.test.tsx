@@ -47,6 +47,7 @@ describe("SpecBenchCardSummary", () => {
       now: "2026-12-15T09:40:08Z",
       record: v3FixtureRecord(),
       controls: [],
+      history: [],
       session: { id: null, state: "none", attention: null },
     });
     renderWithProviders(
@@ -84,6 +85,7 @@ describe("SpecBenchTestBench", () => {
       now: "2026-12-15T09:40:08Z",
       record: v3FixtureRecord(),
       controls: [],
+      history: [],
       session: { id: null, state: "none", attention: null },
     });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);

@@ -40,6 +40,7 @@ const AGENT = {
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
   resumeDelivery: vi.fn(),
+  sendDeliveryV3Control: vi.fn(),
   setDeliveryAgentParams: vi.fn(),
   fetchAgentPlugins: vi.fn(),
   fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
@@ -53,7 +54,7 @@ const NOW = "2026-12-15T09:40:00.000Z";
 function viewOf(seconds: number, session: DeliveryV3SessionView): DeliveryV3View {
   const record = v3FixtureRecord();
   record.host.run_seen_at = new Date(Date.parse(NOW) - seconds * 1000).toISOString();
-  return { contract: "v3", now: NOW, record, controls: [], session };
+  return { contract: "v3", now: NOW, record, controls: [], history: [], session };
 }
 
 const ENDED: DeliveryV3SessionView = { id: "session-1", state: "ended", attention: null };
@@ -90,6 +91,7 @@ function strip(): HTMLElement {
 
 beforeEach(() => {
   vi.mocked(api.resumeDelivery).mockReset();
+  vi.mocked(api.sendDeliveryV3Control).mockReset();
   vi.mocked(api.resumeDelivery).mockResolvedValue({ resume: "delivery-1", sessionId: "s-2" });
   vi.mocked(api.setDeliveryAgentParams).mockReset();
   vi.mocked(api.setDeliveryAgentParams).mockImplementation(async (_p, _b, agentParams) => ({
@@ -294,6 +296,47 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
     const model = await within(dialog).findByRole("button", { name: /Model$/ });
     expect(model).toHaveTextContent("Agent default");
     expect(model).not.toHaveTextContent("model-gone");
+  });
+});
+
+describe("a wound-down resume that the plugin refuses", () => {
+  const ERROR =
+    "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
+
+  it("dcb_wu_012 the refused resume opens the model dialog, which writes the choice and then sends the resume again", async () => {
+    vi.mocked(api.sendDeliveryV3Control)
+      .mockRejectedValueOnce(new ApiError(ERROR, 409, "AGENT_PARAM_UNDECLARED"))
+      .mockResolvedValueOnce({ control_seq: 2 });
+    const view = viewOf(0, NONE);
+    view.record.phase = "wound_down";
+    renderTab(view, { agentParams: { model: "model-gone" } });
+    const user = userEvent.setup();
+    const bar = screen.getByTestId("lifecycle-bar");
+
+    await user.click(within(bar).getByRole("button", { name: "Resume" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
+    // The dialog shows the error, so the bar does not.
+    expect(within(bar).queryByTestId("lifecycle-error")).toBeNull();
+
+    await user.click(await within(dialog).findByRole("button", { name: /Model$/ }));
+    await user.click(await screen.findByRole("option", { name: "Model B" }));
+    await user.click(within(dialog).getByRole("button", { name: "Start the host" }));
+
+    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(2));
+    const resume = { kind: "resume", target: null, data: {} };
+    expect(vi.mocked(api.sendDeliveryV3Control).mock.calls[1]).toEqual(["demo", 4, resume]);
+    expect(api.setDeliveryAgentParams).toHaveBeenCalledWith(
+      "demo",
+      4,
+      expect.objectContaining({ model: "model-b" }),
+    );
+    // PUT /agent-params first, then the resume; POST /delivery/resume never.
+    const put = vi.mocked(api.setDeliveryAgentParams).mock.invocationCallOrder[0] ?? Infinity;
+    const again = vi.mocked(api.sendDeliveryV3Control).mock.invocationCallOrder[1] ?? -Infinity;
+    expect(put).toBeLessThan(again);
+    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 
