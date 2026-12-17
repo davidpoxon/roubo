@@ -84,8 +84,9 @@ export interface StripItem {
   review: boolean;
   // The offers of a merge item, in record order (DCB-WU-029). The button of
   // the item opens the first offer with a URL that passes its check (see
-  // ./pr-url); an item with no such offer says that the record gives no valid
-  // URL.
+  // ./pr-url). Beside it, the item names each layer whose URL fails the
+  // check, with the text that the record gives no valid URL. An item with no
+  // offer that passes shows that text alone.
   merges: MergeOffer[];
   // The prompt of the cap item, else null (DCB-WU-016).
   cap: OpenCapPrompt | null;

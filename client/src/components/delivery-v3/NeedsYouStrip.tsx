@@ -308,10 +308,14 @@ function ItemAction({
       return item.cap === null ? null : <OpenCapPrompt prompt={item.cap} primary={first} />;
     case "merge": {
       const offer = firstMergeWithUrl(item.merges);
-      return offer === null || offer.url === null ? (
-        <NoValidPrUrl />
-      ) : (
-        <span data-testid="needs-you-merge">
+      if (offer === null || offer.url === null) return <NoValidPrUrl />;
+      // A layer whose URL fails the check has no button, so the item names it.
+      const withoutUrl = item.merges.filter((o) => o.url === null).map((o) => o.unit);
+      return (
+        <div
+          data-testid="needs-you-merge"
+          className="flex flex-wrap items-center justify-end gap-2"
+        >
           <MergeButton
             unit={offer.unit}
             url={offer.url}
@@ -319,7 +323,8 @@ function ItemAction({
             variant={variant}
             size={size}
           />
-        </span>
+          {withoutUrl.length > 0 && <NoValidPrUrl units={withoutUrl} />}
+        </div>
       );
     }
     case "decision": {

@@ -349,7 +349,7 @@ describe("the link of a PR in the strip", () => {
     expect(document.querySelector('a[href^="javascript"]')).toBeNull();
   });
 
-  it("opens the first layer whose URL passes the check", () => {
+  it("opens the first layer whose URL passes the check, and names the layer with no valid URL", () => {
     const record = urgentRecord();
     const first = record.stacks[0]?.layers[0];
     if (first === undefined || first.pr === null) throw new Error("no layer WU-002");
@@ -360,6 +360,12 @@ describe("the link of a PR in the strip", () => {
     expect(
       screen.getByRole("link", { name: "Merge WU-006 on GitHub, opens in the browser" }),
     ).toHaveAttribute("href", "https://github.com/demo/demo/pull/420");
+    // The layer whose URL fails the check has no button, so the item says so.
+    const merge = items().find((item) => item.getAttribute("data-kind") === "merge");
+    if (merge === undefined) throw new Error("no merge item");
+    expect(within(merge).getByTestId("merge-no-url")).toHaveTextContent(
+      `WU-002: ${NO_VALID_PR_URL_TEXT}`,
+    );
   });
 });
 

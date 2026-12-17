@@ -216,12 +216,13 @@ describe("StackBoard", () => {
     expect(within(column("s1")).getByTestId("stack-no-open")).toHaveTextContent("No open layer");
     expect(column("s1")).toHaveAttribute("data-merged", "WU-001 WU-002");
     expect(screen.getByTestId("board-trunk")).toHaveTextContent("2 merged");
-    // The trunk names the newest merged unit first.
+    // The trunk names the merged units in the order of the record: the
+    // record holds no time of a merge.
     expect(
       [...screen.getByTestId("board-trunk").querySelectorAll(".font-mono")]
         .map((unit) => unit.textContent)
         .slice(-2),
-    ).toEqual(["WU-002", "WU-001"]);
+    ).toEqual(["WU-001", "WU-002"]);
 
     rerender(
       <StackBoard

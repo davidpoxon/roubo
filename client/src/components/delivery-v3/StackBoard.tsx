@@ -11,7 +11,8 @@ import StackLayer from "./StackLayer";
 // each stack of the record is a column on the trunk, and its layers go up from
 // the trunk in the order of the record (see selectors/board.ts for the order,
 // the folds and the texts). One trunk bar closes the panel under the columns:
-// it names each merged unit of the record, the newest first.
+// it counts the merged units of the record and names them in the order of
+// the record, which holds no time of a merge.
 //
 // Scroll. The board fills the height left in the tab and scrolls inside its
 // panel, so the page gets no scrollbar from it. It opens at the trunk once for
@@ -179,11 +180,12 @@ function StackColumn({
 }
 
 // The trunk of the board, under the columns: the count of the merged units of
-// the record and the newest of them by name, each with the dot of a merged
-// layer. The full list is in the `title` of the line.
+// the record and the first of them by name, in the order of the record, each
+// with the dot of a merged layer. The record holds no time of a merge, so the
+// line claims no order by time. The full list is in the `title` of the line.
 function Trunk({ merged }: { merged: readonly string[] }) {
-  const newest = merged.slice(-MERGED_SHOWN).reverse();
-  const more = merged.length - newest.length;
+  const shown = merged.slice(0, MERGED_SHOWN);
+  const more = merged.length - shown.length;
   return (
     <footer
       data-testid="board-trunk"
@@ -193,9 +195,9 @@ function Trunk({ merged }: { merged: readonly string[] }) {
     >
       <span className={EYEBROW}>trunk</span>
       <span className="text-text-secondary">
-        {merged.length} merged{newest.length > 0 ? ":" : ""}
+        {merged.length} merged{shown.length > 0 ? ":" : ""}
       </span>
-      {newest.map((unit) => (
+      {shown.map((unit) => (
         <span key={unit} className="flex items-center gap-1.5">
           <span
             aria-hidden="true"

@@ -214,7 +214,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 4. **The delivery is paused**: **Resume** sends the resume
 5. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
 6. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
-7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer that the item of the open cap names is not counted again
+7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer whose pull request URL fails its check has no button: the item names it and says that the record gives no valid URL. A layer that the item of the open cap names is not counted again
 8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest one
 9. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
@@ -268,7 +268,7 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 - A column is headed by the id of the stack and its repository, and by the status of the stack when it is not open.
 - The layers go up from the trunk in the order of the record, so the first layer stands lowest.
 - The stacks that hold a layer that can merge come first. The rest keep the order of the record.
-- A merged layer leaves its column. One trunk closes the board: it counts the merged units of the delivery and names the eight newest.
+- A merged layer leaves its column. One trunk closes the board: it counts the merged units of the delivery and names the first eight in the order of the record, which holds no time of a merge. The hint of the line names each one.
 - A column shows its lowest planned layer and folds the planned layers above it under `+<count> planned`. An open fold stays open as the record changes.
 
 ### A layer
