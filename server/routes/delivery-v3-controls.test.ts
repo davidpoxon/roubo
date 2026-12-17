@@ -40,6 +40,7 @@ vi.mock("../services/state.js", async (importOriginal) => ({
 }));
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
+  getSessionAttention: vi.fn(() => null),
 }));
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
