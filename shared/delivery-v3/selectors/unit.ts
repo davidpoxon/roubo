@@ -1,5 +1,6 @@
 // The unit view of the v3 Delivery tab (DCB-WU-002): the facts of one unit,
-// the row "Owes", the panel "Rounds" and the lines of its timeline.
+// the row "Owes", the panel "Rounds" and the lines of its timeline. The facts
+// hold the forge facts of the layer and the offer of its merge (DCB-WU-029).
 //
 // The facts and the row "Owes" come from the record. The timeline is the list
 // of events that GET .../delivery/v3/timeline?unit= answers. The rounds take
@@ -15,7 +16,13 @@ import {
   type BoardMergeFirst,
   type BoardWait,
 } from "./board";
-import { canMerge } from "./can-merge";
+import {
+  canMerge,
+  selectForgeFacts,
+  selectMergeOffer,
+  type ForgeFacts,
+  type MergeOffer,
+} from "./can-merge";
 import { keyText, owedText } from "./owed";
 
 export interface UnitFacts {
@@ -32,6 +39,11 @@ export interface UnitFacts {
   rounds: number;
   checks: string | null;
   costUsd: number | null;
+  // The estimate of the cost in the plan, or null.
+  estCostUsd: number | null;
+  // The units it depends on, and the units that depend on it, in plan order.
+  needs: string[];
+  neededBy: string[];
   layerState: DeliveryV3Layer["state"] | null;
   base: string | null;
   pr: DeliveryV3Layer["pr"];
@@ -40,6 +52,10 @@ export interface UnitFacts {
   owes: string | null;
   wait: BoardWait | null;
   mergeFirst: BoardMergeFirst | null;
+  // The forge facts of the layer, or null for a unit with no layer.
+  forge: ForgeFacts | null;
+  // The offer of the merge of a layer that can merge, else null.
+  merge: MergeOffer | null;
 }
 
 /** The facts of one unit of the record at `now`. */
@@ -50,10 +66,9 @@ export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: str
   const place = places.get(unit);
   const layer = place?.layer;
 
+  const merged = mergedUnitsOf(record);
   const mergeFirst =
-    place === undefined
-      ? null
-      : selectMergeFirst(place.layer, place.stack, places, mergedUnitsOf(record));
+    place === undefined ? null : selectMergeFirst(place.layer, place.stack, places, merged);
 
   return {
     unit,
@@ -69,6 +84,11 @@ export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: str
     rounds: entry?.rounds ?? 0,
     checks: layer?.checks ?? entry?.checks ?? null,
     costUsd: entry?.cost_usd ?? null,
+    estCostUsd: plan?.est_cost_usd ?? null,
+    needs: [...(plan?.depends_on ?? [])],
+    neededBy: record.plan.units
+      .filter((candidate) => candidate.depends_on.includes(unit))
+      .map((candidate) => candidate.id),
     layerState: layer?.state ?? null,
     base: layer?.base ?? null,
     pr: layer?.pr ?? entry?.pr ?? null,
@@ -76,6 +96,8 @@ export function selectUnitFacts(record: DeliveryV3Record, unit: string, now: str
     owes: owedText(layer?.owed ?? null, record.settings.round_limit),
     wait: selectWait(layer?.wait ?? entry?.wait ?? null, now),
     mergeFirst,
+    forge: layer === undefined ? null : selectForgeFacts(layer),
+    merge: layer === undefined ? null : selectMergeOffer(layer, now, merged),
   };
 }
 
@@ -111,10 +133,12 @@ function resultOf(event: DeliveryV3Event): string | null {
   }
 }
 
-// Whether an event is about the unit: its subject is the unit, or its data
-// names the unit (`unit`, or the `unit` of the layer of a layer.state). The
-// rule of the timeline route (server/services/delivery-v3/event-log.ts).
-function isAboutUnit(event: DeliveryV3Event, unit: string): boolean {
+/**
+ * Whether an event is about the unit: its subject is the unit, or its data
+ * names the unit (`unit`, or the `unit` of the layer of a layer.state). The
+ * rule of the timeline route (server/services/delivery-v3/event-log.ts).
+ */
+export function isAboutUnit(event: DeliveryV3Event, unit: string): boolean {
   if (event.subject === unit) return true;
   const data = event.data as { unit?: unknown; layer?: { unit?: unknown } };
   return data.unit === unit || data.layer?.unit === unit;

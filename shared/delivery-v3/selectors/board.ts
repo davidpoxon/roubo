@@ -20,6 +20,9 @@
 //             under it that must merge first, across stacks too. When each of
 //             them merged and `base` is still set, the kernel must still move
 //             the layer onto the trunk (DCB-TC-027).
+//   Merge     A layer that can merge has the offer of its merge on the forge,
+//             and each layer has its forge facts (DCB-WU-029, see
+//             ./can-merge).
 
 import {
   V3_WAIT_REASONS,
@@ -28,7 +31,13 @@ import {
   type DeliveryV3Record,
 } from "../contract";
 import { ageText } from "../view";
-import { canMerge } from "./can-merge";
+import {
+  canMerge,
+  selectForgeFacts,
+  selectMergeOffer,
+  type ForgeFacts,
+  type MergeOffer,
+} from "./can-merge";
 import { owedText } from "./owed";
 
 export type V3WaitReason = (typeof V3_WAIT_REASONS)[number];
@@ -104,6 +113,9 @@ export interface BoardLayer {
   pr: DeliveryV3Layer["pr"];
   checks: DeliveryV3Layer["checks"];
   canMerge: boolean;
+  // The offer of the merge of a layer that can merge, else null.
+  merge: MergeOffer | null;
+  forge: ForgeFacts;
   wait: BoardWait | null;
   owed: string | null;
   mergeFirst: BoardMergeFirst | null;
@@ -181,7 +193,7 @@ export function selectMergeFirst(
   const names = layers.map((blocker) =>
     blocker.stack === null ? blocker.unit : `${blocker.unit} of ${blocker.stack}`,
   );
-  return { kind: "layers", layers, text: `merge ${names.join(", ")} first` };
+  return { kind: "layers", layers, text: `${names.join(", ")} must merge first` };
 }
 
 /** The board of the record at `now`, the server time of the view. */
@@ -208,6 +220,8 @@ export function selectBoard(record: DeliveryV3Record, now: string): BoardModel {
         pr: layer.pr,
         checks: layer.checks,
         canMerge: canMerge(layer),
+        merge: selectMergeOffer(layer, now, merged),
+        forge: selectForgeFacts(layer),
         wait: selectWait(layer.wait, now),
         owed: owedText(layer.owed, roundLimit),
         mergeFirst: selectMergeFirst(layer, stack.id, places, merged),

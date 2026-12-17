@@ -165,6 +165,16 @@
                   "name": "test",
                   "source": "check_run",
                   "result": "passed"
+                },
+                {
+                  "name": "lint",
+                  "source": "check_run",
+                  "result": "passed"
+                },
+                {
+                  "name": "DCO",
+                  "source": "status",
+                  "result": "passed"
                 }
               ]
             },
@@ -230,12 +240,16 @@
             "pr": null,
             "head": null,
             "checks": "none",
-            "wait": null,
+            "wait": {
+              "reason": "agent",
+              "since": "2026-12-15T09:28:00Z",
+              "on": []
+            },
             "forge": null,
             "owed": {
-              "kind": "code",
+              "kind": "rework",
               "by": "coder",
-              "round": 1,
+              "round": 2,
               "limit": 3
             }
           }
@@ -337,7 +351,7 @@
         "id": "WU-005",
         "status": "started",
         "attempt": 1,
-        "rounds": 1,
+        "rounds": 2,
         "head": null,
         "pr": null,
         "checks": "none",
@@ -440,6 +454,101 @@
     }
   },
   "controls": [],
+  "events": [
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 20,
+      "at": "2026-12-15T09:05:00Z",
+      "kind": "owed.changed",
+      "subject": "WU-005",
+      "data": {
+        "owed": {
+          "kind": "code",
+          "by": "coder",
+          "round": 1,
+          "limit": 3
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 21,
+      "at": "2026-12-15T09:06:00Z",
+      "kind": "agent.started",
+      "subject": "d-7",
+      "data": {
+        "unit": "WU-005",
+        "role": "coder",
+        "state": "running"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 24,
+      "at": "2026-12-15T09:20:00Z",
+      "kind": "agent.returned",
+      "subject": "d-7",
+      "data": {
+        "unit": "WU-005",
+        "role": "coder",
+        "state": "returned"
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 26,
+      "at": "2026-12-15T09:22:00Z",
+      "kind": "layer.state",
+      "subject": "WU-005",
+      "data": {
+        "stack": "s2",
+        "layer": {
+          "unit": "WU-005",
+          "base": "WU-004",
+          "state": "open",
+          "pr": null,
+          "head": null,
+          "checks": "failed",
+          "wait": null,
+          "forge": null,
+          "owed": null
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 27,
+      "at": "2026-12-15T09:27:00Z",
+      "kind": "owed.changed",
+      "subject": "WU-005",
+      "data": {
+        "owed": {
+          "kind": "rework",
+          "by": "coder",
+          "round": 2,
+          "limit": 3
+        }
+      }
+    },
+    {
+      "contract": "3.0.0",
+      "delivery_id": "demo-delivery-3",
+      "seq": 28,
+      "at": "2026-12-15T09:28:00Z",
+      "kind": "agent.started",
+      "subject": "d-11",
+      "data": {
+        "unit": "WU-005",
+        "role": "coder",
+        "state": "running"
+      }
+    }
+  ],
   "session": {
     "id": "fixture-main-session",
     "state": "live",
@@ -448,6 +557,6 @@
   "open": {
     "kind": "view",
     "name": "unit",
-    "subject": "WU-002"
+    "subject": "WU-005"
   }
 }

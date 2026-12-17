@@ -251,3 +251,20 @@ describe("generate()", () => {
     expect(readFileSync(outPath, "utf8")).toBe(await renderInventory());
   });
 });
+
+// DCB-TC-127: Roubo runs no merge of a pull request, so no route merges one.
+// The one route whose path holds `merge` joins verify gates of a spec
+// (server/routes/gates.ts): it reaches no forge and no pull request.
+describe("DCB-TC-127 the route inventory has no merge route", () => {
+  it("test_dcb_tc_127_has_no_route_whose_path_holds_merge_but_the_merge_of_verify_gates", () => {
+    const merges = collectRoutes().filter((route) => route.path.toLowerCase().includes("merge"));
+    expect(merges.map((route) => `${route.method} ${route.path}`)).toEqual([
+      "POST /api/projects/:projectId/gates/merge",
+    ]);
+    expect(merges.every((route) => route.source === "server/routes/gates.ts")).toBe(true);
+    const delivery = collectRoutes().filter(
+      (route) => route.path.includes("/delivery") && route.path.toLowerCase().includes("merge"),
+    );
+    expect(delivery).toEqual([]);
+  });
+});

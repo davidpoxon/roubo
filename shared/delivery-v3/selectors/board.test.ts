@@ -179,7 +179,7 @@ describe("selectBoard", () => {
     expect(layerOf(board, "WU-003").mergeFirst).toEqual({
       kind: "layers",
       layers: [{ unit: "WU-002", stack: null }],
-      text: "merge WU-002 first",
+      text: "WU-002 must merge first",
     });
     // A layer of another stack, with the layer under it.
     expect(layerOf(board, "WU-008").mergeFirst).toEqual({
@@ -188,7 +188,7 @@ describe("selectBoard", () => {
         { unit: "WU-004", stack: "s2" },
         { unit: "WU-005", stack: "s2" },
       ],
-      text: "merge WU-004 of s2, WU-005 of s2 first",
+      text: "WU-004 of s2, WU-005 of s2 must merge first",
     });
     // A layer that is not ready names nothing.
     expect(layerOf(board, "WU-005").mergeFirst).toBeNull();

@@ -6,7 +6,7 @@
 // each prototype screen reaches the built screen through this entry.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
-// `history`:
+// `history` and `events`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
@@ -16,6 +16,9 @@
 //   history   the history of the controls of the view (DCB-WU-012): the
 //             controls that the bench wrote, handled or not. Without it, the
 //             history is the `controls`
+//   events    the events of the delivery that the fixture bench serves as the
+//             timeline of a unit (DCB-WU-029). Without it, the fixture holds
+//             no event
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -28,8 +31,10 @@ import { z } from "zod";
 import { selectDeliveryReader } from "../delivery-bench";
 import {
   DeliveryV3ControlSchema,
+  DeliveryV3EventSchema,
   parseDeliveryV3Record,
   type DeliveryV3Control,
+  type DeliveryV3Event,
   type DeliveryV3Record,
 } from "./contract";
 import { DELIVERY_READ_MAJORS, type DeliveryV3SessionView, type DeliveryView } from "./view";
@@ -107,6 +112,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `steer` screen: the steering notes of the operator and the directives
   // of the kernel (DCB-WU-012).
   { kind: "view", name: "steer", needsSubject: false },
+  // The `merge-ready` and `merge-no-url` screens: the merge of one layer on
+  // the forge (DCB-WU-029). The subject is the unit of the layer.
+  { kind: "view", name: "merge", needsSubject: true },
 ];
 
 /** A record of a major that Roubo does not read, as the fixture holds it. */
@@ -116,6 +124,7 @@ export interface ScreenFixture {
   record: DeliveryV3Record | UnreadRecord | null;
   controls: DeliveryV3Control[];
   history: DeliveryV3Control[];
+  events: DeliveryV3Event[];
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -125,6 +134,7 @@ const ScreenFixtureFileSchema = z
     record: z.unknown(),
     controls: z.array(DeliveryV3ControlSchema),
     history: z.array(DeliveryV3ControlSchema).optional(),
+    events: z.array(DeliveryV3EventSchema).optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -150,6 +160,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   }
   const { record, controls, session, open } = file.data;
   const history = file.data.history ?? controls;
+  const events = (file.data.events ?? []) as DeliveryV3Event[];
   if (open !== null) {
     const target = SCREEN_FIXTURE_OPENS.find((o) => o.kind === open.kind && o.name === open.name);
     if (target === undefined) {
@@ -161,7 +172,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   }
   if (record === null || record === undefined) {
     if (record === undefined) return { ok: false, error: "record: the key is required" };
-    return { ok: true, fixture: { record: null, controls, history, session, open } };
+    return { ok: true, fixture: { record: null, controls, history, events, session, open } };
   }
   const reader = selectDeliveryReader(record);
   switch (reader.reader) {
@@ -170,12 +181,15 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
       if (!parsed.ok) return { ok: false, error: `record: ${parsed.errors[0] ?? "invalid"}` };
       // The fixture keeps the record as the file holds it: the parse drops
       // nothing from a record of 3.0.0.
-      return { ok: true, fixture: { record: parsed.data, controls, history, session, open } };
+      return {
+        ok: true,
+        fixture: { record: parsed.data, controls, history, events, session, open },
+      };
     }
     case "unknown":
       return {
         ok: true,
-        fixture: { record: record as UnreadRecord, controls, history, session, open },
+        fixture: { record: record as UnreadRecord, controls, history, events, session, open },
       };
     case "old":
       return { ok: false, error: `record: a record of the old contract ${reader.version}` };
