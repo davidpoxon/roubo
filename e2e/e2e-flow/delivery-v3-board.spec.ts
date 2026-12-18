@@ -87,7 +87,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     const lower = await boxOf(layer(page, "WU-003"));
     const upper = await boxOf(layer(page, "WU-004"));
     expect(upper.y, `${BOARD}: WU-004 stands above WU-003`).toBeLessThan(lower.y);
-    const trunk = await boxOf(column(page, "s2").getByTestId("stack-trunk"));
+    const trunk = await boxOf(page.getByTestId("board-trunk"));
     expect(trunk.y, `${BOARD}: the trunk is under the layers`).toBeGreaterThan(lower.y);
     await expect(layer(page, "WU-001"), BOARD).toHaveAttribute("data-state", "planned");
   });
@@ -151,7 +151,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
         }),
       ),
     );
-    const trunk = column(page, "s1").getByTestId("stack-trunk");
+    const trunk = page.getByTestId("board-trunk");
     await expect(trunk, `${BOARD}: the trunk counts WU-001`).toHaveAttribute(
       "data-merged",
       "WU-001",
@@ -231,7 +231,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
       `${BOARD}: the panel reaches the foot of the window`,
     ).toBeGreaterThan(900 - 48);
     expect(box.y + box.height, BOARD).toBeLessThanOrEqual(900);
-    await expect(column(page, "s1").getByTestId("stack-trunk"), BOARD).toBeInViewport();
+    await expect(page.getByTestId("board-trunk"), BOARD).toBeInViewport();
     const scrolls = await scroller.evaluate(
       (element) => element.scrollHeight > element.clientHeight,
     );
@@ -327,7 +327,9 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
     await item.scrollIntoViewIfNeeded();
     const title = item.getByTestId("layer-title");
     await expect(title, BOARD).toHaveAttribute("title", LONG);
-    const button = await boxOf(item.getByRole("button"));
+    // The card of the layer: its title is the one button of the item.
+    const button = await boxOf(item);
+    await expect(item.getByRole("button"), BOARD).toHaveAccessibleName(`Open WU-002: ${LONG}`);
     const label = await boxOf(title);
     expect(label.x, BOARD).toBeGreaterThanOrEqual(button.x);
     expect(label.x + label.width, BOARD).toBeLessThanOrEqual(button.x + button.width);
@@ -370,10 +372,7 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
       timeout: 15_000,
     });
     await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-can-merge", "true");
-    await expect(column(page, "s1").getByTestId("stack-trunk"), BOARD).toHaveAttribute(
-      "data-merged",
-      "WU-001",
-    );
+    await expect(page.getByTestId("board-trunk"), BOARD).toHaveAttribute("data-merged", "WU-001");
     await expect(page.getByRole("alert"), BOARD).toHaveCount(0);
     // The kernel reads the controls of the bench: there is none.
     expect(await kernel.readControls(), BOARD).toEqual({ controls: [], latestSeq: 0 });

@@ -7,6 +7,9 @@ import {
   MERGE_WAIT_TEXT,
   NO_VALID_PR_URL_TEXT,
   mergeButtonLabel,
+  mergeShortButtonLabel,
+  mergeUnitButtonLabel,
+  mergeUnitButtonText,
   mergedText,
   type MergeOffer,
 } from "@roubo/shared/delivery-v3/selectors/can-merge";
@@ -14,7 +17,7 @@ import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import { ageText, type DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
-import { buttonClass, type ButtonVariant } from "../ui/styles";
+import { buttonClass, type ButtonSize, type ButtonVariant } from "../ui/styles";
 import { FactRow, ForgeFactRows } from "./ForgeFacts";
 import { LAYER_STATE_TONE } from "./layer-state-tone";
 import UnitTitle from "./UnitTitle";
@@ -45,33 +48,51 @@ const LINK_HOVER: Record<ButtonVariant, string> = {
   danger: "hover:bg-danger-hover",
 };
 
-/** The button "Merge on GitHub": a link that opens the pull request in the browser. */
+/**
+ * The button "Merge on GitHub": a link that opens the pull request in the
+ * browser. `naming` gives its text: `plain` reads "Merge on GitHub", as on a
+ * layer that names its unit itself; `unit` reads "Merge WU-002 on GitHub", as
+ * in the strip; `short` reads the unit alone, as a later layer of the prompt
+ * at the open cap. The accessible name starts with the text in each form.
+ */
 export function MergeButton({
   unit,
   url,
   variant = "secondary",
+  size = "md",
+  naming = "plain",
   title,
   className,
 }: {
   unit: string;
   url: string;
   variant?: ButtonVariant;
+  size?: ButtonSize;
+  naming?: "plain" | "unit" | "short";
   // The tooltip of the button, as on the board.
   title?: string | undefined;
   className?: string | undefined;
 }) {
+  const text =
+    naming === "unit" ? mergeUnitButtonText(unit) : naming === "short" ? unit : MERGE_BUTTON_TEXT;
+  const label =
+    naming === "unit"
+      ? mergeUnitButtonLabel(unit)
+      : naming === "short"
+        ? mergeShortButtonLabel(unit)
+        : mergeButtonLabel(unit);
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={mergeButtonLabel(unit)}
+      aria-label={label}
       title={title}
       data-testid="merge-button"
       data-variant={variant}
-      className={buttonClass(variant, `${LINK_HOVER[variant]} ${className ?? ""}`)}
+      className={buttonClass(variant, `${LINK_HOVER[variant]} ${className ?? ""}`, size)}
     >
-      {MERGE_BUTTON_TEXT}
+      <span className={naming === "short" ? "font-mono" : undefined}>{text}</span>
       <span aria-hidden="true">↗</span>
     </a>
   );
@@ -90,9 +111,11 @@ export function MergeNote({ className = "" }: { className?: string }) {
 }
 
 /** The text in place of the button when the record gives no valid URL. */
-export function NoValidPrUrl() {
+export function NoValidPrUrl({ units }: { units?: readonly string[] | undefined }) {
   return (
     <p data-testid="merge-no-url" className="text-12 text-danger-text">
+      {/* Beside the buttons of other layers, the text names its layers. */}
+      {units !== undefined && <span className="font-mono">{units.join(", ")}: </span>}
       {NO_VALID_PR_URL_TEXT}
     </p>
   );

@@ -22,7 +22,12 @@
 //             the layer onto the trunk (DCB-TC-027).
 //   Merge     A layer that can merge has the offer of its merge on the forge,
 //             and each layer has its forge facts (DCB-WU-029, see
-//             ./can-merge).
+//             ./can-merge). While nothing moves the layers above, the
+//             board says that the operator can still merge (see
+//             selectMergeHeld in ./host).
+//   Trunk     One trunk for the board: each merged unit of the record, in
+//             record order.
+//   Live      A layer is live while an agent runs for its unit.
 
 import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import {
@@ -120,6 +125,11 @@ export interface BoardLayer {
   wait: BoardWait | null;
   owed: string | null;
   mergeFirst: BoardMergeFirst | null;
+  // True while an agent of the host runs for the unit.
+  live: boolean;
+  // The model and the effort of the unit in the plan, `opus, high`, or null
+  // when the plan names neither.
+  agent: string | null;
 }
 
 export interface BoardStack {
@@ -139,6 +149,8 @@ export interface BoardStack {
 export interface BoardModel {
   stacks: BoardStack[];
   roundLimit: number;
+  // Each merged unit of the record, in record order: the trunk of the board.
+  merged: string[];
 }
 
 export interface LayerPlace {
@@ -207,6 +219,17 @@ export function selectBoard(
   const places = placesOf(record);
   const merged = mergedUnitsOf(record);
   const titles = new Map(record.plan.units.map((unit) => [unit.id, unit.title]));
+  const agents = new Map(
+    record.plan.units.map((unit) => [
+      unit.id,
+      [unit.model, unit.effort].filter((part): part is string => part !== null).join(", "),
+    ]),
+  );
+  const live = new Set(
+    record.host.agents.flatMap((agent) =>
+      agent.kind === "running" && agent.unit !== null ? [agent.unit] : [],
+    ),
+  );
   const roundLimit = record.settings.round_limit;
 
   const stacks = record.stacks.map((stack): BoardStack => {
@@ -233,6 +256,8 @@ export function selectBoard(
         wait: selectWait(layer.wait, now),
         owed: owedText(layer.owed, roundLimit),
         mergeFirst: selectMergeFirst(layer, stack.id, places, merged),
+        live: live.has(layer.unit),
+        agent: agents.get(layer.unit) || null,
       });
     }
     const planned = layers.filter((layer) => layer.state === "planned");
@@ -252,5 +277,5 @@ export function selectBoard(
     ...stacks.filter((stack) => stack.canMerge),
     ...stacks.filter((stack) => !stack.canMerge),
   ];
-  return { stacks: ordered, roundLimit };
+  return { stacks: ordered, roundLimit, merged: [...merged] };
 }

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
-import { selectHost, silenceText } from "./host";
+import { selectHost, selectMergeHeld, silenceText } from "./host";
 
 const NOW = "2026-12-15T09:40:00.000Z";
 
@@ -110,5 +110,41 @@ describe("the silence of the host in words", () => {
     expect(silenceText(record(240).host.run_seen_at, NOW)).toBe("4 minutes");
     expect(silenceText(record(7200).host.run_seen_at, NOW)).toBe("2 hours");
     expect(silenceText("not a time", NOW)).toBe("an unknown time");
+  });
+});
+
+describe("DCB-FR-056 what holds the layers above a merge", () => {
+  const PENDING = {
+    digest: "b81d07c",
+    since: NOW,
+    error: null,
+    changes: [{ path: "settings.round_limit", before: 3, after: 4 }],
+  };
+  function held(
+    secondsSinceBeat: number,
+    phase: DeliveryV3Record["phase"] = "running",
+    pending: DeliveryV3Record["ledger"]["pending"] = null,
+  ) {
+    return selectMergeHeld(
+      { ...record(secondsSinceBeat, phase), ledger: { pending, repairs: 0 } },
+      NOW,
+    );
+  }
+
+  it("holds nothing while a host runs and the ledger waits for no accept", () => {
+    expect(held(30)).toBeNull();
+    expect(held(120)).toBeNull();
+    expect(held(30, "paused")).toBeNull();
+  });
+
+  it("names the host for a stopped host and for a wound-down delivery", () => {
+    expect(held(121)).toBe("host");
+    expect(held(30, "wound_down")).toBe("host");
+    // No host runs, so the host comes before the ledger.
+    expect(held(121, "running", PENDING)).toBe("host");
+  });
+
+  it("names the ledger while a live host waits for its accept", () => {
+    expect(held(30, "running", PENDING)).toBe("ledger");
   });
 });

@@ -14,6 +14,7 @@ import {
 import type { DeliveryV3SessionView } from "../view";
 import { WAIT_REASON_TEXT } from "./board";
 import {
+  LONG_NOTE,
   STOPPED_AFTER_SECONDS,
   durationText,
   hostStopped,
@@ -113,8 +114,9 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
     ]);
     expect(line.waitsNothing).toBe(false);
     // The age of the last sign of life.
-    expect(line.seen.text).toBe("last sign of life 20 s ago");
+    expect(line.seen.text).toBe("alive 20 s ago");
     expect(line.state).toBe("running");
+    expect(line.stateText).toBe("Runs 2 pieces of work");
   });
 
   it("dcb_tc_098_reads_the_wait_of_the_layers_and_skips_a_merged_layer", () => {
@@ -171,8 +173,11 @@ describe("DCB-TC-099 a yield open for more than 60 minutes shows a warning and n
       "Yield y-4 is open for 1 h 1 min: the host still shows signs of life, but it has not reported its items",
     );
     expect(line.stopped).toBe(false);
-    expect(line.state).toBe("running");
-    expect(line.stateText).not.toMatch(/stop/);
+    // The line names the long yield as its state, with the note of a long run.
+    expect(line.state).toBe("long");
+    expect(line.stateText).toBe("Same yield for 1 h 1 min");
+    expect(line.note).toBe(LONG_NOTE);
+    expect(line.stateText).not.toMatch(/stop/i);
   });
 
   it("dcb_tc_099_a_yield_of_exactly_60_minutes_shows_no_warning", () => {
@@ -208,7 +213,9 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
     expect(hostStopped(record, at(150, lastBeat))).toBe(true);
     const line = selectSessionLine(record, NO_SESSION, at(150, lastBeat));
     expect(line.state).toBe("stopped");
-    expect(line.stateText).toBe("stopped");
+    expect(line.stateText).toBe("Stopped");
+    expect(line.note).toBe("Last known work, from the record");
+    expect(line.showsWaits).toBe(false);
     expect(line.seen.text).toBe("last sign of life 2 min ago");
   });
 
@@ -253,11 +260,11 @@ describe("DCB-TC-021 each state of the line has a text that names it", () => {
       selectSessionLine(hostRecord(at(-300), "complete"), NO_SESSION, NOW),
     ].map((line) => [line.state, line.stateText]);
     expect(texts).toEqual([
-      ["running", "running"],
-      ["asks", "asks for a permission"],
-      ["idle", "waits at its prompt"],
-      ["stopped", "stopped"],
-      ["done", "done · complete"],
+      ["running", "No agent runs"],
+      ["asks", "Asks for a permission in the terminal"],
+      ["idle", "Waits at its prompt"],
+      ["stopped", "Stopped"],
+      ["done", "The delivery is complete"],
     ]);
   });
 
@@ -287,6 +294,98 @@ describe("DCB-TC-021 each state of the line has a text that names it", () => {
   });
 });
 
+describe("DCB-FR-053 the line says the state of the session in one sentence", () => {
+  /** A record whose one agent, the coder of WU-005, runs since `minutes`. */
+  function workingFor(minutes: number): DeliveryV3Record {
+    const record = hostRecord(at(-10));
+    record.host.agents = [
+      {
+        dispatch: "d-1",
+        unit: "WU-005",
+        role: "coder",
+        kind: "running",
+        since: at(-minutes * 60),
+        resumed: false,
+      },
+    ];
+    return record;
+  }
+
+  it("counts the pieces of work that run", () => {
+    const line = selectSessionLine(workingFor(12), NO_SESSION, NOW);
+    expect([line.state, line.stateText, line.note]).toEqual([
+      "running",
+      "Runs 1 piece of work",
+      null,
+    ]);
+    expect(line.tone).toBe("active");
+  });
+
+  it("names the same work of more than 60 minutes as a long run or a stall", () => {
+    const line = selectSessionLine(workingFor(74), NO_SESSION, NOW);
+    expect([line.state, line.stateText, line.note]).toEqual([
+      "long",
+      "Same work for 1 h 14 min",
+      LONG_NOTE,
+    ]);
+    expect(line.tone).toBe("preparing");
+    expect(line.stopped).toBe(false);
+  });
+
+  it("names no long run for work of exactly 60 minutes", () => {
+    expect(selectSessionLine(workingFor(60), NO_SESSION, NOW).state).toBe("running");
+  });
+
+  it("names the pause, the changed ledger, the confirmation and the approval before the work", () => {
+    const paused = { ...workingFor(12), phase: "paused" as const };
+    expect(selectSessionLine(paused, NO_SESSION, NOW)).toMatchObject({
+      state: "paused",
+      stateText: "Paused",
+      note: "The work that runs can finish",
+      tone: "idle",
+    });
+    const ledger = workingFor(12);
+    ledger.ledger = {
+      pending: { digest: "sha-1", since: at(-60), error: null, changes: [] },
+      repairs: 0,
+    };
+    expect(selectSessionLine(ledger, NO_SESSION, NOW)).toMatchObject({
+      state: "ledger",
+      stateText: "Waits for you to accept the ledger",
+    });
+    ledger.ledger.pending = { digest: "sha-2", since: at(-60), error: "broken", changes: [] };
+    expect(selectSessionLine(ledger, NO_SESSION, NOW).stateText).toBe(
+      "Waits for you to correct the ledger",
+    );
+    expect(
+      selectSessionLine(hostRecord(at(-10), "awaiting_confirmation"), NO_SESSION, NOW).stateText,
+    ).toBe("Waits for you to confirm the plan");
+    expect(
+      selectSessionLine(hostRecord(at(-10), "awaiting_approval"), NO_SESSION, NOW).stateText,
+    ).toBe("Waits for your final approval");
+  });
+
+  it("says when a wound-down delivery ended, and shows no wait of the kernel", () => {
+    const line = selectSessionLine(
+      hostRecord("2026-12-15T09:38:00.000Z", "wound_down"),
+      NO_SESSION,
+      NOW,
+    );
+    expect(line).toMatchObject({
+      state: "done",
+      stateText: "Ended after the wind-down",
+      note: "The record keeps the state of each unit",
+      showsWaits: false,
+    });
+    expect(line.seen.text).toBe("ended at 09:38 UTC");
+  });
+
+  it("keeps the dot of a delivery that works for a complete one", () => {
+    const line = selectSessionLine(hostRecord(at(-300), "complete"), NO_SESSION, NOW);
+    expect(line.tone).toBe("active");
+  });
+});
+
 describe("durationText", () => {
   it("gives seconds, minutes, and hours with minutes", () => {
     expect(durationText(at(-8), NOW)).toBe("8 s");
@@ -295,5 +394,49 @@ describe("durationText", () => {
     expect(durationText(at(-(2 * 3600 + 5 * 60)), NOW)).toBe("2 h 5 min");
     expect(durationText(at(30), NOW)).toBe("0 s");
     expect(durationText("not a time", NOW)).toBe("an unknown time");
+  });
+});
+
+describe("the open cap on the line of a host that runs", () => {
+  function capped(): DeliveryV3Record {
+    const record = hostRecord(at(-8));
+    const unit = nth(record.units, 0);
+    return {
+      ...record,
+      open: { ...record.open, cap: 2, count: 2, ready_units: ["WU-002"] },
+      units: [
+        ...record.units,
+        {
+          ...unit,
+          id: "WU-008",
+          status: "planned",
+          wait: { reason: "cap", since: at(-300), on: [] },
+        },
+        {
+          ...unit,
+          id: "WU-009",
+          status: "planned",
+          wait: { reason: "cap", since: at(-200), on: [] },
+        },
+      ],
+    };
+  }
+
+  it("names each unit that the open cap holds", () => {
+    const line = selectSessionLine(capped(), NO_SESSION, NOW);
+    expect(line.state).toBe("running");
+    expect(line.note).toBe("The open cap holds WU-008, WU-009");
+  });
+
+  it("says nothing of the cap with no unit under it, below the cap, or in another state", () => {
+    const record = capped();
+    const none = { ...record, units: record.units.filter((unit) => unit.wait?.reason !== "cap") };
+    expect(selectSessionLine(none, NO_SESSION, NOW).note).toBeNull();
+    const below = { ...record, open: { ...record.open, count: 1 } };
+    expect(selectSessionLine(below, NO_SESSION, NOW).note).toBeNull();
+    // A paused delivery says that it is paused.
+    const paused = selectSessionLine({ ...record, phase: "paused" }, NO_SESSION, NOW);
+    expect(paused.state).toBe("paused");
+    expect(paused.note).toBe("The work that runs can finish");
   });
 });

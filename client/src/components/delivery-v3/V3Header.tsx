@@ -1,73 +1,153 @@
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
+import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
+import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
 
-// The header of the v3 Delivery tab (DCB-FR-007): the spec slug, the phase of
-// the delivery with its status indicator, the open layers with a meter of the
-// open cap and the count of the ready ones (`4 of 5 open · 2 ready`), and the
-// mode. Each fact comes from the record.
+// The header of the v3 Delivery tab (DCB-FR-007), one line: the spec slug, the
+// phase of the delivery with its status indicator, the open layers with a
+// meter of the open cap and the count of the ready ones (`4 of 5 open · 2
+// ready`), the mode, and at the right the links to the other views of the
+// tab. Each fact comes from the record.
+//
+// A host that stopped (see hostStopped) shows as `host stopped` in place of
+// the phase, with the error dot: the record keeps the phase of the last
+// write, and no host moves it (DCB-FR-056). `now` is the time of the view,
+// which the header counts on each second as the line "Main session" does, so
+// the two name the stop at the same time.
+//
+// A delivery that waits for the confirmation of its plan has no open layer
+// yet, and a complete one has none left, so neither shows the count.
 //
 // With one repair of the ledger or more, the header counts them: `2 repairs
 // accepted` (DCB-WU-030, see selectors/ledger.ts). A delivery with none shows
 // no count.
 //
-// `children` is the bar of the controls of the delivery (DCB-WU-012, see
-// LifecycleBar), on its own row under the facts, inside the header.
-//
-// The link "Dependencies" opens the dependency map (DCB-WU-020, see
-// DependencyMap). The tab passes `mapLinkRef`, so the focus goes back to the
-// link once the map closes.
+// The links. "Dependencies" opens the dependency map (DCB-WU-020, see
+// DependencyMap), "Cases, time and digest" the digest (DCB-WU-003, see
+// V3Digest), and "Steer and control" the steering with the controls of the
+// delivery (DCB-WU-012, see SteerView). The tab gives a handler only for a
+// view that the phase has. `current` marks the link of the view that is open.
+// The tab passes `mapLinkRef`, so the focus goes back to the link once the
+// map closes.
+
+export type V3HeaderLink = "map" | "digest" | "steer";
 
 export default function V3Header({
   record,
+  now,
+  current = null,
+  countOn = true,
   onOpenMap,
+  onOpenDigest,
+  onOpenSteer,
   mapLinkRef,
-  children,
 }: {
   record: DeliveryV3Record;
+  // The time of the view, for the stop of the host; with none, the header
+  // shows the phase.
+  now?: string | undefined;
+  // False keeps the time of the view (a screen fixture).
+  countOn?: boolean;
+  // The view that is open, or null for the board.
+  current?: V3HeaderLink | null;
   // Opens the dependency map, or undefined for a header with no link to it.
   onOpenMap?: (() => void) | undefined;
+  onOpenDigest?: (() => void) | undefined;
+  onOpenSteer?: (() => void) | undefined;
   mapLinkRef?: Ref<HTMLButtonElement> | undefined;
-  children?: ReactNode;
 }) {
   const header = selectV3Header(record);
   const repairs = repairsText(record);
+  const counted = useViewClock(now ?? "", countOn);
+  const stopped = now !== undefined && hostStopped(record, counted);
+  const counts = record.phase !== "awaiting_confirmation" && record.phase !== "complete";
+  const links = onOpenMap !== undefined || onOpenDigest !== undefined || onOpenSteer !== undefined;
   return (
     <header
       data-region="header"
       data-testid="v3-header"
       data-phase={header.phase}
       data-mode={header.mode}
-      className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2"
+      data-host-stopped={stopped}
+      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1"
     >
       <h2 className="min-w-0 break-all font-mono text-16 font-medium text-text-primary">
         {header.slug}
       </h2>
-      <StatusIndicator tone={header.tone} label={header.phaseLabel} data-testid="v3-header-phase" />
-      <span className="flex items-center gap-2 text-12 text-text-body">
-        {header.openCap > 0 && <OpenMeter count={header.openCount} cap={header.openCap} />}
-        <span data-testid="v3-header-open">{header.openText}</span>
-      </span>
+      <StatusIndicator
+        tone={stopped ? "error" : header.phase === "complete" ? "active" : header.tone}
+        label={stopped ? "host stopped" : header.phaseLabel}
+        pulse={false}
+        data-testid="v3-header-phase"
+      />
+      {counts && (
+        <span className="flex items-center gap-2 text-12 text-text-body">
+          {header.openCap > 0 && <OpenMeter count={header.openCount} cap={header.openCap} />}
+          <span data-testid="v3-header-open">{header.openText}</span>
+        </span>
+      )}
       <span data-testid="v3-header-mode" className="text-12 text-text-secondary">
         {header.mode} mode
       </span>
       {repairs !== null && (
-        <span data-testid="v3-header-repairs" className="text-12 text-text-secondary">
+        <span
+          data-testid="v3-header-repairs"
+          className="rounded-sm bg-bg-hover px-1.5 py-px text-11 text-text-body"
+        >
           {repairs}
         </span>
       )}
-      {onOpenMap !== undefined && (
-        <Button ref={mapLinkRef} onPress={onOpenMap} data-testid="v3-open-map" className="ml-auto">
-          Dependencies
-        </Button>
+      {links && (
+        <nav
+          aria-label="Views of the delivery"
+          className="ml-auto flex flex-wrap items-center gap-2"
+        >
+          {onOpenMap !== undefined && (
+            <Button
+              ref={mapLinkRef}
+              size="sm"
+              onPress={onOpenMap}
+              aria-current={current === "map" ? "page" : undefined}
+              data-testid="v3-open-map"
+              className={current === "map" ? CURRENT : undefined}
+            >
+              Dependencies
+            </Button>
+          )}
+          {onOpenDigest !== undefined && (
+            <Button
+              size="sm"
+              onPress={onOpenDigest}
+              aria-current={current === "digest" ? "page" : undefined}
+              data-testid="v3-open-digest"
+              className={current === "digest" ? CURRENT : undefined}
+            >
+              Cases, time and digest
+            </Button>
+          )}
+          {onOpenSteer !== undefined && (
+            <Button
+              size="sm"
+              onPress={onOpenSteer}
+              aria-current={current === "steer" ? "page" : undefined}
+              data-testid="v3-open-steer"
+              className={current === "steer" ? CURRENT : undefined}
+            >
+              Steer and control
+            </Button>
+          )}
+        </nav>
       )}
-      {children}
     </header>
   );
 }
+
+// The link of the open view: the border of a selected control.
+const CURRENT = "border-border-control";
 
 // One segment per place of the open cap, filled for each open layer.
 function OpenMeter({ count, cap }: { count: number; cap: number }) {
@@ -77,7 +157,9 @@ function OpenMeter({ count, cap }: { count: number; cap: number }) {
         <span
           key={index}
           data-filled={index < count}
-          className={`block h-2 w-3 rounded-sm ${index < count ? "bg-accent" : "bg-bg-hover"}`}
+          className={`block h-2 w-3.5 rounded-sm border ${
+            index < count ? "border-accent bg-accent" : "border-border-strong bg-bg-hover"
+          }`}
         />
       ))}
     </span>

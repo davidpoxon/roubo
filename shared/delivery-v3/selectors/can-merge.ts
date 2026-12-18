@@ -36,6 +36,31 @@ export function mergeButtonLabel(unit: string): string {
   return `Merge on GitHub: ${unit}, opens in the browser`;
 }
 
+/** The text of the button in the strip, which names its unit: `Merge WU-002 on GitHub`. */
+export function mergeUnitButtonText(unit: string): string {
+  return `Merge ${unit} on GitHub`;
+}
+
+/** The accessible name of the button in the strip. It starts with its text. */
+export function mergeUnitButtonLabel(unit: string): string {
+  return `${mergeUnitButtonText(unit)}, opens in the browser`;
+}
+
+/**
+ * The accessible name of the short button of a later layer in the strip,
+ * whose text is the unit alone. It starts with that text.
+ */
+export function mergeShortButtonLabel(unit: string): string {
+  return `${unit}: merge on GitHub, opens in the browser`;
+}
+
+/** What the operator can do while the delivery cannot move the layers above. */
+export function mergeNowText(until: "host" | "ledger"): string {
+  return until === "host"
+    ? "You can merge now. The kernel moves the layers above when a host runs again."
+    : "You can merge now. The kernel moves the layers above when you accept the ledger.";
+}
+
 /** The note beside the button: in full in the strip and the unit view, the tooltip on the board. */
 export const MERGE_NOTE = "Merge one layer at a time. The kernel moves each layer above.";
 

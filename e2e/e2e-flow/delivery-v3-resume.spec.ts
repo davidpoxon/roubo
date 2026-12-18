@@ -186,7 +186,8 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
     });
     if (bench === undefined || kernel === undefined) throw new Error("no bench");
     const header = page.getByTestId("v3-header");
-    const bar = page.getByTestId("lifecycle-bar");
+    // The strip of a wound-down delivery has the resume as its first item.
+    const bar = page.locator('[data-testid="needs-you-item"][data-kind="wound_down"]');
 
     await test.step("1. open the Delivery tab: the bench shows the phase, and offers a resume", async () => {
       await loadAppShell(page);
@@ -196,14 +197,17 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
       await expect(page.getByTestId("v3-delivery-tab"), RESUME).toBeVisible({ timeout: 20_000 });
       await expect(header, RESUME).toHaveAttribute("data-phase", "wound_down");
       await expect(page.getByTestId("v3-header-phase"), RESUME).toHaveText("wound down");
-      await expect(bar.getByRole("button", { name: "Resume" }), RESUME).toBeVisible();
+      await expect(
+        bar.getByRole("button", { name: "Resume and start the host" }),
+        RESUME,
+      ).toBeVisible();
     });
 
     await test.step("2. press the resume: the control store has one resume, and Roubo starts one host session", async () => {
       const sent = page.waitForResponse(
         (res) => res.request().method() === "POST" && res.url().endsWith("/delivery/v3/controls"),
       );
-      await bar.getByRole("button", { name: "Resume" }).click();
+      await bar.getByRole("button", { name: "Resume and start the host" }).click();
       expect((await sent).status(), `${RESUME}: the resume is written`).toBe(201);
       const view = await viewControls(request, bench as ScriptedBench);
       expect(
@@ -225,7 +229,7 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
           timeout: 20_000,
         })
         .toBe(1);
-      await expect(bar.getByTestId("lifecycle-control"), RESUME).toHaveAttribute(
+      await expect(bar.getByTestId("needs-you-resume-state"), RESUME).toHaveAttribute(
         "data-control-status",
         "sent",
       );
@@ -240,10 +244,13 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
       kernel?.write({ ...record, host: { ...record.host, yield: null } });
       await expect(header, RESUME).toHaveAttribute("data-phase", "running", { timeout: 20_000 });
       await expect(page.getByTestId("v3-header-phase"), RESUME).toHaveText("running");
-      await expect(bar.getByTestId("lifecycle-control"), RESUME).toHaveAttribute(
-        "data-control-status",
-        "applied",
-      );
+      // The item of the strip goes, and Steer shows the resume as applied.
+      await expect(bar, RESUME).toHaveCount(0);
+      await page.getByTestId("v3-open-steer").click();
+      await expect(
+        page.getByTestId("lifecycle-bar").getByTestId("lifecycle-control"),
+        RESUME,
+      ).toHaveAttribute("data-control-status", "applied");
       // The resume started one session, and the record started no other.
       expect(await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).toHaveLength(1);
       const view = await viewControls(request, bench as ScriptedBench);

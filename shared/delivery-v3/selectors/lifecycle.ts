@@ -2,7 +2,9 @@
 // (DCB-WU-012): what the bench offers in each phase, and the state of each
 // control that the bench sent.
 //
-// The offer. The bench offers a control only in a phase that permits its kind
+// The offer. The `steer` screen holds the steering note and the controls of
+// the delivery, and the strip of the tab the resume and the final approval.
+// The bench offers a control only in a phase that permits its kind
 // (see V3_CONTROL_PHASES in ./controls), so it sends no control that the
 // kernel would refuse for its phase:
 //
@@ -13,7 +15,7 @@
 //   wind_down    `wind_down`
 //   approval     the final approval (`approval`), in the phase
 //                awaiting_approval only. It is the action of the item of the
-//                strip, so the bar does not offer it.
+//                strip, so the panel does not offer it.
 //
 // A complete delivery offers no control.
 //
@@ -32,7 +34,7 @@ import { settingsSetText } from "./settings";
 
 // ── The offer ──
 
-/** The controls of the bar of a delivery, in the order the bar shows them. */
+/** The controls of the panel "Delivery control", in the order the panel shows them. */
 export const LIFECYCLE_KINDS = ["mode.switch", "pause", "resume", "wind_down"] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];
 
@@ -53,7 +55,7 @@ function actionOf(kind: LifecycleKind, record: Pick<DeliveryV3Record, "mode">): 
       const mode = otherMode(record.mode);
       return {
         kind,
-        label: `Switch to ${mode} mode`,
+        label: `Switch to ${mode}`,
         request: { kind, target: null, data: { mode } },
       };
     }
@@ -66,12 +68,25 @@ function actionOf(kind: LifecycleKind, record: Pick<DeliveryV3Record, "mode">): 
   }
 }
 
-/** The controls of the bar that the phase of the record permits, in the bar's order. */
+/** The controls of the panel that the phase of the record permits, in the panel's order. */
 export function selectLifecycleActions(
   record: Pick<DeliveryV3Record, "phase" | "mode">,
 ): LifecycleAction[] {
   return LIFECYCLE_KINDS.filter((kind) => controlAvailability(record.phase, kind).available).map(
     (kind) => actionOf(kind, record),
+  );
+}
+
+/**
+ * Whether the `steer` screen has something for the phase of the record: a
+ * steering note, a change of the settings, or a control of the delivery. The
+ * header of the tab links to the screen only then.
+ */
+export function steerScreenOffers(record: Pick<DeliveryV3Record, "phase" | "mode">): boolean {
+  return (
+    canSteer(record) ||
+    controlAvailability(record.phase, "settings.set").available ||
+    selectLifecycleActions(record).length > 0
   );
 }
 

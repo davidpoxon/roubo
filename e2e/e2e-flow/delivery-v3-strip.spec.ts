@@ -201,7 +201,7 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
         controls: { handled_seq: 1, refused: [] },
       }),
     );
-    await expect(page.getByTestId("needs-you-nothing"), STRIP).toHaveText("Nothing needs you now", {
+    await expect(page.getByTestId("needs-you-nothing"), STRIP).toHaveText("Nothing needs you", {
       timeout: 15_000,
     });
     await expect(page.getByTestId("needs-you-item"), STRIP).toHaveCount(0);

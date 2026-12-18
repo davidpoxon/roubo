@@ -81,7 +81,7 @@ describe("the steer view (the demonstration)", () => {
   it("dcb_wu_012_the_steer_view_of_a_running_record_sends_a_note_to_wu_003_and_shows_the_directive_with_its_note", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const { rerender } = renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = document.querySelector('[data-region="steer"]');
     expect(region).not.toBeNull();
     expect(screen.getAllByTestId("steer-unit")).toHaveLength(6);
@@ -137,7 +137,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
       .mockResolvedValueOnce({ control_seq: 1 })
       .mockResolvedValueOnce({ control_seq: 2 });
     const { rerender } = renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
 
     // 1. A note to WU-003 and WU-004.
     await sendNote("Share the layer component", ["WU-003", "WU-004"]);
@@ -209,7 +209,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
 
   it("dcb_wu_012_an_empty_note_sends_no_control", async () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     fireEvent.change(screen.getByLabelText("Steering note"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
     expect(await screen.findByTestId("steer-error")).toHaveTextContent("Write a note first.");
@@ -238,7 +238,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
         ),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const [entry] = screen.getAllByTestId("steer-entry");
     expect(entry).toHaveAttribute("data-status", "refused");
     expect(entry).toHaveTextContent("The kernel refused steering.note to WU-099: no unit WU-099");
@@ -264,14 +264,14 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
         ),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByTestId("steer-directive-only")).toHaveTextContent("Keep each layer small.");
     expect(screen.queryByTestId("steer-entry")).toBeNull();
   });
 
   it("dcb_wu_012_the_back_button_returns_to_the_board", () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     fireEvent.click(screen.getByTestId("v3-steer-back"));
     expect(document.querySelector('[data-region="steer"]')).toBeNull();
     expect(document.querySelector('[data-region="stack-board"]')).not.toBeNull();

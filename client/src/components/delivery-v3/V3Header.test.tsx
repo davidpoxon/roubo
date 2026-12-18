@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 // The header of the v3 Delivery tab (DCB-FR-007): the demonstration of
 // DCB-WU-001 over the record fixture of contract 3.0.0.
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3Header from "./V3Header";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("V3Header", () => {
   it("shows the slug, the phase, the open and ready layers and the mode of the record fixture of contract 3.0.0", () => {
@@ -25,13 +29,96 @@ describe("V3Header", () => {
       <V3Header
         record={{
           ...base,
-          phase: "awaiting_confirmation",
-          open: { count: 0, cap: 0, units: [], ready_units: [] },
+          phase: "winding_down",
+          open: { count: 8, cap: 0, units: [], ready_units: [] },
         }}
       />,
     );
-    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("awaiting confirmation");
-    expect(screen.getByTestId("v3-header-open")).toHaveTextContent("0 open · 0 ready");
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("winding down");
+    expect(screen.getByTestId("v3-header-open")).toHaveTextContent("8 open · 0 ready");
     expect(screen.queryByTestId("v3-header-meter")).toBeNull();
+  });
+
+  it("shows no count of open layers before the plan is confirmed and after the delivery is complete", () => {
+    const base = v3FixtureRecord();
+    for (const phase of ["awaiting_confirmation", "complete"] as const) {
+      const { unmount } = render(<V3Header record={{ ...base, phase }} />);
+      expect(screen.queryByTestId("v3-header-open"), phase).toBeNull();
+      expect(screen.queryByTestId("v3-header-meter"), phase).toBeNull();
+      unmount();
+    }
+  });
+
+  it("gives a complete delivery the dot of a delivery that works", () => {
+    render(<V3Header record={{ ...v3FixtureRecord(), phase: "complete" }} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveAttribute("data-status", "active");
+  });
+
+  it("DCB-FR-056 shows a stopped host in place of the phase, with the error dot", () => {
+    const record = v3FixtureRecord();
+    // The last beat of the host is 121 seconds before the time of the view.
+    const now = new Date(Date.parse(record.host.run_seen_at) + 121_000).toISOString();
+    const { rerender } = render(<V3Header record={record} now={now} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
+    expect(screen.getByTestId("v3-header-phase")).toHaveAttribute("data-status", "error");
+    expect(screen.getByTestId("v3-header")).toHaveAttribute("data-phase", "running");
+
+    // 120 seconds is not yet a stop.
+    const before = new Date(Date.parse(record.host.run_seen_at) + 120_000).toISOString();
+    rerender(<V3Header record={record} now={before} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+  });
+
+  it("DCB-FR-056 counts on from the time of the view, and names the stop with no new read", () => {
+    const record = v3FixtureRecord();
+    const seen = Date.parse(record.host.run_seen_at);
+    vi.useFakeTimers({ now: seen });
+    const now = new Date(seen + 100_000).toISOString();
+    const { rerender } = render(<V3Header record={record} now={now} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    // 121 seconds after the last beat, with the same view.
+    act(() => vi.advanceTimersByTime(21_000));
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
+
+    // A screen fixture keeps the time of its view.
+    rerender(<V3Header record={record} now={now} countOn={false} />);
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
+  });
+
+  it("links to each view that the tab gives a handler for, and marks the open one", () => {
+    const opened: string[] = [];
+    const { rerender } = render(
+      <V3Header
+        record={v3FixtureRecord()}
+        current="digest"
+        onOpenMap={() => opened.push("map")}
+        onOpenDigest={() => opened.push("digest")}
+        onOpenSteer={() => opened.push("steer")}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Views of the delivery" });
+    const names = ["Dependencies", "Cases, time and digest", "Steer and control"];
+    expect(
+      within(nav)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(names);
+    for (const name of names) fireEvent.click(within(nav).getByRole("button", { name }));
+    expect(opened).toEqual(["map", "digest", "steer"]);
+    expect(within(nav).getByRole("button", { name: names[1] })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav).getByRole("button", { name: names[0] })).not.toHaveAttribute("aria-current");
+
+    // A header with no handler has no link, and no navigation.
+    rerender(<V3Header record={v3FixtureRecord()} onOpenMap={() => undefined} />);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Dependencies",
+    ]);
+    rerender(<V3Header record={v3FixtureRecord()} />);
+    expect(screen.queryByRole("navigation")).toBeNull();
   });
 });

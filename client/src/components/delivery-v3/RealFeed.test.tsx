@@ -65,7 +65,8 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
       if (column === undefined) throw new Error(`no column ${stack.id}`);
       for (const layer of stack.layers) {
         if (layer.state === "merged") {
-          expect(within(column).getByTestId("stack-trunk").getAttribute("data-merged")).toContain(
+          expect(column.getAttribute("data-merged")).toContain(layer.unit);
+          expect(screen.getByTestId("board-trunk").getAttribute("data-merged")).toContain(
             layer.unit,
           );
           continue;

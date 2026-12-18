@@ -1,65 +1,68 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import {
   APPROVAL_REQUEST,
+  RESUME_REQUEST,
   canApprove,
   lastControlOf,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import {
   NOTHING_NEEDS_YOU,
+  firstMergeWithUrl,
+  selectNothingNote,
   selectStrip,
-  type StripKind,
+  type StripItem,
 } from "@roubo/shared/delivery-v3/selectors/strip";
+import { MERGE_NOTE } from "@roubo/shared/delivery-v3/selectors/can-merge";
+import { AGENT_PARAM_UNDECLARED } from "../../hooks/useHostRelaunch";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
-import StatusIndicator from "../ui/StatusIndicator";
-import { FIELD_ERROR_CLASS } from "../ui/styles";
+import { FIELD_ERROR_CLASS, STATUS_DOT_CLASSES } from "../ui/styles";
 import ControlState from "./ControlState";
-import { MergeAction, MergeNote } from "./MergeOnForge";
+import { MergeButton, NoValidPrUrl } from "./MergeOnForge";
 import OpenCapPrompt from "./OpenCapPrompt";
-import type { StatusTone } from "../ui/styles";
 
 // The strip of what needs the operator (DCB-WU-004), under the line "Main
-// session" of the v3 Delivery tab: each item in order of urgency, with a label
-// that names its kind in text (see selectors/strip.ts for the order). With no
-// item, the strip says that nothing needs the operator. Like the line "Main
-// session", it counts on from the `now` of the view (see useViewClock).
+// session" of the v3 Delivery tab: each item with its number, its title, what
+// it holds and its action at the right, in order of urgency (see
+// selectors/strip.ts for the order and the texts; DESIGN.md Attention item).
+// With no item, the strip is one line that says so and what the delivery does
+// meanwhile. Like the line "Main session", it counts on from the `now` of the
+// view (see useViewClock).
 //
-// The action of a decision item opens the card of its decision (DCB-WU-010).
-// The action of the item of a changed ledger opens the change view, where the
-// operator reads each change and accepts it (DCB-WU-030, see LedgerChange).
+// One primary. The first item carries the accent rule, the larger title and
+// the one primary button of the strip. Each later item has a small secondary
+// button.
 //
-// The item of a stopped host has the relaunch, the one primary button of the
-// strip, with the change of the model beside it (DCB-WU-011, see
-// useHostRelaunch). The error of a relaunch shows under it.
+// The actions:
 //
-// The item of the open cap names each ready layer, from the lowest layer up,
-// with its button "Merge on GitHub" (DCB-WU-016, see OpenCapPrompt). A layer
-// that it names has no merge item of its own (see selectors/strip.ts).
+//   permission  opens the terminal of the session, where the operator answers
+//   stopped     the relaunch, with the change of the model beside it
+//               (DCB-WU-011, see useHostRelaunch). The error of a relaunch
+//               shows under the item.
+//   ledger      opens the change view, where the operator reads each change
+//               and accepts it (DCB-WU-030, see LedgerChange)
+//   paused      the resume (DCB-WU-012, DCB-TC-088)
+//   wound_down  the resume, which starts the host session too (DCB-TC-105),
+//               with the change of the model beside it. A start that the
+//               agent plugin refuses for the kept model hands its error to
+//               `onModelRefused`, which opens the model dialog of the tab.
+//   cap         one button for each ready layer that can merge (DCB-WU-016,
+//               see OpenCapPrompt)
+//   merge       the button "Merge WU-002 on GitHub" of the first layer of the
+//               item, which opens its pull request in the browser
+//               (DCB-WU-029). A URL that fails its check gives no button, and
+//               the text that the record gives no valid URL.
+//   decision    opens the card of the oldest raised decision, or of the
+//               oldest open one when each waits for the review only
+//               (DCB-WU-010)
+//   approval    the final approval (DCB-WU-012, DCB-TC-092): an `approval`
+//               with a target of null, only in the phase awaiting_approval.
+//               It needs the project and the bench to send the control.
 //
-// The item of a layer that can merge has the button "Merge on GitHub", which
-// opens the pull request of the layer in the browser, with the note to merge
-// one layer at a time in full (DCB-WU-029). The first button "Merge on
-// GitHub" of the strip, in the item of the open cap or of a merge, is the
-// primary button of the strip when no stopped host and no final approval
-// shows, so the strip keeps one primary button. A URL that fails its
-// check gives no button, and the text that the record gives no valid URL.
-//
-// The item of the final approval has the approval, the one primary button of
-// the strip (DCB-WU-012, DCB-TC-092): an `approval` with a target of null. It
-// shows only in the phase awaiting_approval, and the state of the approval
-// shows under it. It needs the project and the bench to send the control.
-
-const KIND_TONE: Record<StripKind, StatusTone> = {
-  permission: "error",
-  stopped: "error",
-  ledger: "error",
-  cap: "active",
-  merge: "active",
-  decision: "preparing",
-  approval: "preparing",
-};
+// The state of the last resume or approval that the bench sent shows under
+// its item, with the error of a refused send.
 
 export default function NeedsYouStrip({
   view,
@@ -68,27 +71,31 @@ export default function NeedsYouStrip({
   benchId,
   onOpenDecision,
   onOpenLedger,
-  onOpenLayer,
+  onOpenTerminal,
   onRelaunch,
   onChangeModel,
+  onModelRefused,
   isRelaunching = false,
   relaunchError = null,
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
-  // The bench of the view, to send the final approval; with none, the item of
-  // the final approval has no action.
+  // The bench of the view, to send the resume and the final approval; with
+  // none, those items have no action.
   projectId?: string | undefined;
   benchId?: number | undefined;
   // Opens the card of a decision.
   onOpenDecision?: ((decision: string) => void) | undefined;
   // Opens the change view of a changed ledger.
   onOpenLedger?: (() => void) | undefined;
-  // Opens a layer that the prompt at the open cap names, as the board does.
-  onOpenLayer?: ((unit: string) => void) | undefined;
+  // Opens the terminal of the session of the bench.
+  onOpenTerminal?: (() => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
   onRelaunch?: (() => void) | undefined;
   onChangeModel?: (() => void) | undefined;
+  // Opens the model dialog with the error of the agent plugin, after a resume
+  // that the start of the host refused with AGENT_PARAM_UNDECLARED.
+  onModelRefused?: ((pluginError: string) => void) | undefined;
   isRelaunching?: boolean;
   // The error of the last relaunch, or null.
   relaunchError?: string | null;
@@ -98,159 +105,271 @@ export default function NeedsYouStrip({
     () => selectStrip(view.record, view.session, now, view.forgeOrigin),
     [view.record, view.session, now, view.forgeOrigin],
   );
-  // The first button "Merge on GitHub" has the primary button, unless a
-  // relaunch or the final approval has it.
-  const otherPrimary = items.some((item) => item.kind === "stopped" || item.kind === "approval");
-  const primaryMerge = otherPrimary ? null : firstMergeUnit(items);
+  const bench = projectId !== undefined && benchId !== undefined ? { projectId, benchId } : null;
+
+  if (items.length === 0) {
+    const note = selectNothingNote(view.record);
+    return (
+      <section
+        data-region="needs-you"
+        aria-label="Needs you"
+        className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-border bg-bg-surface px-3 py-2 text-13"
+      >
+        <span
+          aria-hidden="true"
+          className={`inline-block h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_CLASSES.active}`}
+        />
+        <p data-testid="needs-you-nothing" className="font-medium text-text-primary">
+          {NOTHING_NEEDS_YOU}
+        </p>
+        {note !== null && (
+          <p data-testid="needs-you-nothing-note" className="text-12 text-text-secondary">
+            {note}
+          </p>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section
       data-region="needs-you"
       aria-label="Needs you"
-      className="rounded-control border border-border bg-bg-surface px-3 py-2 text-13 text-text-body"
+      className="rounded-control border border-border bg-bg-surface text-13 text-text-body"
     >
-      {items.length === 0 ? (
-        <p data-testid="needs-you-nothing">{NOTHING_NEEDS_YOU}</p>
-      ) : (
-        <ol className="flex flex-col gap-1">
-          {items.map((item) => (
+      <ol className="flex flex-col">
+        {items.map((item, index) => {
+          const first = index === 0;
+          return (
             <li
               key={item.key}
               data-testid="needs-you-item"
               data-kind={item.kind}
-              className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5"
+              data-first={first}
+              className={`grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_auto] ${
+                first
+                  ? "rounded-t-control border-l-2 border-l-accent py-3"
+                  : "border-t border-border py-2"
+              }`}
             >
-              <StatusIndicator
-                tone={KIND_TONE[item.kind]}
-                label={item.label}
-                pulse={false}
-                className="w-36 shrink-0"
-              />
-              {/* The text of a merge item names the PR, and its button opens it. */}
-              <span className="min-w-0 flex-1 break-words">{item.text}</span>
-              {item.age !== null && item.since !== null && (
-                <time dateTime={item.since} className="shrink-0 text-12 text-text-secondary">
-                  {item.age}
-                </time>
-              )}
-              {item.merge !== null && (
-                <div
-                  data-testid="needs-you-merge"
-                  className="flex w-full flex-col items-start gap-1"
+              <span aria-hidden="true" className="text-right font-mono text-12 text-text-secondary">
+                {index + 1}
+              </span>
+              <div className="flex min-w-0 flex-col">
+                <span
+                  data-testid="needs-you-title"
+                  className={`break-words text-text-primary ${first ? "text-14 font-semibold" : "font-medium"}`}
                 >
-                  <MergeNote />
-                  <MergeAction
-                    offer={item.merge}
-                    variant={item.merge.unit === primaryMerge ? "primary" : "secondary"}
-                  />
-                </div>
-              )}
-              {item.cap !== null && (
-                <OpenCapPrompt
-                  prompt={item.cap}
-                  primaryUnit={primaryMerge}
-                  onOpenLayer={onOpenLayer}
-                />
-              )}
-              {item.decision !== null && onOpenDecision !== undefined && (
-                <DecisionAction decision={item.decision} onOpen={onOpenDecision} />
-              )}
-              {item.kind === "ledger" && onOpenLedger !== undefined && (
-                <Button
-                  className="shrink-0"
-                  aria-label="Open the change of the ledger"
-                  data-testid="needs-you-open-ledger"
-                  onPress={onOpenLedger}
-                >
-                  Open
-                </Button>
-              )}
-              {item.kind === "approval" &&
-                projectId !== undefined &&
-                benchId !== undefined &&
-                canApprove(view.record) && (
-                  <ApprovalAction
-                    view={view}
-                    projectId={projectId}
-                    benchId={benchId}
-                    primary={
-                      onRelaunch === undefined || !items.some((other) => other.kind === "stopped")
-                    }
-                  />
-                )}
-              {item.kind === "stopped" && (
-                <RelaunchActions
+                  {item.title}
+                </span>
+                {item.lines.map((line) => (
+                  <span
+                    key={line}
+                    // The note to merge one layer at a time keeps its own id
+                    // (DCB-TC-125).
+                    data-testid={line === MERGE_NOTE ? "merge-note" : "needs-you-line"}
+                    className="break-words text-12 text-text-secondary"
+                  >
+                    {line}
+                  </span>
+                ))}
+              </div>
+              <div
+                data-testid="needs-you-action"
+                className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 sm:col-start-3 sm:justify-end"
+              >
+                <ItemAction
+                  item={item}
+                  first={first}
+                  view={view}
+                  bench={bench}
+                  onOpenDecision={onOpenDecision}
+                  onOpenLedger={onOpenLedger}
+                  onOpenTerminal={onOpenTerminal}
                   onRelaunch={onRelaunch}
                   onChangeModel={onChangeModel}
+                  onModelRefused={onModelRefused}
                   isRelaunching={isRelaunching}
-                  relaunchError={relaunchError}
                 />
+              </div>
+              {item.kind === "stopped" && relaunchError !== null && (
+                <ItemRow>
+                  <p
+                    role="alert"
+                    data-testid="needs-you-relaunch-error"
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {relaunchError}
+                  </p>
+                </ItemRow>
               )}
             </li>
-          ))}
-        </ol>
-      )}
+          );
+        })}
+      </ol>
     </section>
   );
 }
 
-// The unit of the first button "Merge on GitHub" of the strip, or null: the
-// first layer of the open cap or the first merge item with a valid URL.
-function firstMergeUnit(items: ReturnType<typeof selectStrip>): string | null {
-  for (const item of items) {
-    for (const layer of item.cap?.layers ?? []) {
-      if (layer.merge?.url != null) return layer.unit;
-    }
-    if (item.merge?.url != null) return item.merge.unit;
-  }
-  return null;
+// A row of an item under its text: the state of a control or an error.
+function ItemRow({ children }: { children: ReactNode }) {
+  return <div className="col-start-2 min-w-0 sm:col-span-2">{children}</div>;
 }
 
-// The action of a decision item: it opens the card of the decision, where the
-// operator answers it. It is a secondary button, so the card on the
-// `decisions` screen keeps the primary action of the answer.
-function DecisionAction({
-  decision,
-  onOpen,
+interface Bench {
+  projectId: string;
+  benchId: number;
+}
+
+// The action of one item. `first` gives it the one primary button of the
+// strip; each later item has a small secondary button.
+function ItemAction({
+  item,
+  first,
+  view,
+  bench,
+  onOpenDecision,
+  onOpenLedger,
+  onOpenTerminal,
+  onRelaunch,
+  onChangeModel,
+  onModelRefused,
+  isRelaunching,
 }: {
-  decision: string;
-  onOpen: (decision: string) => void;
+  item: StripItem;
+  first: boolean;
+  view: DeliveryV3View;
+  bench: Bench | null;
+  onOpenDecision: ((decision: string) => void) | undefined;
+  onOpenLedger: (() => void) | undefined;
+  onOpenTerminal: (() => void) | undefined;
+  onRelaunch: (() => void) | undefined;
+  onChangeModel: (() => void) | undefined;
+  onModelRefused: ((pluginError: string) => void) | undefined;
+  isRelaunching: boolean;
 }) {
-  return (
-    <Button
-      className="shrink-0"
-      aria-label={`Open decision ${decision}`}
-      data-testid="needs-you-open-decision"
-      onPress={() => onOpen(decision)}
-    >
-      Open
-    </Button>
-  );
+  const variant = first ? "primary" : "secondary";
+  const size = first ? "md" : "sm";
+  switch (item.kind) {
+    case "permission":
+      return onOpenTerminal === undefined ? null : (
+        <Button
+          variant={variant}
+          size={size}
+          onPress={onOpenTerminal}
+          data-testid="needs-you-open-terminal"
+        >
+          Open the terminal
+        </Button>
+      );
+    case "stopped":
+      return (
+        <>
+          {onChangeModel !== undefined && (
+            <Button size="sm" onPress={onChangeModel} data-testid="needs-you-change-model">
+              Change model
+            </Button>
+          )}
+          {onRelaunch !== undefined && (
+            <Button
+              variant={variant}
+              size={size}
+              onPress={onRelaunch}
+              isDisabled={isRelaunching}
+              data-testid="needs-you-relaunch"
+            >
+              Start the host again
+            </Button>
+          )}
+        </>
+      );
+    case "ledger":
+      return onOpenLedger === undefined ? null : (
+        <Button
+          variant={variant}
+          size={size}
+          onPress={onOpenLedger}
+          data-testid="needs-you-open-ledger"
+        >
+          Review the change
+        </Button>
+      );
+    case "paused":
+    case "wound_down":
+      return bench === null ? null : (
+        <ResumeAction
+          view={view}
+          bench={bench}
+          woundDown={item.kind === "wound_down"}
+          primary={first}
+          onChangeModel={onChangeModel}
+          onModelRefused={onModelRefused}
+        />
+      );
+    case "cap":
+      return item.cap === null ? null : <OpenCapPrompt prompt={item.cap} primary={first} />;
+    case "merge": {
+      const offer = firstMergeWithUrl(item.merges);
+      if (offer === null || offer.url === null) return <NoValidPrUrl />;
+      // A layer whose URL fails the check has no button, so the item names it.
+      const withoutUrl = item.merges.filter((o) => o.url === null).map((o) => o.unit);
+      return (
+        <div
+          data-testid="needs-you-merge"
+          className="flex flex-wrap items-center justify-end gap-2"
+        >
+          <MergeButton
+            unit={offer.unit}
+            url={offer.url}
+            naming="unit"
+            variant={variant}
+            size={size}
+          />
+          {withoutUrl.length > 0 && <NoValidPrUrl units={withoutUrl} />}
+        </div>
+      );
+    }
+    case "decision": {
+      const decision = item.decision;
+      return decision === null || onOpenDecision === undefined ? null : (
+        <Button
+          variant={variant}
+          size={size}
+          // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
+          aria-label={`${item.review ? "Review" : "Answer"} decision ${decision}`}
+          data-testid="needs-you-open-decision"
+          onPress={() => onOpenDecision(decision)}
+        >
+          {item.review ? "Review" : "Answer"}
+        </Button>
+      );
+    }
+    case "approval":
+      return bench === null || !canApprove(view.record) ? null : (
+        <ApprovalAction view={view} bench={bench} primary={first} />
+      );
+  }
 }
 
 // The action of the item of the final approval: the approval, and the state of
-// the last approval that the bench sent, with the error of a refused send. The
-// approval is the primary button of the strip unless a stopped host with its
-// relaunch shows too: the relaunch then keeps the one primary, since a stopped
-// host reads no control.
+// the last approval that the bench sent, with the error of a refused send.
 function ApprovalAction({
   view,
-  projectId,
-  benchId,
+  bench,
   primary,
 }: {
   view: DeliveryV3View;
-  projectId: string;
-  benchId: number;
+  bench: Bench;
   primary: boolean;
 }) {
-  const { send, sending, error, sent } = useV3Control(projectId, benchId);
+  const { send, sending, error, sent } = useV3Control(bench.projectId, bench.benchId);
   const entries = useV3ControlEntries(view, sent);
   const last = lastControlOf(entries, "approval");
   return (
     <>
       <Button
-        className="shrink-0"
         variant={primary ? "primary" : "secondary"}
+        size={primary ? "md" : "sm"}
         isDisabled={sending || last?.status === "sent"}
         onPress={() => void send(APPROVAL_REQUEST)}
         data-testid="needs-you-approve"
@@ -271,41 +390,66 @@ function ApprovalAction({
   );
 }
 
-// The actions of the item of a stopped host: the change of the model and the
-// relaunch, the one primary button of the strip, with the error of the last
-// relaunch on its own line.
-function RelaunchActions({
-  onRelaunch,
+// The action of the item of a paused or a wound-down delivery: the resume,
+// with the state of the last resume that the bench sent and the error of a
+// refused send. A button waits while its last resume is sent, so one press
+// writes one control. The resume of a wound-down delivery does not wait: its
+// host can stop before it reads the control, and the record then stays
+// wound_down with no stopped host to relaunch, so the resume is the only way
+// on. The route refuses it while a session of the bench is live.
+function ResumeAction({
+  view,
+  bench,
+  woundDown,
+  primary,
   onChangeModel,
-  isRelaunching,
-  relaunchError,
+  onModelRefused,
 }: {
-  onRelaunch: (() => void) | undefined;
+  view: DeliveryV3View;
+  bench: Bench;
+  woundDown: boolean;
+  primary: boolean;
   onChangeModel: (() => void) | undefined;
-  isRelaunching: boolean;
-  relaunchError: string | null;
+  onModelRefused: ((pluginError: string) => void) | undefined;
 }) {
+  const { send, sending, error, setError, sent } = useV3Control(bench.projectId, bench.benchId);
+  const entries = useV3ControlEntries(view, sent);
+  const last = lastControlOf(entries, "resume");
   return (
     <>
-      {onChangeModel !== undefined && (
-        <Button className="shrink-0" onPress={onChangeModel} data-testid="needs-you-change-model">
+      {woundDown && onChangeModel !== undefined && (
+        <Button size="sm" onPress={onChangeModel} data-testid="needs-you-change-model">
           Change model
         </Button>
       )}
-      {onRelaunch !== undefined && (
-        <Button
-          className="shrink-0"
-          variant="primary"
-          onPress={onRelaunch}
-          isDisabled={isRelaunching}
-          data-testid="needs-you-relaunch"
-        >
-          Start the host again
-        </Button>
+      <Button
+        variant={primary ? "primary" : "secondary"}
+        size={primary ? "md" : "sm"}
+        isDisabled={sending || (!woundDown && last?.status === "sent")}
+        onPress={() =>
+          void send(RESUME_REQUEST, (code, message) => {
+            if (code !== AGENT_PARAM_UNDECLARED || onModelRefused === undefined) return;
+            // The dialog shows the error, so the strip does not.
+            setError(null);
+            onModelRefused(message);
+          })
+        }
+        data-testid="needs-you-resume"
+      >
+        {woundDown ? "Resume and start the host" : "Resume"}
+      </Button>
+      {last !== null && last.status !== "applied" && (
+        <div className="w-full">
+          <ControlState entry={last} testId="needs-you-resume-state" />
+        </div>
       )}
-      {relaunchError !== null && (
-        <p role="alert" className="w-full text-12 text-danger-text">
-          {relaunchError}
+      {error !== null && (
+        <p
+          role="alert"
+          data-testid="needs-you-resume-error"
+          className={`w-full ${FIELD_ERROR_CLASS}`}
+        >
+          {error}
         </p>
       )}
     </>

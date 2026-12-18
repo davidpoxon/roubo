@@ -18,17 +18,28 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   danger: "bg-danger text-on-danger data-[hovered]:bg-danger-hover data-[pressed]:bg-danger-active",
 };
 
-const BUTTON_BASE_CLASSES = `inline-flex items-center justify-center gap-1.5 rounded-control text-13 font-medium transition-colors ${disabledControl} ${focusRingOffset}`;
+const BUTTON_BASE_CLASSES = `inline-flex items-center justify-center gap-1.5 rounded-control font-medium transition-colors ${disabledControl} ${focusRingOffset}`;
 
-// Block padding is space.3 (6px) and the inline padding double it.
-const PADDING = "px-3 py-1.5";
+export type ButtonSize = "md" | "sm";
+
+// `md`: block padding is space.3 (6px) and the inline padding double it. `sm`
+// is the button inside a compact component of DESIGN.md (Stack layer,
+// Attention item, Session line): space.2 around a 12px label.
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  md: "px-3 py-1.5 text-13",
+  sm: "px-2 py-0.5 text-12",
+};
 
 /**
  * The class string for a button of the given variant. Exported for the rare
  * call site that styles a React Aria trigger it cannot swap for `<Button>`.
  */
-export function buttonClass(variant: ButtonVariant = "secondary", className?: string): string {
-  return [BUTTON_BASE_CLASSES, PADDING, VARIANT_CLASSES[variant], className]
+export function buttonClass(
+  variant: ButtonVariant = "secondary",
+  className?: string,
+  size: ButtonSize = "md",
+): string {
+  return [BUTTON_BASE_CLASSES, SIZE_CLASSES[size], VARIANT_CLASSES[variant], className]
     .filter(Boolean)
     .join(" ");
 }

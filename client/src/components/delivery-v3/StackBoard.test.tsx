@@ -5,7 +5,7 @@
 // DCB-TC-027, DCB-TC-028, DCB-TC-029, DCB-TC-030, DCB-TC-120). The layout at
 // 1440 by 900 pixels is checked in the built app by
 // e2e/e2e-flow/delivery-v3-board.spec.ts.
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -54,7 +54,13 @@ describe("StackBoard", () => {
     expect(within(layerItem("WU-002")).getByTestId("layer-state")).toHaveTextContent("ready");
     expect(within(layerItem("WU-004")).getByTestId("layer-state")).toHaveTextContent("published");
     expect(within(layerItem("WU-005")).getByTestId("layer-state")).toHaveTextContent("open");
-    expect(within(column("s1")).getByTestId("stack-trunk")).toHaveTextContent("trunk");
+    // One trunk closes the board, with each merged unit of the record.
+    expect(screen.getAllByTestId("board-trunk")).toHaveLength(1);
+    expect(screen.getByTestId("board-trunk")).toHaveTextContent("trunk");
+    expect(screen.getByTestId("board-trunk")).toHaveAttribute("data-merged", "WU-001");
+    expect(screen.getByRole("region", { name: "Stacks" })).toHaveTextContent(
+      "the lowest layer stands on the trunk",
+    );
     expect(layerItem("WU-002")).toHaveAttribute("data-can-merge", "true");
     expect(layerItem("WU-003")).toHaveAttribute("data-can-merge", "false");
   });
@@ -188,7 +194,7 @@ describe("StackBoard", () => {
     const { rerender } = board(record(10));
     expect(columnIds()).toEqual(["s2", "s1"]);
     expect(unitsOf("s2")).toEqual(["WU-020", "WU-021"]);
-    const fold = within(column("s2")).getByRole("button", { name: "5 more planned" });
+    const fold = within(column("s2")).getByRole("button", { name: "+5 planned" });
     expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(within(column("s1")).queryByTestId("stack-fold")).toBeNull();
 
@@ -201,6 +207,19 @@ describe("StackBoard", () => {
     expect(unitsOf("s2")).toEqual(["WU-020", ...planned]);
   });
 
+  it("names the last eight merged units in the order of the record, and counts the rest", () => {
+    const units = Array.from({ length: 10 }, (_, i) => `WU-${String(i + 1).padStart(3, "0")}`);
+    board(v3RecordWithStacks([{ id: "s1", layers: units.map((unit) => v3Layer(unit, "merged")) }]));
+    const trunk = screen.getByTestId("board-trunk");
+    expect(trunk).toHaveTextContent("10 merged");
+    expect(
+      [...trunk.querySelectorAll(".font-mono")].map((unit) => unit.textContent).slice(-8),
+    ).toEqual(units.slice(2));
+    expect(trunk).toHaveTextContent("and 2 more");
+    // The full list is in the title of the line.
+    expect(trunk).toHaveAttribute("title", units.join(", "));
+  });
+
   it("test_dcb_tc_030_shows_a_stack_with_no_open_layer_and_a_delivery_with_one_layer", () => {
     const { rerender } = board(
       v3RecordWithStacks([
@@ -208,8 +227,15 @@ describe("StackBoard", () => {
       ]),
     );
     expect(within(column("s1")).getByTestId("stack-no-open")).toHaveTextContent("No open layer");
-    expect(within(column("s1")).getByTestId("stack-trunk")).toHaveTextContent("2 merged");
-    expect(within(column("s1")).getByTestId("stack-trunk")).toHaveTextContent("WU-002, WU-001");
+    expect(column("s1")).toHaveAttribute("data-merged", "WU-001 WU-002");
+    expect(screen.getByTestId("board-trunk")).toHaveTextContent("2 merged");
+    // The trunk names the merged units in the order of the record: the
+    // record holds no time of a merge.
+    expect(
+      [...screen.getByTestId("board-trunk").querySelectorAll(".font-mono")]
+        .map((unit) => unit.textContent)
+        .slice(-2),
+    ).toEqual(["WU-001", "WU-002"]);
 
     rerender(
       <StackBoard
@@ -250,7 +276,10 @@ describe("StackBoard", () => {
     expect(columnIds()).toEqual(["s1"]);
     expect(unitsOf("s1")).toEqual(["WU-003"]);
     expect(within(layerItem("WU-003")).getByTestId("layer-state")).toHaveTextContent("ready");
-    expect(within(column("s1")).getByTestId("stack-trunk")).toHaveTextContent("1 merged");
+    expect(screen.getByTestId("board-trunk")).toHaveAttribute(
+      "data-merged",
+      expect.stringContaining("WU-002"),
+    );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -322,8 +351,91 @@ describe("StackBoard", () => {
     );
     const title = within(layerItem("WU-005")).getByTestId("layer-title");
     expect(title).toHaveAttribute("title", long);
-    expect(title.className).toContain("truncate");
-    await user.click(within(layerItem("WU-005")).getByRole("button"));
+    expect(title.className).toContain("line-clamp-2");
+    // The title is the control of the layer; the card is none.
+    await user.click(
+      within(layerItem("WU-005")).getByRole("button", { name: `Open WU-005: ${long}` }),
+    );
     expect(onSelect).toHaveBeenCalledWith("WU-005");
+  });
+
+  it("shows the model and the effort of a layer with no pull request, and the pull request with its checks otherwise", () => {
+    board(v3FixtureRecord());
+    // WU-005 has no pull request yet: the layer names its agent.
+    expect(within(layerItem("WU-005")).getByTestId("layer-agent")).toHaveTextContent(
+      "model-a, medium",
+    );
+    expect(within(layerItem("WU-005")).queryByTestId("layer-checks")).toBeNull();
+    // WU-004 is published: the layer shows its pull request and its checks.
+    expect(within(layerItem("WU-004")).getByTestId("layer-checks")).toHaveTextContent(/^#\d+/);
+    expect(within(layerItem("WU-004")).queryByTestId("layer-agent")).toBeNull();
+    // The layer whose agent runs is the live one.
+    expect(layerItem("WU-005")).toHaveAttribute("data-live", "true");
+    expect(layerItem("WU-004")).toHaveAttribute("data-live", "false");
+  });
+
+  it("dcb_fr_056_says_that_the_operator_can_merge_while_no_host_runs_or_the_ledger_is_held", () => {
+    const record = v3FixtureRecord();
+    const live = { ...record, host: { ...record.host, run_seen_at: NOW } };
+    const { rerender } = board(live);
+    expect(screen.queryByTestId("layer-merge-held")).toBeNull();
+
+    // A stopped host: the layer that can merge keeps its button, and says so.
+    rerender(
+      <StackBoard
+        record={{ ...record, host: { ...record.host, run_seen_at: "2026-12-15T09:30:00Z" } }}
+        now={NOW}
+        onSelect={vi.fn()}
+      />,
+    );
+    const stopped = within(layerItem("WU-002"));
+    expect(stopped.getByTestId("layer-merge-held")).toHaveTextContent(
+      "You can merge now. The kernel moves the layers above when a host runs again.",
+    );
+    expect(stopped.getByTestId("merge-button")).toBeInTheDocument();
+    // A layer that cannot merge says nothing of it.
+    expect(within(layerItem("WU-003")).queryByTestId("layer-merge-held")).toBeNull();
+
+    // A wound-down delivery has no host either.
+    rerender(<StackBoard record={{ ...live, phase: "wound_down" }} now={NOW} onSelect={vi.fn()} />);
+    expect(within(layerItem("WU-002")).getByTestId("layer-merge-held")).toHaveTextContent(
+      "when a host runs again",
+    );
+
+    // A changed ledger with a live host: the layers move at the accept.
+    rerender(
+      <StackBoard
+        record={{
+          ...live,
+          ledger: {
+            pending: { digest: "b81d07c", since: NOW, error: null, changes: [] },
+            repairs: 0,
+          },
+        }}
+        now={NOW}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(within(layerItem("WU-002")).getByTestId("layer-merge-held")).toHaveTextContent(
+      "You can merge now. The kernel moves the layers above when you accept the ledger.",
+    );
+    expect(within(layerItem("WU-002")).getByTestId("merge-button")).toBeInTheDocument();
+  });
+
+  it("dcb_fr_056_counts_on_from_the_time_of_the_view_and_names_the_stop_with_no_new_read", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    try {
+      const record = v3FixtureRecord();
+      // The last beat is 100 seconds before the time of the view.
+      const seen = new Date(Date.parse(NOW) - 100_000).toISOString();
+      board({ ...record, host: { ...record.host, run_seen_at: seen } });
+      expect(screen.queryByTestId("layer-merge-held")).toBeNull();
+      act(() => vi.advanceTimersByTime(21_000));
+      expect(within(layerItem("WU-002")).getByTestId("layer-merge-held")).toHaveTextContent(
+        "when a host runs again",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

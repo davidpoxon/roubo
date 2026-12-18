@@ -13,11 +13,12 @@ import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import ControlState, { ControlList } from "./ControlState";
+import LifecycleBar from "./LifecycleBar";
 import SteerSettings from "./SteerSettings";
 
 // The `steer` screen of the v3 Delivery tab (DCB-WU-012, DCB-TC-086), in the
-// place of the strip, the board and the rail. The header with the controls of
-// the delivery and the line "Main session" stay above it. One region holds:
+// place of the strip, the board and the rail. The header and the line "Main
+// session" stay above it. One region holds:
 //
 //   the note     a steering note for the units that the operator chooses, or
 //                for each unit when none is chosen. It goes to the kernel as a
@@ -27,6 +28,8 @@ import SteerSettings from "./SteerSettings";
 //                directive of the source `bench` whose `seq` is the number of
 //                the note)
 //   directives   each directive that came from no note of the bench
+//   control      the mode, the pause, the resume and the wind-down of the
+//                delivery (see LifecycleBar.tsx)
 //   settings     the open cap and the round limit of the record, which the
 //                operator changes with one `settings.set` (DCB-WU-031, see
 //                SteerSettings.tsx)
@@ -43,11 +46,15 @@ export default function SteerView({
   projectId,
   benchId,
   onBack,
+  onModelRefused,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
   onBack: () => void;
+  // Opens the model dialog after a resume that the start of the host refused
+  // (see LifecycleBar).
+  onModelRefused?: ((pluginError: string) => void) | undefined;
 }) {
   const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const entries = useV3ControlEntries(view, sent);
@@ -142,6 +149,12 @@ export default function SteerView({
               </p>
             )}
           </form>
+          <LifecycleBar
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
+            onModelRefused={onModelRefused}
+          />
           <SteerSettings view={view} projectId={projectId} benchId={benchId} />
         </div>
         <div className="flex min-w-0 flex-col gap-3">

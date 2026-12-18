@@ -111,7 +111,7 @@ async function expectNoOtherScreen(page: Page, screen: string, except: string[] 
     "plan-changed": page.locator('[data-region="plan"]'),
     relaunch: page.getByText("A session of this delivery is still open"),
     "relaunch-model": page.getByRole("dialog", { name: "Start the host again" }),
-    "session-long": page.getByTestId("session-yield-warning"),
+    "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
     "session-outside": page.getByTestId("session-outside"),
     "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
     nothing: page.getByTestId("needs-you-nothing"),
@@ -149,9 +149,10 @@ test.describe("the screens of the host session", () => {
       "stack-board": 1,
       rail: 2,
     });
-    await expect(page.getByTestId("session-state")).toHaveText("stopped");
+    await expect(page.getByTestId("session-state")).toHaveText("Stopped");
+    await expect(page.getByTestId("v3-header-phase")).toHaveText("host stopped");
     await expect(page.locator('[data-testid="needs-you-item"][data-kind="stopped"]')).toContainText(
-      "The main session stopped",
+      "The host session stopped",
     );
     await expectNoOtherScreen(page, "host-stopped");
   });
@@ -215,7 +216,7 @@ test.describe("the screens of the host session", () => {
       "plan-changed": page.locator('[data-region="plan"]'),
       relaunch: page.getByRole("dialog"),
       "relaunch-model": page.getByRole("dialog"),
-      "session-long": page.getByTestId("session-yield-warning"),
+      "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
       nothing: page.getByTestId("needs-you-nothing"),
       "no-delivery": page.getByTestId("delivery-none"),
       version: page.getByTestId("delivery-version-message"),
@@ -360,13 +361,13 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       await expect(
         line.getByTestId("session-state"),
         `${HOST}: the line says that the host stopped`,
-      ).toHaveText("stopped");
+      ).toHaveText("Stopped");
       await expect(
         line.getByTestId("session-seen"),
         `${HOST}: the line names the age of the last beat`,
       ).toHaveText(/^last sign of life [23] min ago$/);
       await expect(stoppedItem, `${HOST}: the strip has the stopped host`).toContainText(
-        "The main session stopped",
+        "The host session stopped",
       );
       await expect(stoppedItem.getByRole("button", { name: "Start the host again" })).toBeVisible();
     });
@@ -403,7 +404,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
         "live",
         { timeout: 20_000 },
       );
-      await expect(line.getByTestId("session-state")).not.toHaveText("stopped");
+      await expect(line.getByTestId("session-state")).not.toHaveText("Stopped");
       await expect(line.getByRole("button", { name: "Open the terminal" })).toBeVisible();
       await expect(stoppedItem, `${HOST}: the strip has no stopped host`).toHaveCount(0);
       // The relaunch started one session, and the beat started no other.

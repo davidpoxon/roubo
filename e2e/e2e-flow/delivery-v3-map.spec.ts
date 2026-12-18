@@ -36,6 +36,8 @@ const MERGE = "DCB-WU-029 merge on the forge";
 const PROMPT = "DCB-WU-016 prompt at the open cap";
 const PR_URL = (number: number) => `https://github.com/demo/roubo/pull/${number}`;
 const BUTTON = (unit: string) => `Merge on GitHub: ${unit}, opens in the browser`;
+// The first button of a strip item names its unit inside the text.
+const STRIP_BUTTON = (unit: string) => `Merge ${unit} on GitHub, opens in the browser`;
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -319,11 +321,16 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
         .filter({ has: page.getByTestId("merge-button") })
         .first();
       await expect(first.getByTestId("merge-button").first(), PROMPT).toHaveAccessibleName(
-        BUTTON("WU-002"),
+        STRIP_BUTTON("WU-002"),
       );
       const prompt = strip.getByTestId("open-cap-prompt");
-      await expect(prompt.getByRole("link", { name: BUTTON("WU-002") }), PROMPT).toHaveCount(1);
-      await expect(prompt.getByRole("link", { name: BUTTON("WU-004") }), PROMPT).toHaveCount(1);
+      await expect(prompt.getByRole("link", { name: STRIP_BUTTON("WU-002") }), PROMPT).toHaveCount(
+        1,
+      );
+      await expect(
+        prompt.getByRole("link", { name: "WU-004: merge on GitHub, opens in the browser" }),
+        PROMPT,
+      ).toHaveCount(1);
     });
 
     await test.step("2. open the map and select WU-004: the bar of the map shows its button", async () => {
@@ -346,7 +353,7 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
         .click();
       await strip
         .getByTestId("open-cap-prompt")
-        .getByRole("link", { name: BUTTON("WU-002") })
+        .getByRole("link", { name: STRIP_BUTTON("WU-002") })
         .click();
       await page.getByTestId("v3-header").getByRole("button", { name: "Dependencies" }).click();
       await mapNode(page, "WU-004").click();

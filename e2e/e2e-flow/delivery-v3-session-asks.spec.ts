@@ -49,7 +49,9 @@ test("dcb_tc_101 the session-asks screen shows the line in the state asks and th
 }) => {
   await openScreen(page, "session-asks");
   await expect(page.locator('[data-region="main-session"]')).toHaveAttribute("data-state", "asks");
-  await expect(page.getByTestId("session-state")).toHaveText("asks for a permission");
+  await expect(page.getByTestId("session-state")).toHaveText(
+    "Asks for a permission in the terminal",
+  );
   const first = page.getByTestId("needs-you-item").first();
   await expect(first).toHaveAttribute("data-kind", "permission");
   await expect(first).toContainText("The main session asks for a permission");

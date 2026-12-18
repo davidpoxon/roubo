@@ -80,7 +80,7 @@ function markersOf(page: Page): Record<string, Locator> {
     steer: page.locator('[data-region="steer"]'),
     "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
     "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-    "session-long": page.getByTestId("session-yield-warning"),
+    "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
     "session-outside": page.getByTestId("session-outside"),
     nothing: page.getByTestId("needs-you-nothing"),
     paused: page.locator('[data-testid="v3-header"][data-phase="paused"]'),
@@ -143,9 +143,12 @@ test.describe("the screens of the controls of the delivery", () => {
       rail: 2,
     });
     await expect(page.getByTestId("v3-header-phase")).toHaveText("paused");
-    const bar = page.getByTestId("lifecycle-bar");
-    await expect(bar.getByRole("button", { name: "Resume" })).toBeVisible();
-    await expect(bar.getByRole("button", { name: "Pause" })).toHaveCount(0);
+    // The resume is the first item of the strip.
+    const paused = page.getByTestId("needs-you-item").first();
+    await expect(paused).toHaveAttribute("data-kind", "paused");
+    await expect(paused).toContainText("The delivery is paused");
+    await expect(paused.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
   });
 
   test("the wound-down screen shows the sidebar, the header, the main session, the strip and the board in column 1, and the rail in column 2", async ({
@@ -170,9 +173,10 @@ test.describe("the screens of the controls of the delivery", () => {
       rail: 2,
     });
     await expect(page.getByTestId("v3-header-phase")).toHaveText("wound down");
-    await expect(
-      page.getByTestId("lifecycle-bar").getByRole("button", { name: "Resume" }),
-    ).toBeVisible();
+    const wound = page.getByTestId("needs-you-item").first();
+    await expect(wound).toHaveAttribute("data-kind", "wound_down");
+    await expect(wound).toContainText("The delivery is wound down");
+    await expect(wound.getByRole("button", { name: "Resume and start the host" })).toBeVisible();
   });
 
   test("the approval screen shows the sidebar, the header, the main session, the strip and the summary in column 1, and the rail in column 2", async ({
@@ -207,9 +211,9 @@ test.describe("the screens of the controls of the delivery", () => {
       rail: 2,
     });
     await expect(page.locator('[data-region="summary"]')).toContainText("The delivery is complete");
-    await expect(page.getByTestId("lifecycle-bar")).toHaveText(
-      "The delivery is complete. It takes no more controls.",
-    );
+    // A complete delivery takes no more controls: the header links to no Steer.
+    await expect(page.getByTestId("v3-header-phase")).toHaveText("complete");
+    await expect(page.getByTestId("v3-open-steer")).toHaveCount(0);
   });
 
   test("the approval screen holds no other screen, and no other screen holds it", async ({
@@ -227,7 +231,7 @@ test.describe("the screens of the controls of the delivery", () => {
       steer: page.locator('[data-region="steer"]'),
       "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
       "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-      "session-long": page.getByTestId("session-yield-warning"),
+      "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
       "session-outside": page.getByTestId("session-outside"),
       nothing: page.getByTestId("needs-you-nothing"),
       paused: page.locator('[data-testid="v3-header"][data-phase="paused"]'),
@@ -373,7 +377,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
     });
 
     await test.step("2. send a steering note to WU-003: the directive shows with the note that it came from", async () => {
-      await bar.getByRole("button", { name: "Steer" }).click();
+      await page.getByTestId("v3-open-steer").click();
       const steer = page.locator('[data-region="steer"]');
       await expect(steer, STEER).toBeVisible();
       await steer.getByLabel("Steering note").fill(NOTE);
@@ -419,6 +423,8 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
     });
 
     await test.step("3. pause the delivery, and resume it: the header shows paused, then running", async () => {
+      // The pause and the resume are in the panel "Delivery control" of Steer.
+      await page.getByTestId("v3-open-steer").click();
       let sent = postedControl(page);
       await bar.getByRole("button", { name: "Pause" }).click();
       expect((await sent).status(), CONTROLS).toBe(201);
@@ -446,6 +452,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
         "data-control-status",
         "applied",
       );
+      await page.getByTestId("v3-steer-back").click();
     });
 
     await test.step("4. let the kernel finish each gate and write awaiting_approval: the strip has the final approval", async () => {
@@ -475,9 +482,9 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
       });
       await expect(summary).toContainText("The delivery is complete");
       await expect(page.locator('[data-region="needs-you"]'), CONTROLS).toHaveCount(0);
-      await expect(bar, CONTROLS).toHaveText(
-        "The delivery is complete. It takes no more controls.",
-      );
+      // A complete delivery takes no more controls: the header links to no Steer.
+      await expect(page.getByTestId("v3-header-phase"), CONTROLS).toHaveText("complete");
+      await expect(page.getByTestId("v3-open-steer"), CONTROLS).toHaveCount(0);
       // The bench wrote one approval in all, and no control after it.
       const view = await request.get(
         `/api/projects/${bench.projectId}/benches/${bench.benchId}/delivery/view`,

@@ -75,7 +75,7 @@ function ledgerItem(): HTMLElement {
 }
 
 async function openChange(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
-  await user.click(within(ledgerItem()).getByRole("button", { name: /change of the ledger/ }));
+  await user.click(within(ledgerItem()).getByRole("button", { name: "Review the change" }));
   return screen.findByRole("dialog", { name: "The ledger changed outside the kernel" });
 }
 
@@ -94,7 +94,10 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     renderWithProviders(tab(viewOf(recordOf(changed()))));
     const strip = screen.getAllByTestId("needs-you-item");
     expect(strip[0]).toHaveAttribute("data-kind", "ledger");
-    expect(strip[0]).toHaveTextContent("The ledger changed outside the kernel (3 changes).");
+    expect(strip[0]).toHaveTextContent("The ledger changed outside the kernel");
+    expect(strip[0]).toHaveTextContent(
+      "3 fields differ. Nothing starts or moves until you accept the change or restore the file.",
+    );
     expect(screen.getByTestId("v3-header-repairs")).toHaveTextContent("2 repairs accepted");
   });
 
@@ -254,7 +257,7 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
     );
   });
 
-  it("test_dcb_tc_131_the_line_main_session_names_the_wait_ledger_change_as_text", () => {
+  it("test_dcb_tc_131_the_waiting_units_and_the_line_main_session_name_the_wait_ledger_change_as_text", () => {
     const base = recordOf(changed(ERROR));
     const wait = { reason: "ledger_change", since: SINCE, on: [] };
     const record: DeliveryV3Record = {
@@ -267,9 +270,17 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
       })),
     };
     renderWithProviders(tab(viewOf(record)));
-    expect(screen.getByRole("region", { name: "Main session" })).toHaveTextContent(
-      "waits for you to accept a change of the ledger",
-    );
+    // Each waiting unit shows the reason as text on its layer.
+    const waits = screen.getAllByTestId("layer-wait");
+    expect(waits.length).toBeGreaterThan(0);
+    for (const each of waits) {
+      expect(each).toHaveTextContent("waits for you to accept a change of the ledger");
+    }
+    // The line says what the session waits for, and names the wait of the
+    // units too.
+    const line = screen.getByRole("region", { name: "Main session" });
+    expect(line).toHaveTextContent("Waits for you to correct the ledger");
+    expect(line).toHaveTextContent("waits for you to accept a change of the ledger");
   });
 });
 

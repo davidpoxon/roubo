@@ -123,6 +123,7 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                 bench={bench}
                 initialView={openedViewOf(state.fixture)}
                 countOn={false}
+                onOpenTerminal={noop}
               />
             )}
           </TabPanel>

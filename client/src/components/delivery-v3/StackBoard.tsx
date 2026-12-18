@@ -1,13 +1,18 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectBoard, type BoardStack } from "@roubo/shared/delivery-v3/selectors/board";
+import { selectMergeHeld } from "@roubo/shared/delivery-v3/selectors/host";
+import { useViewClock } from "../../hooks/useViewClock";
 import { focusRing } from "../ui/focus-ring";
+import { STATUS_DOT_CLASSES } from "../ui/styles";
 import StackLayer from "./StackLayer";
 
 // The stack board of the v3 Delivery tab (DCB-WU-002, the `delivery` screen):
 // each stack of the record is a column on the trunk, and its layers go up from
 // the trunk in the order of the record (see selectors/board.ts for the order,
-// the folds and the texts).
+// the folds and the texts). One trunk bar closes the panel under the columns:
+// it counts the merged units of the record and names them in the order of
+// the record, which holds no time of a merge.
 //
 // Scroll. The board fills the height left in the tab and scrolls inside its
 // panel, so the page gets no scrollbar from it. It opens at the trunk once for
@@ -18,21 +23,28 @@ import StackLayer from "./StackLayer";
 // open (DCB-TC-029).
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const MERGED_SHOWN = 3;
+const MERGED_SHOWN = 8;
 
 export default function StackBoard({
   record,
   now,
   forgeOrigin,
+  countOn = true,
   onSelect,
 }: {
   record: DeliveryV3Record;
   now: string;
+  // False keeps the time of the view (a screen fixture).
+  countOn?: boolean;
   // The forge origin of the project (see DeliveryV3View.forgeOrigin).
   forgeOrigin?: string | undefined;
   onSelect: (unit: string) => void;
 }) {
   const board = useMemo(() => selectBoard(record, now, forgeOrigin), [record, now, forgeOrigin]);
+  // The stop of the host counts on each second, as the line "Main session"
+  // does, so the card says that the operator can merge as soon as the line
+  // names the stop. The ages of the board stay at the time of the view.
+  const mergeHeld = selectMergeHeld(record, useViewClock(now, countOn));
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -61,9 +73,12 @@ export default function StackBoard({
       aria-label="Stacks"
       className="flex min-h-64 min-w-0 flex-1 flex-col self-stretch rounded-control border border-border bg-bg-surface lg:min-h-0"
     >
-      <h3 className={`${EYEBROW} px-3 pt-3 pb-1`}>Stacks</h3>
+      <header className="flex flex-wrap items-baseline gap-x-2 border-b border-border px-3 py-2">
+        <h3 className={EYEBROW}>Stacks</h3>
+        <span className="text-12 text-text-secondary">the lowest layer stands on the trunk</span>
+      </header>
       {board.stacks.length === 0 ? (
-        <p className="px-3 pb-3 text-13 text-text-secondary">No stack yet</p>
+        <p className="flex-1 p-3 text-13 text-text-secondary">No stack yet</p>
       ) : (
         <div
           ref={scroller}
@@ -73,11 +88,12 @@ export default function StackBoard({
           aria-label="Stacks on the trunk"
           className={`min-h-0 flex-1 overflow-auto ${focusRing}`}
         >
-          <div className="flex min-h-full w-max min-w-full gap-3 px-3">
+          <div className="grid min-h-full min-w-full auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 px-3">
             {board.stacks.map((stack) => (
               <StackColumn
                 key={stack.id}
                 stack={stack}
+                mergeHeld={mergeHeld}
                 foldOpen={openFolds.has(stack.id)}
                 onToggleFold={() => toggleFold(stack.id)}
                 onSelect={onSelect}
@@ -86,17 +102,20 @@ export default function StackBoard({
           </div>
         </div>
       )}
+      <Trunk merged={board.merged} />
     </section>
   );
 }
 
 function StackColumn({
   stack,
+  mergeHeld,
   foldOpen,
   onToggleFold,
   onSelect,
 }: {
   stack: BoardStack;
+  mergeHeld: "host" | "ledger" | null;
   foldOpen: boolean;
   onToggleFold: () => void;
   onSelect: (unit: string) => void;
@@ -110,16 +129,17 @@ function StackColumn({
     <section
       data-stack={stack.id}
       data-can-merge={stack.canMerge}
+      data-merged={stack.merged.join(" ")}
       data-testid="stack-column"
       aria-label={`Stack ${stack.id}`}
-      className="flex w-64 shrink-0 flex-col"
+      className="flex min-w-0 flex-col"
     >
       <header
         data-testid="stack-name"
-        className="sticky top-0 z-10 flex min-w-0 items-baseline gap-2 border-b border-border bg-bg-surface py-2"
+        className="sticky top-0 z-10 flex min-w-0 items-baseline gap-2 bg-bg-surface pb-1 pt-2"
       >
-        <span className="shrink-0 font-mono text-12 font-medium text-text-primary">{stack.id}</span>
-        <span className="min-w-0 truncate text-11 text-text-secondary" title={stack.repo}>
+        <span className="shrink-0 font-mono text-12 text-text-primary">{stack.id}</span>
+        <span className="min-w-0 truncate font-mono text-11 text-text-secondary" title={stack.repo}>
           {stack.repo}
         </span>
         {stack.status !== "open" && (
@@ -131,10 +151,10 @@ function StackColumn({
           No open layer
         </p>
       ) : (
-        <ol id={foldId} className="mt-auto flex flex-col-reverse gap-2 py-2">
+        <ol id={foldId} className="mt-auto flex flex-col-reverse gap-1.5 pb-3">
           {shown.map((layer) => (
             <Fragment key={layer.unit}>
-              <StackLayer layer={layer} onSelect={onSelect} />
+              <StackLayer layer={layer} mergeHeld={mergeHeld} onSelect={onSelect} />
               {layer.unit === firstPlanned && stack.folded.length > 0 && (
                 <li>
                   <button
@@ -143,11 +163,11 @@ function StackColumn({
                     aria-expanded={foldOpen}
                     aria-controls={foldId}
                     onClick={onToggleFold}
-                    className={`w-full rounded-control border border-dashed border-border-strong px-2 py-1 text-left text-11 text-text-secondary hover:bg-bg-hover ${focusRing}`}
+                    className={`w-full rounded-control border border-dashed border-border-strong px-2 py-0.5 text-12 font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary ${focusRing}`}
                   >
                     {foldOpen
                       ? `Fold ${stack.folded.length} planned`
-                      : `${stack.folded.length} more planned`}
+                      : `+${stack.folded.length} planned`}
                   </button>
                 </li>
               )}
@@ -155,33 +175,40 @@ function StackColumn({
           ))}
         </ol>
       )}
-      <Trunk stack={stack} />
     </section>
   );
 }
 
-// The trunk under a column: the count of its merged layers and the newest of
-// them by name. The full list is in the `title` of the line.
-function Trunk({ stack }: { stack: BoardStack }) {
-  const newest = stack.merged.slice(-MERGED_SHOWN).reverse();
-  const more = stack.merged.length - newest.length;
+// The trunk of the board, under the columns: the count of the merged units of
+// the record and the last of them by name, in the order of the record, each
+// with the dot of a merged layer. A layer merges from the bottom of its stack,
+// so the last units of the record are the ones that merged last in a stack,
+// but the record holds no time of a merge, and the line claims no order by
+// time. The full list is in the `title` of the line.
+function Trunk({ merged }: { merged: readonly string[] }) {
+  const shown = merged.slice(-MERGED_SHOWN);
+  const more = merged.length - shown.length;
   return (
     <footer
-      data-testid="stack-trunk"
-      data-merged={stack.merged.join(" ")}
-      className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-baseline gap-x-2 border-t-2 border-border-strong bg-bg-surface py-2 text-11"
+      data-testid="board-trunk"
+      data-merged={merged.join(" ")}
+      title={merged.length === 0 ? undefined : merged.join(", ")}
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t-2 border-border-control px-3 py-2 text-12"
     >
       <span className={EYEBROW}>trunk</span>
-      <span className="text-text-body">{stack.merged.length} merged</span>
-      {newest.length > 0 && (
-        <span
-          className="min-w-0 truncate font-mono text-text-secondary"
-          title={stack.merged.join(", ")}
-        >
-          {newest.join(", ")}
-          {more > 0 && ` and ${more} more`}
+      <span className="text-text-secondary">
+        {merged.length} merged{shown.length > 0 ? ":" : ""}
+      </span>
+      {shown.map((unit) => (
+        <span key={unit} className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={`inline-block h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_CLASSES.active}`}
+          />
+          <span className="font-mono text-text-body">{unit}</span>
         </span>
-      )}
+      ))}
+      {more > 0 && <span className="text-text-secondary">and {more} more</span>}
     </footer>
   );
 }

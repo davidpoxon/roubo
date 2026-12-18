@@ -72,6 +72,20 @@ export function selectHost(
   };
 }
 
+/**
+ * What holds the layers above a merge at `now`: no host runs (the host
+ * stopped, or the delivery is wound down), or the ledger waits for its
+ * accept. Null while the kernel moves them at once. The operator can merge on
+ * the forge in each case (DCB-FR-056).
+ */
+export function selectMergeHeld(
+  record: Pick<DeliveryV3Record, "phase" | "host" | "ledger">,
+  now: string,
+): "host" | "ledger" | null {
+  if (record.phase === "wound_down" || hostStopped(record, now)) return "host";
+  return record.ledger.pending !== null ? "ledger" : null;
+}
+
 /** The age of the last sign of life in words for a dialog: `4 minutes`. */
 export function silenceText(since: string, now: string): string {
   const seconds = secondsBetween(since, now);
