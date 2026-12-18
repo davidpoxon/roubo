@@ -199,7 +199,7 @@ test("DCB-TC-150 dcb_tc_150 the built digest screen has the placement map and th
   expect(await lines.allTextContents(), `${VISUAL}: the lines of the digest`).toEqual([
     "WU-010 is merged",
     "WU-014 is done",
-    "The agent raised a decision on WU-015",
+    "The agent raised decision D-1 on WU-015",
     "Spec change: One requirement amended",
   ]);
 

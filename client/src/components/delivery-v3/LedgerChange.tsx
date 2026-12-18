@@ -211,7 +211,7 @@ export default function LedgerChange({
   const [own, setOwn] = useState<Array<{ seq: number; digest: string }>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const change = selectLedgerChange(view.record);
+  const change = selectLedgerChange(view.record, view.now);
   const digest = change?.digest ?? null;
 
   // The last accept of the change that the dialog shows, from the view and

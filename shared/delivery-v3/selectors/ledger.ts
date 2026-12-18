@@ -23,7 +23,7 @@
 
 import type { DeliveryV3Record } from "../contract";
 import { controlAvailability } from "./controls";
-import { localClockText } from "./run-time";
+import { localDayClockText } from "./run-time";
 
 /** The body of POST .../delivery/v3/ledger-accept: the digest the view showed. */
 export interface LedgerAcceptRequest {
@@ -56,7 +56,8 @@ export interface LedgerChangeRow {
 export interface LedgerChangeModel {
   digest: string;
   since: string;
-  // When the kernel saw the change, as a time of day: `10:04`.
+  // When the kernel saw the change: `10:04`, or `16 Dec, 10:04` when that
+  // is not the day of the view.
   seenAt: string;
   // The error of the kernel about the change, or null.
   error: string | null;
@@ -118,9 +119,13 @@ export function visibleText(text: string, keepLines = false): string {
   return out;
 }
 
-/** The change view of the record, or null when `ledger.pending` is null. */
+/**
+ * The change view of the record at the time `now` of the view, or null when
+ * `ledger.pending` is null.
+ */
 export function selectLedgerChange(
   record: Pick<DeliveryV3Record, "ledger" | "phase">,
+  now: string,
 ): LedgerChangeModel | null {
   const pending = record.ledger.pending;
   if (pending === null) return null;
@@ -134,7 +139,7 @@ export function selectLedgerChange(
   return {
     digest: pending.digest,
     since: pending.since,
-    seenAt: localClockText(pending.since),
+    seenAt: localDayClockText(pending.since, now),
     error: pending.error === null ? null : visibleText(pending.error, true),
     rows: pending.changes.map((change) => ({
       path: visibleText(change.path),

@@ -52,7 +52,7 @@ export interface V3CostModel {
   text: string;
   // The cost alone: `USD 21.40`.
   spentText: string;
-  // The budget beside the cost: `of 60 soft budget`, or `no soft budget`.
+  // The budget beside the cost: `of USD 60 soft budget`, or `no soft budget`.
   ofBudgetText: string;
   // `USD 4.60 above the soft budget`, or null when the cost is not above it.
   overText: string | null;
@@ -72,8 +72,7 @@ export function selectCost(record: DeliveryV3Record): V3CostModel {
     share: budget === null ? null : spent / budget,
     text: budget === null ? usdText(spent) : `${usdText(spent)} of ${usdText(budget)}`,
     spentText: usdText(spent),
-    ofBudgetText:
-      budget === null ? "no soft budget" : `of ${usdText(budget).slice("USD ".length)} soft budget`,
+    ofBudgetText: budget === null ? "no soft budget" : `of ${usdText(budget)} soft budget`,
     overText: over === null ? null : `${usdText(over)} above the soft budget`,
   };
 }

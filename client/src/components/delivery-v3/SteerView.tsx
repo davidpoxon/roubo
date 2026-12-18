@@ -67,7 +67,7 @@ export default function SteerView({
 }) {
   const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const entries = useV3ControlEntries(view, sent);
-  const steer = selectSteer(view.record, entries);
+  const steer = selectSteer(view.record, entries, view.now);
   const availability = controlAvailability(view.record.phase, "steering.note");
   const [note, setNote] = useState("");
   const [chosen, setUnits] = useState<string[]>([]);

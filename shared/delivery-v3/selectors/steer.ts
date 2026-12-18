@@ -17,7 +17,7 @@
 import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
 import type { V3ControlEntry } from "./lifecycle";
 import type { V3ControlRequest } from "./plan";
-import { localClockText } from "./run-time";
+import { localClockText, localDayClockText } from "./run-time";
 
 export const EMPTY_NOTE_ERROR = "Write a note first.";
 export const NOTE_TOO_LONG_ERROR = `A note has at most ${DELIVERY_V3_TEXT_MAX} characters.`;
@@ -82,6 +82,9 @@ function directiveOf(
   directive: DeliveryV3Record["directives"][number],
   // When the bench wrote the note of the directive, or null with no note.
   noteAt: string | null = null,
+  // The time of the view, or null. With it, a note of another day shows its
+  // day too.
+  now: string | null = null,
 ): SteerDirective {
   const unitsText = steerUnitsText(directive.units);
   const from =
@@ -89,7 +92,7 @@ function directiveOf(
       ? "from the session"
       : noteAt === null || Number.isNaN(Date.parse(noteAt))
         ? "from your note"
-        : `from your note of ${localClockText(noteAt)}`;
+        : `from your note of ${now === null ? localClockText(noteAt) : localDayClockText(noteAt, now)}`;
   return {
     id: directive.id,
     text: directive.text,
@@ -108,6 +111,8 @@ function stringsOf(value: unknown): string[] {
 export function selectSteer(
   record: Pick<DeliveryV3Record, "plan" | "directives" | "units">,
   entries: readonly V3ControlEntry[],
+  // The time of the view, or null: see `directiveOf`.
+  now: string | null = null,
 ): SteerModel {
   const notes: SteerNote[] = entries
     .filter((entry) => entry.kind === "steering.note")
@@ -123,7 +128,7 @@ export function selectSteer(
         unitsText: steerUnitsText(units),
         status: entry.status,
         reason: entry.reason,
-        directive: directive === undefined ? null : directiveOf(directive, entry.at),
+        directive: directive === undefined ? null : directiveOf(directive, entry.at, now),
       };
     })
     .reverse();

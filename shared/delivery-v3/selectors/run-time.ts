@@ -98,6 +98,41 @@ export function localClockText(iso: string): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * A time in the local zone of the reader, as it reads at `now`: the hour and
+ * the minute alone on the same day (`09:20`), with the day in front on
+ * another day (`16 Dec, 09:20`), and with the year too in another year
+ * (`16 Dec 2025, 09:20`). So a time that is days old does not read as a time
+ * of today.
+ */
+export function localDayClockText(iso: string, now: string): string {
+  const date = new Date(iso);
+  const today = new Date(now);
+  const clock = localClockText(iso);
+  if (Number.isNaN(today.getTime())) return clock;
+  const sameYear = date.getFullYear() === today.getFullYear();
+  if (sameYear && date.getMonth() === today.getMonth() && date.getDate() === today.getDate()) {
+    return clock;
+  }
+  const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return sameYear ? `${day}, ${clock}` : `${day} ${date.getFullYear()}, ${clock}`;
+}
+
 /** The hour and the minute of a time in UTC: `18:30 UTC`. */
 export function utcClockText(iso: string): string {
   return `${new Date(iso).toISOString().slice(11, 16)} UTC`;

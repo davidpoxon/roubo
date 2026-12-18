@@ -8,7 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
@@ -129,7 +129,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     // The head names the digest and the time of the change, in local time.
     expect(dialog).toHaveAccessibleName("The ledger changed outside the kernel");
     expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
-      `digest b81d07c, seen at ${localClockText(SINCE)}`,
+      `digest b81d07c, seen at ${localDayClockText(SINCE, NOW)}`,
     );
     expect(
       within(dialog)
