@@ -107,7 +107,7 @@ test("DCB-TC-095 dcb_tc_095 talk with the agent about the delivery and read its 
     const sent = page.waitForResponse(
       (res) => res.request().method() === "POST" && res.url().endsWith("/delivery/v3/controls"),
     );
-    await talk.getByLabel("Message about the delivery").fill(QUESTION);
+    await talk.getByLabel("Message", { exact: true }).fill(QUESTION);
     await talk.getByRole("button", { name: "Send" }).click();
     expect((await sent).status(), `${STORE}: the message is written`).toBe(201);
     const read = await kernel.readControls(0);
@@ -137,7 +137,7 @@ test("DCB-TC-095 dcb_tc_095 talk with the agent about the delivery and read its 
   });
 
   await test.step("3. open the decision and ask about it: the kernel reads a thread.message with its id, and the reply shows in the same talk with its name", async () => {
-    await page.locator('[data-region="rail"]').getByTestId("v3-rail-open-decision").click();
+    await page.locator('[data-region="rail"]').getByTestId("v3-open-decisions").click();
     const card = page.locator('[data-testid="decision-card"][data-decision="D-1"]');
     await expect(card, TALK).toBeVisible();
     await card.getByRole("button", { name: "Discuss" }).click();

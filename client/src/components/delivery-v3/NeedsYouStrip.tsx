@@ -162,9 +162,11 @@ export default function NeedsYouStrip({
                 >
                   {item.title}
                 </span>
-                {item.lines.map((line) => (
+                {item.lines.map((line, index) => (
                   <span
-                    key={line}
+                    // Two decisions on one unit can have the same line, so
+                    // the place of the line is part of its key.
+                    key={`${index}:${line}`}
                     // The note to merge one layer at a time keeps its own id
                     // (DCB-TC-125).
                     data-testid={line === MERGE_NOTE ? "merge-note" : "needs-you-line"}

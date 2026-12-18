@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The rail of the v3 Delivery tab and the `digest` screen (DCB-WU-003): the
-// cost against the soft budget, the run time against the estimate, the time
-// split, and the screen of the cases, the time and the digest (DCB-TC-017,
+// cost against the soft budget and the run time against the estimate in the
+// rail, and the screen of the cases, the time split and the digest (DCB-TC-017,
 // DCB-TC-018, DCB-TC-019, DCB-TC-024, DCB-TC-118, DCB-TC-119).
 import fs from "node:fs";
 import path from "node:path";
@@ -175,25 +175,29 @@ beforeEach(() => {
   servePlan();
 });
 
-describe("DCB-TC-017: the cost and the time split of the rail", () => {
+describe("DCB-TC-017: the cost and the timings of the rail", () => {
   it("test_dcb_tc_017_the_rail_shows_usd_21_40_of_the_soft_budget_of_usd_60 (the demonstration)", () => {
     rail(record());
-    expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent("USD 21.40 of USD 60");
-    expect(screen.getByTestId("v3-cost-budget")).toHaveTextContent("soft budget USD 60");
+    expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(/^USD 21\.40$/);
+    expect(screen.getByTestId("v3-cost")).toHaveTextContent("USD 21.40 of 60 soft budget");
     expect(screen.getByTestId("v3-cost-meter")).toBeInTheDocument();
     expect(screen.queryByTestId("v3-cost-over")).toBeNull();
   });
 
-  it("test_dcb_tc_017_the_time_split_adds_up_to_the_total_of_phase_times_and_shows_the_timings", () => {
+  it("test_dcb_tc_017_the_rail_shows_the_timings_and_leaves_the_time_split_to_the_digest_screen", () => {
     rail(record());
-    expect(screen.getByTestId("v3-time-split-agent")).toHaveTextContent("55 min");
-    expect(screen.getByTestId("v3-time-split-checks")).toHaveTextContent("18 min");
-    expect(screen.getByTestId("v3-time-split-operator_merge")).toHaveTextContent("5 min");
-    expect(screen.getByTestId("v3-time-split-kernel")).toHaveTextContent("3 min");
-    expect(screen.getByTestId("v3-time-split-other_wait")).toHaveTextContent("3 min");
-    expect(screen.getByTestId("v3-time-split-total")).toHaveTextContent("1 h 24 min");
-    expect(screen.getByTestId("v3-time-split-idle")).toHaveTextContent("20% of the run");
-    expect(screen.getByTestId("v3-time-split-median")).toHaveTextContent("34 min");
+    expect(screen.getByTestId("v3-idle-share")).toHaveTextContent("Idle share20%");
+    expect(screen.getByTestId("v3-median-merged")).toHaveTextContent("Median to merged34 min");
+    expect(screen.queryByTestId("v3-time-split")).toBeNull();
+  });
+
+  it("shows no row for a timing that the record does not hold", () => {
+    const base = record();
+    rail(
+      record({ timings: { ...base.timings, idle_share: null, median_minutes_to_merged: null } }),
+    );
+    expect(screen.queryByTestId("v3-idle-share")).toBeNull();
+    expect(screen.queryByTestId("v3-median-merged")).toBeNull();
   });
 });
 
@@ -202,7 +206,7 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
     const base = record();
     rail(record({ cost: { ...base.cost, soft_budget_usd: 0 } }));
     expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(/^USD 21\.40$/);
-    expect(screen.getByTestId("v3-cost-budget")).toHaveTextContent("no soft budget");
+    expect(screen.getByTestId("v3-cost-budget")).toHaveTextContent(/^no soft budget$/);
     expect(screen.queryByTestId("v3-cost-meter")).toBeNull();
   });
 
@@ -232,16 +236,25 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
 describe("DCB-TC-118: the run time against the estimate while the delivery runs", () => {
   it("test_dcb_tc_118_shows_3_h_40_min_of_9_h_30_min_the_finish_at_18_30_and_20_min_behind", () => {
     rail(record());
-    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 40 min of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^3 h 40 min$/);
+    expect(screen.getByTestId("v3-run-time")).toHaveTextContent(
+      "3 h 40 min of 9 h 30 min run time",
+    );
+    // The meter shows the share of the estimate that has run: 220 of 570 min.
+    const meter = screen.getByTestId("v3-run-time-meter").firstElementChild as HTMLElement;
+    expect(Number.parseFloat(meter.style.width)).toBeCloseTo((220 / 570) * 100);
     expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("18:30 UTC");
-    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
-      "20 min behind the estimate.",
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(/^20 min behind$/);
+    expect(screen.getByTestId("v3-run-time")).toHaveTextContent(
+      "Expected finish18:30 UTC, 20 min behind",
     );
   });
 
   it("test_dcb_tc_118_a_paused_delivery_at_12_30_shows_3_h_50_min", () => {
     rail(record({ phase: "paused" }), "2026-12-15T12:30:00Z");
-    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 50 min of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time")).toHaveTextContent(
+      "3 h 50 min of 9 h 30 min run time",
+    );
   });
 
   it("test_dcb_tc_118_with_290_min_left_shows_the_finish_at_17_20_and_the_run_ahead", () => {
@@ -251,9 +264,7 @@ describe("DCB-TC-118: the run time against the estimate while the delivery runs"
       "2026-12-15T12:30:00Z",
     );
     expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("17:20 UTC");
-    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
-      "50 min ahead of the estimate.",
-    );
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(/^50 min ahead$/);
   });
 
   it("test_dcb_tc_118_reads_the_run_time_from_the_time_of_the_server_in_the_view", () => {
@@ -274,10 +285,26 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       }),
     );
     expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^3 h 40 min$/);
+    expect(screen.getByTestId("v3-run-time-of")).toHaveTextContent(/^run time$/);
+    expect(screen.queryByTestId("v3-run-time-meter")).toBeNull();
     expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
       "The plan has no run-time estimate.",
     );
     expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
+  });
+
+  it("with no estimate and a remaining time, shows the finish and says that the plan has no estimate", () => {
+    const base = record();
+    rail(
+      record({
+        plan: { ...base.plan, est_run_minutes: null },
+        timings: { ...base.timings, est_remaining_run_minutes: 370 },
+      }),
+    );
+    expect(screen.getByTestId("v3-run-time-finish")).toHaveTextContent("18:30 UTC");
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "The plan has no run-time estimate.",
+    );
   });
 
   it("test_dcb_tc_119_after_completion_shows_10_h_of_9_h_30_min_30_min_over_and_stays", () => {
@@ -287,13 +314,13 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       timings: { ...base.timings, run_ended_at: "2026-12-15T18:40:00Z" },
     });
     const { rerender } = rail(complete, "2026-12-15T19:00:00Z");
-    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("10 h of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time")).toHaveTextContent("10 h of 9 h 30 min run time");
     expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
       "30 min over the estimate.",
     );
     expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
     rerender(<V3Rail record={complete} now="2026-12-16T09:00:00Z" />);
-    expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("10 h of 9 h 30 min");
+    expect(screen.getByTestId("v3-run-time")).toHaveTextContent("10 h of 9 h 30 min run time");
   });
 
   it("test_dcb_tc_119_after_a_wind_down_shows_the_run_time_only", () => {
@@ -305,6 +332,7 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       }),
     );
     expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^10 h$/);
+    expect(screen.getByTestId("v3-run-time-of")).toHaveTextContent(/^run time$/);
     expect(screen.queryByTestId("v3-run-time-estimate")).toBeNull();
   });
 });
@@ -470,6 +498,18 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       "3 cases · 1 passed · 1 failed · 1 not run",
     );
     expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
+  });
+
+  it("test_dcb_tc_017_the_time_split_adds_up_to_the_total_of_phase_times", async () => {
+    openDigest();
+    const split = await screen.findByTestId("v3-time-split");
+    expect(within(split).getByRole("heading", { name: "Time split" })).toBeInTheDocument();
+    expect(within(split).getByTestId("v3-time-split-agent")).toHaveTextContent("55 min");
+    expect(within(split).getByTestId("v3-time-split-checks")).toHaveTextContent("18 min");
+    expect(within(split).getByTestId("v3-time-split-operator_merge")).toHaveTextContent("5 min");
+    expect(within(split).getByTestId("v3-time-split-kernel")).toHaveTextContent("3 min");
+    expect(within(split).getByTestId("v3-time-split-other_wait")).toHaveTextContent("3 min");
+    expect(within(split).getByTestId("v3-time-split-total")).toHaveTextContent("1 h 24 min");
   });
 
   it("test_dcb_tc_017_the_time_of_each_unit_adds_up_to_the_time_split", async () => {

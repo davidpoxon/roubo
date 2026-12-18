@@ -166,6 +166,52 @@ async function expectStrip(page: Page, kinds: string[]): Promise<void> {
   ).toBe(1);
 }
 
+/**
+ * The rail of a home screen, as the prototype screen has it: the panel
+ * "Decisions" with the decision that waits, its rationale and its buttons;
+ * the panel "Talk" with its note; then the panel "Cost and time". A phase
+ * that takes no answer has the one button that opens the card, and `note` is
+ * the note of the talk in a phase that takes no message.
+ */
+async function expectRail(
+  page: Page,
+  screen: string,
+  { answers = true, note = "Arrives at the next yield" } = {},
+): Promise<void> {
+  const rail = region(page, "rail");
+  await expect(
+    rail.locator(":scope > section > header h3"),
+    `${VISUAL}: the panels of the rail of ${screen}`,
+  ).toHaveText([/^Decisions/, /^Talk/, /^Cost and time/]);
+  const decision = rail.getByTestId("v3-rail-decision");
+  await expect(decision, `${VISUAL}: the decision of ${screen}`).toHaveCount(1);
+  await expect(decision, VISUAL).toContainText("waits for you");
+  await expect(
+    decision.getByTestId("v3-rail-decision-rationale"),
+    `${VISUAL}: the rationale of the decision of ${screen}`,
+  ).toHaveText("The coder took no option. The kernel refuses a control with one line of text.");
+  if (answers) {
+    await expect(
+      decision.getByTestId("v3-rail-answer-option"),
+      `${VISUAL}: the options of the decision of ${screen}`,
+    ).toHaveText(["On the control", "In the talk", "In a notice"]);
+  } else {
+    await expect(decision.getByTestId("v3-rail-answer-option"), VISUAL).toHaveCount(0);
+    await expect(decision.getByTestId("v3-rail-open-decision"), VISUAL).toHaveText("Answer");
+  }
+  await expect(rail.getByTestId("v3-open-decisions"), VISUAL).toHaveText("Open each decision");
+  await expect(
+    rail.getByRole("heading", { name: "Talk with the host session" }),
+    VISUAL,
+  ).toBeVisible();
+  await expect(
+    rail.getByTestId("talk-note"),
+    `${VISUAL}: the note of the talk of ${screen}`,
+  ).toHaveText(note);
+  await expect(rail.getByTestId("v3-cost"), VISUAL).toBeVisible();
+  await expect(rail.getByTestId("v3-run-time"), VISUAL).toBeVisible();
+}
+
 function title(item: Locator): Locator {
   return item.getByTestId("needs-you-title");
 }
@@ -185,6 +231,15 @@ test("DCB-TC-137 dcb_tc_137 the built delivery screen has the placement map and 
   await expect(layer.getByTestId("layer-open"), VISUAL).toBeVisible();
   await expect(layer.getByTestId("layer-forge"), VISUAL).toContainText("required passed");
   await expect(layer.getByTestId("merge-button"), VISUAL).toHaveText(/^Merge on GitHub/);
+  // The rail: the decision with a button for each option, the talk with the
+  // host session, then the cost and the run time as the large figures.
+  await expectRail(page, "delivery");
+  const rail = region(page, "rail");
+  await expect(rail.getByTestId("v3-cost"), VISUAL).toHaveText("USD 9.40 of 20 soft budget");
+  await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("of 2 h run time");
+  await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("Expected finish");
+  await expect(rail.getByTestId("v3-idle-share"), VISUAL).toHaveText("Idle share20%");
+  await expect(rail.getByTestId("v3-time-split"), VISUAL).toHaveCount(0);
 });
 
 test("DCB-TC-138 dcb_tc_138 the built ready-cap screen has the placement map and the prompt of its prototype screen", async ({
@@ -248,6 +303,7 @@ test("DCB-TC-151 dcb_tc_151 the built host-stopped screen has the placement map 
   await expect(layer.getByTestId("layer-merge-held"), VISUAL).toHaveText(
     "You can merge now. The kernel moves the layers above when a host runs again.",
   );
+  await expectRail(page, "host-stopped");
 });
 
 test("DCB-TC-154 dcb_tc_154 the built session-asks screen has the placement map and the parts of its prototype screen", async ({
@@ -268,6 +324,7 @@ test("DCB-TC-154 dcb_tc_154 the built session-asks screen has the placement map 
     "It can do no new work until you answer in the terminal.",
   );
   await expect(asks.getByRole("button", { name: "Open the terminal" }), VISUAL).toBeVisible();
+  await expectRail(page, "session-asks");
 });
 
 test("DCB-TC-155 dcb_tc_155 the built session-long screen has the placement map and the parts of its prototype screen", async ({
@@ -286,6 +343,7 @@ test("DCB-TC-155 dcb_tc_155 the built session-long screen has the placement map 
   // The host still gives signs of life: the screen shows no stopped host.
   await expect(line.getByTestId("session-seen"), VISUAL).toContainText("alive");
   await expect(page.getByTestId("v3-header-phase"), VISUAL).toHaveText("running");
+  await expectRail(page, "session-long");
 });
 
 test("DCB-TC-156 dcb_tc_156 the built session-outside screen has the placement map and the parts of its prototype screen", async ({
@@ -298,6 +356,7 @@ test("DCB-TC-156 dcb_tc_156 the built session-outside screen has the placement m
   await expect(line.getByTestId("session-outside"), VISUAL).toBeVisible();
   // Roubo cannot open the terminal of a host outside it, and starts no second host.
   await expect(line.getByRole("button"), VISUAL).toHaveCount(0);
+  await expectRail(page, "session-outside");
 });
 
 test("DCB-TC-157 dcb_tc_157 the built nothing screen has the placement map and the parts of its prototype screen", async ({
@@ -331,6 +390,7 @@ test("DCB-TC-158 dcb_tc_158 the built paused screen has the placement map and th
   await expect(title(paused), VISUAL).toHaveText("The delivery is paused");
   await expect(paused, VISUAL).toContainText("No new work starts until you resume it.");
   await expect(paused.getByRole("button"), VISUAL).toHaveText(["Resume"]);
+  await expectRail(page, "paused");
 });
 
 test("DCB-TC-159 dcb_tc_159 the built wound-down screen has the placement map and the parts of its prototype screen", async ({
@@ -353,4 +413,13 @@ test("DCB-TC-159 dcb_tc_159 the built wound-down screen has the placement map an
     "Change model",
     "Resume and start the host",
   ]);
+  // A wound-down delivery takes no answer and no message, and shows the
+  // run time only (DCB-FR-062).
+  await expectRail(page, "wound-down", {
+    answers: false,
+    note: "The delivery is wound down. It takes no message.",
+  });
+  const runTime = region(page, "rail").getByTestId("v3-run-time");
+  await expect(runTime, VISUAL).toContainText("run time");
+  await expect(runTime, VISUAL).not.toContainText("Expected finish");
 });

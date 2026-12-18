@@ -4,6 +4,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import DecisionCard from "./DecisionCard";
+import { RAIL_COLUMN } from "./panel-classes";
 import V3Talk from "./V3Talk";
 
 // The `decisions` screen of the v3 Delivery tab (DCB-WU-010): the card of each
@@ -86,11 +87,7 @@ export default function V3DecisionsView({
           </ol>
         )}
       </section>
-      <aside
-        aria-label="Talk"
-        tabIndex={0}
-        className={`flex w-full shrink-0 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 lg:max-h-full lg:w-80 lg:overflow-y-auto ${focusRing}`}
-      >
+      <aside aria-label="Talk" tabIndex={0} className={`${RAIL_COLUMN} ${focusRing}`}>
         <V3Talk
           record={record}
           controls={controls}

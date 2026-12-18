@@ -227,7 +227,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
 
     await test.step("1d. thread.message: write in the talk of the rail", async () => {
       const talk = page.locator('[data-region="rail"]').getByTestId("v3-talk");
-      await talk.getByLabel("Message about the delivery").fill("Why does WU-002 wait?");
+      await talk.getByLabel("Message", { exact: true }).fill("Why does WU-002 wait?");
       await talk.getByRole("button", { name: "Send" }).click();
       await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(6);
       await readOne("thread.message");

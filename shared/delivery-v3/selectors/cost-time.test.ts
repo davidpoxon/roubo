@@ -82,7 +82,8 @@ describe("DCB-TC-017: the cost against the soft budget and the time split", () =
   it("test_dcb_tc_017_shows_usd_21_40_of_the_soft_budget_of_usd_60", () => {
     const cost = selectCost(withCost(21.4, 60));
     expect(cost.text).toBe("USD 21.40 of USD 60");
-    expect(cost.budgetText).toBe("soft budget USD 60");
+    expect(cost.spentText).toBe("USD 21.40");
+    expect(cost.ofBudgetText).toBe("of 60 soft budget");
     expect(cost.budgetUsd).toBe(60);
     expect(cost.overText).toBeNull();
     expect(cost.share).toBeCloseTo(21.4 / 60);
@@ -146,7 +147,7 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
     expect(cost.text).toBe("USD 21.40");
     expect(cost.budgetUsd).toBeNull();
     expect(cost.share).toBeNull();
-    expect(cost.budgetText).toBe("no soft budget");
+    expect(cost.ofBudgetText).toBe("no soft budget");
     expect(cost.overText).toBeNull();
   });
 

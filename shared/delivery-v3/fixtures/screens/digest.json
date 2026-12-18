@@ -924,7 +924,7 @@
         "significant": true,
         "status": "raised",
         "answer": null,
-        "rationale": null,
+        "rationale": "The coder took no option. The kernel refuses a control with one line of text.",
         "affected_units": ["WU-005"],
         "by": null,
         "note": null,
