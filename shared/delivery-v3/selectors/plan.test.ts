@@ -368,6 +368,24 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
       `${third.id} now needs ${more.join(" and ")}`,
     ]);
     expect(waits.units).toEqual({});
+    // More units and fewer units at once: each unit that it needs now. The
+    // same units in another order are no change.
+    const both = planChangeText(
+      { ...before, units: [first, other, { ...third, depends_on: [first.id] }] },
+      {
+        ...before,
+        hash: "plan-F",
+        units: [first, other, { ...third, depends_on: [other.id] }],
+      },
+    );
+    expect(both.summary).toEqual([`${third.id} now waits for ${other.id}`]);
+    const order = { ...third, depends_on: [first.id, other.id] };
+    expect(
+      planChanges(
+        { ...before, units: [first, other, order] },
+        { ...before, units: [first, other, { ...order, depends_on: [other.id, first.id] }] },
+      ).any,
+    ).toBe(false);
     // A refusal with no plan that the bench saw before: no list.
     expect(planChangeNote(after, null, true)).toBe("The delivery did not start.");
     // A change of the roles, the limit or the estimates only.

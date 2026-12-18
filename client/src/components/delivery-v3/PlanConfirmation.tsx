@@ -50,12 +50,14 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // kernel writes the plan of the edit.
 //
 // The plan that the operator saw. The tab keeps the plan it showed first.
-// When the record holds another plan, it marks each part that changed, shows
-// the `refusal` region over the plan, and offers no confirmation until the
-// operator accepts the new plan as seen: the bench never sends a hash that
-// the operator has not seen (DCB-TC-041). A new plan whose only changes come
-// from the operator's own role edits needs no second look; any other change
-// is marked, with what it was before. A confirmation that the kernel refused
+// When the record holds another plan, it marks each changed or new unit, each
+// changed role and the limit, shows the `refusal` region over the plan, and
+// offers no confirmation until the operator accepts the new plan as seen: the
+// bench never sends a hash that the operator has not seen (DCB-TC-041). A new
+// plan whose only changes come from the operator's own role edits needs no
+// second look. A marked unit says what it was before. The notice names a unit
+// whose only change is the units that it waits for, and the estimates carry
+// no mark. A confirmation that the kernel refused
 // shows its reason in the `refusal` region too (DCB-TC-042). `shownPlan` is
 // the plan that a screen fixture showed before the plan of its record.
 

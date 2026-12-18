@@ -304,8 +304,10 @@ export interface PlanChanges {
   any: boolean;
 }
 
+// The same units, in any order: the order of the units that a unit waits for
+// says nothing.
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
+  return a.length === b.length && a.every((id) => b.includes(id));
 }
 
 function unitFields(before: DeliveryV3PlanUnit, after: DeliveryV3PlanUnit): PlanUnitField[] {
@@ -509,15 +511,19 @@ export function planChangeText(before: DeliveryV3Plan, after: DeliveryV3Plan): P
       continue;
     }
     if (!unitMarked(changes, unit.id)) {
-      // Only what the unit waits for changed: the units that it needs now and
-      // did not need before, or all of them when it needs fewer.
+      // Only what the unit waits for changed. With more units and none
+      // fewer, the units that it did not need before. With fewer and none
+      // more, the units that stay. With both, each unit that it needs now.
       const more = unit.depends_on.filter((id) => !was.depends_on.includes(id));
+      const fewer = was.depends_on.some((id) => !unit.depends_on.includes(id));
       waits.push(
-        more.length > 0
-          ? `${unit.id} now needs ${listText(more)}`
-          : unit.depends_on.length === 0
-            ? `${unit.id} now waits for no unit`
-            : `${unit.id} now waits for ${listText(unit.depends_on)} only`,
+        unit.depends_on.length === 0
+          ? `${unit.id} now waits for no unit`
+          : !fewer
+            ? `${unit.id} now needs ${listText(more)}`
+            : more.length === 0
+              ? `${unit.id} now waits for ${listText(unit.depends_on)} only`
+              : `${unit.id} now waits for ${listText(unit.depends_on)}`,
       );
       continue;
     }
