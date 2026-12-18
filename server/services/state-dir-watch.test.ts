@@ -100,6 +100,10 @@ let base: string;
 let dir: string;
 let lines: string[];
 
+// macOS can drop the event of a save, and the lifecycle poll then finds the
+// change. A short poll keeps a case with several saves inside its time limit.
+const REARM_POLL_MS = 100;
+
 /** The text the client's notice list shows for one sent event. */
 function noticeOf(event: Omit<InputChangedEvent, "type">): string {
   return inputNoticeText({ type: "input-changed", ...event });
@@ -180,7 +184,7 @@ beforeEach(async () => {
       plugins: { database: "enabled" },
     }),
   );
-  await startStateDirWatch({ dir });
+  await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
 });
 
 afterEach(async () => {
@@ -233,7 +237,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("database"));
     fs.writeFileSync(file, consentFile("database"));
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
     expect(hasConsent("database")).toBe(true);
 
     fs.rmSync(file);
@@ -286,7 +290,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("process"));
     fs.writeFileSync(path.join(dir, "plugins-consent.json"), consentFile("process"));
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
     // "process" runs already, so its start is a no-op that starts nothing.
     // The file lists "process" first, then "database".
     vi.mocked(pluginManager.startAfterConsent)
@@ -309,7 +313,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("database"));
     fs.writeFileSync(file, consentFile("database"));
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
 
     // The app removes the record, as an uninstall does: a self-write, which
     // runs no handler.
@@ -1137,7 +1141,7 @@ describe("state dir watch of .env", () => {
     boot();
     fs.writeFileSync(path.join(dir, ".env"), "KEY_A=1\n");
 
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
 
     expect(process.env.KEY_A).toBe("1");
     expect(envEvents()).toEqual([
@@ -1158,7 +1162,7 @@ describe("state dir watch of .env", () => {
     boot();
     fs.writeFileSync(path.join(dir, ".env"), "ROUBO_APP_LOG_DIR=/x/logs\n");
 
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
 
     // The boot-only key keeps its boot value.
     expect(process.env.ROUBO_APP_LOG_DIR).toBeUndefined();
@@ -1188,7 +1192,7 @@ describe("state dir watch of .env", () => {
     // A save in the window that changes no key, a comment only.
     fs.writeFileSync(path.join(dir, ".env"), "# a note\nKEY_A=1\nROUBO_APP_LOG_DIR=/boot/logs\n");
 
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
     await sleep(600);
 
     expect(envEvents()).toEqual([]);
@@ -1204,7 +1208,7 @@ describe("state dir watch of .env", () => {
       throw new Error("no client stream");
     });
 
-    await startStateDirWatch({ dir });
+    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
 
     expect(process.env.KEY_A).toBe("1");
     expect(lines.join("\n")).toContain("no client stream");

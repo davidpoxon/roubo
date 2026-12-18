@@ -20,7 +20,15 @@
  * - one `input-changed` event on the notification stream for every applied,
  *   rejected or refused outcome of a known surface (HR-FR-015); deduped and
  *   self-write outcomes are logged only;
- * - re-arming when the watched directory disappears and returns.
+ * - re-arming when the watched directory disappears and returns;
+ * - a lifecycle poll that finds a change whose event never came, and a check
+ *   that drops an event which brings no change (see `signatureOf`).
+ *
+ * The events alone are not enough on macOS. Every native watch of a directory
+ * in a process shares one FSEvents stream, which is replaced whenever another
+ * one opens or closes, and a save made around then can lose its event for good.
+ * The stream can also repeat an event, or deliver one for a write made before
+ * the watch was armed.
  *
  * A file is watched through its parent directory at depth 0 with a basename
  * allowlist, because a single-file watch loses saves that replace the file.
@@ -140,7 +148,10 @@ export interface WatchInputOptions {
    * Without it, the hash after `ready` is taken as the loaded value.
    */
   loadedHash?: (absPath: string) => string | null | undefined;
-  /** How often to check that the watched directory still exists and is still watched. Default 1000 ms. */
+  /**
+   * How often to check that the watched directory still exists and is still
+   * watched, and whether an input changed with no event. Default 1000 ms.
+   */
   rearmPollMs?: number;
   /**
    * The target ids of every `input-changed` event of this watch. A handler's
@@ -480,6 +491,44 @@ export function hashInputFiles(unit: string, files: readonly string[] | null): s
   return hashUnit(unit, files, getWatchRoots());
 }
 
+/** The identity, size and write time of one entry. A symlink is not followed. */
+function statSignature(abs: string): string {
+  try {
+    const stat = fs.lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+    if (stat === undefined) return "absent";
+    // The write time of a directory moves with entries the watch ignores.
+    if (stat.isDirectory()) return `dir:${stat.ino}`;
+    return `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+  } catch {
+    return "absent";
+  }
+}
+
+/**
+ * What tells one state of an input from the next without reading its content.
+ * A save changes it even when it writes the same bytes, so an event that finds
+ * it unchanged since the last run brings nothing new, and a poll that finds it
+ * changed has found a change whose event is late or lost. A directory input is
+ * described by `files`, the files its last run hashed, or every file below it
+ * when `files` is null. Another file of it can change unseen here, as its hash
+ * does not cover that file either.
+ */
+function signatureOf(unit: string, files: readonly string[] | null): string {
+  const own = statSignature(unit);
+  if (!own.startsWith("dir:")) return own;
+  const hashed = (files ?? walkFiles(unit)).map(
+    (file) => `${file}\0${statSignature(path.resolve(unit, file))}`,
+  );
+  return [own, ...hashed].join("\n");
+}
+
+/** An input as its last run found it. */
+interface SeenInput {
+  signature: string;
+  /** The files that run hashed, as `signatureOf` takes them. */
+  files: readonly string[] | null;
+}
+
 type RunMode = "event" | "quiet" | "seed";
 
 /**
@@ -520,6 +569,9 @@ export function watchInput(
   const lastApplied = new Map<string, string | null | RejectedContent>();
   const timers = new Map<string, NodeJS.Timeout>();
   const chains = new Map<string, Promise<void>>();
+  // How many runs of each input are queued or under way.
+  const running = new Map<string, number>();
+  const seen = new Map<string, SeenInput>();
   let watcher: FSWatcher | null = null;
   let armedIno: number | null = null;
   let watchLost = false;
@@ -569,10 +621,16 @@ export function watchInput(
   }
 
   function enqueue(unit: string, mode: RunMode): Promise<void> {
+    running.set(unit, (running.get(unit) ?? 0) + 1);
     const next = (chains.get(unit) ?? Promise.resolve())
       .then(() => run(unit, mode))
       .catch(() => {
         // run() handles its own failures; a chain never rejects.
+      })
+      .then(() => {
+        const left = (running.get(unit) ?? 1) - 1;
+        if (left > 0) running.set(unit, left);
+        else running.delete(unit);
       });
     chains.set(unit, next);
     return next;
@@ -589,6 +647,20 @@ export function watchInput(
         void enqueue(unit, "event");
       }, settleMs),
     );
+  }
+
+  /**
+   * Schedule a run for each input that changed since its last run with no
+   * event. An input whose run is pending or under way is left to that run; a
+   * change made after the run read it is found by the next poll.
+   */
+  function sweep(): void {
+    for (const unit of new Set([...listUnits(), ...seen.keys()])) {
+      if (timers.has(unit) || running.has(unit)) continue;
+      const last = seen.get(unit);
+      if (last && signatureOf(unit, last.files) === last.signature) continue;
+      schedule(unit);
+    }
   }
 
   async function run(unit: string, mode: RunMode): Promise<void> {
@@ -639,10 +711,20 @@ export function watchInput(
       }
     };
 
+    // Record the input as this run finds it, and say whether that is how the
+    // last run found it. Called before the content is read, so a save that
+    // lands during the read is still a change to the next look.
+    const take = (files: readonly string[] | null): boolean => {
+      const signature = signatureOf(unit, files);
+      const same = seen.get(unit)?.signature === signature;
+      seen.set(unit, { signature, files });
+      return same;
+    };
+
     // The input can have become a symlink out of every root since the watch
     // was armed: it is refused unread, and the handler does not run.
     if (!realpathAllowed(unit, roots)) {
-      if (mode !== "seed") {
+      if (!take([]) && mode !== "seed") {
         emit("refused", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.outside);
       }
       return;
@@ -664,6 +746,7 @@ export function watchInput(
       }
       if (disposed) return;
       if (complete === false) {
+        take([]);
         if (mode !== "seed") {
           emit("rejected", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.incomplete);
         }
@@ -672,6 +755,7 @@ export function watchInput(
       if (Array.isArray(complete)) files = complete;
     }
 
+    const stale = take(files);
     const hash = hashUnit(unit, files, roots);
     // The content this run reads is taken in now, before the handler runs, so
     // an app write the handler makes, such as a write-back, is not taken for
@@ -700,12 +784,14 @@ export function watchInput(
     }
     // An app write that landed on a hand edit the watch had not run for: the
     // file holds that edit, so the handler runs for it as for any hand edit.
-    // A rescan finds the content that was last rejected unchanged: the handler
-    // already said no to it, so it does not run again for it.
-    if (mode === "quiet" && lastRejected !== null && lastRejected.rejected === hash) return;
+    // A rescan, or an event that brings no save, finds the content that was
+    // last rejected unchanged: the handler already said no to it, so it does
+    // not run again for it.
+    const quiet = mode === "quiet" || stale;
+    if (quiet && lastRejected !== null && lastRejected.rejected === hash) return;
     const unchanged = lastApplied.has(unit) ? last === hash : hash === null;
     if (unchanged) {
-      if (mode === "event") emit("deduped", hash);
+      if (!quiet) emit("deduped", hash);
       return;
     }
 
@@ -867,6 +953,8 @@ export function watchInput(
         if (everArmed) console.info(`${LOG_PREFIX} re-armed path=${dir}`);
         everArmed = true;
         await scan(false);
+      } else if (watcher) {
+        sweep();
       }
     } finally {
       checking = false;
