@@ -88,6 +88,39 @@ async function sendNote(note: string, units: string[]) {
   await waitFor(() => expect(screen.getByLabelText("Note")).toHaveValue(""));
 }
 
+describe("the directive of a note of another day", () => {
+  it("names the day of the note, from the time of the view", () => {
+    // Built from local calendar parts, so the case holds in any time zone.
+    const sentAt = new Date(2026, 11, 16, 9, 20).toISOString();
+    const viewAt = new Date(2026, 11, 18, 8, 0).toISOString();
+    renderWithProviders(
+      tab(
+        viewOf(
+          record({
+            updated_at: viewAt,
+            controls: { handled_seq: 1, refused: [] },
+            directives: [
+              {
+                id: "dir-1",
+                source: "bench",
+                seq: 1,
+                text: "WU-003 lays out the stacks in one row.",
+                units: ["WU-003"],
+                at: sentAt,
+              },
+            ],
+          }),
+          [{ ...control(1, "Lay out the stacks in one row", ["WU-003"]), at: sentAt }],
+        ),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    expect(screen.getByTestId("steer-directive-from")).toHaveTextContent(
+      "from your note of 16 Dec, 09:20, WU-003",
+    );
+  });
+});
+
 describe("the steer view (the demonstration)", () => {
   it("dcb_wu_012_the_steer_view_of_a_running_record_sends_a_note_to_wu_003_and_shows_the_directive_with_its_note", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });

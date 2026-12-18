@@ -8,8 +8,9 @@
 // the accept with the digest of the change that it showed. A change with an
 // `error` cannot be accepted: the kernel could not read it, so the view shows
 // the error and offers no accept until the file is corrected or restored
-// (DCB-TC-131). The view says when the bench saw the change, as a time of day
-// in the zone of the reader.
+// (DCB-TC-131). The view says when the bench saw the change, in the zone of the
+// reader: a time of day, with the day in front when that is not the day of
+// the view.
 //
 // Each value shows as its JSON text: a string keeps its quotes, so "2" and 2
 // read apart. In a value, a path and an error, a character that a reader

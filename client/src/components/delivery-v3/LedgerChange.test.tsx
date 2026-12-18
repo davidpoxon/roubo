@@ -104,6 +104,19 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(screen.getByTestId("v3-header-repairs")).toHaveTextContent("2 repairs accepted");
   });
 
+  it("shows the day of a change that the bench saw on another day than the view", async () => {
+    const user = userEvent.setup();
+    // Built from local calendar parts, so the case holds in any time zone.
+    const since = new Date(2026, 11, 16, 10, 4).toISOString();
+    const viewAt = new Date(2026, 11, 18, 9, 0).toISOString();
+    const view = viewOf(recordOf({ ...changed(), since }, 2, { updated_at: viewAt }));
+    renderWithProviders(tab({ ...view, now: viewAt }));
+    const dialog = await openChange(user);
+    expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
+      "digest b81d07c, seen at 16 Dec, 10:04",
+    );
+  });
+
   it("test_dcb_tc_129_the_change_view_shows_each_path_before_and_after_and_the_accept_of_b81d07c", async () => {
     const user = userEvent.setup();
     renderWithProviders(tab(viewOf(recordOf(changed()))));
