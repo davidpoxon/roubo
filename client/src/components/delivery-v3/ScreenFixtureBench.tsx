@@ -22,7 +22,7 @@ function noop(): void {}
 
 // The change view of the changed ledger of the fixture's record, or null.
 function fixtureLedger(view: Extract<ScreenFixtureResponse, { found: true }>["view"]) {
-  return view.contract === "v3" ? selectLedgerChange(view.record, view.now) : null;
+  return view.contract === "v3" ? selectLedgerChange(view.record) : null;
 }
 
 // How long the host of the fixture's record gives no sign of life, at the time
@@ -39,11 +39,13 @@ function fixtureSilence(view: Extract<ScreenFixtureResponse, { found: true }>["v
 //
 // A fixture that opens the `setup` dialog (DCB-WU-008) shows the Set up Spec
 // Bench dialog of a bench with no delivery, over the tab, in place of the
-// view: the dialog is the screen. It creates no bench. A fixture that opens the
-// `relaunch` or the `relaunch-model` dialog (DCB-WU-011) shows the dialog of
-// the relaunch of the host of its record the same way. It starts no session.
-// A fixture that opens the `ledger` dialog (DCB-WU-030) shows the change view
-// of the changed ledger of its record the same way. It sends no accept.
+// view: the dialog is the screen. It creates no bench, and it opens on the
+// specification of the fixture. A fixture that opens the `relaunch` or the
+// `relaunch-model` dialog (DCB-WU-011) shows the dialog of the relaunch of
+// the host of its record over the tab of that record, the board of a stopped
+// host. It starts no session. A fixture that opens the `ledger` dialog
+// (DCB-WU-030) shows the change view of the changed ledger of its record
+// the same way, over the delivery that the change holds. It sends no accept.
 //
 // The fixture bench has no workspace, no session and no other tab. Without a
 // fixture bench on the server, or with no `delivery-state`, the page shows
@@ -94,6 +96,7 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                 onClose={noop}
                 projectId={SCREEN_FIXTURE_PROJECT_ID}
                 onConfirm={noop}
+                initialSpecSlug={state.fixture.spec?.slug}
               />
             )}
             {state.state === "found" &&
@@ -116,7 +119,7 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
             {state.state === "found" && openedDialogOf(state.fixture) === "ledger" && (
               <FixtureLedger view={state.view} />
             )}
-            {state.state === "found" && openedDialogOf(state.fixture) === null && (
+            {state.state === "found" && openedDialogOf(state.fixture) !== "setup" && (
               <DeliveryViewTab
                 key={state.screen}
                 view={state.view}

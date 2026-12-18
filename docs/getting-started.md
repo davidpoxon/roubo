@@ -121,7 +121,7 @@ For a delivery of the new delivery core, the tab shows:
 - a map of the dependencies, which shows why a unit waits
 - a board of the stacks, and the cost and the time so far
 
-You merge each layer on the forge. When a layer can merge, press **Merge on GitHub**: it opens the pull request of the layer in your browser, and you merge it there. Roubo starts no merge command. When the ledger of the delivery changes outside the kernel, press **Open** on the item **ledger changed** and **Accept change**. When the host stops, press **Start the host again**.
+You merge each layer on the forge. When a layer can merge, press **Merge on GitHub**: it opens the pull request of the layer in your browser, and you merge it there. Roubo starts no merge command. When the ledger of the delivery changes outside the kernel, press **Review the change** on the item **The ledger changed outside the kernel** and **Accept ledger**. When the host stops, press **Start the host again**.
 
 The Roubo API has no authentication on its bench, project, component, tool and delivery-control routes. It listens on `127.0.0.1` only, so treat it as a local service that each program on your machine can call.
 

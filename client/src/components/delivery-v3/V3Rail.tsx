@@ -58,6 +58,7 @@ export default function V3Rail({
   now,
   onOpenDecision,
   bench,
+  costOnly = false,
 }: {
   record: DeliveryV3Record;
   // The time of the server: the base of the run time.
@@ -68,9 +69,25 @@ export default function V3Rail({
   // The bench of the delivery. Without it the rail sends no answer and shows
   // no talk.
   bench?: V3RailBench | undefined;
+  // The rail beside the summary of a delivery at its end: the cost and the
+  // time only. The delivery has no open decision then, and the strip holds
+  // what is left to do.
+  costOnly?: boolean;
 }) {
   const waiting = selectDecisionCards(record).open;
   const answers = controlAvailability(record.phase, "decision.answer").available;
+  if (costOnly) {
+    return (
+      <aside
+        data-region="rail"
+        aria-label="Rail"
+        tabIndex={0}
+        className={`${RAIL_COLUMN} ${focusRing}`}
+      >
+        <CostTime record={record} now={now} />
+      </aside>
+    );
+  }
   return (
     <aside
       data-region="rail"

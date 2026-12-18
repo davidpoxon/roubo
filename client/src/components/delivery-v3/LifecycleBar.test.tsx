@@ -322,7 +322,11 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
     );
     const summary = document.querySelector('[data-region="summary"]');
     expect(summary).toHaveAttribute("data-phase", "complete");
-    expect(summary).toHaveTextContent("The delivery is complete");
+    expect(summary).toHaveTextContent("What the delivery made");
+    // The summary is beside the cost and the time only: no talk, no field.
+    expect(screen.queryByTestId("v3-talk")).toBeNull();
+    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
+    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
     expect(document.querySelector('[data-region="needs-you"]')).toBeNull();
     // The header links to no steer screen: it has nothing for the phase.
     expect(screen.queryByTestId("v3-open-steer")).toBeNull();
@@ -334,7 +338,8 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
         control,
       ).toBe(false);
     }
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    // The complete screen has no talk, so it has no message field.
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 });
 

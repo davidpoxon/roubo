@@ -126,6 +126,9 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       text: "10 h of 9 h 30 min",
       overMinutes: 30,
       estimateText: "30 min over the estimate",
+      // The time of the end, and the same beside it.
+      finishedText: "18:40 UTC",
+      overText: "30 min over",
       // The share stops at the whole estimate.
       valueText: "10 h",
       ofEstimateText: "of 9 h 30 min run time",
@@ -158,11 +161,12 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       AT_12_20,
     );
     expect(run.state === "ended" && run.estimateText).toBe("30 min under the estimate");
+    expect(run.state === "ended" && run.overText).toBe("30 min under");
   });
 
   it("ends a complete run with no end time at the time of its record", () => {
     const run = selectRunTime(record("complete", 570, {}), "2026-12-16T09:00:00Z");
-    expect(run).toMatchObject({ state: "ended", runMinutes: 220 });
+    expect(run).toMatchObject({ state: "ended", runMinutes: 220, finishedText: null });
   });
 
   it("rounds to whole minutes before it says behind, ahead, over or under", () => {

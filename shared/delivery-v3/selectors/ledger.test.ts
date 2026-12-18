@@ -8,19 +8,20 @@ import { describe, expect, it } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
 import {
   LEDGER_ACCEPT_TEXT,
-  LEDGER_HELD_TEXT,
+  LEDGER_REFUSE_TEXT,
   ledgerValueText,
   repairsText,
   selectLedgerChange,
   visibleText,
 } from "./ledger";
+import { localClockText } from "./run-time";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../fixtures/delivery-record.running.valid.json",
 );
 
-const NOW = "2026-12-15T10:00:00.000Z";
+const SINCE = "2026-12-15T09:57:00.000Z";
 
 function fixture(): DeliveryV3Record {
   const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
@@ -36,7 +37,7 @@ function changedRecord(error: string | null = null): DeliveryV3Record {
     ledger: {
       pending: {
         digest: "b81d07c",
-        since: "2026-12-15T09:57:00.000Z",
+        since: SINCE,
         error,
         changes: [
           { path: "units.WU-007.status", before: "open", after: "planned" },
@@ -51,34 +52,39 @@ function changedRecord(error: string | null = null): DeliveryV3Record {
 
 describe("selectLedgerChange", () => {
   it("dcb_tc_129_shows_a_row_for_each_changed_path_with_its_value_before_and_after", () => {
-    const change = selectLedgerChange(changedRecord(), NOW);
+    const change = selectLedgerChange(changedRecord());
     expect(change).not.toBeNull();
     expect(change?.digest).toBe("b81d07c");
-    expect(change?.age).toBe("3 min ago");
+    // The time of the change, in the zone of the reader.
+    expect(change?.seenAt).toBe(localClockText(SINCE));
     expect(change?.rows).toEqual([
       { path: "units.WU-007.status", before: '"open"', after: '"planned"' },
       { path: "units.WU-007.round", before: "2", after: "0" },
       { path: "settings.round_limit", before: "3", after: "4" },
     ]);
     expect(change?.canAccept).toBe(true);
-    expect(change?.note).toBe(LEDGER_ACCEPT_TEXT);
+    expect(change?.notes).toEqual([LEDGER_ACCEPT_TEXT, LEDGER_REFUSE_TEXT]);
+    expect(LEDGER_ACCEPT_TEXT).toContain("records a repair with the source bench");
+    expect(LEDGER_REFUSE_TEXT).toContain("To refuse the change, restore the file.");
   });
 
   it("dcb_tc_131_a_change_with_an_error_offers_no_accept_and_says_that_nothing_moves", () => {
     const error =
       'units.WU-007.status cannot go from "published" to "planned": the ledger model has no such transition.';
-    const change = selectLedgerChange(changedRecord(error), NOW);
+    const change = selectLedgerChange(changedRecord(error));
     expect(change?.error).toBe(error);
     expect(change?.canAccept).toBe(false);
-    expect(change?.note).toBe(LEDGER_HELD_TEXT);
-    expect(change?.note).toBe("Nothing starts or moves until the file is corrected or restored.");
+    expect(change?.notes).toEqual([
+      "There is nothing to accept. Nothing starts or moves until the file is corrected or restored.",
+    ]);
   });
 
   it("dcb_wu_030_a_phase_that_does_not_permit_ledger_accept_offers_no_accept_and_says_why", () => {
     const record = { ...changedRecord(), phase: "complete" as const };
-    const change = selectLedgerChange(record, NOW);
+    const change = selectLedgerChange(record);
     expect(change?.canAccept).toBe(false);
-    expect(change?.note).toContain("does not permit ledger.accept");
+    expect(change?.notes).toHaveLength(1);
+    expect(change?.notes[0]).toContain("does not permit ledger.accept");
   });
 
   it("dcb_tc_096_shows_a_hidden_character_of_a_path_and_an_error_as_its_escape", () => {
@@ -86,14 +92,14 @@ describe("selectLedgerChange", () => {
     const pending = record.ledger.pending;
     if (pending === null) throw new Error("no change");
     pending.changes = [{ path: "units.WU-007.\u202etitle", before: 1, after: 2 }];
-    const change = selectLedgerChange(record, NOW);
+    const change = selectLedgerChange(record);
     expect(change?.rows[0]?.path).toBe("units.WU-007.\\u202etitle");
     // An error keeps its line breaks and escapes the rest.
     expect(change?.error).toBe("bad\\u202eline one\nline two\\u001b[0m");
   });
 
   it("dcb_wu_030_has_no_change_view_with_ledger_pending_null", () => {
-    expect(selectLedgerChange(fixture(), NOW)).toBeNull();
+    expect(selectLedgerChange(fixture())).toBeNull();
   });
 });
 

@@ -27,6 +27,7 @@ import {
   type ScreenFixture,
   type ScreenFixtureCase,
   type ScreenFixtureResponse,
+  type ScreenFixtureSpec,
 } from "@roubo/shared/delivery-v3/screen-fixture";
 import { isAboutUnit } from "@roubo/shared/delivery-v3/selectors/unit";
 import {
@@ -189,13 +190,32 @@ const DIGEST_SCREEN = "digest";
 // The fixture of the `digest` screen, or null when the file is missing or
 // cannot be read as a fixture.
 function digestFixture(dir: string): ScreenFixture | null {
+  return fixtureOf(dir, DIGEST_SCREEN);
+}
+
+// The fixture of a screen, or null with no such file or a file that cannot be
+// read as a fixture.
+function fixtureOf(dir: string, screen: string): ScreenFixture | null {
   try {
-    const read = readScreenFixture(dir, DIGEST_SCREEN);
+    const read = readScreenFixture(dir, screen);
     return read.found ? read.fixture : null;
   } catch (err) {
     if (err instanceof ScreenFixtureError) return null;
     throw err;
   }
+}
+
+/** The screen whose file holds the specification of the fixture project. */
+const SETUP_SCREEN = "setup";
+
+/**
+ * The specification of the fixture project (DCB-WU-008): the `spec` of the
+ * `setup` file, which the Set up Spec Bench dialog of that screen lists and
+ * opens on. With no `setup` file, or a file with no `spec`, the project has no
+ * specification, and the answer is null.
+ */
+export function screenFixtureSpec(dir: string): ScreenFixtureSpec | null {
+  return fixtureOf(dir, SETUP_SCREEN)?.spec ?? null;
 }
 
 /**

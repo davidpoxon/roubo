@@ -26,26 +26,65 @@ describe("the summary of a delivery", () => {
     expect(showsSummary({ phase: "wound_down" })).toBe(false);
   });
 
-  it("dcb_wu_012_counts_the_units_the_prs_the_gates_and_the_decisions_of_the_approval_fixture", () => {
-    const record = screenRecord("approval");
-    const summary = selectSummary(record, record.updated_at);
+  it("dcb_wu_012_says_what_the_delivery_of_the_approval_screen_made", () => {
+    const summary = selectSummary(screenRecord("approval"));
     expect(summary.phase).toBe("awaiting_approval");
-    expect(summary.title).toBe("The delivery waits for your final approval");
-    expect(Object.fromEntries(summary.facts.map((fact) => [fact.key, fact.text]))).toEqual({
-      units: "6 of 6 units merged",
-      prs: "4 pull requests merged",
-      gates: "1 of 1 gate passed",
-      decisions: "1 of 1 decision resolved",
-      cost: "USD 18.60 of USD 20",
-      time: expect.any(String),
-    });
+    expect(summary.countText).toBe("6 units, 1 gate, 2 stacks");
+    expect(summary.facts).toEqual([
+      { key: "merged", label: "Merged", text: "6 of 6 units" },
+      { key: "gate:WU-007", label: "Gate WU-007", text: "4 of 4 cases met" },
+      { key: "decisions", label: "Decisions", text: "1 by you" },
+      { key: "spec", label: "Spec changes", text: "none" },
+    ]);
+    expect(selectSummary(screenRecord("complete")).phase).toBe("complete");
   });
 
-  it("dcb_wu_012_says_that_a_complete_delivery_takes_no_more_controls", () => {
-    const record = screenRecord("complete");
-    const summary = selectSummary(record, record.updated_at);
-    expect(summary.phase).toBe("complete");
-    expect(summary.title).toBe("The delivery is complete");
-    expect(summary.text).toContain("takes no more controls");
+  it("counts the cases that the operator answered, and says who took each decision", () => {
+    const base = screenRecord("approval");
+    const [decision] = base.decisions;
+    const [drift] = screenRecord("digest").drift;
+    if (decision === undefined || drift === undefined) throw new Error("no decision or no drift");
+    const gateCase = {
+      ...decision,
+      kind: "gate_case" as const,
+      unit: "WU-007",
+      options: ["Met", "Not met"],
+    };
+    const summary = selectSummary({
+      ...base,
+      units: base.units.map((unit, index) =>
+        index === 0 ? { ...unit, status: "skipped" as const } : unit,
+      ),
+      gates: [{ unit: "WU-007", status: "failed", passed: 45, failed: 2, undecided: 1 }],
+      decisions: [
+        { ...gateCase, id: "D-2", answer: "Met", by: "operator", status: "answered" },
+        { ...gateCase, id: "D-3", answer: "Not met", by: "operator", status: "answered" },
+        // A case of another gate, and a case that the judge answered.
+        {
+          ...gateCase,
+          id: "D-4",
+          unit: "WU-099",
+          answer: "Met",
+          by: "operator",
+          status: "answered",
+        },
+        { ...gateCase, id: "D-5", answer: "Met", by: "judge", status: "answered" },
+        { ...decision, id: "D-6", by: "judge", status: "taken" },
+        { ...decision, id: "D-7", by: "agent", status: "answered" },
+        { ...decision, id: "D-8", by: null, answer: null, status: "raised" },
+        { ...decision, id: "D-9", by: null, answer: null, status: "withdrawn" },
+      ],
+      drift: [drift, { ...drift, id: "drift-2" }],
+    });
+    expect(Object.fromEntries(summary.facts.map((fact) => [fact.key, fact.text]))).toEqual({
+      merged: "5 of 6 units, 1 skipped or retired",
+      "gate:WU-007": "45 of 48 cases met, 1 by your answer, 2 not met, 1 not decided",
+      decisions: "3 by you, 2 by the judge, 1 for your review, 1 by the agent and reviewed, 1 open",
+      spec: "2 changes",
+    });
+    // One change of the spec shows its own summary.
+    expect(selectSummary({ ...base, drift: [drift] }).facts.at(-1)?.text).toBe(drift.summary);
+    // A delivery with no decision says so.
+    expect(selectSummary({ ...base, decisions: [] }).facts.at(-2)?.text).toBe("none");
   });
 });

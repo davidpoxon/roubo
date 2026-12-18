@@ -8,7 +8,8 @@
 // the accept with the digest of the change that it showed. A change with an
 // `error` cannot be accepted: the kernel could not read it, so the view shows
 // the error and offers no accept until the file is corrected or restored
-// (DCB-TC-131).
+// (DCB-TC-131). The view says when the bench saw the change, as a time of day
+// in the zone of the reader.
 //
 // Each value shows as its JSON text: a string keeps its quotes, so "2" and 2
 // read apart. In a value, a path and an error, a character that a reader
@@ -21,8 +22,8 @@
 // ledger.accept (see ./controls) offers no accept, and the view says why.
 
 import type { DeliveryV3Record } from "../contract";
-import { ageText } from "../view";
 import { controlAvailability } from "./controls";
+import { localClockText } from "./run-time";
 
 /** The body of POST .../delivery/v3/ledger-accept: the digest the view showed. */
 export interface LedgerAcceptRequest {
@@ -34,11 +35,17 @@ export const LEDGER_REFUSAL_CODES = ["NO_PENDING", "LEDGER_CHANGED", "LEDGER_INV
 export type LedgerRefusalCode = (typeof LEDGER_REFUSAL_CODES)[number];
 
 /** The line of the change view of a ledger with an error. */
-export const LEDGER_HELD_TEXT = "Nothing starts or moves until the file is corrected or restored.";
+export const LEDGER_HELD_TEXT =
+  "There is nothing to accept. Nothing starts or moves until the file is corrected or restored.";
 
-/** The line of the change view of a ledger that the operator can accept. */
+/**
+ * The lines of the change view of a ledger that the operator can accept: what
+ * the accept does, and how to refuse the change.
+ */
 export const LEDGER_ACCEPT_TEXT =
-  "Nothing starts or moves until you accept the change. The kernel then records it as a repair.";
+  "The kernel checked the changed ledger against its schema and the transition table. The accept records a repair with the source bench, and the delivery continues from the changed state.";
+export const LEDGER_REFUSE_TEXT =
+  "To refuse the change, restore the file. The delivery then continues from the state that the kernel wrote.";
 
 export interface LedgerChangeRow {
   path: string;
@@ -49,7 +56,8 @@ export interface LedgerChangeRow {
 export interface LedgerChangeModel {
   digest: string;
   since: string;
-  age: string;
+  // When the kernel saw the change, as a time of day: `10:04`.
+  seenAt: string;
   // The error of the kernel about the change, or null.
   error: string | null;
   rows: LedgerChangeRow[];
@@ -58,8 +66,8 @@ export interface LedgerChangeModel {
   canAccept: boolean;
   // What the view says under the rows: LEDGER_HELD_TEXT for a change with an
   // error, the reason of the phase when it does not permit the accept, else
-  // LEDGER_ACCEPT_TEXT.
-  note: string;
+  // LEDGER_ACCEPT_TEXT and then LEDGER_REFUSE_TEXT.
+  notes: string[];
 }
 
 /**
@@ -113,17 +121,20 @@ export function visibleText(text: string, keepLines = false): string {
 /** The change view of the record, or null when `ledger.pending` is null. */
 export function selectLedgerChange(
   record: Pick<DeliveryV3Record, "ledger" | "phase">,
-  now: string,
 ): LedgerChangeModel | null {
   const pending = record.ledger.pending;
   if (pending === null) return null;
   const phase = controlAvailability(record.phase, "ledger.accept");
-  const note =
-    pending.error !== null ? LEDGER_HELD_TEXT : phase.available ? LEDGER_ACCEPT_TEXT : phase.reason;
+  const notes =
+    pending.error !== null
+      ? [LEDGER_HELD_TEXT]
+      : phase.available
+        ? [LEDGER_ACCEPT_TEXT, LEDGER_REFUSE_TEXT]
+        : [phase.reason];
   return {
     digest: pending.digest,
     since: pending.since,
-    age: ageText(pending.since, now),
+    seenAt: localClockText(pending.since),
     error: pending.error === null ? null : visibleText(pending.error, true),
     rows: pending.changes.map((change) => ({
       path: visibleText(change.path),
@@ -131,7 +142,7 @@ export function selectLedgerChange(
       after: ledgerValueText(change.after),
     })),
     canAccept: pending.error === null && phase.available,
-    note,
+    notes,
   };
 }
 

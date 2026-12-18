@@ -493,6 +493,25 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
     );
   });
 
+  it("says that the model and the effort are for the main session, and on the new core where the models of the units come from", async () => {
+    const dialog = await pick(/^launch/i);
+    const note = within(dialog).getByTestId("specbench-setup-agent-params-note");
+    expect(note.textContent).toBe(
+      "For the main session only. This bench keeps the choice for each relaunch.",
+    );
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: /delivery kernel/i }));
+    await user.click(
+      await screen.findByRole("option", { name: "New delivery core · /product-dev:deliver-next" }),
+    );
+    expect(note.textContent).toBe(
+      "For the main session only. This bench keeps the choice for each relaunch. The models of the units come from the plan, and you set them at the plan confirmation.",
+    );
+    // An agent that declares neither has no fields, and so no note.
+    await chooseAgent(dialog, "Agent Neither");
+    expect(within(dialog).queryByTestId("specbench-setup-agent-params-note")).toBeNull();
+  });
+
   it("dcb_tc_110 launches on the new core when it is chosen", async () => {
     const onConfirm = vi.fn();
     const dialog = await pick(/^launch/i, onConfirm);

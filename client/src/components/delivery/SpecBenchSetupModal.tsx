@@ -113,6 +113,7 @@ export default function SpecBenchSetupModal({
   onConfirm,
   isCreating = false,
   error = null,
+  initialSpecSlug,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -126,10 +127,16 @@ export default function SpecBenchSetupModal({
   ) => void;
   isCreating?: boolean;
   error?: string | null;
+  // The slug of the specification that the dialog opens on. Without it, the
+  // dialog opens with no specification chosen.
+  initialSpecSlug?: string | undefined;
 }) {
   const specsQuery = useTestbenchSpecs(projectId, isOpen);
   const specs = (specsQuery.data?.specs ?? []).filter((spec) => !spec.lifecycle.archived);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [chosenPath, setSelectedPath] = useState<string | null>(null);
+  // Until the operator chooses, the dialog opens on `initialSpecSlug`.
+  const selectedPath =
+    chosenPath ?? specs.find((spec) => spec.slug === initialSpecSlug)?.path ?? null;
   const [mode, setMode] = useState<SpecBenchBindMode>(DEFAULT_MODE);
   const [decisionMode, setDecisionMode] = useState<SpecBenchDecisionMode>(
     DEFAULT_SPEC_BENCH_DECISION_MODE,
@@ -324,8 +331,8 @@ export default function SpecBenchSetupModal({
                     }))}
                   />
                   <p className="text-12 text-text-secondary">
-                    The launch prompt names the skill of the kernel. A relaunch follows the kernel
-                    of the delivery record.
+                    The current kernel is the default. A record in the workspace decides for itself,
+                    so a relaunch never changes the kernel.
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -350,50 +357,60 @@ export default function SpecBenchSetupModal({
                   </p>
                 </div>
                 {paramFields.length > 0 && (
-                  <div
-                    data-testid="specbench-setup-agent-params"
-                    className="grid grid-cols-2 gap-3"
-                  >
-                    {paramFields.map(({ field, options, chosen, inherited }) => (
-                      <div key={field} className="min-w-0 space-y-1.5">
-                        <p aria-hidden="true" className="text-13 font-medium text-text-primary">
-                          {PARAM_LABELS[field]}
-                        </p>
-                        <Select
-                          ariaLabel={PARAM_LABELS[field]}
-                          value={chosen ?? INHERIT_VALUE}
-                          onChange={(next) =>
-                            setParamChoices((current) => {
-                              const updated: DeliveryAgentParams = {};
-                              for (const key of DELIVERY_AGENT_PARAM_FIELDS) {
-                                const value =
-                                  key !== field
-                                    ? current[key]
-                                    : next === INHERIT_VALUE
-                                      ? undefined
-                                      : next;
-                                if (value !== undefined) updated[key] = value;
-                              }
-                              return updated;
-                            })
-                          }
-                          items={[
-                            {
-                              value: INHERIT_VALUE,
-                              label:
-                                inherited === undefined
-                                  ? "Agent default"
-                                  : `${inherited.source === "project" ? "Project" : "Roubo"} setting · ${inherited.value}`,
-                            },
-                            ...options.map((option) => ({
-                              value: String(option.value),
-                              label: option.label,
-                            })),
-                          ]}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <div
+                      data-testid="specbench-setup-agent-params"
+                      className="grid grid-cols-2 gap-3"
+                    >
+                      {paramFields.map(({ field, options, chosen, inherited }) => (
+                        <div key={field} className="min-w-0 space-y-1.5">
+                          <p aria-hidden="true" className="text-13 font-medium text-text-primary">
+                            {PARAM_LABELS[field]}
+                          </p>
+                          <Select
+                            ariaLabel={PARAM_LABELS[field]}
+                            value={chosen ?? INHERIT_VALUE}
+                            onChange={(next) =>
+                              setParamChoices((current) => {
+                                const updated: DeliveryAgentParams = {};
+                                for (const key of DELIVERY_AGENT_PARAM_FIELDS) {
+                                  const value =
+                                    key !== field
+                                      ? current[key]
+                                      : next === INHERIT_VALUE
+                                        ? undefined
+                                        : next;
+                                  if (value !== undefined) updated[key] = value;
+                                }
+                                return updated;
+                              })
+                            }
+                            items={[
+                              {
+                                value: INHERIT_VALUE,
+                                label:
+                                  inherited === undefined
+                                    ? "Agent default"
+                                    : `${inherited.source === "project" ? "Project" : "Roubo"} setting · ${inherited.value}`,
+                              },
+                              ...options.map((option) => ({
+                                value: String(option.value),
+                                label: option.label,
+                              })),
+                            ]}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <p
+                      data-testid="specbench-setup-agent-params-note"
+                      className="text-12 text-text-secondary"
+                    >
+                      For the main session only. This bench keeps the choice for each relaunch.
+                      {kernel !== DEFAULT_DELIVERY_KERNEL &&
+                        " The models of the units come from the plan, and you set them at the plan confirmation."}
+                    </p>
+                  </>
                 )}
                 <ModeSwitch value={decisionMode} onChange={setDecisionMode} />
                 <p

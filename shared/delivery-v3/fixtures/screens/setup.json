@@ -1,6 +1,12 @@
 {
   "record": null,
   "controls": [],
+  "spec": {
+    "slug": "demo-spec",
+    "cases": 28,
+    "units": 6,
+    "gates": 1
+  },
   "session": {
     "id": null,
     "state": "none",
