@@ -35,7 +35,7 @@ The choice of the kernel holds while the bench has no record of a delivery. Once
 2. A record of the old contract (major 1) belongs to the current kernel. Each relaunch and each resume names `/product-dev:deliver-spec`, and the tab is the old Delivery tab.
 3. A record of a major that Roubo does not read has no kernel here: a resume or a relaunch of it is refused. See [An unknown version](#an-unknown-version).
 
-To run a spec on the old kernel, set up the bench with **Current kernel**. It is the default, so a bench set up with no change to the field, and a bench from before the choice, runs on the old kernel. A delivery that already has a record of contract 3 does not change kernel: it continues on the new core, and the dialog of a relaunch offers no kernel.
+To run a spec on the old kernel, set up the bench with **Current kernel**. It is the default, so a bench set up with no change to the field, and a bench from before the choice, runs on the old kernel. A new bench starts with the record that is committed for its spec, if there is one, and that record decides the kernel too. A delivery that already has a record of contract 3 does not change kernel: it continues on the new core, and the dialog of a relaunch offers no kernel.
 
 ## Contract versions
 
@@ -101,7 +101,7 @@ The first column shows:
 
 The second column holds the parts below, from the top:
 
-- **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
+- **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer and control** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
 - **Permission mode**: the mode that the record names for the agents of the delivery, as a badge beside **Each agent**, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the panel warns `Each call that needs an approval is denied`, and the text under it names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
 - **Confirm**: the **Cost estimate**, the **Run time**, the **Agent time**, the limit **At a time** and **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
 
@@ -470,12 +470,12 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 
 ### The way back, step by step
 
-1. Check that the bench has no record of a delivery. A bench that the project shows as `Available` is not set up yet and has none. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel.
-2. Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**.
+1. When the bench is set up already, check that it has no record of a delivery. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel.
+2. Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. When the dialog then shows `A delivery record is already committed for this spec`, the new bench starts with that record, and the record decides the kernel, not the field. With a committed record of contract 3, the way back is not open.
 3. Leave the field **Delivery kernel** on **Current kernel**, or choose it. It is the default.
 4. Check that the field shows `/product-dev:deliver-spec` after the name of the kernel, and press **Confirm**. The delivery starts with the launch prompt `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`, which the dialog does not show.
 5. Once the kernel has written its record, press **Open delivery** on the card of the bench. The tab is the old Delivery tab.
-6. To start the session again after it ended or after a wind-down, press **Cost, health and controls** in that tab, and then **Resume**. **Resume** is disabled while a session of the delivery is live. To wind the delivery down, press **Wind down** there, and then **Confirm wind down**. Each relaunch and each resume of a record of the old contract names `/product-dev:deliver-spec`, and the tab stays the old Delivery tab.
+6. To start the session again after it ended or after a wind-down, press **Cost, health and controls** in that tab, and then **Resume**. **Resume** is disabled while a session of the delivery is live: open the terminal of the bench and end that session first. To wind the delivery down, press **Wind down** there, and then **Confirm wind down**. Each relaunch and each resume of a record of the old contract names `/product-dev:deliver-spec`, and the tab stays the old Delivery tab.
 
 See [The way back to the old kernel](#the-way-back-to-the-old-kernel) for the rule that decides the kernel of a bench.
 
