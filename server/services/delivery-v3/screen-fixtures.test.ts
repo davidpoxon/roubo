@@ -18,6 +18,7 @@ import {
 } from "@roubo/shared/delivery-v3/screen-fixture";
 import { mergeUrlOf } from "@roubo/shared/delivery-v3/selectors/pr-url";
 import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
+import { BenchResultsSchema, TestCasesPlanSchema } from "@roubo/shared/testbench-contracts";
 import screenFixturesRouter from "../../routes/screen-fixtures.js";
 import {
   ScreenFixtureError,
@@ -120,11 +121,11 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     "dcb_wu_028_the_%s_file_holds_record_controls_session_and_open",
     (screen) => {
       const raw = readJson(path.join(SCREENS, `${screen}.json`)) as Record<string, unknown>;
-      // `history` (DCB-WU-012) and `events` (DCB-WU-029) are the keys a
-      // fixture may leave out.
+      // `history` (DCB-WU-012), `events` (DCB-WU-029), and `seen` and
+      // `cases` (the digest screen) are the keys a fixture may leave out.
       expect(
         Object.keys(raw)
-          .filter((key) => key !== "history" && key !== "events")
+          .filter((key) => !["history", "events", "seen", "cases"].includes(key))
           .sort(),
       ).toEqual(["controls", "open", "record", "session"]);
       const parsed = parseScreenFixture(raw);
@@ -304,9 +305,19 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     expect(read.fixture.open).toEqual({ kind: "view", name: "digest", subject: null });
     expect(read.view.contract).toBe("v3");
     if (read.view.contract !== "v3") return;
-    const titles = read.view.record.plan.units.map((unit) => unit.title);
+    // The items of the screen are the cases of the test plan.
+    const titles = read.fixture.cases.map((item) => item.title);
     expect(titles).toHaveLength(28);
     expect(Math.max(...titles.map((title) => title.length))).toBe(67);
+  });
+
+  it("test_dcb_tc_017_the_digest_file_holds_events_since_the_last_visit_and_cases_with_results", () => {
+    const read = found(SCREENS, "digest");
+    expect(read.fixture.seen).toBe(38);
+    expect(read.fixture.events.map((event) => event.seq)).toEqual([39, 40, 41, 42]);
+    expect(read.fixture.events.every((event) => event.seq > 38)).toBe(true);
+    const statuses = new Set(read.fixture.cases.map((item) => item.status));
+    expect([...statuses].sort()).toEqual(["failed", "in_progress", "not_started", "passed"]);
   });
 
   it("test_dcb_tc_017_the_digest_record_holds_a_cost_of_usd_21_40_of_a_soft_budget_of_usd_60", () => {
@@ -473,15 +484,57 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(none.body).toEqual({ events: [] });
   });
 
-  it("dcb_wu_003_answers_an_empty_digest_and_takes_a_mark_for_the_digest_screen", async () => {
+  it("test_dcb_tc_017_answers_the_digest_of_the_digest_file_and_takes_a_mark", async () => {
     registerScreenFixtures(SCREENS);
     const read = await request(appOf()).get("/api/projects/demo/benches/0/delivery/v3/digest");
     expect(read.status).toBe(200);
-    expect(read.body).toEqual({ lastViewedSeq: null, seq: 0, complete: true, entries: [] });
+    expect(read.body).toMatchObject({ lastViewedSeq: 38, seq: 42, complete: true });
+    const entries = (read.body as { entries: Array<{ kind: string; id: string; status: string }> })
+      .entries;
+    expect(entries.map((entry) => [entry.kind, entry.id, entry.status])).toEqual([
+      ["unit", "WU-010", "merged"],
+      ["unit", "WU-014", "done"],
+      ["decision", "D-1", "raised"],
+      ["drift", "DR-1", "amend"],
+    ]);
     const seen = await request(appOf())
       .post("/api/projects/demo/benches/0/delivery/v3/digest/seen")
       .send({});
     expect(seen.status).toBe(204);
+  });
+
+  it("answers a digest that lists nothing when the folder has no digest file", async () => {
+    registerScreenFixtures(tempDir());
+    const read = await request(appOf()).get("/api/projects/demo/benches/0/delivery/v3/digest");
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual({ lastViewedSeq: null, seq: 0, complete: true, entries: [] });
+  });
+
+  it("test_dcb_tc_017_answers_the_cases_of_the_digest_file_as_the_test_plan_with_its_results", async () => {
+    registerScreenFixtures(SCREENS);
+    const read = await request(appOf()).get("/api/projects/demo/benches/0/testbench/plan");
+    expect(read.status).toBe(200);
+    const body = read.body as {
+      plan: unknown;
+      results: { caseResults: Record<string, { derivedStatus: string }> };
+      stale: boolean;
+      currentCaseIds: string[];
+    };
+    const plan = TestCasesPlanSchema.parse(body.plan);
+    expect(plan.cases).toHaveLength(28);
+    expect(body.stale).toBe(false);
+    // A case that was not run has no result, and each result is current.
+    expect(Object.keys(body.results.caseResults)).toEqual(body.currentCaseIds);
+    expect(body.results.caseResults["TC-001"]?.derivedStatus).toBe("passed");
+    expect(body.results.caseResults["TC-013"]?.derivedStatus).toBe("failed");
+    expect(body.results.caseResults["TC-015"]).toBeUndefined();
+    expect(BenchResultsSchema.safeParse(body.results).success).toBe(true);
+  });
+
+  it("passes the read of the test plan on when the folder has no case", async () => {
+    registerScreenFixtures(tempDir());
+    const read = await request(appOf()).get("/api/projects/demo/benches/0/testbench/plan");
+    expect(read.status).toBe(404);
   });
 
   it("dcb_wu_008_answers_no_spec_and_no_project_agent_for_the_setup_screen", async () => {
@@ -527,10 +580,13 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
       "steering.note",
       "steering.note",
       "steering.note",
+      "steering.note",
     ]);
-    // The first two notes are handled, and each has the directive of its number.
-    expect(steer.view.record.controls.handled_seq).toBe(2);
-    expect(steer.view.controls.map((control) => control.control_seq)).toEqual([3]);
+    // The first two notes are handled, and each has the directive of its
+    // number. The kernel refused the third, and the fourth waits.
+    expect(steer.view.record.controls.handled_seq).toBe(3);
+    expect(steer.view.record.controls.refused.map((refused) => refused.seq)).toEqual([3]);
+    expect(steer.view.controls.map((control) => control.control_seq)).toEqual([4]);
     const fromBench = steer.view.record.directives.filter((d) => d.source === "bench");
     expect(fromBench.map((d) => d.seq)).toEqual([1, 2]);
   });

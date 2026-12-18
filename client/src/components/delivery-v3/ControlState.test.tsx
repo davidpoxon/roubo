@@ -3,7 +3,7 @@
 // until `controls.handled_seq` reaches it, then applied, or refused with the
 // reason of `controls.refused`. The state comes from the record and the
 // history of the view, so a reload shows the same state.
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectControlEntries } from "@roubo/shared/delivery-v3/selectors/lifecycle";
@@ -83,6 +83,7 @@ function list(rec: DeliveryV3Record) {
   return (
     <ControlList
       entries={selectControlEntries(rec, { controls: view.controls, history: view.history })}
+      handled={rec.controls.handled_seq}
     />
   );
 }
@@ -99,7 +100,14 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
     const refused = screen
       .getAllByTestId("v3-control-entry")
       .find((entry) => entry.getAttribute("data-control-seq") === "5");
-    expect(refused).toHaveTextContent(`The kernel refused mode.switch to auto: ${REASON}`);
+    // The title of the control in words, the reason of the kernel, and the state.
+    expect(refused).toHaveTextContent("Mode switch to auto");
+    expect(within(refused as HTMLElement).getByTestId("v3-control-reason")).toHaveTextContent(
+      REASON,
+    );
+    expect(refused).toHaveTextContent("refused");
+    // The head of the panel names the last control that the kernel handled.
+    expect(screen.getByTestId("v3-control-handled")).toHaveTextContent("the kernel has handled 6");
 
     // 3. A reload: a new page reads the same view, with nothing in its memory.
     unmount();
@@ -145,6 +153,8 @@ describe("ControlState", () => {
           target: null,
           data: {},
           summary: "wind_down",
+          title: "Wind-down",
+          at: null,
           status: "sent",
           reason: null,
         }}
@@ -157,9 +167,7 @@ describe("ControlState", () => {
   });
 
   it("dcb_wu_012_a_list_with_no_control_says_so", () => {
-    render(<ControlList entries={[]} />);
-    expect(screen.getByTestId("v3-control-list")).toHaveTextContent(
-      "The bench sent no control yet.",
-    );
+    render(<ControlList entries={[]} handled={0} />);
+    expect(screen.getByTestId("v3-control-list")).toHaveTextContent("You sent no control yet.");
   });
 });

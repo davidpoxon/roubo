@@ -115,16 +115,25 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
     expect(within(article).getByRole("heading")).toHaveTextContent(
       "Which name does the record use for its unit?",
     );
-    expect(screen.getAllByTestId("decision-option").map((o) => o.textContent)).toEqual([
-      "unit (default)",
+    // The options are the buttons of the card, and the rest is prose.
+    expect(screen.getAllByTestId("decision-answer-option").map((o) => o.textContent)).toEqual([
+      "unit",
       "unit_id",
       "subject",
     ]);
     expect(screen.getByTestId("decision-evidence")).toHaveTextContent(
-      "The other records name it unit.",
+      "Evidence: The other records name it unit.",
     );
-    expect(screen.getByTestId("decision-rationale")).toHaveTextContent("One name in each record.");
-    expect(screen.getByTestId("decision-affected")).toHaveTextContent("WU-005, WU-006");
+    expect(screen.getByTestId("decision-rationale")).toHaveTextContent(
+      "Rationale: One name in each record.",
+    );
+    expect(screen.getByTestId("decision-affected")).toHaveTextContent(
+      "D-7 · WU-005, affects WU-005 and WU-006",
+    );
+    expect(screen.getByTestId("decision-status")).toHaveTextContent("waits for you");
+    // A choice has no badge for its kind, and takes no reason.
+    expect(screen.queryByTestId("decision-kind")).toBeNull();
+    expect(screen.queryByTestId("decision-reason")).toBeNull();
   });
 
   it("test_dcb_tc_081_choosing_the_second_option_sends_decision_answer_with_that_option", async () => {
@@ -162,8 +171,10 @@ describe("DCB-TC-082: answer a decision with no options with text", () => {
 
   it("test_dcb_tc_082_the_card_shows_a_text_field_no_option_and_no_empty_rationale", () => {
     renderWithProviders(card(noOptions));
-    expect(screen.getByLabelText("Your answer")).toBeInTheDocument();
-    expect(screen.queryByTestId("decision-options")).toBeNull();
+    expect(screen.getByLabelText("Answer")).toBeInTheDocument();
+    expect(screen.getByTestId("decision-card")).toHaveTextContent(
+      "This decision has no option. Write the answer.",
+    );
     expect(screen.queryByTestId("decision-answer-option")).toBeNull();
     expect(screen.queryByTestId("decision-rationale")).toBeNull();
   });
@@ -178,7 +189,7 @@ describe("DCB-TC-082: answer a decision with no options with text", () => {
   it("test_dcb_tc_082_the_text_goes_as_decision_answer", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
     renderWithProviders(card(noOptions));
-    fireEvent.change(screen.getByLabelText("Your answer"), {
+    fireEvent.change(screen.getByLabelText("Answer"), {
       target: { value: "Use the old name" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
@@ -196,23 +207,36 @@ describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
   it("test_dcb_tc_083_accept_sends_review_accept_with_the_decision_id", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     renderWithProviders(card(taken));
-    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by the agent");
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(screen.getByTestId("decision-status")).toHaveTextContent("decided by the agent");
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent(/^Answer: unit_id$/);
+    fireEvent.click(screen.getByRole("button", { name: "Accept the review" }));
     await waitFor(() =>
       expect(sent()).toEqual([{ kind: "review.accept", target: "D-7", data: {} }]),
+    );
+  });
+
+  it("makes Accept the review the primary button of the opened card, and Overturn a secondary one", () => {
+    renderWithProviders(card(taken));
+    expect(screen.getByRole("button", { name: "Accept the review" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    expect(screen.getByRole("button", { name: "Overturn" })).toHaveAttribute(
+      "data-variant",
+      "secondary",
     );
   });
 
   it("test_dcb_tc_083_once_the_kernel_writes_answered_the_card_shows_the_same_answer_and_author", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     const { rerender } = renderWithProviders(card(taken));
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept the review" }));
     await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalled());
     const answered = { ...taken, status: "answered" as const };
     rerender(card(answered, recordWith([answered], 3)));
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-status", "answered");
     expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by the agent");
-    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Accept the review" })).toBeNull();
     expect(screen.getByTestId("decision-control")).toHaveAttribute(
       "data-control-status",
       "applied",
@@ -232,11 +256,15 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
   it("test_dcb_tc_084_the_other_option_with_a_reason_sends_decision_overturn_shown_as_sent_then_applied", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 4 });
     const { rerender } = renderWithProviders(card(taken));
-    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Reason for an overturn"), {
+    expect(screen.queryByRole("button", { name: "Accept the review" })).toBeNull();
+    expect(screen.getByTestId("decision-status")).toHaveTextContent("decided by the judge");
+    // The choice of the overturn shows once the operator asks for it.
+    expect(screen.queryByTestId("decision-overturn-form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    fireEvent.change(screen.getByLabelText("Reason for the overturn, if any"), {
       target: { value: "The API says unit_id" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Overturn: unit_id" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: unit_id" }));
     await waitFor(() =>
       expect(sent()).toEqual([
         {
@@ -268,7 +296,8 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
   it("test_dcb_tc_084_a_refused_overturn_shows_the_reason_and_the_old_answer", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 5 });
     const { rerender } = renderWithProviders(card(taken));
-    fireEvent.click(screen.getByRole("button", { name: "Overturn: unit_id" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: unit_id" }));
     await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalled());
     rerender(
       card(
@@ -287,7 +316,8 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     const control = screen.getByTestId("decision-control");
     expect(control).toHaveAttribute("data-control-status", "refused");
     expect(control).toHaveTextContent("The gate of the decision is closed");
-    expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit · by the judge");
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent(/^Answer: unit$/);
+    expect(screen.getByTestId("decision-status")).toHaveTextContent("decided by the judge");
   });
 
   it("shows a control of the view that waits for the kernel as sent", () => {
@@ -302,7 +332,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     };
     renderWithProviders(card(taken, recordWith([taken], 6), [control]));
     expect(screen.getByTestId("decision-control")).toHaveAttribute("data-control-status", "sent");
-    expect(screen.getByRole("button", { name: "Overturn: unit_id" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Overturn" })).toBeDisabled();
   });
 });
 
@@ -400,11 +430,92 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     );
   });
 
+  it("test_dcb_tc_085_an_overturn_of_a_taken_gate_case_to_not_met_names_the_reason_that_it_needs", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    const taken = { ...second, status: "taken" as const, by: "judge" as const, answer: "Met" };
+    renderWithProviders(card(taken, recordWith([taken])));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    // The label says that Not met needs the reason, as the kernel does.
+    const reason = screen.getByLabelText("Reason, needed for Not met");
+    expect(screen.queryByLabelText("Reason for the overturn, if any")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
+    expect(await screen.findByTestId("decision-error")).toHaveTextContent(
+      "Not met needs a reason.",
+    );
+    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: "The strip has no decision item" } });
+    fireEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          kind: "decision.overturn",
+          target: "D-6",
+          data: { option: "Not met", reason: "The strip has no decision item" },
+        },
+      ]),
+    );
+  });
+
+  it("names no reason as needed in an overturn that does not offer Not met", () => {
+    // The answer of now is no option of an overturn, so a case that the
+    // judge answered Not met offers Met only, and Met needs no reason.
+    const taken = { ...second, status: "taken" as const, by: "judge" as const, answer: "Not met" };
+    renderWithProviders(card(taken, recordWith([taken])));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    expect(screen.getByRole("button", { name: "Overturn to: Met" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Overturn to: Not met" })).toBeNull();
+    expect(screen.getByLabelText("Reason for the overturn, if any")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reason, needed for Not met")).toBeNull();
+  });
+
   it("says so when the test plan has no such case", async () => {
     renderWithProviders(card(first));
     expect(await screen.findByTestId("decision-case-unread")).toHaveTextContent(
       "The test plan of the workspace has no case DCB-TC-013.",
     );
+  });
+});
+
+describe("Ask about this decision", () => {
+  function asked(d: DeliveryV3Decision) {
+    const onAsk = vi.fn();
+    renderWithProviders(
+      <DecisionCard
+        card={selectDecisionCard(d)}
+        record={recordWith([d])}
+        controls={[]}
+        projectId="demo"
+        benchId={4}
+        onAsk={onAsk}
+      />,
+    );
+    return onAsk;
+  }
+
+  it("stands on a decision with options and on a decision for review, and names the decision", () => {
+    const onAsk = asked(decision());
+    fireEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
+    expect(onAsk).toHaveBeenCalledWith("D-7");
+  });
+
+  it("stands on a decision that an agent took", () => {
+    asked(decision({ status: "taken", by: "agent", answer: "unit_id" }));
+    expect(screen.getByRole("button", { name: "Ask about this decision" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "a gate case",
+      { kind: "gate_case" as const, case: "DCB-TC-013", options: ["Met", "Not met"] },
+    ],
+    ["a decision with no option", { options: [], default: null }],
+    [
+      "an answered decision",
+      { status: "answered" as const, by: "operator" as const, answer: "unit" },
+    ],
+  ])("does not stand on %s", (_name, patch) => {
+    asked(decision(patch));
+    expect(screen.queryByRole("button", { name: "Ask about this decision" })).toBeNull();
   });
 });
 
@@ -426,16 +537,22 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
       .find((element) => element.getAttribute("data-decision") === "D-2");
     if (fix === undefined) throw new Error("no card D-2");
     expect(fix).toHaveAttribute("data-kind", "fix_rounds");
-    expect(fix).toHaveTextContent("D-2 · fix rounds");
+    expect(within(fix).getByTestId("decision-kind")).toHaveTextContent("fix rounds");
     expect(within(fix).getByRole("heading")).toHaveTextContent("WU-005 used 3 of 3 fix rounds");
+    // Each option names what it does, with a line about the skip.
     expect(
       within(fix)
-        .getAllByTestId("decision-option")
+        .getAllByTestId("decision-answer-option")
         .map((option) => option.textContent),
-    ).toEqual(["more rounds", "skip"]);
+    ).toEqual(["More rounds, 3 more", "Skip WU-005 and WU-008"]);
+    expect(within(fix).getByTestId("decision-skip-note")).toHaveTextContent(
+      "A skip also skips WU-008, which needs WU-005 and has not merged.",
+    );
     expect(within(fix).getByTestId("decision-evidence")).toHaveTextContent("Round 3");
-    expect(within(fix).getByTestId("decision-affected")).toHaveTextContent("WU-005, WU-008");
-    fireEvent.click(within(fix).getByRole("button", { name: "skip" }));
+    expect(within(fix).getByTestId("decision-affected")).toHaveTextContent(
+      "D-2 · WU-005, affects WU-005 and WU-008",
+    );
+    fireEvent.click(within(fix).getByRole("button", { name: "Skip WU-005 and WU-008" }));
     await waitFor(() =>
       expect(sent()).toEqual([
         { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
@@ -650,7 +767,7 @@ describe("the decisions in the rail", () => {
         .getAllByTestId("decision-card")
         .some((entry) => entry.getAttribute("data-decision") === "D-4"),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     // A wound-down delivery takes no answer.
     rerender(tab({ ...recordWith([decision()]), phase: "wound_down" }));
     const rail = screen.getByRole("complementary", { name: "Rail" });
@@ -700,13 +817,13 @@ describe("the decisions screen and the ways to it", () => {
     const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
       element.getAttribute("data-region"),
     );
-    expect(regions).toEqual(["header", "main-session", "decisions", "talk"]);
+    expect(regions).toEqual(["header", "main-session", "decisions"]);
     // The card the screen opens on holds the primary action.
     const opened = container.querySelector('[data-opened="true"]');
     expect(opened?.querySelector("[data-decision]")).toHaveAttribute("data-decision", "D-2");
   });
 
-  it("shows the refusal of an answer after the operator goes back to the stacks and opens the card again", async () => {
+  it("shows the refusal of an answer after the operator goes back to the board and opens the card again", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 7 });
     const base = v3FixtureRecord();
     const viewOfRecord = (record: DeliveryV3Record): DeliveryV3View => ({
@@ -723,7 +840,7 @@ describe("the decisions screen and the ways to it", () => {
     fireEvent.click(screen.getByTestId("v3-open-decisions"));
     fireEvent.click(screen.getAllByTestId("decision-answer-option")[0] as HTMLElement);
     await screen.findByTestId("decision-control");
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     // The kernel refuses the answer while the card is closed.
     const refused: DeliveryV3Record = {
       ...base,
@@ -749,7 +866,7 @@ describe("the decisions screen and the ways to it", () => {
     expect(control).toHaveTextContent("The gate of the decision is closed");
   });
 
-  it("opens each decision on the oldest open card, which holds the primary action", () => {
+  it("opens each decision on the oldest open card, and no other card holds a primary button", () => {
     const view = screenView("decisions");
     const oldest = selectDecisionCards(view.record).open[0];
     if (oldest === undefined) throw new Error("no open decision");
@@ -761,15 +878,24 @@ describe("the decisions screen and the ways to it", () => {
     const opened = container.querySelectorAll('[data-opened="true"]');
     expect(opened).toHaveLength(1);
     expect(opened[0]?.querySelector("[data-decision]")).toHaveAttribute("data-decision", oldest.id);
-    // The one primary button of the screen is on that card.
+    // Only the action of the opened card is a primary button (its recorded
+    // default, "Send the answer" or "Accept the review"), so the card of
+    // another decision with a default holds none.
     const primaries = [...container.querySelectorAll('[data-region="decisions"] button')].filter(
       (button) => button.className.split(/\s+/).includes("bg-accent"),
     );
-    expect(primaries.length).toBeGreaterThan(0);
+    expect(primaries).toHaveLength(1);
     expect(primaries.every((button) => opened[0]?.contains(button))).toBe(true);
+    const withDefault = selectDecisionCards(view.record).open.find(
+      (card) => card.defaultOption !== null && card.id !== oldest.id,
+    );
+    if (withDefault !== undefined) {
+      const other = container.querySelector(`[data-decision="${withDefault.id}"]`);
+      expect(other?.querySelector("button.bg-accent")).toBeNull();
+    }
   });
 
-  it("opens the card of a decision from the strip and from the rail, and goes back to the stacks", () => {
+  it("opens the card of a decision from the strip and from the rail, and goes back to the board", () => {
     const record = v3FixtureRecord();
     const view: DeliveryV3View = {
       contract: "v3",
@@ -783,7 +909,7 @@ describe("the decisions screen and the ways to it", () => {
     fireEvent.click(screen.getByTestId("needs-you-open-decision"));
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
     expect(screen.queryByTestId("needs-you-item")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     fireEvent.click(screen.getByTestId("v3-open-decisions"));
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
   });

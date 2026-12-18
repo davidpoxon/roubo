@@ -23,12 +23,19 @@
 //            a unit that no event names, the list is empty.
 //
 //   GET /demo/benches/0/delivery/v3/digest
-//     -> 200 {lastViewedSeq: null, seq: 0, complete: true, entries: []}: the digest that the
-//            `digest` screen of the fixture bench reads. The digest lists
-//            nothing: the events of a fixture feed only the timeline.
+//     -> 200 V3Digest: the digest that the `digest` screen of the fixture
+//            bench reads: the digest of the record of the `digest` file over
+//            the events of that file, from its `seen` seq (see
+//            screenFixtureDigest).
 //
 //   POST /demo/benches/0/delivery/v3/digest/seen
 //     -> 204 and nothing kept: the fixture bench has no state to mark.
+//
+//   GET /demo/benches/0/testbench/plan
+//     -> 200 the test plan that the cases view of the fixture bench reads,
+//            with its results: the `cases` of the `digest` file (see
+//            screenFixturePlan). With no case in that file the route passes
+//            the request on, and the bench has no test plan.
 //
 //   GET /demo/testbench/specs
 //     -> 200 {specs: [], invalid: []}: the specs that the Set up Spec Bench
@@ -41,11 +48,12 @@
 //            Roubo for the model and the effort.
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import {
   ScreenFixtureError,
   listScreenFixtures,
   readScreenFixture,
+  screenFixtureDigest,
+  screenFixturePlan,
   screenFixtureTimeline,
   screenFixtureRegistration,
 } from "../services/delivery-v3/screen-fixtures.js";
@@ -95,9 +103,17 @@ router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (re
 });
 
 router.get("/demo/benches/0/delivery/v3/digest", screenFixtureRateLimiter, (_req, res, next) => {
-  if (screenFixtureRegistration() === undefined) return next();
-  const digest: V3Digest = { lastViewedSeq: null, seq: 0, complete: true, entries: [] };
-  res.json(digest);
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  res.json(screenFixtureDigest(registration.dir));
+});
+
+router.get("/demo/benches/0/testbench/plan", screenFixtureRateLimiter, (_req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const plan = screenFixturePlan(registration.dir);
+  if (plan === null) return next();
+  res.json(plan);
 });
 
 router.post(

@@ -25,11 +25,9 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // handles it, the message shows as sent under the thread; a refused one shows
 // the reason.
 //
-// `target` comes from the Discuss action of a decision card, and the talk
+// `target` comes from "Ask about this decision" on a decision card, and the talk
 // names that decision above the field. An empty message sends no control. In
-// a phase that takes no message, the field is off and the talk says so. With `region`, the talk is a region of the screen
-// of its own (the `talk` beside the cards of the `decisions` screen); in the
-// rail it is a part of the `rail` region.
+// a phase that takes no message, the field is off and the talk says so.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
@@ -47,7 +45,6 @@ export default function V3Talk({
   benchId,
   target = null,
   onClearTarget,
-  region = false,
 }: {
   record: Pick<DeliveryV3Record, "phase" | "thread" | "decisions" | "controls">;
   controls: readonly DeliveryV3Control[];
@@ -56,7 +53,6 @@ export default function V3Talk({
   // The decision the next message is about, or null for the delivery.
   target?: string | null;
   onClearTarget?: (() => void) | undefined;
-  region?: boolean;
 }) {
   const titleId = useId();
   const fieldId = useId();
@@ -89,12 +85,7 @@ export default function V3Talk({
   }
 
   return (
-    <section
-      data-region={region ? "talk" : undefined}
-      data-testid="v3-talk"
-      aria-labelledby={titleId}
-      className={RAIL_PANEL}
-    >
+    <section data-testid="v3-talk" aria-labelledby={titleId} className={RAIL_PANEL}>
       <header className={RAIL_PANEL_HEADER}>
         <h3 id={titleId} className={`flex flex-wrap items-baseline gap-x-2 ${EYEBROW}`}>
           Talk{" "}

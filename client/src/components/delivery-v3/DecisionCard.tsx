@@ -1,9 +1,13 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
   DECISION_CONTROL_KINDS,
   answerRequest,
+  decisionMarkText,
+  decisionOptionText,
+  decisionSubjectText,
+  fixRoundsNote,
   lastDecisionControl,
   overturnRequest,
   reviewAcceptRequest,
@@ -18,39 +22,41 @@ import { useV3Control } from "../../hooks/useV3Control";
 import { ApiError } from "../../lib/api";
 import Button from "../ui/Button";
 import StatusIndicator from "../ui/StatusIndicator";
-import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS, type StatusTone } from "../ui/styles";
+import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 
 // The card of one decision of a delivery of contract 3 (DCB-WU-010), after the
-// Decision item and the Review card of DESIGN.md. It shows the question, the
-// options, the evidence, the rationale (only when the record has one) and the
-// affected units, and the action that the status of the decision permits (see
-// selectors/decisions.ts):
+// Decision item and the Review card of DESIGN.md. It is one item of a panel:
+// the mark of its state with its kind, its id and its units on one line, the
+// question, then the rationale and the evidence as prose (each only when the
+// record has one), and the action that the status of the decision permits
+// (see selectors/decisions.ts):
 //
-//   raised      one button per option, the recorded default as the primary,
-//               with an optional reason; or a text field for a decision with
-//               no option. A gate case has Met and Not met, and Not met
-//               needs a reason
-//   taken       Accept for a decision of the agent (review.accept), and one
-//               Overturn for each other option, with an optional reason
-//               (decision.overturn)
+//   raised      one small button per option, the recorded default of the
+//               opened card as the primary; an option of a fix_rounds
+//               decision names what it does, with a line about a skip. A
+//               decision with no option has the field "Answer". A gate case
+//               shows its case, and has Met and Not met with the field of
+//               the reason that Not met needs
+//   taken       "Accept the review" for a decision of the agent
+//               (review.accept), the primary of the opened card, and
+//               "Overturn", which opens the choice of another option with a
+//               reason (decision.overturn); the reason is needed for an
+//               overturn to Not met
 //   closed      the answer and its author
 //
 // An empty answer or a Not met with no reason sends no control. The last
 // control of the card shows as sent, then as applied or refused with the
 // reason of the kernel; a refused control leaves the answer of the record as
-// it was. Discuss asks the talk about the decision.
+// it was. "Ask about this decision" points the talk at the decision. It
+// stands on a decision with options and on a decision for review; a gate
+// case and a decision with no option have none.
 
-const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const BADGE =
+// DESIGN.md Count badge colours, for the mark of a decision that waits.
+const MARK =
   "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
-
-const STATUS_TONE: Record<DecisionCardModel["status"], StatusTone> = {
-  raised: "preparing",
-  taken: "preparing",
-  answered: "active",
-  overturned: "active",
-  withdrawn: "idle",
-};
+const BADGE =
+  "shrink-0 rounded-sm border border-border px-1.5 py-0.5 font-mono text-11 text-text-secondary";
+const PROSE = "whitespace-pre-wrap break-words text-12 text-text-secondary";
 
 const CONTROL_TONE = { sent: "preparing", applied: "active", refused: "error" } as const;
 
@@ -64,7 +70,7 @@ export default function DecisionCard({
   onAsk,
 }: {
   card: DecisionCardModel;
-  record: Pick<DeliveryV3Record, "phase" | "controls">;
+  record: Pick<DeliveryV3Record, "phase" | "controls" | "settings">;
   controls: readonly DeliveryV3Control[];
   projectId: string;
   benchId: number;
@@ -80,6 +86,8 @@ export default function DecisionCard({
   const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
   const [reason, setReason] = useState("");
   const [text, setText] = useState("");
+  // The choice of an overturn shows once the operator asks for it.
+  const [overturning, setOverturning] = useState(false);
 
   // The controls that the bench sent about this decision, kept by the tab, so
   // a refusal still shows after the card unmounts and opens again.
@@ -107,6 +115,7 @@ export default function DecisionCard({
     if (seq === null) return;
     setReason("");
     setText("");
+    setOverturning(false);
   }
 
   const blockedReason =
@@ -116,13 +125,19 @@ export default function DecisionCard({
         ? availabilityOf("decision.overturn")
         : null;
   const disabled = sending || waiting || blockedReason !== null;
-  const showReason = card.answerMode === "options" || card.canOverturn;
-  const reasonLabel =
-    card.reasonRequired.length > 0
-      ? `Reason, needed for ${card.reasonRequired.join(" and ")}`
-      : card.canOverturn
-        ? "Reason for an overturn"
-        : "Reason, if any";
+  const needsReason = card.answerMode === "options" && card.reasonRequired.length > 0;
+  const skipNote = card.answerMode === "options" ? fixRoundsNote(card) : null;
+  const describedBy = error !== null ? errorId : undefined;
+  // The talk takes a question about a decision with options and about a
+  // decision for review.
+  const asks =
+    card.status === "taken" ||
+    (card.answerMode === "options" && card.kind !== "gate_case" && card.options.length > 0);
+  // The options of an overturn that need a reason. The answer of now is no
+  // option of an overturn, so a case answered Not met names none.
+  const overturnNeedsReason = card.reasonRequired.filter((option) =>
+    card.overturnOptions.includes(option),
+  );
 
   return (
     <article
@@ -131,111 +146,88 @@ export default function DecisionCard({
       data-status={card.status}
       data-kind={card.kind}
       aria-labelledby={titleId}
-      className={`flex min-w-0 flex-col gap-3 rounded-control border border-border bg-bg-surface p-3 ${card.open ? "border-l-2 border-l-accent" : ""}`}
+      className="flex min-w-0 flex-col items-start gap-2"
     >
-      <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <span className={BADGE}>
-          {card.id} · {card.kindLabel}
+      <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span data-testid="decision-status" className={card.status === "raised" ? MARK : BADGE}>
+          {decisionMarkText(card)}
         </span>
-        <StatusIndicator
-          tone={STATUS_TONE[card.status]}
-          label={card.statusLabel}
-          pulse={false}
-          data-testid="decision-status"
-        />
-        {card.unit !== null && (
-          <span className="font-mono text-11 text-text-secondary">raised at {card.unit}</span>
+        {card.kind !== "choice" && (
+          <span data-testid="decision-kind" className={BADGE}>
+            {card.kindLabel}
+          </span>
         )}
-      </header>
+        <span data-testid="decision-affected" className="font-mono text-11 text-text-secondary">
+          {decisionSubjectText(card)}
+        </span>
+      </p>
       <h4 id={titleId} className="break-words text-14 font-medium text-text-primary">
         {card.question}
       </h4>
 
-      <dl className="flex min-w-0 flex-col gap-2 text-13">
-        {card.caseId !== null && (
-          <Fact label="Case" testId="decision-case">
-            <span className="font-mono">{card.caseId}</span>
-            <GateCaseSteps projectId={projectId} benchId={benchId} caseId={card.caseId} />
-          </Fact>
-        )}
-        {card.options.length > 0 && (
-          <Fact label="Options" testId="decision-options">
-            <ul className="flex flex-wrap gap-x-3 gap-y-1">
-              {card.options.map((option) => (
-                <li key={option} data-testid="decision-option" className="text-text-body">
-                  {option}
-                  {option === card.defaultOption && (
-                    <span className="text-text-secondary"> (default)</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Fact>
-        )}
-        {card.evidence !== null && (
-          <Fact
-            label={card.evidenceIsImage ? "Evidence, a screenshot" : "Evidence"}
-            testId="decision-evidence"
-          >
-            <p
-              data-evidence-kind={card.evidenceIsImage ? "image" : "text"}
-              className="whitespace-pre-wrap break-words text-text-body"
-            >
-              {card.evidence}
-            </p>
-          </Fact>
-        )}
-        {card.rationale !== null && (
-          <Fact label="Rationale" testId="decision-rationale">
-            <p className="whitespace-pre-wrap break-words text-text-body">{card.rationale}</p>
-          </Fact>
-        )}
-        <Fact label="Affected units" testId="decision-affected">
-          {card.affectedUnits.length === 0 ? (
-            <span className="text-text-secondary">none</span>
-          ) : (
-            <span className="font-mono text-text-body">{card.affectedUnits.join(", ")}</span>
-          )}
-        </Fact>
-        {card.answer !== null && (
-          <Fact label="Answer" testId="decision-answer">
-            <span className="text-text-primary">{card.answer}</span>
-            {card.authorText !== null && (
-              <span data-testid="decision-author" className="text-text-secondary">
-                {" "}
-                · by {card.authorText}
-              </span>
-            )}
-          </Fact>
-        )}
-        {card.note !== null && (
-          <Fact label="Note" testId="decision-note">
-            <p className="whitespace-pre-wrap break-words text-text-body">{card.note}</p>
-          </Fact>
-        )}
-      </dl>
-
-      {card.answerMode === "text" && (
-        <div className="flex flex-col">
-          <label htmlFor={textId} className={FIELD_LABEL_CLASS}>
-            Your answer
-          </label>
-          <textarea
-            id={textId}
-            data-testid="decision-text"
-            rows={2}
-            value={text}
-            disabled={disabled}
-            aria-describedby={error !== null ? errorId : undefined}
-            onChange={(event) => setText(event.target.value)}
-            className={INPUT_CLASS}
-          />
+      {card.caseId !== null && (
+        <div data-testid="decision-case" className="flex min-w-0 flex-col gap-1 text-13">
+          <GateCaseSteps projectId={projectId} benchId={benchId} caseId={card.caseId} />
         </div>
       )}
-      {showReason && (
-        <div className="flex flex-col">
+      {card.answer !== null && (
+        <p data-testid="decision-answer" className="break-words text-13 text-text-body">
+          Answer: <span className="text-text-primary">{card.answer}</span>
+          {card.status !== "taken" && card.authorText !== null && (
+            <span data-testid="decision-author" className="text-text-secondary">
+              {" "}
+              · by {card.authorText}
+            </span>
+          )}
+        </p>
+      )}
+      {card.rationale !== null && (
+        <p data-testid="decision-rationale" className={PROSE}>
+          Rationale: {card.rationale}
+        </p>
+      )}
+      {card.evidence !== null && (
+        <p
+          data-testid="decision-evidence"
+          data-evidence-kind={card.evidenceIsImage ? "image" : "text"}
+          className={PROSE}
+        >
+          {card.evidenceIsImage ? "Evidence, a screenshot: " : "Evidence: "}
+          {card.evidence}
+        </p>
+      )}
+      {card.note !== null && (
+        <p data-testid="decision-note" className={PROSE}>
+          Note: {card.note}
+        </p>
+      )}
+
+      {card.answerMode === "text" && (
+        <>
+          <p className="text-12 text-text-secondary">
+            This decision has no option. Write the answer.
+          </p>
+          <div className="flex w-full flex-col">
+            <label htmlFor={textId} className={FIELD_LABEL_CLASS}>
+              Answer
+            </label>
+            <input
+              id={textId}
+              type="text"
+              data-testid="decision-text"
+              value={text}
+              disabled={disabled}
+              aria-describedby={describedBy}
+              onChange={(event) => setText(event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        </>
+      )}
+      {needsReason && (
+        <div className="flex w-full flex-col">
           <label htmlFor={reasonId} className={FIELD_LABEL_CLASS}>
-            {reasonLabel}
+            Reason, needed for {card.reasonRequired.join(" and ")}
           </label>
           <textarea
             id={reasonId}
@@ -243,89 +235,142 @@ export default function DecisionCard({
             rows={2}
             value={reason}
             disabled={disabled}
-            aria-describedby={error !== null ? errorId : undefined}
+            aria-describedby={describedBy}
             onChange={(event) => setReason(event.target.value)}
             className={INPUT_CLASS}
           />
         </div>
       )}
-      {card.canOverturn && card.options.length === 0 && (
-        <div className="flex flex-col">
-          <label htmlFor={textId} className={FIELD_LABEL_CLASS}>
-            New answer for an overturn
-          </label>
-          <textarea
-            id={textId}
-            data-testid="decision-text"
-            rows={2}
-            value={text}
-            disabled={disabled}
-            onChange={(event) => setText(event.target.value)}
-            className={INPUT_CLASS}
-          />
+
+      {(card.answerMode !== null || card.canAcceptReview || card.canOverturn) && (
+        <div data-testid="decision-actions" className="flex flex-wrap items-center gap-2">
+          {card.answerMode === "options" &&
+            card.options.map((option) => (
+              <Button
+                key={option}
+                size="sm"
+                variant={primary && option === card.defaultOption ? "primary" : "secondary"}
+                isDisabled={disabled}
+                data-testid="decision-answer-option"
+                data-option={option}
+                onPress={() => void sendBuilt(answerRequest(card, { option, reason }))}
+              >
+                {decisionOptionText(card, option, record.settings.round_limit)}
+              </Button>
+            ))}
+          {card.answerMode === "text" && (
+            <Button
+              size="sm"
+              variant={primary ? "primary" : "secondary"}
+              isDisabled={disabled}
+              data-testid="decision-answer-text"
+              onPress={() => void sendBuilt(answerRequest(card, { text }))}
+            >
+              Send the answer
+            </Button>
+          )}
+          {card.canAcceptReview && (
+            <Button
+              size="sm"
+              variant={primary ? "primary" : "secondary"}
+              isDisabled={disabled || availabilityOf("review.accept") !== null}
+              data-testid="decision-accept"
+              onPress={() => void sendBuilt(reviewAcceptRequest(card))}
+            >
+              Accept the review
+            </Button>
+          )}
+          {card.canOverturn && (
+            <Button
+              size="sm"
+              isDisabled={disabled}
+              aria-expanded={overturning}
+              data-testid="decision-overturn-open"
+              onPress={() => setOverturning((open) => !open)}
+            >
+              Overturn
+            </Button>
+          )}
+        </div>
+      )}
+      {skipNote !== null && (
+        <p data-testid="decision-skip-note" className="text-12 text-text-secondary">
+          {skipNote}
+        </p>
+      )}
+
+      {card.canOverturn && overturning && (
+        <div
+          data-testid="decision-overturn-form"
+          className="flex w-full min-w-0 flex-col gap-2 rounded-control bg-bg-base p-3"
+        >
+          {card.options.length === 0 && (
+            <div className="flex flex-col">
+              <label htmlFor={textId} className={FIELD_LABEL_CLASS}>
+                New answer
+              </label>
+              <input
+                id={textId}
+                type="text"
+                data-testid="decision-text"
+                value={text}
+                disabled={disabled}
+                aria-describedby={describedBy}
+                onChange={(event) => setText(event.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          )}
+          <div className="flex flex-col">
+            <label htmlFor={reasonId} className={FIELD_LABEL_CLASS}>
+              {overturnNeedsReason.length > 0
+                ? `Reason, needed for ${overturnNeedsReason.join(" and ")}`
+                : "Reason for the overturn, if any"}
+            </label>
+            <textarea
+              id={reasonId}
+              data-testid="decision-reason"
+              rows={2}
+              value={reason}
+              disabled={disabled}
+              aria-describedby={describedBy}
+              onChange={(event) => setReason(event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {card.options.length > 0 ? (
+              card.overturnOptions.map((option) => (
+                <Button
+                  key={option}
+                  size="sm"
+                  isDisabled={disabled}
+                  data-testid="decision-overturn"
+                  data-option={option}
+                  onPress={() => void sendBuilt(overturnRequest(card, { option, reason }))}
+                >
+                  Overturn to: {option}
+                </Button>
+              ))
+            ) : (
+              <Button
+                size="sm"
+                isDisabled={disabled}
+                data-testid="decision-overturn"
+                onPress={() => void sendBuilt(overturnRequest(card, { text, reason }))}
+              >
+                Send the overturn
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
-      <div data-testid="decision-actions" className="flex flex-wrap items-center gap-2">
-        {card.answerMode === "options" &&
-          card.options.map((option) => (
-            <Button
-              key={option}
-              variant={primary && option === card.defaultOption ? "primary" : "secondary"}
-              isDisabled={disabled}
-              data-testid="decision-answer-option"
-              onPress={() => void sendBuilt(answerRequest(card, { option, reason }))}
-            >
-              {option}
-            </Button>
-          ))}
-        {card.answerMode === "text" && (
-          <Button
-            variant={primary ? "primary" : "secondary"}
-            isDisabled={disabled}
-            data-testid="decision-answer-text"
-            onPress={() => void sendBuilt(answerRequest(card, { text }))}
-          >
-            Send the answer
-          </Button>
-        )}
-        {card.canAcceptReview && (
-          <Button
-            variant={primary ? "primary" : "secondary"}
-            isDisabled={disabled || availabilityOf("review.accept") !== null}
-            data-testid="decision-accept"
-            onPress={() => void sendBuilt(reviewAcceptRequest(card))}
-          >
-            Accept
-          </Button>
-        )}
-        {card.canOverturn &&
-          card.options.length > 0 &&
-          card.overturnOptions.map((option) => (
-            <Button
-              key={option}
-              isDisabled={disabled}
-              data-testid="decision-overturn"
-              onPress={() => void sendBuilt(overturnRequest(card, { option, reason }))}
-            >
-              Overturn: {option}
-            </Button>
-          ))}
-        {card.canOverturn && card.options.length === 0 && (
-          <Button
-            isDisabled={disabled}
-            data-testid="decision-overturn"
-            onPress={() => void sendBuilt(overturnRequest(card, { text, reason }))}
-          >
-            Overturn
-          </Button>
-        )}
-        {onAsk !== undefined && (
-          <Button data-testid="decision-ask" onPress={() => onAsk(card.id)}>
-            Discuss
-          </Button>
-        )}
-      </div>
+      {onAsk !== undefined && asks && (
+        <Button size="sm" data-testid="decision-ask" onPress={() => onAsk(card.id)}>
+          Ask about this decision
+        </Button>
+      )}
 
       {blockedReason !== null && (card.answerMode !== null || card.canOverturn) && (
         <p data-testid="decision-blocked" className="text-12 text-text-secondary">
@@ -353,15 +398,6 @@ export default function DecisionCard({
         </p>
       )}
     </article>
-  );
-}
-
-function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
-  return (
-    <div data-testid={testId} className="flex min-w-0 flex-col gap-0.5">
-      <dt className={EYEBROW}>{label}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </div>
   );
 }
 
@@ -406,7 +442,7 @@ function GateCaseSteps({
             {step.observations.length > 0 && (
               <ul className="text-12 text-text-secondary">
                 {step.observations.map((observation) => (
-                  <li key={observation.id}>Expect: {observation.expected}</li>
+                  <li key={observation.id}>Expected: {observation.expected}</li>
                 ))}
               </ul>
             )}

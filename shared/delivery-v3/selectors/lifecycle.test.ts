@@ -9,6 +9,7 @@ import {
   canSteer,
   controlStateText,
   controlSummary,
+  controlTitle,
   lastControlOf,
   selectControlEntries,
   selectLifecycleActions,
@@ -131,5 +132,75 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
     expect(controlSummary("settings.set", null, { open_cap: 6 })).toBe(
       "settings.set to open cap 6",
     );
+  });
+
+  it("gives each control a title in words for the list of the controls", () => {
+    const titles = (
+      [
+        ["plan.confirm", null, { plan_hash: "sha256:7be1c04aa9" }],
+        ["plan.edit", null, { unit: "WU-005", model: "m", effort: "high" }],
+        ["decision.answer", "D-1", { option: "unit_id" }],
+        ["decision.answer", "D-3", { text: "120 seconds" }],
+        ["decision.overturn", "D-4", { option: "Show it" }],
+        ["review.accept", "D-2", {}],
+        ["thread.message", null, { text: "t" }],
+        ["thread.message", "D-1", { text: "t" }],
+        ["steering.note", null, { note: "n", units: [] }],
+        ["steering.note", null, { note: "n", units: ["WU-007"] }],
+        ["mode.switch", null, { mode: "auto" }],
+        ["ledger.accept", null, { digest: "b81d07c55e" }],
+        ["settings.set", null, { open_cap: 6 }],
+        ["pause", null, {}],
+        ["resume", null, {}],
+        ["wind_down", null, {}],
+        ["approval", null, {}],
+        ["a.new.kind", null, {}],
+      ] as const
+    ).map(([kind, target, data]) => controlTitle(kind, target, data));
+    expect(titles).toEqual([
+      "Plan confirmation 7be1c04",
+      "Plan edit of WU-005",
+      "Answer for D-1: unit_id",
+      "Answer for D-3: 120 seconds",
+      "Overturn of D-4: Show it",
+      "Review of D-2 accepted",
+      "Message to the host session",
+      "Message about D-1",
+      "Steering note to each unit",
+      "Steering note to WU-007",
+      "Mode switch to auto",
+      "Ledger accepted b81d07c",
+      "Settings: open cap 6",
+      "Pause",
+      "Resume",
+      "Wind-down",
+      "Final approval",
+      "a.new.kind",
+    ]);
+  });
+
+  it("keeps the time of a control of the view, and none for a control of this page only", () => {
+    const entries = selectControlEntries(
+      { controls: { handled_seq: 0, refused: [] } },
+      {
+        controls: [],
+        history: [
+          {
+            contract: "3.0.0",
+            control_seq: 1,
+            at: "2026-12-15T09:20:00Z",
+            author: "Ada Operator",
+            kind: "pause",
+            target: null,
+            data: {},
+          },
+        ],
+        own: [{ seq: 2, request: { kind: "resume", target: null, data: {} } }],
+      },
+    );
+    expect(entries.map((entry) => [entry.seq, entry.title, entry.at])).toEqual([
+      [1, "Pause", "2026-12-15T09:20:00Z"],
+      [2, "Resume", null],
+    ]);
   });
 });

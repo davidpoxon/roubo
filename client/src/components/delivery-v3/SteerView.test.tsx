@@ -3,6 +3,7 @@
 // steering note goes to the kernel as a `steering.note` for the chosen units,
 // or for each unit with an empty `units`, and each note shows the directive
 // that the kernel wrote from it.
+import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -24,6 +25,9 @@ beforeEach(() => {
 });
 
 const AT = "2026-12-15T09:40:00Z";
+// The local hour and minute of a time, as the bench shows it, so the case
+// holds in any time zone.
+const NOTE_CLOCK = localClockText(AT);
 
 function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   return { ...v3FixtureRecord(), ...patch };
@@ -64,17 +68,24 @@ function sentRequests() {
   return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , request]) => request);
 }
 
-function chooseUnit(unit: string) {
-  const choice = document.querySelector(`[data-testid="steer-unit"][data-unit="${unit}"]`);
+function boxOf(unit: string): HTMLElement {
+  const choice = document.querySelector(`[data-unit="${unit}"]`);
   if (choice === null) throw new Error(`no choice for ${unit}`);
-  fireEvent.click(within(choice as HTMLElement).getByRole("checkbox"));
+  return within(choice as HTMLElement).getByRole("checkbox");
 }
 
+function chooseUnit(unit: string) {
+  fireEvent.click(boxOf(unit));
+}
+
+// The checkbox "Each unit" has the value `*` in the group of the units.
+const EACH = "*";
+
 async function sendNote(note: string, units: string[]) {
-  fireEvent.change(screen.getByLabelText("Steering note"), { target: { value: note } });
+  fireEvent.change(screen.getByLabelText("Note"), { target: { value: note } });
   for (const unit of units) chooseUnit(unit);
   fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
-  await waitFor(() => expect(screen.getByLabelText("Steering note")).toHaveValue(""));
+  await waitFor(() => expect(screen.getByLabelText("Note")).toHaveValue(""));
 }
 
 describe("the steer view (the demonstration)", () => {
@@ -84,7 +95,11 @@ describe("the steer view (the demonstration)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = document.querySelector('[data-region="steer"]');
     expect(region).not.toBeNull();
-    expect(screen.getAllByTestId("steer-unit")).toHaveLength(6);
+    // The units that a note can reach: WU-001 is merged, so the row has no
+    // box for it.
+    expect(
+      screen.getAllByTestId("steer-unit").map((unit) => unit.getAttribute("data-unit")),
+    ).toEqual(["WU-002", "WU-003", "WU-004", "WU-005", "WU-006"]);
 
     await sendNote("Lay out the stacks in one row", ["WU-003"]);
     expect(sentRequests()).toEqual([
@@ -96,7 +111,8 @@ describe("the steer view (the demonstration)", () => {
     ]);
     const [entry] = screen.getAllByTestId("steer-entry");
     expect(entry).toHaveAttribute("data-status", "sent");
-    expect(entry).toHaveTextContent("Note #1 to WU-003");
+    expect(within(entry as HTMLElement).getByTestId("steer-entry-state")).toHaveTextContent("sent");
+    expect(entry).toHaveTextContent("your note to WU-003");
 
     // The kernel applies the note and writes its directive.
     const sent = control(1, "Lay out the stacks in one row", ["WU-003"]);
@@ -128,6 +144,83 @@ describe("the steer view (the demonstration)", () => {
     expect(within(applied as HTMLElement).getByTestId("steer-directive")).toHaveTextContent(
       "WU-003 lays out the stacks in one row.",
     );
+    expect(within(applied as HTMLElement).getByTestId("steer-directive-from")).toHaveTextContent(
+      `from your note of ${NOTE_CLOCK}, WU-003`,
+    );
+    // The panel of the controls names the note in words, with its state.
+    const [sentControl] = screen.getAllByTestId("v3-control-entry");
+    expect(sentControl).toHaveTextContent("Steering note to WU-003");
+    expect(sentControl).toHaveAttribute("data-control-status", "applied");
+  });
+
+  it("puts the control that goes back above the panels of the screen, in two columns", () => {
+    renderWithProviders(tab(viewOf(record())));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    const region = screen.getByRole("region", { name: "Steer and control" });
+    expect(region.firstElementChild).toContainElement(
+      within(region).getByRole("button", { name: "Back to the board" }),
+    );
+    expect(
+      within(region)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Steering note", "Delivery control", "Settings", "Controls that you sent"]);
+    expect(screen.getByTestId("steer-settings-now")).toHaveTextContent(
+      "Now: open cap 5, round limit 3. The other settings stay as init set them.",
+    );
+  });
+
+  it("has Each unit on with no unit chosen, off with a chosen unit, and a press on it drops the chosen units", () => {
+    renderWithProviders(tab(viewOf(record())));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    expect(boxOf(EACH)).toBeChecked();
+    chooseUnit("WU-003");
+    expect(boxOf(EACH)).not.toBeChecked();
+    expect(boxOf("WU-003")).toBeChecked();
+    chooseUnit(EACH);
+    expect(boxOf(EACH)).toBeChecked();
+    expect(boxOf("WU-003")).not.toBeChecked();
+    // With no unit chosen, a press on Each unit leaves it on.
+    chooseUnit(EACH);
+    expect(boxOf(EACH)).toBeChecked();
+  });
+});
+
+describe("a chosen unit that a note cannot reach any more", () => {
+  it("drops a chosen unit once it merges: Each unit is on again, and the note goes to each unit", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const before = record();
+    const { rerender } = renderWithProviders(tab(viewOf(before)));
+    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    chooseUnit("WU-003");
+    chooseUnit("WU-004");
+    expect(boxOf(EACH)).not.toBeChecked();
+
+    // WU-003 merges on the next frame of the record: its box goes, and
+    // WU-004 stays chosen.
+    const merged = (ids: string[]) =>
+      record({
+        units: before.units.map((unit) =>
+          ids.includes(unit.id) ? { ...unit, status: "merged" as const } : unit,
+        ),
+      });
+    rerender(tab(viewOf(merged(["WU-003"]))));
+    expect(document.querySelector('[data-unit="WU-003"]')).toBeNull();
+    expect(boxOf("WU-004")).toBeChecked();
+    expect(boxOf(EACH)).not.toBeChecked();
+
+    // WU-004 merges too: no chosen unit is left, so Each unit is on, and the
+    // note names no unit that the kernel would refuse.
+    rerender(tab(viewOf(merged(["WU-003", "WU-004"]))));
+    expect(boxOf(EACH)).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Name each layer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    await waitFor(() => expect(sentRequests()).toHaveLength(1));
+    expect(sentRequests()[0]).toEqual({
+      kind: "steering.note",
+      target: null,
+      data: { note: "Name each layer", units: [] },
+    });
   });
 });
 
@@ -142,7 +235,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     // 1. A note to WU-003 and WU-004.
     await sendNote("Share the layer component", ["WU-003", "WU-004"]);
     // 2. A note to each unit: no unit chosen, so `units` is empty.
-    expect(screen.getByTestId("steer-to")).toHaveTextContent("To each unit");
+    expect(boxOf(EACH)).toBeChecked();
     await sendNote("Name each test after its case", []);
     expect(sentRequests()).toEqual([
       {
@@ -193,14 +286,18 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     // The newest note first.
     expect(entries.map((entry) => entry.getAttribute("data-seq"))).toEqual(["2", "1"]);
     const [each, two] = entries as [HTMLElement, HTMLElement];
-    expect(each).toHaveTextContent("Note #2 to each unit");
-    expect(within(each).getByTestId("steer-directive")).toHaveTextContent(
-      "Directive dir-2 to each unit",
+    expect(within(each).getByTestId("steer-entry-note")).toHaveTextContent(
+      "Name each test after its case",
+    );
+    expect(within(each).getByTestId("steer-directive-from")).toHaveTextContent(
+      `from your note of ${NOTE_CLOCK}, each unit`,
     );
     expect(within(each).getByTestId("steer-directive")).toHaveTextContent(
       "Each test names its case.",
     );
-    expect(two).toHaveTextContent("Note #1 to WU-003, WU-004");
+    expect(within(two).getByTestId("steer-directive-from")).toHaveTextContent(
+      `from your note of ${NOTE_CLOCK}, WU-003, WU-004`,
+    );
     expect(within(two).getByTestId("steer-directive")).toHaveTextContent(
       "WU-003 and WU-004 share the layer component.",
     );
@@ -210,7 +307,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
   it("dcb_wu_012_an_empty_note_sends_no_control", async () => {
     renderWithProviders(tab(viewOf(record())));
     fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
-    fireEvent.change(screen.getByLabelText("Steering note"), { target: { value: "   " } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
     expect(await screen.findByTestId("steer-error")).toHaveTextContent("Write a note first.");
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
@@ -241,7 +338,18 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const [entry] = screen.getAllByTestId("steer-entry");
     expect(entry).toHaveAttribute("data-status", "refused");
-    expect(entry).toHaveTextContent("The kernel refused steering.note to WU-099: no unit WU-099");
+    expect(within(entry as HTMLElement).getByTestId("steer-entry-state")).toHaveTextContent(
+      "refused",
+    );
+    expect(within(entry as HTMLElement).getByTestId("steer-entry-reason")).toHaveTextContent(
+      "no unit WU-099",
+    );
+    // The panel of the controls shows the same reason under the title.
+    const [refused] = screen.getAllByTestId("v3-control-entry");
+    expect(refused).toHaveTextContent("Steering note to WU-099");
+    expect(within(refused as HTMLElement).getByTestId("v3-control-reason")).toHaveTextContent(
+      "no unit WU-099",
+    );
     expect(within(entry as HTMLElement).queryByTestId("steer-directive")).toBeNull();
   });
 
@@ -266,6 +374,9 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     );
     fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByTestId("steer-directive-only")).toHaveTextContent("Keep each layer small.");
+    expect(screen.getByTestId("steer-directive-only")).toHaveTextContent(
+      "from the session, each unit",
+    );
     expect(screen.queryByTestId("steer-entry")).toBeNull();
   });
 

@@ -3,6 +3,7 @@ import type { DeliveryV3Event, DeliveryV3UnitStatus } from "@roubo/shared/delive
 import { waitLine } from "@roubo/shared/delivery-v3/selectors/board";
 import { MERGE_QUEUE_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import {
+  eventLabel,
   eventText,
   selectUnitFacts,
   selectUnitRounds,
@@ -15,19 +16,21 @@ import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 import { FactRow, ForgeFactRows } from "./ForgeFacts";
 import { MergeAction, MergeNote, MergeWait } from "./MergeOnForge";
+import { timelineTime } from "../delivery/delivery-timeline-model";
 import UnitTitle from "./UnitTitle";
 
 // The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen). The
 // back control and the title of the unit (its id and its title) stand above
-// two columns: the timeline of the unit in the first, and the panels UNIT and
-// ROUNDS in the second, each as high as its content.
+// two columns: the timeline of the unit in the first, newest event first, and
+// the panels UNIT, ROUNDS and LAYER in the second, each as high as its
+// content.
 //
 // The panel UNIT gives the facts State, Waits for, Owes, Stack, Agent, Cost,
-// Needs and Needed by, in this order, then the other facts of the unit: its
-// layer, the layers that must merge first, its attempt, and the forge facts
-// of its layer (DCB-WU-029). For a layer that can merge, it gives the wait for
-// the merge with the merge queue text, the note to merge one layer at a time
-// and the button "Merge on GitHub".
+// Needs and Needed by, in this order. The panel LAYER gives the other facts of
+// the unit: its layer, the layers that must merge first, its attempt, and the
+// forge facts of its layer (DCB-WU-029, DCB-FR-066). For a layer that can
+// merge, it gives the wait for the merge with the merge queue text, the note
+// to merge one layer at a time and the button "Merge on GitHub".
 //
 // The facts come from the record of the view. The timeline comes from GET
 // .../delivery/v3/timeline?unit=, and is read again on each delivery frame
@@ -87,9 +90,7 @@ export default function UnitView({
             <h3 id="unit-timeline-title" className={EYEBROW}>
               Timeline <span className="sr-only">of {unit}</span>
             </h3>
-            <span className="text-12 text-text-secondary">
-              from the events, oldest first, times in UTC
-            </span>
+            <span className="text-12 text-text-secondary">newest first, from the events</span>
           </header>
           <Timeline
             events={events}
@@ -104,6 +105,7 @@ export default function UnitView({
         >
           <UnitPanel facts={facts} />
           <RoundsPanel view={view} unit={unit} events={events} />
+          <LayerPanel facts={facts} />
         </div>
       </div>
     </div>
@@ -140,10 +142,12 @@ function Timeline({
       <p className="p-3 text-13 text-text-secondary">No event of this unit reached the bench</p>
     );
   }
-  const newest = events.at(-1)?.seq;
+  // The route answers the events oldest first. The newest stands first here.
+  const rows = [...events].reverse();
+  const newest = rows[0]?.seq;
   return (
     <ol data-testid="unit-timeline" className="min-h-0 overflow-auto">
-      {events.map((event) => (
+      {rows.map((event) => (
         <li
           key={event.seq}
           data-seq={event.seq}
@@ -155,27 +159,22 @@ function Timeline({
           <time
             dateTime={event.at}
             title={ageText(event.at, now)}
-            className="w-11 shrink-0 font-mono text-11 text-text-secondary"
+            className="min-w-11 shrink-0 whitespace-nowrap font-mono text-11 text-text-secondary"
           >
-            {utcTime(event.at)}
+            {timelineTime(event.at, new Date(now), false)}
           </time>
           <span
-            className="max-w-32 shrink-0 truncate rounded-control border border-border px-1.5 text-11 text-text-body"
+            data-testid="unit-timeline-label"
+            className="shrink-0 rounded-control border border-border px-1.5 text-11 text-text-body"
             title={event.kind}
           >
-            {event.kind}
+            {eventLabel(event)}
           </span>
           <span className="min-w-0 break-words text-text-body">{eventText(event, roundLimit)}</span>
         </li>
       ))}
     </ol>
   );
-}
-
-// The hour and the minute of a time in UTC, whatever offset the record gives.
-function utcTime(at: string): string {
-  const time = Date.parse(at);
-  return Number.isNaN(time) ? at : new Date(time).toISOString().slice(11, 16);
 }
 
 function stackText(facts: UnitFacts): string {
@@ -193,8 +192,10 @@ function costText(facts: UnitFacts): string {
 }
 
 function UnitPanel({ facts }: { facts: UnitFacts }) {
-  const agent = [facts.role, facts.model, facts.effort].filter((part) => part !== null).join(" · ");
-  const offer = facts.merge;
+  // The model and the effort of the unit. The role shows with what the unit
+  // owes, so it shows here only when the plan names no model and no effort.
+  const params = [facts.model, facts.effort].filter((part) => part !== null).join(", ");
+  const agent = params === "" ? (facts.role ?? "") : params;
   return (
     <section aria-labelledby="unit-facts-title" className={PANEL}>
       <header className={PANEL_HEADER}>
@@ -236,6 +237,27 @@ function UnitPanel({ facts }: { facts: UnitFacts }) {
           <FactRow label="Needed by" testId="unit-needed-by">
             {facts.neededBy.length === 0 ? "no unit" : facts.neededBy.join(", ")}
           </FactRow>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function LayerPanel({ facts }: { facts: UnitFacts }) {
+  const offer = facts.merge;
+  return (
+    <section aria-labelledby="unit-layer-title" data-testid="unit-layer-panel" className={PANEL}>
+      <header className={PANEL_HEADER}>
+        <h3 id="unit-layer-title" className={EYEBROW}>
+          Layer
+        </h3>
+        <span className="text-12 text-text-secondary">the facts of the forge</span>
+      </header>
+      <div className="flex flex-col gap-3 p-3">
+        <dl
+          data-testid="unit-layer-facts"
+          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-12"
+        >
           <FactRow label="Layer" testId="unit-layer">
             {facts.layerState === null ? "no layer" : facts.layerState}
             {facts.canMerge && " · can merge"}

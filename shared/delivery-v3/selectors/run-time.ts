@@ -81,6 +81,17 @@ function wholeMinutes(minutes: number): number {
   return Math.round(minutes) + 0;
 }
 
+/**
+ * The hour and the minute of a time in the local zone of the reader, with no
+ * zone: `09:20`. It is the format of a time beside a message or an event
+ * (DESIGN.md Timeline event and Discussion thread).
+ */
+export function localClockText(iso: string): string {
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** The hour and the minute of a time in UTC: `18:30 UTC`. */
 export function utcClockText(iso: string): string {
   return `${new Date(iso).toISOString().slice(11, 16)} UTC`;

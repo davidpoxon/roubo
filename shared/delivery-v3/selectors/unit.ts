@@ -195,40 +195,72 @@ export function selectUnitRounds(
 
 // ── Timeline ──
 
-/** One event of the timeline in words. */
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * The short word of the row of an event: what the event is about, such as
+ * `start`, `checks` or `decision`. The name of the event in the contract
+ * (`agent.started`) stays the `data-kind` and the hint of the row.
+ */
+export function eventLabel(event: DeliveryV3Event): string {
+  switch (event.kind) {
+    case "agent.started":
+      return "start";
+    case "agent.returned":
+      return "session";
+    case "layer.state":
+      return event.data.layer.checks === "passed" || event.data.layer.checks === "failed"
+        ? "checks"
+        : "layer";
+    case "owed.changed":
+      return "owes";
+    case "trunk.merged":
+      return "merge";
+    case "directive.added":
+      return "steer";
+    case "thread.reply":
+      return "talk";
+    default:
+      return keyText(event.kind.split(".")[0] ?? event.kind);
+  }
+}
+
+/** One event of the timeline as a sentence. */
 export function eventText(event: DeliveryV3Event, roundLimit: number): string {
   switch (event.kind) {
     case "unit.status":
-      return `unit ${event.data.status}, attempt ${event.data.attempt}`;
+      return `Unit ${event.data.status}, attempt ${event.data.attempt}`;
     case "layer.state":
-      return `layer ${event.data.layer.state} in ${event.data.stack}, checks ${event.data.layer.checks}`;
+      return `Layer ${event.data.layer.state} in ${event.data.stack}, checks ${event.data.layer.checks}`;
     case "owed.changed":
-      return owedText(event.data.owed, roundLimit) ?? "owes nothing";
+      return sentence(owedText(event.data.owed, roundLimit) ?? "owes nothing");
     case "gate.status":
-      return `gate ${event.data.status}: ${event.data.passed} passed, ${event.data.failed} failed`;
+      return `Gate ${event.data.status}: ${event.data.passed} passed, ${event.data.failed} failed`;
     case "stack.dry_run":
-      return `dry run of the stack: ${event.data.result}`;
+      return `Dry run of the stack: ${event.data.result}`;
     case "stack.moved":
-      return `moved to ${event.data.head}`;
+      return `Moved to ${event.data.head}`;
     case "trunk.merged":
-      return `merged into the trunk of ${event.data.repo}`;
+      return `Merged into the trunk of ${event.data.repo}`;
     case "decision.raised":
-      return `decision raised: ${event.data.question}`;
+      return `Raised a decision: ${event.data.question}`;
     case "decision.resolved":
-      return `decision ${event.data.status}${event.data.answer === null ? "" : `: ${event.data.answer}`}`;
+      return `Decision ${event.data.status}${event.data.answer === null ? "" : `: ${event.data.answer}`}`;
     case "directive.added":
-      return `directive: ${event.data.text}`;
+      return `Directive: ${event.data.text}`;
     case "agent.started":
-      return event.data.role === null ? "agent started" : `agent started as ${event.data.role}`;
+      return event.data.role === null ? "An agent started" : `The ${event.data.role} started`;
     case "agent.returned":
-      return `agent ${event.data.state}`;
+      return `The ${event.data.role ?? "agent"} ${event.data.state}`;
     case "thread.reply":
       return event.data.text;
     case "drift.added":
-      return `drift: ${event.data.summary}`;
+      return `Drift: ${event.data.summary}`;
     case "fault":
-      return `fault: ${event.data.reason}`;
+      return `Fault: ${event.data.reason}`;
     default:
-      return keyText(event.kind.replaceAll(".", " "));
+      return sentence(keyText(event.kind.replaceAll(".", " ")));
   }
 }

@@ -140,7 +140,7 @@ test("DCB-TC-095 dcb_tc_095 talk with the agent about the delivery and read its 
     await page.locator('[data-region="rail"]').getByTestId("v3-open-decisions").click();
     const card = page.locator('[data-testid="decision-card"][data-decision="D-1"]');
     await expect(card, TALK).toBeVisible();
-    await card.getByRole("button", { name: "Discuss" }).click();
+    await card.getByRole("button", { name: "Ask about this decision" }).click();
     const talk = page.getByTestId("v3-talk");
     await talk.getByLabel(`Message about D-1 · ${DECISION.question}`).fill(ABOUT);
     const sent = page.waitForResponse(

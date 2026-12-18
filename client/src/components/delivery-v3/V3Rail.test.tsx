@@ -349,12 +349,16 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   it("test_dcb_tc_017_the_digest_lists_what_changed_since_the_last_visit", async () => {
     openDigest();
     const digest = await screen.findByTestId("v3-digest-entry-unit-WU-002");
-    expect(digest).toHaveTextContent("Show the header");
-    expect(digest).toHaveTextContent("done · unit status, layer state");
+    // One line for each thing that changed, as a sentence.
+    expect(digest).toHaveTextContent(/^WU-002 is done$/);
     expect(screen.getByTestId("v3-digest-entry-delivery-demo-delivery-3")).toHaveTextContent(
-      "phase changed",
+      /^The delivery is running$/,
     );
-    expect(screen.getByTestId("v3-digest-entry-decision-D-1")).toBeInTheDocument();
+    expect(screen.getByTestId("v3-digest-entry-decision-D-1")).toHaveTextContent(
+      /^The agent raised a decision on WU-005$/,
+    );
+    expect(screen.getByRole("heading", { name: "Since you left" })).toBeInTheDocument();
+    expect(screen.getByTestId("v3-digest-events")).toHaveTextContent(/^4 events$/);
     expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 4);
     // A digest that lists changes marks nothing until the operator marks it seen.
     expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
@@ -373,7 +377,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     });
     openDigest();
     expect(await screen.findByTestId("v3-digest-empty")).toHaveTextContent(
-      "Nothing changed since your last visit.",
+      "Nothing changed since you left.",
     );
     await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
   });
@@ -387,7 +391,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     });
     const { unmount } = openDigest();
     expect(await screen.findByTestId("v3-digest-incomplete")).toHaveTextContent(
-      "Some events since your last visit are no longer in the event log",
+      "Some events since you left are no longer in the event log",
     );
     expect(screen.queryByTestId("v3-digest-empty")).toBeNull();
     expect(screen.getByRole("button", { name: "Mark seen" })).toBeInTheDocument();
@@ -467,7 +471,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     const { rerender } = renderWithProviders(tab(42));
     fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
     await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     // Events arrive while the board is on screen, and the screen opens again.
     // Until the new digest is read, the empty one of the earlier visit marks
     // nothing: the new one lists those events.
@@ -494,9 +498,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(screen.getByTestId("v3-case-DCB-TC-019")).toHaveTextContent("not run");
     // A retired case is left out.
     expect(screen.queryByTestId("v3-case-DCB-TC-900")).toBeNull();
-    expect(screen.getByTestId("v3-cases-counts")).toHaveTextContent(
-      "3 cases · 1 passed · 1 failed · 1 not run",
-    );
+    expect(screen.getByTestId("v3-cases-counts")).toHaveTextContent(/^1 of 3 passed · 1 failed$/);
     expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
   });
 
@@ -504,20 +506,14 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     openDigest();
     const split = await screen.findByTestId("v3-time-split");
     expect(within(split).getByRole("heading", { name: "Time split" })).toBeInTheDocument();
-    expect(within(split).getByTestId("v3-time-split-agent")).toHaveTextContent("55 min");
-    expect(within(split).getByTestId("v3-time-split-checks")).toHaveTextContent("18 min");
-    expect(within(split).getByTestId("v3-time-split-operator_merge")).toHaveTextContent("5 min");
-    expect(within(split).getByTestId("v3-time-split-kernel")).toHaveTextContent("3 min");
-    expect(within(split).getByTestId("v3-time-split-other_wait")).toHaveTextContent("3 min");
+    // Each row shows its time and its share of the total: 55, 18, 5 and
+    // 3 + 3 min of 1 h 24 min.
+    const row = (key: string) => within(split).getByTestId(`v3-time-split-${key}`);
+    expect(row("agent")).toHaveTextContent(/^Agents and review55 min65%$/);
+    expect(row("checks")).toHaveTextContent(/^Checks18 min21%$/);
+    expect(row("operator_merge")).toHaveTextContent(/^Your merges5 min6%$/);
+    expect(row("waits")).toHaveTextContent(/^Kernel and other waits6 min7%$/);
     expect(within(split).getByTestId("v3-time-split-total")).toHaveTextContent("1 h 24 min");
-  });
-
-  it("test_dcb_tc_017_the_time_of_each_unit_adds_up_to_the_time_split", async () => {
-    openDigest();
-    const units = await screen.findByTestId("v3-unit-times");
-    expect(within(units).getByTestId("v3-unit-time-WU-001")).toHaveTextContent("50 min");
-    expect(within(units).getByTestId("v3-unit-time-WU-002")).toHaveTextContent("34 min");
-    expect(within(units).getByTestId("v3-unit-time-WU-001")).toHaveTextContent("USD 2.10");
   });
 
   it("says when the workspace has no test plan, and keeps the digest and the time", async () => {
@@ -526,7 +522,15 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(await screen.findByTestId("v3-cases-unread")).toHaveTextContent(
       "The workspace has no test plan to read.",
     );
-    expect(screen.getByTestId("v3-unit-times")).toBeInTheDocument();
+    expect(screen.getByTestId("v3-digest")).toBeInTheDocument();
+    expect(screen.getByTestId("v3-time-split")).toBeInTheDocument();
+  });
+
+  it("opens the unit screen of a unit that the digest names", async () => {
+    openDigest();
+    const row = await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    fireEvent.click(within(row).getByRole("button", { name: "Open unit WU-002" }));
+    expect(await screen.findByRole("heading", { name: "Timeline of WU-002" })).toBeInTheDocument();
   });
 
   it("lays out the digest screen: the header, the main session, then the digest region", async () => {
@@ -536,15 +540,47 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       element.getAttribute("data-region"),
     );
     expect(regions).toEqual(["header", "main-session", "digest"]);
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     expect(container.querySelector('[data-region="stack-board"]')).not.toBeNull();
   });
+});
 
-  it("opens the unit screen of a row of the time of each unit", async () => {
-    openDigest();
-    const row = await screen.findByTestId("v3-unit-time-WU-003");
-    fireEvent.click(within(row).getByRole("button", { name: "Open unit WU-003" }));
-    expect(await screen.findByRole("heading", { name: "Timeline of WU-003" })).toBeInTheDocument();
+describe("the digest line of a decision with no unit", () => {
+  it("names each decision by its id and its question, so two such lines stay apart", async () => {
+    const base = record();
+    const decision = at(base.decisions, 0);
+    const entry = at(DIGEST.entries, 2);
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      ...DIGEST,
+      entries: [
+        { ...entry, id: "D-8", label: "Which name does the record use?", status: "answered" },
+        { ...entry, id: "D-9", label: "Where does the reason show?", status: "raised" },
+      ],
+    });
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view(
+          record({
+            decisions: [
+              { ...decision, id: "D-8", unit: null },
+              { ...decision, id: "D-9", unit: null },
+            ],
+          }),
+        )}
+        projectId="demo"
+        benchId={4}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    expect(await screen.findByTestId("v3-digest-entry-decision-D-8")).toHaveTextContent(
+      /^The decision D-8 is answered: Which name does the record use\?$/,
+    );
+    const raised = screen.getByTestId("v3-digest-entry-decision-D-9");
+    expect(raised).toHaveTextContent(
+      /^The agent raised a decision D-9: Where does the reason show\?$/,
+    );
+    // A decision with no unit has no unit to open.
+    expect(within(raised).queryByRole("button")).toBeNull();
   });
 });
 
@@ -584,7 +620,7 @@ describe("DCB-TC-019: the new core leaves out the old views", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
     await screen.findByTestId("v3-digest");
     absent();
-    fireEvent.click(screen.getByRole("button", { name: "Back to the stacks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     fireEvent.click(within(at(screen.getAllByTestId("stack-layer"), 0)).getByRole("button"));
     await screen.findByText(/Timeline of/);
     absent();
@@ -599,6 +635,20 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     if (!parsed.ok) throw new Error(parsed.error);
     const fixtureView = screenFixtureView(parsed.fixture);
     if (fixtureView.contract !== "v3") throw new Error("not v3");
+    // The items of the screen are the cases of the fixture, as the fixture
+    // bench serves them for the test plan.
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+      plan: {
+        $schema: "x",
+        schemaVersion: "1.2.0",
+        specSlug: "demo",
+        cases: parsed.fixture.cases.map((item) => planCase(item.id, item.title)),
+      },
+      results: null,
+      stale: false,
+      planHash: "h",
+      recovered: false,
+    } as api.TestbenchPlanResponse);
     await act(async () => {
       renderWithProviders(
         <V3DeliveryTab
@@ -609,14 +659,14 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
         />,
       );
     });
-    const units = await screen.findByTestId("v3-unit-times");
-    const rows = within(units).getAllByRole("listitem");
+    const cases = await screen.findByTestId("v3-cases");
+    const rows = await within(cases).findAllByRole("listitem");
     expect(rows).toHaveLength(28);
-    const longest = fixtureView.record.plan.units
-      .map((unit) => unit.title)
+    const longest = parsed.fixture.cases
+      .map((item) => item.title)
       .reduce((a, b) => (b.length > a.length ? b : a));
     expect(longest).toHaveLength(67);
-    const label = within(units).getByText(longest);
+    const label = within(cases).getByText(longest);
     // The label shows its whole text: it wraps inside its row, and nothing
     // cuts it to one line or hides its overflow.
     expect(label).toHaveTextContent(longest);
@@ -625,9 +675,9 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
       /\b(truncate|overflow-hidden|text-ellipsis|line-clamp-\d)\b/,
     );
     for (const row of rows) {
-      // The control of each item stays inside the item's row.
-      const button = within(row).getByRole("button", { name: /^Open unit / });
-      expect(row.contains(button)).toBe(true);
+      // The result of each item stays inside the item's row, and does not shrink.
+      const status = within(row).getByTestId("v3-case-status");
+      expect(status.className).toMatch(/\bshrink-0\b/);
     }
     // The region scrolls, so each item is reached.
     expect(document.querySelector('[data-region="digest"]')?.className).toMatch(

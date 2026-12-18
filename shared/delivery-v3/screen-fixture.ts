@@ -6,7 +6,7 @@
 // each prototype screen reaches the built screen through this entry.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
-// `history` and `events`:
+// `history`, `events`, `seen` and `cases`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
@@ -19,6 +19,13 @@
 //   events    the events of the delivery that the fixture bench serves as the
 //             timeline of a unit (DCB-WU-029). Without it, the fixture holds
 //             no event
+//   seen      the seq that the operator last viewed, for the digest that the
+//             fixture bench serves from the `digest` file: the digest lists
+//             the events of that file above this seq. Without it, or with
+//             null, the bench has no prior view and the digest lists nothing
+//   cases     the cases of the test plan that the fixture bench serves from
+//             the `digest` file, each with its id, its title and its status.
+//             Without it, the fixture bench has no test plan
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -30,6 +37,7 @@
 import { DEFAULT_FORGE_ORIGIN } from "../project-repo";
 import { z } from "zod";
 import { selectDeliveryReader } from "../delivery-bench";
+import { CaseStatusSchema } from "../testbench-contracts";
 import {
   DeliveryV3ControlSchema,
   DeliveryV3EventSchema,
@@ -121,6 +129,24 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   { kind: "view", name: "map", needsSubject: false },
 ];
 
+const ScreenFixtureCaseSchema = z
+  .object({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    status: CaseStatusSchema,
+    // The steps of the case, each with what it expects. The card of a gate
+    // case shows them.
+    steps: z
+      .array(
+        z.object({ instruction: z.string().min(1), expected: z.array(z.string().min(1)) }).strict(),
+      )
+      .optional(),
+  })
+  .strict();
+
+/** A case of the test plan of the fixture bench, with its status. */
+export type ScreenFixtureCase = z.infer<typeof ScreenFixtureCaseSchema>;
+
 /** A record of a major that Roubo does not read, as the fixture holds it. */
 export type UnreadRecord = Record<string, unknown>;
 
@@ -129,6 +155,9 @@ export interface ScreenFixture {
   controls: DeliveryV3Control[];
   history: DeliveryV3Control[];
   events: DeliveryV3Event[];
+  // The seq that the operator last viewed, or null with no prior view.
+  seen: number | null;
+  cases: ScreenFixtureCase[];
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -139,6 +168,8 @@ const ScreenFixtureFileSchema = z
     controls: z.array(DeliveryV3ControlSchema),
     history: z.array(DeliveryV3ControlSchema).optional(),
     events: z.array(DeliveryV3EventSchema).optional(),
+    seen: z.number().int().min(0).nullable().optional(),
+    cases: z.array(ScreenFixtureCaseSchema).optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -165,6 +196,15 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   const { record, controls, session, open } = file.data;
   const history = file.data.history ?? controls;
   const events = (file.data.events ?? []) as DeliveryV3Event[];
+  const rest = {
+    controls,
+    history,
+    events,
+    seen: file.data.seen ?? null,
+    cases: file.data.cases ?? [],
+    session,
+    open,
+  };
   if (open !== null) {
     const target = SCREEN_FIXTURE_OPENS.find((o) => o.kind === open.kind && o.name === open.name);
     if (target === undefined) {
@@ -176,7 +216,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   }
   if (record === null || record === undefined) {
     if (record === undefined) return { ok: false, error: "record: the key is required" };
-    return { ok: true, fixture: { record: null, controls, history, events, session, open } };
+    return { ok: true, fixture: { record: null, ...rest } };
   }
   const reader = selectDeliveryReader(record);
   switch (reader.reader) {
@@ -185,16 +225,10 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
       if (!parsed.ok) return { ok: false, error: `record: ${parsed.errors[0] ?? "invalid"}` };
       // The fixture keeps the record as the file holds it: the parse drops
       // nothing from a record of 3.0.0.
-      return {
-        ok: true,
-        fixture: { record: parsed.data, controls, history, events, session, open },
-      };
+      return { ok: true, fixture: { record: parsed.data, ...rest } };
     }
     case "unknown":
-      return {
-        ok: true,
-        fixture: { record: record as UnreadRecord, controls, history, events, session, open },
-      };
+      return { ok: true, fixture: { record: record as UnreadRecord, ...rest } };
     case "old":
       return { ok: false, error: `record: a record of the old contract ${reader.version}` };
     case "invalid":

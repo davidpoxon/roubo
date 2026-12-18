@@ -262,7 +262,7 @@ export default function DependencyMap({
         <span className="text-12 text-text-secondary">
           left to right in the order of the work, one lane for each stack
         </span>
-        <Button onPress={onBack} className="ml-auto" data-testid="map-back">
+        <Button size="sm" onPress={onBack} className="ml-auto" data-testid="map-back">
           {backLabel}
         </Button>
       </header>
@@ -486,8 +486,10 @@ function MapItemButton({
 }
 
 // The bar under the map: the selected unit, the path in text, and the merge.
-// The live region is there before the first selection, so a screen reader
-// announces that selection too.
+// The first line has the unit, what it needs and what needs it, with the
+// button of the merge at its right. The second line has the note of the
+// merge, or why the layer cannot merge. The live region is there before the
+// first selection, so a screen reader announces that selection too.
 function MapBar({ model, node }: { model: DependencyMapModel; node: MapNode | null }) {
   const count = node === null ? "" : neededByCountText(model, node);
   const live = (
@@ -507,68 +509,73 @@ function MapBar({ model, node }: { model: DependencyMapModel; node: MapNode | nu
     <div
       data-testid="map-bar"
       data-unit={node.unit}
-      className="flex max-h-56 flex-wrap items-start gap-x-6 gap-y-3 overflow-auto border-t border-border px-3 py-3"
+      className="flex max-h-56 flex-col gap-2 overflow-auto border-t border-border px-3 py-3"
     >
       {live}
-      <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1">
-        <span className="flex items-center gap-3">
-          <span className="font-mono text-12 text-text-body">{node.unit}</span>
-          <StatusIndicator tone={node.tone} label={node.state} pulse={false} />
-        </span>
-        <span
-          data-testid="map-bar-title"
-          className="break-words text-13 font-medium text-text-primary"
-        >
-          {node.title ?? node.unit}
-        </span>
-      </div>
-      <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1 text-12">
-        <h4 className="text-text-secondary">Needs</h4>
-        {node.openNeeds.length === 0 ? (
-          <p data-testid="map-needs" className="text-text-body">
-            {needsText(node)}
-          </p>
-        ) : (
-          <ul data-testid="map-needs" aria-label={`Units that ${node.unit} needs`}>
-            {node.openNeeds.map((unit, index) => (
-              <li key={unit} className="inline font-mono text-text-body">
-                {unit}
-                {index < node.openNeeds.length - 1 && ", "}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1 text-12">
-        <h4 className="text-text-secondary">Needed by</h4>
-        <p data-testid="map-needed-by-count" className="text-text-body">
-          {count}
-        </p>
-        {count !== NEEDED_BY_NOTHING_TEXT && (
-          <ul data-testid="map-needed-by" aria-label={`Units that need ${node.unit}`}>
-            {node.downstream.map((unit, index) => (
-              <li key={unit} className="inline font-mono text-text-body">
-                {unit}
-                {index < node.downstream.length - 1 && ", "}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-[1_1_240px] flex-col items-start gap-2">
-        {node.merge !== null ? (
-          <>
-            <MergeAction offer={node.merge} variant="primary" />
-            <p data-testid="map-merge-note" className="text-12 text-text-secondary">
-              {MERGE_NOTE}
+      <div
+        data-testid="map-bar-line"
+        className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-3"
+      >
+        <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1">
+          <span className="flex items-center gap-3">
+            <span className="font-mono text-12 text-text-body">{node.unit}</span>
+            <StatusIndicator tone={node.tone} label={node.state} pulse={false} />
+          </span>
+          <span
+            data-testid="map-bar-title"
+            className="break-words text-13 font-medium text-text-primary"
+          >
+            {node.title ?? node.unit}
+          </span>
+        </div>
+        <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1 text-12">
+          <h4 className="text-text-secondary">Needs</h4>
+          {node.openNeeds.length === 0 ? (
+            <p data-testid="map-needs" className="text-text-body">
+              {needsText(node)}
             </p>
-          </>
-        ) : (
-          <p data-testid="map-cannot" className="text-12 text-text-secondary">
-            {node.cannot}
+          ) : (
+            <ul data-testid="map-needs" aria-label={`Units that ${node.unit} needs`}>
+              {node.openNeeds.map((unit, index) => (
+                <li key={unit} className="inline font-mono text-text-body">
+                  {unit}
+                  {index < node.openNeeds.length - 1 && ", "}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1 text-12">
+          <h4 className="text-text-secondary">Needed by</h4>
+          <p data-testid="map-needed-by-count" className="text-text-body">
+            {count}
           </p>
+          {count !== NEEDED_BY_NOTHING_TEXT && (
+            <ul data-testid="map-needed-by" aria-label={`Units that need ${node.unit}`}>
+              {node.downstream.map((unit, index) => (
+                <li key={unit} className="inline font-mono text-text-body">
+                  {unit}
+                  {index < node.downstream.length - 1 && ", "}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {node.merge !== null && (
+          <div className="ml-auto shrink-0 self-center">
+            <MergeAction offer={node.merge} variant="primary" />
+          </div>
         )}
       </div>
+      {node.merge !== null ? (
+        <p data-testid="map-merge-note" className="text-12 text-text-secondary">
+          {MERGE_NOTE}
+        </p>
+      ) : (
+        <p data-testid="map-cannot" className="text-12 text-text-secondary">
+          {node.cannot}
+        </p>
+      )}
     </div>
   );
 }

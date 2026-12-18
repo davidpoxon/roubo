@@ -122,6 +122,12 @@ export interface V3ControlEntry {
   data: Record<string, unknown>;
   // What the control asks, in words: `pause`, `mode.switch to auto`.
   summary: string;
+  // The control as a title of the list of the controls: `Pause`,
+  // `Steering note to WU-007`.
+  title: string;
+  // When the bench wrote the control, or null for one that only this page
+  // knows.
+  at: string | null;
   status: V3ControlStatus["status"];
   // The reason of the kernel for a refused control, else null.
   reason: string | null;
@@ -163,6 +169,58 @@ export function controlSummary(
   }
 }
 
+function shortId(value: unknown): string {
+  return String(value ?? "")
+    .replace(/^sha256:/, "")
+    .slice(0, 7);
+}
+
+function answerText(data: Record<string, unknown>): string {
+  if (typeof data.option === "string") return data.option;
+  return typeof data.text === "string" ? data.text : "";
+}
+
+/** A control as a title of the list of the controls. */
+export function controlTitle(
+  kind: string,
+  target: string | null,
+  data: Record<string, unknown>,
+): string {
+  const about = target === null ? "" : ` ${target}`;
+  switch (kind) {
+    case "plan.confirm":
+      return `Plan confirmation ${shortId(data.plan_hash)}`.trimEnd();
+    case "plan.edit":
+      return `Plan edit of ${String(data.unit ?? data.role ?? "the plan")}`;
+    case "decision.answer":
+      return `Answer for${about}: ${answerText(data)}`;
+    case "decision.overturn":
+      return `Overturn of${about}: ${answerText(data)}`;
+    case "review.accept":
+      return `Review of${about} accepted`;
+    case "thread.message":
+      return target === null ? "Message to the host session" : `Message about ${target}`;
+    case "steering.note":
+      return `Steering note to ${unitsText(data.units)}`;
+    case "mode.switch":
+      return `Mode switch to ${String(data.mode)}`;
+    case "ledger.accept":
+      return `Ledger accepted ${shortId(data.digest)}`.trimEnd();
+    case "settings.set":
+      return `Settings: ${settingsSetText(data)}`;
+    case "pause":
+      return "Pause";
+    case "resume":
+      return "Resume";
+    case "wind_down":
+      return "Wind-down";
+    case "approval":
+      return "Final approval";
+    default:
+      return kind;
+  }
+}
+
 /**
  * Each control that the bench sent for the delivery of the record, the oldest
  * first, with its state. A control that two sources hold shows once.
@@ -173,17 +231,18 @@ export function selectControlEntries(
 ): V3ControlEntry[] {
   const bySeq = new Map<
     number,
-    { kind: string; target: string | null; data: Record<string, unknown> }
+    { kind: string; target: string | null; data: Record<string, unknown>; at: string | null }
   >();
   for (const control of [...sources.history, ...sources.controls]) {
     bySeq.set(control.control_seq, {
       kind: control.kind,
       target: control.target,
       data: control.data as Record<string, unknown>,
+      at: control.at,
     });
   }
   for (const control of sources.own ?? []) {
-    if (!bySeq.has(control.seq)) bySeq.set(control.seq, control.request);
+    if (!bySeq.has(control.seq)) bySeq.set(control.seq, { ...control.request, at: null });
   }
   return [...bySeq.entries()]
     .sort(([a], [b]) => a - b)
@@ -195,6 +254,8 @@ export function selectControlEntries(
         target: control.target,
         data: control.data,
         summary: controlSummary(control.kind, control.target, control.data),
+        title: controlTitle(control.kind, control.target, control.data),
+        at: control.at,
         status: status.status,
         reason: status.status === "refused" ? status.reason : null,
       };

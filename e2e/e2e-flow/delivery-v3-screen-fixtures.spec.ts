@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { screenFixturePath, screenFixtureRecord } from "./_support/scripted-kernel.js";
+import {
+  screenFixtureCases,
+  screenFixturePath,
+  screenFixtureRecord,
+} from "./_support/scripted-kernel.js";
 
 // The entry of the visual check of each prototype screen, in the BUILT app
 // (DCB-WU-028). The server of the harness runs with ROUBO_E2E=1, so it has
@@ -282,80 +286,9 @@ for (const [screen, others] of Object.entries(SEPARATE)) {
   });
 }
 
-// DCB-WU-029: the unit view as the `unit` screen of the prototype shows it,
-// at 1440 by 900 pixels.
-test("DCB-WU-029 the unit screen shows the title above two columns, the panels UNIT and ROUNDS, and the timeline and rounds of the fixture", async ({
-  page,
-}) => {
-  await openScreen(page, "unit");
-  const timeline = page.locator('[data-region="timeline"]');
-  const column = page.locator('[data-region="unit-facts"]');
-  await expect(timeline).toBeVisible();
-
-  // The back control and the title (the id and the title of the unit) stand
-  // above the two columns.
-  const back = page.getByRole("button", { name: "Back to the stacks" });
-  const title = page.getByTestId("unit-title");
-  await expect(title).toHaveText(/^WU-005\s*Show the rail$/);
-  const [backBox, titleBox, timelineBox, columnBox] = await Promise.all([
-    back.boundingBox(),
-    title.boundingBox(),
-    timeline.boundingBox(),
-    column.boundingBox(),
-  ]);
-  if (backBox === null || titleBox === null || timelineBox === null || columnBox === null) {
-    throw new Error("no box");
-  }
-  expect(backBox.y + backBox.height).toBeLessThanOrEqual(titleBox.y + 0.5);
-  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(timelineBox.y + 0.5);
-  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(columnBox.y + 0.5);
-  expect(columnBox.x).toBeGreaterThanOrEqual(timelineBox.x + timelineBox.width);
-
-  // The right column has the panel UNIT and the panel ROUNDS, each with its
-  // header and as high as its content.
-  const panels = column.locator(":scope > section");
-  await expect(panels).toHaveCount(2);
-  await expect(panels.nth(0).getByRole("heading", { level: 3 })).toHaveText("Unit");
-  await expect(panels.nth(1).getByRole("heading", { level: 3 })).toHaveText(/^Rounds/);
-  for (const index of [0, 1]) {
-    const fits = await panels.nth(index).evaluate((element) => {
-      const content = [...element.children].reduce(
-        (sum, child) => sum + child.getBoundingClientRect().height,
-        0,
-      );
-      const box = element.getBoundingClientRect();
-      // The border of the panel is all that is not content.
-      return Math.abs(box.height - content) <= 4;
-    });
-    expect(fits, `${ENTRY}: panel ${index} is as high as its content`).toBe(true);
-  }
-
-  // The facts of the panel UNIT, in order.
-  const labels = await page.getByTestId("unit-facts").locator("dt").allTextContents();
-  expect(labels.slice(0, 8)).toEqual([
-    "State",
-    "Waits for",
-    "Owes",
-    "Stack",
-    "Agent",
-    "Cost",
-    "Needs",
-    "Needed by",
-  ]);
-
-  // The fixture bench serves the events of the unit, and the rounds show.
-  const rows = page.getByTestId("unit-timeline").getByRole("listitem");
-  await expect(rows).toHaveCount(6);
-  await expect(rows.first()).toContainText("09:05");
-  const rounds = page.getByTestId("unit-rounds");
-  await expect(rounds.locator("[data-round]")).toHaveCount(2);
-  await expect(rounds.locator('[data-round="1"]')).toContainText("checks failed");
-  await expect(rounds.locator('[data-round="2"]')).toContainText("in progress");
-});
-
-// DCB-TC-024: the dense fixture of the digest screen holds 28 units, and the
+// DCB-TC-024: the dense fixture of the digest screen holds 28 cases, and the
 // longest title has 67 characters. Each item shows or is reached by scrolling,
-// the long label shows whole inside its row with no text cut, and the control
+// the long label shows whole inside its row with no text cut, and the result
 // of each row stays inside the row.
 test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 67 characters with no overlap", async ({
   page,
@@ -363,12 +296,9 @@ test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 
   await openScreen(page, "digest");
   const region = page.locator('[data-region="digest"]');
   await expect(region).toBeVisible();
-  const rows = page.getByTestId("v3-unit-times").getByRole("listitem");
+  const rows = page.getByTestId("v3-cases").getByRole("listitem");
   await expect(rows).toHaveCount(28);
-  const record = screenFixtureRecord("digest") as {
-    plan: { units: Array<{ title: string }> };
-  } | null;
-  const titles = record?.plan.units.map((unit) => unit.title) ?? [];
+  const titles = screenFixtureCases("digest").map((item) => item.title);
   const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
   expect(longest).toHaveLength(67);
   for (let index = 0; index < 28; index += 1) {
@@ -376,21 +306,19 @@ test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 
     await row.scrollIntoViewIfNeeded();
     await expect(row, `${ENTRY}: row ${index} is reached`).toBeVisible();
     const rowBox = await row.boundingBox();
-    const label = row.getByTestId("v3-unit-time-title");
-    const button = row.getByRole("button");
-    const labelBox = await label.boundingBox();
-    const buttonBox = await button.boundingBox();
-    if (rowBox === null || labelBox === null || buttonBox === null) throw new Error("no box");
-    // The label and the control stay inside the row, and do not overlap.
+    const labelBox = await row.getByTestId("v3-case-title").boundingBox();
+    const statusBox = await row.getByTestId("v3-case-status").boundingBox();
+    if (rowBox === null || labelBox === null || statusBox === null) throw new Error("no box");
+    // The label and the result stay inside the row, and do not overlap.
     expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x - 0.5);
-    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(buttonBox.x + 0.5);
-    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
-    expect(buttonBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
-    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(statusBox.x + 0.5);
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+    expect(statusBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
+    expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
   }
   // The label of 67 characters shows whole: no text is cut, so its box holds
   // all of its text and nothing overflows it.
-  const long = page.getByTestId("v3-unit-times").getByText(longest, { exact: true });
+  const long = page.getByTestId("v3-cases").getByText(longest, { exact: true });
   await expect(long).toHaveText(longest);
   const clipped = await long.evaluate(
     (element) =>

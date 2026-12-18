@@ -10,10 +10,14 @@
 //
 // A directive with no note of the bench (one from the session, or one of a
 // note older than the history of the view) shows on its own.
+//
+// A note can reach a unit that still has work: one that is not merged, not
+// skipped and not retired. The screen offers only those units.
 
 import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
 import type { V3ControlEntry } from "./lifecycle";
 import type { V3ControlRequest } from "./plan";
+import { localClockText } from "./run-time";
 
 export const EMPTY_NOTE_ERROR = "Write a note first.";
 export const NOTE_TOO_LONG_ERROR = `A note has at most ${DELIVERY_V3_TEXT_MAX} characters.`;
@@ -46,6 +50,9 @@ export interface SteerDirective {
   units: string[];
   unitsText: string;
   at: string;
+  // Where the directive came from, with its units: `from your note of 09:20
+  // WU-003`, or `from the session, each unit`. The time is local.
+  fromText: string;
 }
 
 export interface SteerNote {
@@ -60,7 +67,7 @@ export interface SteerNote {
 }
 
 export interface SteerModel {
-  // The units of the plan that a note can go to, in plan order.
+  // The units that a note can reach, in plan order.
   units: Array<{ id: string; title: string }>;
   // The notes that the bench sent, the newest first.
   notes: SteerNote[];
@@ -68,13 +75,28 @@ export interface SteerModel {
   directives: SteerDirective[];
 }
 
-function directiveOf(directive: DeliveryV3Record["directives"][number]): SteerDirective {
+/** The states of a unit that a note cannot reach. */
+const CLOSED_UNIT_STATUSES: ReadonlySet<string> = new Set(["merged", "skipped", "retired"]);
+
+function directiveOf(
+  directive: DeliveryV3Record["directives"][number],
+  // When the bench wrote the note of the directive, or null with no note.
+  noteAt: string | null = null,
+): SteerDirective {
+  const unitsText = steerUnitsText(directive.units);
+  const from =
+    directive.source === "session"
+      ? "from the session"
+      : noteAt === null || Number.isNaN(Date.parse(noteAt))
+        ? "from your note"
+        : `from your note of ${localClockText(noteAt)}`;
   return {
     id: directive.id,
     text: directive.text,
     units: directive.units,
-    unitsText: steerUnitsText(directive.units),
+    unitsText,
     at: directive.at,
+    fromText: `${from}, ${unitsText}`,
   };
 }
 
@@ -84,7 +106,7 @@ function stringsOf(value: unknown): string[] {
 
 /** The model of the `steer` screen, from the record and the controls the bench sent. */
 export function selectSteer(
-  record: Pick<DeliveryV3Record, "plan" | "directives">,
+  record: Pick<DeliveryV3Record, "plan" | "directives" | "units">,
   entries: readonly V3ControlEntry[],
 ): SteerModel {
   const notes: SteerNote[] = entries
@@ -101,7 +123,7 @@ export function selectSteer(
         unitsText: steerUnitsText(units),
         status: entry.status,
         reason: entry.reason,
-        directive: directive === undefined ? null : directiveOf(directive),
+        directive: directive === undefined ? null : directiveOf(directive, entry.at),
       };
     })
     .reverse();
@@ -110,10 +132,15 @@ export function selectSteer(
   );
   const directives = record.directives
     .filter((directive) => !shown.has(directive.id))
-    .map(directiveOf)
+    .map((directive) => directiveOf(directive))
     .reverse();
+  const closed = new Set(
+    record.units.filter((unit) => CLOSED_UNIT_STATUSES.has(unit.status)).map((unit) => unit.id),
+  );
   return {
-    units: record.plan.units.map((unit) => ({ id: unit.id, title: unit.title })),
+    units: record.plan.units
+      .filter((unit) => !closed.has(unit.id))
+      .map((unit) => ({ id: unit.id, title: unit.title })),
     notes,
     directives,
   };

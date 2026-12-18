@@ -19,7 +19,9 @@ export default function UnitTitle({
 }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      <Button onPress={onBack}>Back to the stacks</Button>
+      <Button size="sm" onPress={onBack}>
+        Back to the board
+      </Button>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 data-testid="unit-title" className="flex min-w-0 items-baseline gap-3">
           <span className="shrink-0 font-mono text-13 text-text-secondary">{unit}</span>

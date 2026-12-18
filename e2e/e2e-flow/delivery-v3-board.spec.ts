@@ -191,7 +191,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     expect(session.y, UNIT_VIEW).toBeGreaterThan(header.y);
     expect(timeline.y, UNIT_VIEW).toBeGreaterThan(session.y);
     expect(facts.x, UNIT_VIEW).toBeGreaterThanOrEqual(timeline.x + timeline.width);
-    await page.getByRole("button", { name: "Back to the stacks" }).click();
+    await page.getByRole("button", { name: "Back to the board" }).click();
     await expect(layer(page, "WU-002"), UNIT_VIEW).toBeVisible();
   });
 });

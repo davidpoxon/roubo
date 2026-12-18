@@ -14,6 +14,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
+import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import ControlState from "./ControlState";
 
 // The panel "Settings" of the `steer` screen (DCB-WU-031, DCB-TC-134,
@@ -36,11 +37,10 @@ import ControlState from "./ControlState";
 // refused.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const PANEL = "flex min-w-0 flex-col gap-2 rounded-control border border-border bg-bg-base p-3";
 
 const HINTS: Readonly<Record<DeliveryV3SettableSetting, string>> = {
-  open_cap: "The layers open at one time. 0 is no cap.",
-  round_limit: "The rounds of review of a layer.",
+  open_cap: "Open cap: 0 or more. At 0 the cap is off.",
+  round_limit: "Round limit: 1 or more. Roubo sends no change with 0.",
 };
 
 const TEST_IDS: Readonly<Record<DeliveryV3SettableSetting, string>> = {
@@ -93,87 +93,103 @@ export default function SteerSettings({
   }
 
   return (
-    <form
+    <section
       aria-labelledby="v3-steer-settings-title"
-      className={PANEL}
+      className={RAIL_PANEL}
       data-testid="steer-settings"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
     >
-      <h3 id="v3-steer-settings-title" className={EYEBROW}>
-        Settings
-      </h3>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        {V3_SETTABLE_SETTINGS.map((key) => {
-          const fieldError = change.errors[key];
-          return (
-            <div key={key} className="flex min-w-0 flex-col">
-              <label htmlFor={ids[key]} className={FIELD_LABEL_CLASS}>
-                {SETTING_LABELS[key]}
-              </label>
-              <input
-                id={ids[key]}
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                data-testid={TEST_IDS[key]}
-                data-setting={key}
-                value={draft[key]}
-                disabled={disabled}
-                aria-invalid={fieldError !== undefined}
-                aria-describedby={
-                  fieldError !== undefined ? `${hintIds[key]} ${errorIds[key]}` : hintIds[key]
-                }
-                onChange={(event) => {
-                  const text = event.target.value;
-                  setTyped((current) => ({ ...current, [key]: { text, base: settings[key] } }));
-                }}
-                className={`${INPUT_CLASS} font-mono`}
-              />
-              <p id={hintIds[key]} className="mt-1.5 text-12 text-text-secondary">
-                {HINTS[key]}
-              </p>
-              {fieldError !== undefined && (
-                <p
-                  id={errorIds[key]}
-                  role="alert"
-                  data-testid="steer-setting-error"
+      <header className={RAIL_PANEL_HEADER}>
+        <h3 id="v3-steer-settings-title" className={EYEBROW}>
+          Settings
+        </h3>
+        <span className="text-12 text-text-secondary">
+          the kernel applies a change at its next pass
+        </span>
+      </header>
+      <form
+        className={RAIL_PANEL_BODY}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          {V3_SETTABLE_SETTINGS.map((key) => {
+            const fieldError = change.errors[key];
+            return (
+              <div key={key} className="flex min-w-0 flex-col">
+                <label htmlFor={ids[key]} className={FIELD_LABEL_CLASS}>
+                  {SETTING_LABELS[key]}
+                </label>
+                <input
+                  id={ids[key]}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  data-testid={TEST_IDS[key]}
                   data-setting={key}
-                  className={FIELD_ERROR_CLASS}
-                >
-                  {fieldError}
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div>
-        <Button
-          type="submit"
-          data-testid="steer-settings-send"
-          isDisabled={!canSend}
-          aria-describedby={error !== null ? sendErrorId : undefined}
-        >
-          Change the settings
-        </Button>
-      </div>
-      {disabled && <p className="text-12 text-text-secondary">{availability.reason}</p>}
-      {last !== null && <ControlState entry={last} testId="steer-settings-state" />}
-      {error !== null && (
-        <p
-          id={sendErrorId}
-          role="alert"
-          data-testid="steer-settings-error"
-          className={FIELD_ERROR_CLASS}
-        >
-          {error}
+                  value={draft[key]}
+                  disabled={disabled}
+                  aria-invalid={fieldError !== undefined}
+                  aria-describedby={fieldError !== undefined ? errorIds[key] : hintIds[key]}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    setTyped((current) => ({ ...current, [key]: { text, base: settings[key] } }));
+                  }}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+                {fieldError === undefined ? (
+                  <p id={hintIds[key]} className="mt-1.5 text-12 text-text-secondary">
+                    {HINTS[key]}
+                  </p>
+                ) : (
+                  // One line under a field: the error takes the place of the
+                  // hint. A hint that opens with the words of the error is
+                  // that line, so the operator reads the rule one time.
+                  <p
+                    id={errorIds[key]}
+                    role="alert"
+                    data-testid="steer-setting-error"
+                    data-setting={key}
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {HINTS[key].startsWith(fieldError) ? HINTS[key] : fieldError}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div>
+          <Button
+            type="submit"
+            size="sm"
+            data-testid="steer-settings-send"
+            isDisabled={!canSend}
+            aria-describedby={error !== null ? sendErrorId : undefined}
+          >
+            Change the settings
+          </Button>
+        </div>
+        <p data-testid="steer-settings-now" className="text-12 text-text-secondary">
+          Now: open cap {settings.open_cap}, round limit {settings.round_limit}. The other settings
+          stay as init set them.
         </p>
-      )}
-    </form>
+        {disabled && <p className="text-12 text-text-secondary">{availability.reason}</p>}
+        {last !== null && <ControlState entry={last} testId="steer-settings-state" />}
+        {error !== null && (
+          <p
+            id={sendErrorId}
+            role="alert"
+            data-testid="steer-settings-error"
+            className={FIELD_ERROR_CLASS}
+          >
+            {error}
+          </p>
+        )}
+      </form>
+    </section>
   );
 }
 

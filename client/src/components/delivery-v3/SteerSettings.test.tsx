@@ -193,19 +193,26 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
 
     // 1. An open cap of -1.
     type("Open cap", "-1");
-    expect(errors()).toEqual(["Open cap: 0 or more"]);
+    // The hint of the field is its error line: the rule shows one time.
+    expect(errors()).toEqual(["Open cap: 0 or more. At 0 the cap is off."]);
     expect(within(panel()).getByLabelText("Open cap")).toHaveAttribute("aria-invalid", "true");
     expect(sendButton()).toBeDisabled();
 
     // 2. A round limit of 0, with a valid open cap.
     type("Open cap", "5");
     type("Round limit", "0");
-    expect(errors()).toEqual(["Round limit: 1 or more"]);
+    expect(errors()).toEqual(["Round limit: 1 or more. Roubo sends no change with 0."]);
     expect(sendButton()).toBeDisabled();
 
     // Both at once name both.
     type("Open cap", "-1");
-    expect(errors()).toEqual(["Open cap: 0 or more", "Round limit: 1 or more"]);
+    expect(errors()).toEqual([
+      "Open cap: 0 or more. At 0 the cap is off.",
+      "Round limit: 1 or more. Roubo sends no change with 0.",
+    ]);
+    expect(
+      within(panel()).getAllByText("Round limit: 1 or more. Roubo sends no change with 0."),
+    ).toHaveLength(1);
     fireEvent.submit(panel());
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
   });

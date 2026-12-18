@@ -84,7 +84,7 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the stacks** returns to the board.
+The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
 
@@ -230,30 +230,30 @@ When the open layers fill the open cap, the strip shows the item `The open cap i
 
 ## Decisions and the talk
 
-An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions (see [The rail](#the-rail)). The item of the strip, or **Open each decision** in the rail, opens the decisions screen on the oldest open card. A decision of the rail that cannot take its answer there has a button that opens its own card. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. The screen shows the open cards first, the oldest first, then the closed ones, with the talk beside them.
+An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions (see [The rail](#the-rail)). The item of the strip, or **Open each decision** in the rail, opens the decisions screen on the oldest open card. A decision of the rail that cannot take its answer there has a button that opens its own card. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. Its action is the one primary button of the screen: the default option, **Send the answer** or **Accept the review**. A decision with options and no default has no primary button. The panel **Decisions** shows the decisions that wait for your answer, the oldest first, with their count in its head, then the closed ones. Beside it, the panel **For your review** shows each decision that an agent or the judge took, while one waits, above the talk.
 
 ### The decision card
 
-A card shows the kind and the id of the decision, its status, the question, the options with the default marked, the evidence (a screenshot, when the evidence is an image), the rationale where the record has one, and the units it affects. A closed card shows the answer and its author. What you can do follows the status:
+A card shows the mark of its state (`waits for you`, or `decided by the judge`), its kind when it is not a choice, its id and the units it affects, then the question, the answer when it has one, the rationale and the evidence where the record has them. A closed card shows the answer and its author. What you can do follows the status:
 
-| Status                                    | What the card offers                                                                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| open                                      | One button for each option, the default as the primary, with a reason if you give one. With no option, a text field and **Send the answer** |
-| taken by the agent, waits for your review | **Accept**, or **Overturn: <option>** for each other option                                                                                 |
-| taken by the judge                        | **Overturn: <option>** for each other option, with a reason if you give one                                                                 |
-| answered, overturned, withdrawn           | Nothing: the card shows the answer and its author                                                                                           |
+| Status                                    | What the card offers                                                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| open                                      | One small button for each option, the default of the opened card as the primary. With no option, the field **Answer** and **Send the answer** |
+| taken by the agent, waits for your review | **Accept the review**, or **Overturn**                                                                                                        |
+| taken by the judge                        | **Overturn**                                                                                                                                  |
+| answered, overturned, withdrawn           | Nothing: the card shows the answer and its author                                                                                             |
 
-An empty answer sends no control. **Discuss** points the talk at the decision.
+An empty answer sends no control. **Overturn** opens a button **Overturn to: <option>** for each other option, with a field for the reason. **Ask about this decision** points the talk at the decision. It is on a decision with options and on a decision for your review.
 
-A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its steps. Its answers are **Met** and **Not met**. **Not met** needs a reason, and sends no control without one.
+A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its title and its steps, each with what it expects. Its answers are **Met** and **Not met**. **Not met** needs a reason, in an answer and in an overturn, and sends no control without one.
 
-A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the options that the kernel wrote, such as `more rounds` and `skip`, with the failing check as its evidence and the units that the answer affects. You answer it like a choice, with one button for each option and an optional reason. The kinds `choice` and `fault` have the same card.
+A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the failing check as its evidence and the units that the answer affects. Its buttons say what each option does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under them names the units that a skip takes with it. The kinds `choice` and `fault` show their options as the kernel wrote them.
 
 ### The talk
 
-**Talk**, with the host session, shows the messages of the delivery, the oldest first. Your messages are on the card ground, and the replies of the agent on the inset ground, each with its author, its time and the decision that it is about. The talk is in the rail, and beside the cards on the decisions screen.
+**Talk**, with the host session, shows the messages of the delivery, the oldest first. Your messages are on the card ground, and the replies of the agent on the inset ground, each with its author, its time and the decision that it is about. The talk is in the rail, and under **For your review** on the decisions screen.
 
-Write a message and press **Send**. It is about the delivery, or about a decision when you pressed **Discuss** on its card: the talk then names the decision above the field. **Ask about the delivery** sets the target back. An empty message sends no control. The kernel reads the message at its next yield, as the note `Arrives at the next yield` under the field says, so until then the message shows `Sent. It arrives at the next yield.` In a phase that takes no message, such as a wound-down delivery, the field is off and the note says so. A message that the kernel refuses shows `The kernel refused the message:` and the reason.
+Write a message and press **Send**. It is about the delivery, or about a decision when you pressed **Ask about this decision** on its card: the talk then names the decision above the field. **Ask about the delivery** sets the target back. An empty message sends no control. The kernel reads the message at its next yield, as the note `Arrives at the next yield` under the field says, so until then the message shows `Sent. It arrives at the next yield.` In a phase that takes no message, such as a wound-down delivery, the field is off and the note says so. A message that the kernel refuses shows `The kernel refused the message:` and the reason.
 
 ### The state of an answer
 
@@ -314,10 +314,11 @@ A ready layer that does not stand on the trunk names each layer under it that ha
 
 ### The unit view
 
-Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, oldest first, each with its time in UTC and its kind. The second column has two panels:
+Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, newest first, each with its local time, a word for its kind and a sentence. The second column has three panels:
 
-- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Then come its layer, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
+- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Agent is the model and the effort of the unit, such as `model-a, medium`.
 - **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
+- **Layer**: the layer of the unit, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
 
 ### Merge on the forge
 
@@ -395,7 +396,7 @@ Each control that the bench sends shows its state in text, so it reads the same 
 
 The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
 
-The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The screen **Steer** lists each control that the bench sent, the newest first, each with its number and its state.
+The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The panel **Controls that you sent** of the steer screen lists each control that the bench sent, the newest first: its number, what it asks in words, such as `Steering note to WU-007` or `Settings: open cap 6`, and its state at the right. A refused control shows the reason of the kernel under its title. The head of the panel names the number of the last control that the kernel handled.
 
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
@@ -403,7 +404,9 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 
 ### Steer the delivery
 
-**Steer and control** opens the steer screen. Write a steering note, choose the units it is for, and press **Send the note**. With no unit chosen, the note goes to each unit. An empty note sends no control. Each note shows its state and, once the kernel applies it, the directive that the kernel wrote from it. A directive that came from no note of the bench, such as one from the session, shows on its own. The screen also lists each control that the bench sent, the newest first, with its state.
+**Steer and control** opens the steer screen. **Back to the board** stands above its panels, which are in two columns: **Steering note**, **Delivery control** and **Settings**, then **Controls that you sent**.
+
+In **Steering note**, choose the units that the note is for, write the note, and press **Send the note**. The row **Units** has **Each unit** first, then a box for each unit that a note can reach: a unit that is merged, skipped or retired has none. **Each unit** is on while no unit is chosen, and a press on it drops the chosen units. An empty note sends no control. Each note that you sent shows under the form, the newest first. Once the kernel applies a note, the note shows the directive that the kernel wrote from it, with where it came from, such as `from your note of 09:20, WU-003`. The time is local. Before that it shows its state, and a refused note shows the reason of the kernel. A directive that came from no note of the bench, such as one from the session, shows on its own.
 
 ### Change the settings of a running delivery
 
@@ -414,9 +417,9 @@ The screen **Steer** holds a panel **Settings** with two fields, and with no fie
 | **Open cap**    | The layers open at one time. 0 is no cap | A whole number, 0 or more |
 | **Round limit** | The rounds of review of a layer          | A whole number, 1 or more |
 
-Each field shows the value of the record. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
+Each field shows the value of the record, and the line under the button names both values, such as `Now: open cap 5, round limit 3`. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
 
-- A field with a value that is not allowed names its error, such as `Open cap: 0 or more` or `Round limit: 1 or more`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
+- A field with a value that is not allowed shows its error in place of the hint under it, such as `Open cap: 0 or more. At 0 the cap is off.` or `Round limit: 1 or more. Roubo sends no change with 0.`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
 - The button is disabled while no field differs from the record, and while the last change of the settings is sent and the kernel has not read it, so one press writes one control.
 - The panel is open in the phases awaiting confirmation, running and paused. In another phase it is disabled and says why.
 - The tab sends the new value, and the kernel decides what it does with the layers. See [The open cap](#the-open-cap) for what the tab shows while the cap is reached.
@@ -436,12 +439,11 @@ When the kernel cannot read the changed ledger, the dialog shows its error and o
 
 ## Cases, time and digest
 
-**Cases, time and digest** in the header opens four panels.
+**Cases, time and digest** in the header opens three panels in two columns, under the button **Back to the board**.
 
-- **Since your last visit**: what changed in the delivery since you last looked, grouped into the delivery, units, decisions, gates and drift. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**.
-- **Time split**: the time of the units added together, split into **Agent working**, **Checks**, **Waiting on your merge**, **Kernel** and **Other wait**, with a bar, one line for each and the total.
-- **Cases**: each case of the test plan of the workspace with its result, and the count of each result. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
-- **Time of each unit**: each unit of the plan with its status, time and cost. **Open** takes you to the unit view.
+- **Since you left**: what changed in the delivery since you last looked, one line for each change: the delivery, a unit, a gate, a decision or a change of the spec. The header counts the events since then. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**. The id of a unit in a line is a small button that opens its unit view. A line of a decision with no unit shows the id and the question of the decision.
+- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total.
+- **Cases**: each case of the test plan of the workspace with its id, its title and its result, and the count of the cases that passed, failed, are blocked or are in progress. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.
 
