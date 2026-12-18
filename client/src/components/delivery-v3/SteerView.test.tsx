@@ -3,6 +3,7 @@
 // steering note goes to the kernel as a `steering.note` for the chosen units,
 // or for each unit with an empty `units`, and each note shows the directive
 // that the kernel wrote from it.
+import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -24,6 +25,9 @@ beforeEach(() => {
 });
 
 const AT = "2026-12-15T09:40:00Z";
+// The local hour and minute of a time, as the bench shows it, so the case
+// holds in any time zone.
+const NOTE_CLOCK = localClockText(AT);
 
 function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   return { ...v3FixtureRecord(), ...patch };
@@ -141,7 +145,7 @@ describe("the steer view (the demonstration)", () => {
       "WU-003 lays out the stacks in one row.",
     );
     expect(within(applied as HTMLElement).getByTestId("steer-directive-from")).toHaveTextContent(
-      "from your note of 09:40 UTC, WU-003",
+      `from your note of ${NOTE_CLOCK}, WU-003`,
     );
     // The panel of the controls names the note in words, with its state.
     const [sentControl] = screen.getAllByTestId("v3-control-entry");
@@ -286,13 +290,13 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
       "Name each test after its case",
     );
     expect(within(each).getByTestId("steer-directive-from")).toHaveTextContent(
-      "from your note of 09:40 UTC, each unit",
+      `from your note of ${NOTE_CLOCK}, each unit`,
     );
     expect(within(each).getByTestId("steer-directive")).toHaveTextContent(
       "Each test names its case.",
     );
     expect(within(two).getByTestId("steer-directive-from")).toHaveTextContent(
-      "from your note of 09:40 UTC, WU-003, WU-004",
+      `from your note of ${NOTE_CLOCK}, WU-003, WU-004`,
     );
     expect(within(two).getByTestId("steer-directive")).toHaveTextContent(
       "WU-003 and WU-004 share the layer component.",

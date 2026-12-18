@@ -3,9 +3,13 @@
 import { describe, expect, it } from "vitest";
 import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
 import type { V3ControlEntry } from "./lifecycle";
+import { localClockText } from "./run-time";
 import { EMPTY_NOTE_ERROR, NOTE_TOO_LONG_ERROR, selectSteer, steeringNoteRequest } from "./steer";
 
 const AT = "2026-12-15T09:40:00Z";
+// The local hour and minute of a time, as the bench shows it, so the case
+// holds in any time zone.
+const NOTE_CLOCK = localClockText(AT);
 
 function note(seq: number, text: string, units: string[], status: V3ControlEntry["status"]) {
   return {
@@ -99,8 +103,8 @@ describe("DCB-TC-086: a steering note to chosen units and to each unit", () => {
     // Each directive says where it came from, with its units.
     expect(model.notes.map((entry) => entry.directive?.fromText ?? null)).toEqual([
       null,
-      "from your note of 09:40 UTC, each unit",
-      "from your note of 09:40 UTC, WU-003, WU-004",
+      `from your note of ${NOTE_CLOCK}, each unit`,
+      `from your note of ${NOTE_CLOCK}, WU-003, WU-004`,
     ]);
     expect(model.directives.map((directive) => directive.fromText)).toEqual([
       "from the session, each unit",

@@ -456,6 +456,18 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     );
   });
 
+  it("names no reason as needed in an overturn that does not offer Not met", () => {
+    // The answer of now is no option of an overturn, so a case that the
+    // judge answered Not met offers Met only, and Met needs no reason.
+    const taken = { ...second, status: "taken" as const, by: "judge" as const, answer: "Not met" };
+    renderWithProviders(card(taken, recordWith([taken])));
+    fireEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    expect(screen.getByRole("button", { name: "Overturn to: Met" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Overturn to: Not met" })).toBeNull();
+    expect(screen.getByLabelText("Reason for the overturn, if any")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reason, needed for Not met")).toBeNull();
+  });
+
   it("says so when the test plan has no such case", async () => {
     renderWithProviders(card(first));
     expect(await screen.findByTestId("decision-case-unread")).toHaveTextContent(

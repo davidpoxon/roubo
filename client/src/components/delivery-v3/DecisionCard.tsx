@@ -133,6 +133,11 @@ export default function DecisionCard({
   const asks =
     card.status === "taken" ||
     (card.answerMode === "options" && card.kind !== "gate_case" && card.options.length > 0);
+  // The options of an overturn that need a reason. The answer of now is no
+  // option of an overturn, so a case answered Not met names none.
+  const overturnNeedsReason = card.reasonRequired.filter((option) =>
+    card.overturnOptions.includes(option),
+  );
 
   return (
     <article
@@ -318,8 +323,8 @@ export default function DecisionCard({
           )}
           <div className="flex flex-col">
             <label htmlFor={reasonId} className={FIELD_LABEL_CLASS}>
-              {card.reasonRequired.length > 0
-                ? `Reason, needed for ${card.reasonRequired.join(" and ")}`
+              {overturnNeedsReason.length > 0
+                ? `Reason, needed for ${overturnNeedsReason.join(" and ")}`
                 : "Reason for the overturn, if any"}
             </label>
             <textarea

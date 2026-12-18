@@ -17,7 +17,7 @@
 import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
 import type { V3ControlEntry } from "./lifecycle";
 import type { V3ControlRequest } from "./plan";
-import { utcClockText } from "./run-time";
+import { localClockText } from "./run-time";
 
 export const EMPTY_NOTE_ERROR = "Write a note first.";
 export const NOTE_TOO_LONG_ERROR = `A note has at most ${DELIVERY_V3_TEXT_MAX} characters.`;
@@ -51,7 +51,7 @@ export interface SteerDirective {
   unitsText: string;
   at: string;
   // Where the directive came from, with its units: `from your note of 09:20
-  // UTC, WU-003`, or `from the session, each unit`.
+  // WU-003`, or `from the session, each unit`. The time is local.
   fromText: string;
 }
 
@@ -89,7 +89,7 @@ function directiveOf(
       ? "from the session"
       : noteAt === null || Number.isNaN(Date.parse(noteAt))
         ? "from your note"
-        : `from your note of ${utcClockText(noteAt)}`;
+        : `from your note of ${localClockText(noteAt)}`;
   return {
     id: directive.id,
     text: directive.text,

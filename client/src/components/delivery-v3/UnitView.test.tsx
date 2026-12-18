@@ -19,6 +19,14 @@ vi.mock("../../lib/api", async (importOriginal) => ({
 
 const HEAD = { contract: "3.0.0", delivery_id: "demo-delivery-3" };
 
+// The local hour and minute of a time, as the timeline shows an event of
+// today, so the case holds in any time zone.
+function localClock(at: string): string {
+  const date = new Date(at);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const EVENTS: DeliveryV3Event[] = [
   {
     ...HEAD,
@@ -79,7 +87,7 @@ describe("the unit view", () => {
     const rows = within(timeline).getAllByRole("listitem");
     // The newest event stands first, with a short word and a sentence.
     expect(rows.map((row) => row.getAttribute("data-seq"))).toEqual(["9", "7"]);
-    expect(rows[1]).toHaveTextContent("09:31");
+    expect(rows[1]).toHaveTextContent(localClock("2026-12-15T09:31:00Z"));
     expect(rows[1]?.querySelector("time")).toHaveAttribute("title", "9 min ago");
     expect(rows[1]).toHaveTextContent("Owes code · coder, round 1 of 3");
     expect(within(rows[1] as HTMLElement).getByTestId("unit-timeline-label")).toHaveTextContent(
@@ -90,7 +98,7 @@ describe("the unit view", () => {
       /^start$/,
     );
     expect(rows[0]?.getAttribute("data-kind")).toBe("agent.started");
-    expect(screen.getByText("newest first, from the events, times in UTC")).toBeInTheDocument();
+    expect(screen.getByText("newest first, from the events")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
     expect(regions(container)).not.toContain("stack-board");
 
@@ -204,7 +212,9 @@ describe("the unit view", () => {
     );
     expect(screen.getByTestId("unit-pr")).toHaveTextContent("#420");
     const timeline = await screen.findByTestId("unit-timeline");
-    expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent("09:31");
+    expect(within(timeline).getAllByRole("listitem")[0]).toHaveTextContent(
+      localClock("2026-12-15T09:31:00Z"),
+    );
   });
 
   it("dcb_wu_029_shows_the_pull_request_of_the_unit_for_a_layer_with_no_pr_and_the_kind", async () => {

@@ -34,7 +34,9 @@ const CARD = "DCB-WU-010 decision card";
 const STORE = "DCB-WU-009 control store";
 const FIXTURES = "DCB-WU-012 screen fixtures";
 
-test.use({ viewport: { width: 1440, height: 900 } });
+// The bench shows the time of an event and of a note in the zone of the
+// reader. The zone is set here, so each case reads the same time on any machine.
+test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
 
 /** The regions of the page, in the order of the document. */
 async function regionsOf(page: Page): Promise<string[]> {
@@ -114,13 +116,13 @@ test.describe("the screens of the controls of the delivery", () => {
     await expect(entries.nth(0)).toHaveAttribute("data-status", "sent");
     await expect(entries.nth(1)).toHaveAttribute("data-status", "refused");
     await expect(entries.nth(3).getByTestId("steer-directive-from")).toHaveText(
-      "from your note of 09:20 UTC, WU-003",
+      "from your note of 09:20, WU-003",
     );
     await expect(entries.nth(3).getByTestId("steer-directive")).toContainText(
       "WU-003 lays out the stacks in one row at 1440 px.",
     );
     await expect(entries.nth(2).getByTestId("steer-directive-from")).toHaveText(
-      "from your note of 09:30 UTC, each unit",
+      "from your note of 09:30, each unit",
     );
   });
 

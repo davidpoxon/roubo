@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
-import { selectRunTime, utcClockText } from "./run-time";
+import { localClockText, selectRunTime, utcClockText } from "./run-time";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -87,6 +87,12 @@ describe("DCB-TC-118: the run time against the run-time estimate while the deliv
 
   it("writes the time of day in UTC", () => {
     expect(utcClockText("2026-12-15T20:30:00+02:00")).toBe("18:30 UTC");
+  });
+
+  it("writes the time of day in the local zone with no zone", () => {
+    // Built from local calendar parts, so the case holds in any time zone.
+    const local = new Date(2026, 11, 15, 9, 5);
+    expect(localClockText(local.toISOString())).toBe("09:05");
   });
 });
 

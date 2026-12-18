@@ -20,7 +20,9 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 
 const VISUAL = "the check against the prototype screen";
 
-test.use({ viewport: { width: 1440, height: 900 } });
+// The bench shows the time of an event and of a note in the zone of the
+// reader. The zone is set here, so each case reads the same time on any machine.
+test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
 
 interface Box {
   x: number;
@@ -431,7 +433,7 @@ test("DCB-TC-146 dcb_tc_146 the built steer screen has the placement map and the
   const directive = page.getByTestId("steer-directive").first();
   await expect(directive, VISUAL).toContainText("directive");
   await expect(page.getByTestId("steer-directive-from").first(), VISUAL).toHaveText(
-    /^from (your note of \d\d:\d\d UTC|the session), /,
+    /^from (your note of \d\d:\d\d|the session), /,
   );
 
   // The delivery control: the mode with its switch, then the pause and the

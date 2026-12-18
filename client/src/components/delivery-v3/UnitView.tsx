@@ -16,6 +16,7 @@ import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 import { FactRow, ForgeFactRows } from "./ForgeFacts";
 import { MergeAction, MergeNote, MergeWait } from "./MergeOnForge";
+import { timelineTime } from "../delivery/delivery-timeline-model";
 import UnitTitle from "./UnitTitle";
 
 // The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen). The
@@ -89,9 +90,7 @@ export default function UnitView({
             <h3 id="unit-timeline-title" className={EYEBROW}>
               Timeline <span className="sr-only">of {unit}</span>
             </h3>
-            <span className="text-12 text-text-secondary">
-              newest first, from the events, times in UTC
-            </span>
+            <span className="text-12 text-text-secondary">newest first, from the events</span>
           </header>
           <Timeline
             events={events}
@@ -160,9 +159,9 @@ function Timeline({
           <time
             dateTime={event.at}
             title={ageText(event.at, now)}
-            className="w-11 shrink-0 font-mono text-11 text-text-secondary"
+            className="min-w-11 shrink-0 whitespace-nowrap font-mono text-11 text-text-secondary"
           >
-            {utcTime(event.at)}
+            {timelineTime(event.at, new Date(now), false)}
           </time>
           <span
             data-testid="unit-timeline-label"
@@ -176,12 +175,6 @@ function Timeline({
       ))}
     </ol>
   );
-}
-
-// The hour and the minute of a time in UTC, whatever offset the record gives.
-function utcTime(at: string): string {
-  const time = Date.parse(at);
-  return Number.isNaN(time) ? at : new Date(time).toISOString().slice(11, 16);
 }
 
 function stackText(facts: UnitFacts): string {

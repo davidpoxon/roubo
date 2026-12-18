@@ -132,19 +132,21 @@ export default function SteerSettings({
                   value={draft[key]}
                   disabled={disabled}
                   aria-invalid={fieldError !== undefined}
-                  aria-describedby={
-                    fieldError !== undefined ? `${hintIds[key]} ${errorIds[key]}` : hintIds[key]
-                  }
+                  aria-describedby={fieldError !== undefined ? errorIds[key] : hintIds[key]}
                   onChange={(event) => {
                     const text = event.target.value;
                     setTyped((current) => ({ ...current, [key]: { text, base: settings[key] } }));
                   }}
                   className={`${INPUT_CLASS} font-mono`}
                 />
-                <p id={hintIds[key]} className="mt-1.5 text-12 text-text-secondary">
-                  {HINTS[key]}
-                </p>
-                {fieldError !== undefined && (
+                {fieldError === undefined ? (
+                  <p id={hintIds[key]} className="mt-1.5 text-12 text-text-secondary">
+                    {HINTS[key]}
+                  </p>
+                ) : (
+                  // One line under a field: the error takes the place of the
+                  // hint. A hint that opens with the words of the error is
+                  // that line, so the operator reads the rule one time.
                   <p
                     id={errorIds[key]}
                     role="alert"
@@ -152,7 +154,7 @@ export default function SteerSettings({
                     data-setting={key}
                     className={FIELD_ERROR_CLASS}
                   >
-                    {fieldError}
+                    {HINTS[key].startsWith(fieldError) ? HINTS[key] : fieldError}
                   </p>
                 )}
               </div>

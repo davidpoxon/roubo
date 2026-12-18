@@ -314,7 +314,7 @@ A ready layer that does not stand on the trunk names each layer under it that ha
 
 ### The unit view
 
-Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, newest first, each with its time in UTC, a word for its kind and a sentence. The second column has three panels:
+Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, newest first, each with its local time, a word for its kind and a sentence. The second column has three panels:
 
 - **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Agent is the model and the effort of the unit, such as `model-a, medium`.
 - **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
@@ -406,7 +406,7 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 
 **Steer and control** opens the steer screen. **Back to the board** stands above its panels, which are in two columns: **Steering note**, **Delivery control** and **Settings**, then **Controls that you sent**.
 
-In **Steering note**, choose the units that the note is for, write the note, and press **Send the note**. The row **Units** has **Each unit** first, then a box for each unit that a note can reach: a unit that is merged, skipped or retired has none. **Each unit** is on while no unit is chosen, and a press on it drops the chosen units. An empty note sends no control. Each note that you sent shows under the form, the newest first. Once the kernel applies a note, the note shows the directive that the kernel wrote from it, with where it came from, such as `from your note of 09:20 UTC, WU-003`. Before that it shows its state, and a refused note shows the reason of the kernel. A directive that came from no note of the bench, such as one from the session, shows on its own.
+In **Steering note**, choose the units that the note is for, write the note, and press **Send the note**. The row **Units** has **Each unit** first, then a box for each unit that a note can reach: a unit that is merged, skipped or retired has none. **Each unit** is on while no unit is chosen, and a press on it drops the chosen units. An empty note sends no control. Each note that you sent shows under the form, the newest first. Once the kernel applies a note, the note shows the directive that the kernel wrote from it, with where it came from, such as `from your note of 09:20, WU-003`. The time is local. Before that it shows its state, and a refused note shows the reason of the kernel. A directive that came from no note of the bench, such as one from the session, shows on its own.
 
 ### Change the settings of a running delivery
 
@@ -419,7 +419,7 @@ The screen **Steer** holds a panel **Settings** with two fields, and with no fie
 
 Each field shows the value of the record, and the line under the button names both values, such as `Now: open cap 5, round limit 3`. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
 
-- A field with a value that is not allowed names its error, such as `Open cap: 0 or more` or `Round limit: 1 or more`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
+- A field with a value that is not allowed shows its error in place of the hint under it, such as `Open cap: 0 or more. At 0 the cap is off.` or `Round limit: 1 or more. Roubo sends no change with 0.`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
 - The button is disabled while no field differs from the record, and while the last change of the settings is sent and the kernel has not read it, so one press writes one control.
 - The panel is open in the phases awaiting confirmation, running and paused. In another phase it is disabled and says why.
 - The tab sends the new value, and the kernel decides what it does with the layers. See [The open cap](#the-open-cap) for what the tab shows while the cap is reached.
