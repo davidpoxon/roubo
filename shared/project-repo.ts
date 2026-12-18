@@ -34,20 +34,40 @@ const FULL_URL_RE = /^https:\/\/([^/]+)\/([^\s?#\\]+)$/i;
 // the repository.
 const PAGE_WORDS = new Set([
   "actions",
+  "activity",
+  "archive",
   "blame",
   "blob",
   "branches",
   "commit",
   "commits",
   "compare",
+  "deployments",
   "discussions",
+  "edit",
+  "find",
+  "forks",
+  "graphs",
   "issues",
+  "labels",
+  "milestone",
+  "milestones",
+  "network",
+  "new",
+  "packages",
+  "projects",
   "pull",
   "pulls",
+  "pulse",
   "raw",
   "releases",
+  "security",
+  "settings",
+  "stargazers",
   "tags",
   "tree",
+  "upload",
+  "watchers",
   "wiki",
 ]);
 
@@ -69,6 +89,9 @@ export function forgeHostOf(origin: string): string | null {
   return host.toLowerCase();
 }
 
+// github.com as the host of a URL, also with `www.` or a port.
+const GITHUB_COM_RE = /^(?:www\.)?github\.com(?::[0-9]+)?$/;
+
 /**
  * How many parts at the start of the path of a full URL name the repository.
  * On github.com it is always two. On another host, "/-/" ends the name (as in
@@ -76,7 +99,7 @@ export function forgeHostOf(origin: string): string | null {
  * with neither of them the whole path is the name.
  */
 function repoPartCount(host: string, parts: string[]): number {
-  if (host === "github.com") return 2;
+  if (GITHUB_COM_RE.test(host)) return 2;
   const separator = parts.indexOf("-", 2);
   if (separator !== -1) return separator;
   return PAGE_WORDS.has(parts[2] ?? "") ? 2 : parts.length;

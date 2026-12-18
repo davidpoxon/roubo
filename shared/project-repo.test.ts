@@ -33,6 +33,11 @@ describe("the forge origin and the owner/name of project.repo", () => {
     ["https://github.com/acme/app/tree/main", "https://github.com", "acme/app"],
     ["https://github.com/acme/app/any-page/x", "https://github.com", "acme/app"],
     ["https://GitHub.com/acme/app/-/x", "https://github.com", "acme/app"],
+    ["https://www.github.com/acme/app/any-page", "https://www.github.com", "acme/app"],
+    ["https://github.com:443/acme/app/any-page", "https://github.com:443", "acme/app"],
+    // A host that only looks like github.com takes the rule of any other host.
+    ["https://notgithub.com/a/b/app", "https://notgithub.com", "a/b/app"],
+    ["https://ghe.example.com/acme/app/settings", "https://ghe.example.com", "acme/app"],
     ["https://ghe.example.com/acme/app/pulls", "https://ghe.example.com", "acme/app"],
     ["https://ghe.example.com/acme/app/tree/a%2Fb@1/", "https://ghe.example.com", "acme/app"],
     ["https://ghe.example.com:8443/acme/tree/blob/x", "https://ghe.example.com:8443", "acme/tree"],
@@ -53,7 +58,7 @@ describe("the forge origin and the owner/name of project.repo", () => {
 
   it("drops the path of each page word of a GitHub host, and only in the third place", () => {
     const words =
-      "actions blame blob branches commit commits compare discussions issues pull pulls raw releases tags tree wiki";
+      "actions activity archive blame blob branches commit commits compare deployments discussions edit find forks graphs issues labels milestone milestones network new packages projects pull pulls pulse raw releases security settings stargazers tags tree upload watchers wiki";
     for (const word of words.split(" ")) {
       expect(repoSlugOf(`https://ghe.example.com/acme/app/${word}/x`)).toBe("acme/app");
       expect(repoSlugOf(`https://gitlab.example.com/a/b/c/${word}`)).toBe(`a/b/c/${word}`);
