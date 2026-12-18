@@ -96,7 +96,7 @@ The plan view has two columns. A notice of a changed or refused plan stands abov
 
 The first column shows:
 
-- **Roles**: each role with its number of units and its model and effort, and **Change role**
+- **Roles**: each role with what it does, its model and its effort, and **Change role**
 - **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its model, its effort, its cost and its time. The head of a stack names its repository.
 
 The second column holds the parts below, from the top:
@@ -114,8 +114,8 @@ The second column holds the parts below, from the top:
 
 The kernel can write another plan while you read the first one. The tab keeps the plan that you saw first. When the record holds another plan, it:
 
-- shows the notice **The plan changed after you saw it** above both columns. The notice names the new plan and each change, such as `Plan a2 has 3 changes: WU-004 changed, WU-005 changed and WU-009 is new.`, and each unit that left the plan
-- marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had
+- shows the notice **The plan changed after you saw it** above both columns. The notice names the new plan and each change, such as `Plan a2 has 3 changes: WU-005 changed, WU-009 is new, and WU-004 now needs WU-009.`, and each unit that left the plan
+- marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had. A unit whose only change is the units that it waits for has no badge: the notice names it. The estimates of the **Confirm** panel carry no badge, as they follow from the units
 - shows **Use the new plan** in place of **Confirm the plan**. Your budget, your mode and your changes of a model or an effort stay
 
 The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice, with the title **The kernel refused your confirmation**, the reason of the kernel and the line `The delivery did not start.`
@@ -450,7 +450,7 @@ The digest and the timeline come from the events that the server holds in memory
 With this page alone, you can run a delivery from set-up to its end. Each step names the part of the page that holds the details.
 
 1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose **New delivery core** in the field **Delivery kernel**. The launch prompt then names `/product-dev:deliver-next`. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
-2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed** shows, read the new plan and press **I have seen the new plan** first. See [Confirm the plan](#confirm-the-plan).
+2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed after you saw it** shows, read the new plan and press **Use the new plan** first. See [Confirm the plan](#confirm-the-plan).
 3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
 5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).

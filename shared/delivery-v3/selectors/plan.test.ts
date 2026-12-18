@@ -23,6 +23,7 @@ import {
   selectPlanRefusal,
   selectPlanSettings,
   unitChanged,
+  unitMarked,
   waitingPlanConfirm,
   waitingPlanEdits,
 } from "./plan";
@@ -196,6 +197,18 @@ describe("DCB-TC-041: the changes of a plan", () => {
     expect(unitChanged(changes, "WU-002", "effort")).toBe(false);
     expect(unitChanged(changes, "WU-007")).toBe(true);
     expect(unitChanged(changes, "WU-001")).toBe(false);
+    // The plan marks both, and no unit whose only change is what it waits for.
+    expect(unitMarked(changes, "WU-002")).toBe(true);
+    expect(unitMarked(changes, "WU-007")).toBe(true);
+    expect(unitMarked(changes, "WU-001")).toBe(false);
+    const waits = planChanges(before, {
+      ...after,
+      units: after.units.map((unit) =>
+        unit.id === "WU-001" ? { ...unit, depends_on: ["WU-007"] } : unit,
+      ),
+    });
+    expect(unitChanged(waits, "WU-001", "depends_on")).toBe(true);
+    expect(unitMarked(waits, "WU-001")).toBe(false);
   });
 
   it("dcb_wu_009_marks_a_removed_unit_a_changed_role_the_limit_and_the_estimates", () => {
@@ -287,10 +300,12 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
   it("test_dcb_tc_041_says_what_each_changed_unit_was_before_and_names_a_new_unit", () => {
     const { before, after, second } = plans();
     const text = planChangeText(before, after);
+    // WU-003 changed only what it waits for: it comes after the changed and
+    // the new units, and it has no line of its own.
     expect(text.summary).toEqual([
       "WU-002 changed",
-      "WU-003 changed",
       "WU-007 is new",
+      "WU-003 now waits for no unit",
       "WU-006 left the plan",
     ]);
     expect(text.units["WU-002"]).toBe(
@@ -298,7 +313,7 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
         "It now waits for WU-001 and WU-003. Its model was model-a. Its effort was medium. " +
         "Its cost was USD 2.50. Its time was 30 min.",
     );
-    expect(text.units["WU-003"]).toBe("It now waits for no unit.");
+    expect(text.units["WU-003"]).toBeUndefined();
     expect(text.units["WU-007"]).toBe("This unit was not in plan plan-7f3a.");
     expect(text.units["WU-001"]).toBeUndefined();
   });
@@ -314,7 +329,7 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
     const { before, after } = plans();
     const text = planChangeText(before, after);
     expect(planChangeNote(after, text, true)).toBe(
-      "The delivery did not start. Plan plan-B has 4 changes: WU-002 changed, WU-003 changed, WU-007 is new and WU-006 left the plan.",
+      "The delivery did not start. Plan plan-B has 4 changes: WU-002 changed, WU-007 is new, WU-003 now waits for no unit, and WU-006 left the plan.",
     );
     // A plan that changed with no refusal: the changes only.
     const one = planChangeText(before, {
@@ -327,6 +342,32 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
     expect(planChangeNote({ ...before, hash: "plan-C" }, one, false)).toBe(
       "Plan plan-C has 1 change: WU-001 changed.",
     );
+    // A unit that waits for one more unit, and for fewer units.
+    const [first, other, third] = before.units;
+    if (first === undefined || other === undefined || third === undefined) {
+      throw new Error("the plan has fewer than three units");
+    }
+    const waits = planChangeText(
+      {
+        ...before,
+        units: [first, { ...other, depends_on: [first.id, third.id] }, third],
+      },
+      {
+        ...before,
+        hash: "plan-E",
+        units: [
+          first,
+          { ...other, depends_on: [first.id] },
+          { ...third, depends_on: [first.id, other.id] },
+        ],
+      },
+    );
+    const more = [first.id, other.id].filter((id) => !third.depends_on.includes(id));
+    expect(waits.summary).toEqual([
+      `${other.id} now waits for ${first.id} only`,
+      `${third.id} now needs ${more.join(" and ")}`,
+    ]);
+    expect(waits.units).toEqual({});
     // A refusal with no plan that the bench saw before: no list.
     expect(planChangeNote(after, null, true)).toBe("The delivery did not start.");
     // A change of the roles, the limit or the estimates only.

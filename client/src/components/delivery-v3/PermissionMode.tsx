@@ -11,7 +11,9 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // them: the warning says so, names the mode and says what to do.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const BADGE = "rounded-sm border px-1.5 py-0.5 font-mono text-11 font-medium";
+// The badge of the mode, as the line of the main session has it: a quiet fill,
+// and the danger fill for a mode that denies calls.
+const BADGE = "rounded-sm px-1.5 py-px text-11";
 
 export default function PermissionMode({ host }: { host: DeliveryV3Record["host"] }) {
   const model = selectPermissionMode(host);
@@ -47,8 +49,8 @@ export default function PermissionMode({ host }: { host: DeliveryV3Record["host"
                 data-testid="plan-permission-mode-value"
                 className={`break-all ${BADGE} ${
                   model.warning === null
-                    ? "border-border text-text-primary"
-                    : "border-danger-border bg-danger-surface text-danger-text"
+                    ? "bg-bg-hover text-text-body"
+                    : "bg-danger-surface text-danger-text"
                 }`}
               >
                 {model.mode}

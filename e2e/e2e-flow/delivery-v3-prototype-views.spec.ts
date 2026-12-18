@@ -615,14 +615,11 @@ async function expectPlanColumns(page: Page, screen: string): Promise<void> {
 /** The plan is a table with a group of rows for each stack. */
 async function expectPlanTable(page: Page, stacks: string[]): Promise<void> {
   const table = page.getByTestId("plan-units");
-  await expect(table.locator("thead th"), `${VISUAL}: the columns of the plan`).toHaveText([
-    "Unit",
-    "Title",
-    "Model",
-    "Effort",
-    "Cost",
-    "Time",
-  ]);
+  // The heads as the page draws them: as written, not in capitals.
+  await expect(table.locator("thead th"), `${VISUAL}: the columns of the plan`).toHaveText(
+    ["Unit", "Title", "Model", "Effort", "Cost", "Time"],
+    { useInnerText: true },
+  );
   expect(
     await page
       .getByTestId("plan-stack")
@@ -793,7 +790,7 @@ test("DCB-TC-143 dcb_tc_143 the built plan-changed screen has the placement map 
     "the plan changed before the confirmation",
   );
   await expect(page.getByTestId("plan-changed-note"), VISUAL).toHaveText(
-    /^The delivery did not start\. Plan \S+ has 3 changes: WU-004 changed, WU-005 changed and WU-009 is new\.$/,
+    /^The delivery did not start\. Plan \S+ has 3 changes: WU-005 changed, WU-009 is new, and WU-004 now needs WU-009\.$/,
   );
 
   // The plan marks a changed unit and a new unit, each with a badge beside
@@ -819,6 +816,15 @@ test("DCB-TC-143 dcb_tc_143 the built plan-changed screen has the placement map 
     page.locator('[data-testid="plan-unit"][data-unit="WU-001"]'),
     VISUAL,
   ).toHaveAttribute("data-changed", "false");
+  // A unit that only waits for one more unit has no mark: the notice names it.
+  const waits = page.locator('[data-testid="plan-unit"][data-unit="WU-004"]');
+  await expect(waits, VISUAL).toHaveAttribute("data-changed", "false");
+  await expect(waits.getByTestId("plan-changed-mark"), VISUAL).toHaveCount(0);
+  // The estimates of the confirmation carry no mark.
+  await expect(
+    page.getByTestId("plan-estimates").getByTestId("plan-changed-mark"),
+    VISUAL,
+  ).toHaveCount(0);
 
   // The permission mode denies each call that needs an approval: the mode is
   // a danger badge, and the warning has its title and what to do.

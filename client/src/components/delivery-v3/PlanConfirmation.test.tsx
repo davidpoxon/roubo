@@ -430,6 +430,36 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
   });
 });
 
+describe("the groups of the plan table", () => {
+  it("shows the gates as a group after the stacks, and counts them in the summary", () => {
+    const base = record();
+    const last = base.plan.units.at(-1);
+    if (last === undefined) throw new Error("no unit");
+    const gate = { ...last, id: "WU-090", title: "Verify the stacks", kind: "gate" as const };
+    renderWithProviders(
+      plan(viewOf({ ...base, plan: { ...base.plan, units: [...base.plan.units, gate] } })),
+    );
+    const table = screen.getByTestId("plan-units");
+    const groups = [...table.querySelectorAll("tbody")];
+    const gates = screen.getByTestId("plan-gates");
+    // The group of the gates is the last one, after each stack.
+    expect(groups.at(-1)).toBe(gates);
+    expect(gates).toHaveTextContent("Gates");
+    expect(within(gates).getAllByTestId("plan-unit")).toHaveLength(1);
+    expect(unitRow("WU-090").closest("tbody")).toBe(gates);
+    for (const stack of screen.getAllByTestId("plan-stack")) {
+      expect(within(stack).queryByText("Verify the stacks")).toBeNull();
+    }
+    expect(screen.getByTestId("plan-summary").textContent).toContain("1 gate");
+    // The heads of the columns read as written.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["Unit", "Title", "Model", "Effort", "Cost", "Time"]);
+  });
+});
+
 describe("DCB-TC-041: mark a plan that changed after the bench showed it", () => {
   function planB(before: DeliveryV3Record): DeliveryV3Record {
     const second = before.plan.units[1];
@@ -449,6 +479,31 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     };
   }
 
+  it("names a unit that only waits for another unit in the notice, with no mark on its row", () => {
+    const before = record();
+    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const after = planB(before);
+    rerender(
+      plan(
+        viewOf({
+          ...after,
+          plan: {
+            ...after.plan,
+            units: after.plan.units.map((unit) =>
+              unit.id === "WU-001" ? { ...unit, depends_on: ["WU-007"] } : unit,
+            ),
+          },
+        }),
+      ),
+    );
+    expect(screen.getByTestId("plan-changed-note").textContent).toBe(
+      "Plan plan-B has 3 changes: WU-002 changed, WU-007 is new, and WU-001 now needs WU-007.",
+    );
+    expect(unitRow("WU-001").getAttribute("data-changed")).toBe("false");
+    expect(within(unitRow("WU-001")).queryByTestId("plan-changed-mark")).toBeNull();
+    expect(within(unitRow("WU-001")).queryByTestId("plan-unit-change")).toBeNull();
+  });
+
   it("test_dcb_tc_041_marks_the_new_unit_and_the_model_of_wu_002_and_sends_b_only_once_seen", async () => {
     const before = record();
     const { rerender } = renderWithProviders(plan(viewOf(before)));
@@ -467,6 +522,10 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     expect(screen.getByTestId("plan-changed-note").textContent).toBe(
       "Plan plan-B has 2 changes: WU-002 changed and WU-007 is new.",
     );
+    // The marks are on the units: the estimates of the plan carry none.
+    expect(
+      within(screen.getByTestId("plan-estimates")).queryAllByTestId("plan-changed-mark"),
+    ).toHaveLength(0);
     // The hash B is not sent before the operator has seen the new plan: the
     // bench offers no confirmation, and Enter in the form sends none.
     expect(screen.queryByTestId("plan-confirm")).toBeNull();

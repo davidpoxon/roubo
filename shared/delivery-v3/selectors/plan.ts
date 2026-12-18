@@ -402,6 +402,17 @@ export function onlyRoleChanges(
   return true;
 }
 
+/**
+ * Whether the plan marks the unit: it is new, or a field of its own changed.
+ * A unit whose only change is the units that it waits for has no mark: the
+ * notice of the changed plan names it (`WU-004 now needs WU-009`).
+ */
+export function unitMarked(changes: PlanChanges | null, unit: string): boolean {
+  const entry = changes?.units[unit];
+  if (entry === undefined) return false;
+  return entry === "added" || entry.some((field) => field !== "depends_on");
+}
+
 /** Whether the unit field changed in `changes`, or the unit is new. */
 export function unitChanged(
   changes: PlanChanges | null,
@@ -418,6 +429,13 @@ function listText(items: readonly string[]): string {
   if (items.length <= 1) return items.join("");
   if (items.length === 2) return `${items[0]} and ${items[1]}`;
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// The changes of a plan as one list, each a clause of its own: `WU-005
+// changed, WU-009 is new, and WU-004 now needs WU-009`.
+function clauseListText(items: readonly string[]): string {
+  if (items.length <= 2) return listText(items);
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 // What one field of a unit was in the plan before, as a sentence.
@@ -461,11 +479,13 @@ function fieldText(
 
 export interface PlanChangeText {
   // What changed, one entry for each unit: `WU-005 changed`, `WU-009 is new`,
-  // `WU-003 left the plan`. In the order of the new plan, then the units that
-  // left it.
+  // `WU-004 now needs WU-009`, `WU-003 left the plan`. The changed and the new
+  // units come first, in the order of the new plan, then the units whose only
+  // change is what they wait for, then the units that left the plan.
   summary: string[];
-  // By unit of the new plan: what changed, as sentences. `It now waits for
-  // WU-004. Its cost was USD 6.10.`, or `This unit was not in plan a1.`
+  // By marked unit of the new plan (see unitMarked): what changed, as
+  // sentences. `It now waits for WU-004. Its cost was USD 6.10.`, or `This
+  // unit was not in plan a1.`
   units: Record<string, string>;
 }
 
@@ -474,6 +494,7 @@ export function planChangeText(before: DeliveryV3Plan, after: DeliveryV3Plan): P
   const changes = planChanges(before, after);
   const old = new Map(before.units.map((unit) => [unit.id, unit]));
   const summary: string[] = [];
+  const waits: string[] = [];
   const units: Record<string, string> = {};
   for (const unit of after.units) {
     const entry = changes.units[unit.id];
@@ -487,9 +508,23 @@ export function planChangeText(before: DeliveryV3Plan, after: DeliveryV3Plan): P
           : `This unit was not in plan ${before.hash}.`;
       continue;
     }
+    if (!unitMarked(changes, unit.id)) {
+      // Only what the unit waits for changed: the units that it needs now and
+      // did not need before, or all of them when it needs fewer.
+      const more = unit.depends_on.filter((id) => !was.depends_on.includes(id));
+      waits.push(
+        more.length > 0
+          ? `${unit.id} now needs ${listText(more)}`
+          : unit.depends_on.length === 0
+            ? `${unit.id} now waits for no unit`
+            : `${unit.id} now waits for ${listText(unit.depends_on)} only`,
+      );
+      continue;
+    }
     summary.push(`${unit.id} changed`);
     units[unit.id] = entry.flatMap((field) => fieldText(field, was, unit)).join(" ");
   }
+  summary.push(...waits);
   for (const unit of changes.removed) summary.push(`${unit} left the plan`);
   return { summary, units };
 }
@@ -511,7 +546,7 @@ export function planChangeNote(
     parts.push(
       count === 0
         ? `${name} changes its roles, its limit or its estimates.`
-        : `${name} has ${count} ${count === 1 ? "change" : "changes"}: ${listText(text.summary)}.`,
+        : `${name} has ${count} ${count === 1 ? "change" : "changes"}: ${clauseListText(text.summary)}.`,
     );
   }
   return parts.join(" ");

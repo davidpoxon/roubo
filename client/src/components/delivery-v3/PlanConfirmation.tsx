@@ -15,7 +15,7 @@ import {
   planChangeNote,
   selectPlan,
   selectPlanRefusal,
-  unitChanged,
+  unitMarked,
   unitOverride,
   waitingPlanConfirm,
   waitingPlanEdits,
@@ -63,7 +63,9 @@ const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-tex
 const SELECT_CLASS = `min-w-0 rounded-control border bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
 const KV = "grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-13";
 const CELL = "px-3 py-2 align-top";
-const HEAD_CELL = `px-3 py-2 ${EYEBROW}`;
+// A column head, as the prototype has it: small, in the secondary tone, as
+// written.
+const HEAD_CELL = "px-3 py-2 text-11 font-medium text-text-secondary";
 const GROUP_CELL = "bg-bg-hover px-3 py-1.5 text-left text-12 font-normal";
 const CHANGED_BADGE =
   "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
@@ -296,7 +298,9 @@ export default function PlanConfirmation({
   const unitRow = (unit: PlanUnitModel) => {
     const params = paramsOf(unit);
     const added = changes?.units[unit.id] === "added";
-    const changed = unitChanged(changes, unit.id);
+    // A unit whose only change is what it waits for has no mark: the notice
+    // above the plan names it.
+    const changed = unitMarked(changes, unit.id);
     const edited = unitEdited(unit);
     const changeLine = changeText?.units[unit.id];
     return (
@@ -310,7 +314,7 @@ export default function PlanConfirmation({
       >
         <th
           scope="row"
-          className={`${CELL} whitespace-nowrap border-l-2 text-left font-mono font-normal text-text-secondary ${
+          className={`${CELL} whitespace-nowrap border-l-2 text-left font-mono text-12 font-normal text-text-secondary ${
             changed ? "border-l-accent" : "border-l-transparent"
           }`}
         >
@@ -330,7 +334,7 @@ export default function PlanConfirmation({
             )}
           </span>
           {changeLine !== undefined && changeLine !== "" && (
-            <span data-testid="plan-unit-change" className="block text-text-secondary">
+            <span data-testid="plan-unit-change" className="block text-12 text-text-secondary">
               {changeLine}
             </span>
           )}
@@ -418,7 +422,9 @@ export default function PlanConfirmation({
                   >
                     <span className="flex min-w-0 flex-col">
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                        <span className="break-all text-13 text-text-primary">{role.role}</span>
+                        <span className="break-all font-mono text-12 text-text-primary">
+                          {role.role}
+                        </span>
                         {roleChange !== undefined && <ChangedBadge />}
                       </span>
                       <span data-testid="plan-role-text" className="text-11 text-text-secondary">
@@ -475,7 +481,7 @@ export default function PlanConfirmation({
               )}
             </header>
             <div className="min-w-0 overflow-x-auto">
-              <table data-testid="plan-units" className="w-full min-w-[35rem] text-left text-12">
+              <table data-testid="plan-units" className="w-full min-w-[35rem] text-left text-13">
                 <thead>
                   <tr>
                     <th scope="col" className={HEAD_CELL}>
@@ -569,21 +575,18 @@ export default function PlanConfirmation({
                   label="Cost estimate"
                   value={plan.costText}
                   testId="plan-estimate-cost"
-                  changed={changes?.estimates === true}
                   strong
                 />
                 <Estimate
                   label="Run time"
                   value={plan.runTimeText}
                   testId="plan-estimate-run-time"
-                  changed={changes?.estimates === true}
                   strong
                 />
                 <Estimate
                   label="Agent time"
                   value={plan.agentTimeText}
                   testId="plan-estimate-agent-time"
-                  changed={changes?.estimates === true}
                 />
                 <Estimate
                   label="At a time"
@@ -694,13 +697,15 @@ function Estimate({
   label,
   value,
   testId,
-  changed,
+  changed = false,
   strong = false,
 }: {
   label: string;
   value: string;
   testId: string;
-  changed: boolean;
+  // A mark on the limit that a new plan changed. The estimates follow from
+  // the units, which carry the marks, so they have none.
+  changed?: boolean;
   strong?: boolean;
 }) {
   return (
