@@ -86,7 +86,7 @@ From the top, the tab holds the header, the line **Main session**, the strip of 
 
 The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
-While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds **Cost and time** only. Once it is complete, the summary stays and the strip goes.
+While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds the talk and **Cost and time**. Once it is complete, the summary stays, and the strip and the talk go.
 
 ## Confirm the plan
 
@@ -432,7 +432,7 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 - **Decisions**: who took them, such as `2 by you, 1 by the judge and reviewed`, with the ones that are still open
 - **Spec changes**: `none`, the one change in words, or their count
 
-The rail beside it holds **Cost and time** only: the decisions and the talk are not there. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then shows when the run finished.
+The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
 ### Accept a changed ledger
 

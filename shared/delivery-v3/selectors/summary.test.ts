@@ -87,4 +87,36 @@ describe("the summary of a delivery", () => {
     // A delivery with no decision says so.
     expect(selectSummary({ ...base, decisions: [] }).facts.at(-2)?.text).toBe("none");
   });
+
+  it("counts a case one time when its gate asked about it again, with its last answer", () => {
+    const base = screenRecord("approval");
+    const [decision] = base.decisions;
+    if (decision === undefined) throw new Error("no decision");
+    const asked = (id: string, caseId: string, answer: string) => ({
+      ...decision,
+      id,
+      kind: "gate_case" as const,
+      unit: "WU-007",
+      case: caseId,
+      options: ["Met", "Not met"],
+      answer,
+      by: "operator" as const,
+      status: "answered" as const,
+    });
+    const summary = selectSummary({
+      ...base,
+      decisions: [
+        // The gate ran three times and asked about TC-001 each time.
+        asked("D-1", "TC-001", "Met"),
+        asked("D-2", "TC-001", "Met"),
+        asked("D-3", "TC-001", "Met"),
+        // The last answer of TC-002 is Not met.
+        asked("D-4", "TC-002", "Met"),
+        asked("D-5", "TC-002", "Not met"),
+      ],
+    });
+    expect(summary.facts.find((fact) => fact.key === "gate:WU-007")?.text).toBe(
+      "4 of 4 cases met, 1 by your answer",
+    );
+  });
 });

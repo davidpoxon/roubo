@@ -324,12 +324,13 @@ test("DCB-TC-160 dcb_tc_160 the built approval screen has the placement map and 
 
   await expectSummary(page);
 
-  // The rail has the cost and the time, and nothing else.
+  // The rail has the talk, because the operator can ask before the approval,
+  // then the cost and the time. It has no panel of decisions.
   const rail = region(page, "rail");
-  await expect(rail.locator("section"), VISUAL).toHaveCount(1);
-  await expect(rail.locator("section h3"), VISUAL).toHaveText(["Cost and time"], {
+  await expect(rail.locator("section h3"), VISUAL).toHaveText([/^Talk/, "Cost and time"], {
     ignoreCase: true,
   });
+  await expect(rail.getByTestId("v3-rail-decisions"), VISUAL).toHaveCount(0);
   await expect(page.getByTestId("v3-cost-spent"), VISUAL).toHaveText("USD 18.60");
 });
 

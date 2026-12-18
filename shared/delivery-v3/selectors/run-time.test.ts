@@ -152,6 +152,8 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       valueText: "10 h",
       ofEstimateText: "run time",
       share: null,
+      finishedText: null,
+      overText: null,
     });
   });
 

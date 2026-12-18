@@ -233,8 +233,8 @@ describe("DCB-WU-003 the view that a fixture opens", () => {
 });
 
 // DCB-WU-011: the screens of the host session. The stopped host and the host
-// outside Roubo show the tab with its regions; each relaunch dialog is the
-// screen, with no region of the tab behind it.
+// outside Roubo show the tab with its regions; each relaunch dialog stands
+// over the board of the stopped host.
 describe("DCB-WU-011 the screens of the host session", () => {
   // The regions of the delivery home, in the order of the page.
   const HOME_REGIONS = ["header", "main-session", "needs-you", "stack-board", "rail"];

@@ -6,7 +6,8 @@
 // applied it. The summary says what the delivery made: the units that
 // merged, the cases of each gate, who took the decisions, and the changes of
 // the spec. The strip says what the operator does next, and the rail holds
-// the cost and the run time, so the summary repeats neither.
+// the cost and the run time, so the summary repeats neither. Before the
+// approval the rail also holds the talk.
 
 import type { DeliveryV3Record } from "../contract";
 
@@ -41,18 +42,24 @@ function count(n: number, one: string, many: string): string {
 }
 
 // The cases of a gate: `48 of 48 cases met, 3 by your answer`. A case that
-// the operator answered Met counts as met by their answer. A gate with a
+// the operator answered Met counts as met by their answer. A gate that runs
+// again raises a decision for the same case again, so the last answer of a
+// case is the one that counts, and a case counts one time. A gate with a
 // failed or an undecided case says so.
 function gateText(record: DeliveryV3Record, gate: DeliveryV3Record["gates"][number]): string {
   const cases = gate.passed + gate.failed + gate.undecided;
-  const byAnswer = record.decisions.filter(
-    (decision) =>
+  const lastAnswer = new Map<string, string | null>();
+  for (const decision of record.decisions) {
+    if (
       decision.kind === "gate_case" &&
       decision.unit === gate.unit &&
       decision.by === "operator" &&
-      decision.answer === "Met" &&
-      (decision.status === "answered" || decision.status === "overturned"),
-  ).length;
+      (decision.status === "answered" || decision.status === "overturned")
+    ) {
+      lastAnswer.set(decision.case ?? decision.id, decision.answer);
+    }
+  }
+  const byAnswer = [...lastAnswer.values()].filter((answer) => answer === "Met").length;
   const parts = [`${String(gate.passed)} of ${count(cases, "case", "cases")} met`];
   if (byAnswer > 0) parts.push(`${String(byAnswer)} by your answer`);
   if (gate.failed > 0) parts.push(`${String(gate.failed)} not met`);

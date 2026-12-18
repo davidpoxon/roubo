@@ -323,7 +323,8 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
     const summary = document.querySelector('[data-region="summary"]');
     expect(summary).toHaveAttribute("data-phase", "complete");
     expect(summary).toHaveTextContent("What the delivery made");
-    // The summary is beside the cost and the time only: no talk, no field.
+    // A complete delivery takes no message: the summary is beside the cost and
+    // the time only.
     expect(screen.queryByTestId("v3-talk")).toBeNull();
     expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
     expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();

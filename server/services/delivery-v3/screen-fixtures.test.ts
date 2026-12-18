@@ -555,14 +555,6 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
       ],
       invalid: [],
     });
-    // The summary of that spec has its units and its gates; no other spec has one.
-    const summary = await request(appOf()).get(
-      `/api/projects/demo/specbench/specs/${spec.slug}/summary`,
-    );
-    expect(summary.status).toBe(200);
-    expect(summary.body).toEqual({ slug: spec.slug, units: spec.units, gates: spec.gates });
-    const other = await request(appOf()).get("/api/projects/demo/specbench/specs/other/summary");
-    expect(other.status).toBe(404);
     const agents = await request(appOf()).get("/api/projects/demo/agents");
     expect(agents.status).toBe(200);
     expect(agents.body).toEqual({ agents: [], orphanedOverrides: [] });

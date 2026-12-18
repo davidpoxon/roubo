@@ -341,13 +341,28 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     );
   });
 
-  it("shows the cost and the time only beside the summary of a delivery at its end", () => {
+  it("keeps the talk beside the summary while the delivery waits for the final approval", () => {
+    renderWithProviders(
+      <V3Rail
+        record={record({ phase: "awaiting_approval" })}
+        now="2026-12-15T19:00:00Z"
+        bench={{ controls: [], projectId: "demo", benchId: 4 }}
+        atEnd
+      />,
+    );
+    // The phase takes a message, so the operator can ask before the approval.
+    expect(screen.getByTestId("v3-talk")).toBeInTheDocument();
+    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
+    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
+  });
+
+  it("shows the cost and the time only beside the summary of a complete delivery", () => {
     renderWithProviders(
       <V3Rail
         record={record({ phase: "complete" })}
         now="2026-12-15T19:00:00Z"
         bench={{ controls: [], projectId: "demo", benchId: 4 }}
-        costOnly
+        atEnd
       />,
     );
     const region = document.querySelector('[data-region="rail"]');
@@ -369,6 +384,8 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^10 h$/);
     expect(screen.getByTestId("v3-run-time-of")).toHaveTextContent(/^run time$/);
     expect(screen.queryByTestId("v3-run-time-estimate")).toBeNull();
+    expect(screen.queryByTestId("v3-run-time-finished")).toBeNull();
+    expect(screen.queryByText("Finished")).toBeNull();
   });
 });
 
