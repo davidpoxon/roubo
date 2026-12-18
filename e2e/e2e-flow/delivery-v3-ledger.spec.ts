@@ -90,9 +90,16 @@ function ledgerItems(page: Page) {
   return page.locator('[data-testid="needs-you-item"][data-kind="ledger"]');
 }
 
+// The dialog of a changed ledger. A change with an error has a title of its own.
 function changeDialog(page: Page) {
-  return page.getByRole("dialog", { name: "The ledger changed outside the kernel" });
+  return page.getByRole("dialog", {
+    name: /^(The ledger changed outside the kernel|The changed ledger has an error)$/,
+  });
 }
+
+// The regions of the delivery that a changed ledger holds: the dialog of the
+// change stands over them.
+const HELD = ["sidebar", "header", "main-session", "needs-you", "stack-board", "rail"];
 
 async function regionOrder(page: Page): Promise<Array<string | null>> {
   return page.evaluate(() =>
@@ -284,29 +291,29 @@ test("dcb_wu_030 the ledger-home screen lays out the held delivery in two column
   );
 });
 
-test("dcb_wu_030 the ledger-changed screen shows the sidebar, then the change view with its accept", async ({
+test("dcb_wu_030 the ledger-changed screen shows the change view with its accept over the held delivery", async ({
   page,
 }) => {
   await page.goto(screenFixturePath("ledger-changed"));
   const dialog = changeDialog(page);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual(["sidebar", "dialog"]);
+  expect(await regionOrder(page)).toEqual([...HELD, "dialog"]);
   await expect(dialog.getByTestId("ledger-change-row")).toHaveCount(3);
   await expect(dialog.getByTestId("ledger-accept")).toHaveAttribute("data-digest", "b81d07c");
   await expect(dialog.getByTestId("ledger-error")).toHaveCount(0);
 });
 
-test("DCB-TC-131 dcb_tc_131 the ledger-error screen shows the error and no accept, after the sidebar", async ({
+test("DCB-TC-131 dcb_tc_131 the ledger-error screen shows the error and no accept, over the held delivery", async ({
   page,
 }) => {
   await page.goto(screenFixturePath("ledger-error"));
   const dialog = changeDialog(page);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual(["sidebar", "dialog"]);
+  expect(await regionOrder(page)).toEqual([...HELD, "dialog"]);
   await expect(dialog.getByTestId("ledger-error")).toContainText(ERROR);
   await expect(dialog.getByTestId("ledger-accept")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /accept/i })).toHaveCount(0);
   await expect(dialog.getByTestId("ledger-note")).toHaveText(
-    "Nothing starts or moves until the file is corrected or restored.",
+    "There is nothing to accept. Nothing starts or moves until the file is corrected or restored.",
   );
 });

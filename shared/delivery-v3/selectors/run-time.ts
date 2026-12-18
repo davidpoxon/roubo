@@ -70,6 +70,12 @@ export type V3RunTime =
       // `30 min over the estimate`, `30 min under the estimate`, `on the
       // estimate`, or null.
       estimateText: string | null;
+      // When the run ended (`10:41 UTC`), or null when the record holds no
+      // such time and after a wind-down, which shows the run time only; and
+      // the same as `estimateText` beside it: `30 min over`, `30 min under`
+      // or `on the estimate`, or null.
+      finishedText: string | null;
+      overText: string | null;
     };
 
 function minutesBetween(from: string, to: string): number {
@@ -140,6 +146,14 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
           : over === 0
             ? "on the estimate"
             : `${durationText(over)} ${over > 0 ? "over" : "under"} the estimate`,
+      finishedText:
+        endedAt === null || record.phase === "wound_down" ? null : utcClockText(endedAt),
+      overText:
+        over === null
+          ? null
+          : over === 0
+            ? "on the estimate"
+            : `${durationText(over)} ${over > 0 ? "over" : "under"}`,
     };
   }
 

@@ -25,7 +25,7 @@ A delivery runs on a kernel. The **Set up Spec Bench** dialog offers two, in the
 
 Each entry of the field **Delivery kernel** shows its skill after its name. The launch prompt starts with that skill, such as `Use the skill /product-dev:deliver-next to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-next to resume the delivery <id> of the spec <slug>.`. The mode **Attach to a record** has no kernel field.
 
-The dialog also offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
+The dialog also offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and with **New delivery core** it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
 
 ### The way back to the old kernel
 
@@ -86,7 +86,7 @@ From the top, the tab holds the header, the line **Main session**, the strip of 
 
 The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
-While the delivery waits for the final approval, a summary of the delivery takes the place of the board. Once it is complete, the summary stays and the strip goes.
+While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds the talk and **Cost and time**. Once it is complete, the summary stays, and the strip and the talk go.
 
 ## Confirm the plan
 
@@ -355,12 +355,12 @@ The cost so far as the large figure, with the soft budget beside it, such as `US
 
 The run time as the large figure, with the estimate of the plan beside it, such as `3 h 40 min` and `of 9 h 30 min run time`, and a meter of the share of the estimate that has run. The times come from the server, and a time of day is in UTC.
 
-| The run         | What the rail adds                                                                             |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| Has not started | Nothing: it reads `The run has not started`                                                    |
-| Goes on         | The row **Expected finish**, such as `18:30 UTC, 20 min behind`. A pause does not stop the run |
-| Has ended       | How far it was over or under the estimate                                                      |
-| Was wound down  | Nothing: the run time shows alone, since the delivery stopped before its plan was done         |
+| The run         | What the rail adds                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Has not started | Nothing: it reads `The run has not started`                                                                          |
+| Goes on         | The row **Expected finish**, such as `18:30 UTC, 20 min behind`. A pause does not stop the run                       |
+| Has ended       | The row **Finished**, such as `09:40 UTC, 30 min under`. With no end time, how far it was over or under the estimate |
+| Was wound down  | Nothing: the run time shows alone, since the delivery stopped before its plan was done                               |
 
 While the run goes on, the rail also says when the plan has no estimate or the record has no remaining time. A run that ended with no estimate in the plan shows its run time alone.
 
@@ -425,15 +425,24 @@ Each field shows the value of the record, and the line under the button names bo
 
 ### The final approval
 
-When each gate has passed, the phase becomes awaiting approval. A summary takes the place of the board, and counts the units that merged, the merged pull requests, the gates that passed and the decisions that were resolved, with the cost and the run time. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls.
+When each gate has passed, the phase becomes awaiting approval. The panel **What the delivery made** takes the place of the board. Its head counts the units, the gates and the stacks, such as `6 units, 1 gate, 2 stacks`, and it has one row for each fact:
+
+- **Merged**: the units that merged, such as `6 of 6 units`, with the count of the skipped or retired ones
+- **Gate** with the unit of the gate, one row for each gate: its cases, such as `4 of 4 cases met, 1 by your answer`, with the count of the cases that are not met or not decided
+- **Decisions**: who took them, such as `2 by you, 1 by the judge and reviewed`, with the ones that are still open
+- **Spec changes**: `none`, the one change in words, or their count
+
+The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
 ### Accept a changed ledger
 
-When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Open** on the item of the strip shows the change: each changed path with its value before and its value after, and the digest of the change. Each value shows as its JSON text, so a string keeps its quotes. Markup shows as text, and a character that you cannot see, such as a terminal escape or a mark that turns the direction of the text, shows as its escape, such as `\u001b`.
+When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Review the change** on the item of the strip opens the dialog **The ledger changed outside the kernel** over the delivery. Its head shows the digest of the change and when the bench saw it, in your local time, such as `digest b81d07c, seen at 09:37`. A table shows each changed path with its value before and its value after. Each value shows as its JSON text, so a string keeps its quotes. Markup shows as text, and a character that you cannot see, such as a terminal escape or a mark that turns the direction of the text, shows as its escape, such as `\u001b`.
 
-**Accept change** sends the accept with the digest that the dialog shows. The server refuses the accept and sends nothing to the kernel when the ledger changed again after the dialog showed it, or when the record holds no change. When the ledger changes again, the dialog closes, and **Open** shows the new change. A wound-down or complete delivery offers no accept, and the dialog says why. The accept then shows its state: **sent** until the kernel reads it, then **applied**, or **refused** with the reason of the kernel. Once the kernel applies it, the item leaves the strip, the dialog closes, and the header counts one more repair.
+The dialog says what the accept does: the kernel checked the changed ledger against its schema and its transition table, the accept records a repair with the source bench, and the delivery continues from the changed state. To refuse the change, restore the file: the delivery then continues from the state that the kernel wrote. **Not now** closes the dialog and changes nothing.
 
-When the kernel cannot read the changed ledger, the dialog shows its error and offers no accept. Correct or restore the file: nothing starts or moves until then.
+**Accept ledger** with the digest, such as **Accept ledger b81d07c**, sends the accept with the digest that the dialog shows. The server refuses the accept and sends nothing to the kernel when the ledger changed again after the dialog showed it, or when the record holds no change. When the ledger changes again, the dialog closes, and **Review the change** shows the new change. A wound-down or complete delivery offers no accept, and the dialog says why. The accept then shows its state: **sent** until the kernel reads it, then **applied**, or **refused** with the reason of the kernel. Once the kernel applies it, the item leaves the strip, the dialog closes, and the header counts one more repair.
+
+When the kernel cannot accept the changed ledger, the dialog has the title **The changed ledger has an error**. It shows the error of the kernel under **The kernel cannot accept this ledger**, above the table of the change, and offers no accept: its one button is **Close**. Correct or restore the file: nothing starts or moves until then.
 
 ## Cases, time and digest
 
@@ -455,7 +464,7 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
 5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
 6. **Change the open cap or the round limit** in the panel **Settings** of **Steer and control**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
-7. **Accept a changed ledger.** When the strip shows the item **The ledger changed outside the kernel**, press **Review the change**, read each changed path with its value before and after, and press **Accept change**. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
+7. **Accept a changed ledger.** When the strip shows the item **The ledger changed outside the kernel**, press **Review the change**, read each changed path with its value before and after, and press **Accept ledger** with its digest. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
 8. **Start the host again.** When the line **Main session** reads `Stopped` and the strip shows the item **The host session stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
 9. **Give the final approval.** When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
 
@@ -516,13 +525,16 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `no-delivery`     | A bench with no delivery                                 |
 | `version`         | The version message                                      |
 
-A fixture file holds four keys, and may hold a fifth, `history`:
+A fixture file holds four keys, and may hold `history` and `spec`:
 
 - `record`: a record of contract 3, a record of a major that Roubo does not read, or `null` for no record
 - `controls`: the controls of the view that the kernel has not handled
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
+- `spec`: the specification that the **Set up Spec Bench** dialog offers for the project `demo`, with its `slug` and its counts of `cases`, `units` and `gates`. Only the file `setup.json` is read for it
 - `session`: the main session, with its state and what it asks of you
 - `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"`, `"merge"` or `"map"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view or the merge view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen opens on, or `null` for the rest
+
+A dialog of a delivery (`relaunch`, `relaunch-model` and `ledger`) opens over the Delivery tab of its record, as on a real bench. The `setup` dialog opens over a bench with no delivery. The model and the effort of the `setup` and `relaunch-model` dialogs come from the agent plugin that is installed, not from the file.
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

@@ -78,9 +78,10 @@ import V3Summary from "./V3Summary";
 // each as the phase permits it. The header has the link only while the screen
 // has something for the phase. The strip offers the resume of a paused or a
 // wound-down delivery too. In the phase `awaiting_approval` the summary of the
-// delivery takes the place of the board, and the item of the final approval in
-// the strip gives the approval. In the phase `complete` the summary stays and
-// the strip goes: nothing needs the operator, and the bench offers no control.
+// delivery takes the place of the board, the rail holds the talk and the cost
+// and the time, and the item of the final approval in the strip gives the
+// approval. In the phase `complete` the summary stays, the strip and the talk
+// go: nothing needs the operator, and the bench offers no control.
 //
 // The host session (DCB-WU-011): the line "Main session" and the item of a
 // stopped host in the strip offer the relaunch (see selectors/host.ts). The
@@ -262,7 +263,7 @@ export default function V3DeliveryTab({
             )}
             <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
               {summary ? (
-                <V3Summary record={view.record} now={view.now} />
+                <V3Summary record={view.record} />
               ) : (
                 <StackBoard
                   record={view.record}
@@ -277,6 +278,7 @@ export default function V3DeliveryTab({
                 now={view.now}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
                 bench={{ controls: view.controls, projectId, benchId }}
+                atEnd={summary}
               />
             </div>
           </>

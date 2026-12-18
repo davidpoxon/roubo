@@ -105,6 +105,9 @@ async function openScreen(page: Page, screen: string): Promise<void> {
   expect(res?.status(), `${FIXTURES}: the path of ${screen} loads`).toBe(200);
 }
 
+// The regions of the host-stopped screen: a relaunch dialog stands over them.
+const STOPPED_HOME = ["sidebar", "header", "main-session", "needs-you", "stack-board", "rail"];
+
 // What marks each screen that a host screen stays apart from.
 async function expectNoOtherScreen(page: Page, screen: string, except: string[] = []) {
   const markers: Record<string, Locator> = {
@@ -185,7 +188,7 @@ test.describe("the screens of the host session", () => {
     await expectNoOtherScreen(page, "session-outside");
   });
 
-  test("the relaunch screen shows the sidebar, then the dialog of a live session", async ({
+  test("the relaunch screen shows the dialog of a live session over the board of the stopped host", async ({
     page,
   }) => {
     await openScreen(page, "relaunch");
@@ -193,11 +196,12 @@ test.describe("the screens of the host session", () => {
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText("A session of this delivery is still open");
     await expect(dialog.getByRole("button", { name: "Open the terminal" })).toBeVisible();
-    expect(await regionsOf(page)).toEqual(["sidebar", "dialog"]);
-    await expectNoOtherScreen(page, "relaunch");
+    expect(await regionsOf(page)).toEqual([...STOPPED_HOME, "dialog"]);
+    // The dialog stands over the host-stopped screen, so that one shows too.
+    await expectNoOtherScreen(page, "relaunch", ["host-stopped"]);
   });
 
-  test("the relaunch-model screen shows the sidebar, then the dialog of the model", async ({
+  test("the relaunch-model screen shows the dialog of the model over the board of the stopped host", async ({
     page,
   }) => {
     await openScreen(page, "relaunch-model");
@@ -206,16 +210,15 @@ test.describe("the screens of the host session", () => {
     await expect(dialog).toContainText("Start the host again");
     await expect(dialog.getByRole("button", { name: "Start the host" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: /kernel/i })).toHaveCount(0);
-    expect(await regionsOf(page)).toEqual(["sidebar", "dialog"]);
-    await expectNoOtherScreen(page, "relaunch-model");
+    expect(await regionsOf(page)).toEqual([...STOPPED_HOME, "dialog"]);
+    await expectNoOtherScreen(page, "relaunch-model", ["host-stopped"]);
   });
 
   test("the other screens hold no host-stopped and no session-outside screen", async ({ page }) => {
-    // What shows once each screen is drawn.
+    // What shows once each screen is drawn. The two relaunch screens are not
+    // here: their dialog stands over the host-stopped screen.
     const drawn: Record<string, Locator> = {
       "plan-changed": page.locator('[data-region="plan"]'),
-      relaunch: page.getByRole("dialog"),
-      "relaunch-model": page.getByRole("dialog"),
       "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
       nothing: page.getByTestId("needs-you-nothing"),
       "no-delivery": page.getByTestId("delivery-none"),

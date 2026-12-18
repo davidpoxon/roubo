@@ -8,6 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
@@ -76,7 +77,9 @@ function ledgerItem(): HTMLElement {
 
 async function openChange(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   await user.click(within(ledgerItem()).getByRole("button", { name: "Review the change" }));
-  return screen.findByRole("dialog", { name: "The ledger changed outside the kernel" });
+  return screen.findByRole("dialog", {
+    name: /^The (ledger changed outside the kernel|changed ledger has an error)$/,
+  });
 }
 
 beforeEach(() => {
@@ -121,7 +124,28 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     ]);
     const accept = within(dialog).getByTestId("ledger-accept");
     expect(accept).toHaveAttribute("data-digest", "b81d07c");
-    expect(accept).toHaveTextContent("Accept change b81d07c");
+    expect(accept).toHaveTextContent("Accept ledger b81d07c");
+    expect(accept).toHaveAttribute("data-variant", "primary");
+    // The head names the digest and the time of the change, in local time.
+    expect(dialog).toHaveAccessibleName("The ledger changed outside the kernel");
+    expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
+      `digest b81d07c, seen at ${localClockText(SINCE)}`,
+    );
+    expect(
+      within(dialog)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Field", "Before", "After"]);
+    // What the accept does, then how to refuse the change.
+    expect(
+      within(dialog)
+        .getAllByTestId("ledger-note")
+        .map((note) => note.textContent),
+    ).toEqual([
+      "The kernel checked the changed ledger against its schema and the transition table. The accept records a repair with the source bench, and the delivery continues from the changed state.",
+      "To refuse the change, restore the file. The delivery then continues from the state that the kernel wrote.",
+    ]);
+    expect(within(dialog).getByRole("button", { name: "Not now" })).toBeInTheDocument();
   });
 
   it("test_dcb_tc_129_the_accept_sends_the_digest_that_the_view_showed_and_shows_it_as_sent", async () => {
@@ -209,6 +233,9 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(within(dialog).getByTestId("ledger-note")).toHaveTextContent(
       "does not permit ledger.accept",
     );
+    // With no accept, the one button closes the dialog.
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Not now" })).toBeNull();
   });
 
   it("dcb_wu_030_a_refused_accept_shows_the_reason_of_the_bench", async () => {
@@ -230,11 +257,12 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(within(dialog).getByTestId("ledger-accept")).toBeEnabled();
   });
 
-  it("dcb_wu_030_close_closes_the_change_view_and_the_strip_item_stays", async () => {
+  it("dcb_wu_030_not_now_closes_the_change_view_sends_nothing_and_the_strip_item_stays", async () => {
     const user = userEvent.setup();
     renderWithProviders(tab(viewOf(recordOf(changed()))));
     const dialog = await openChange(user);
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(within(dialog).getByRole("button", { name: "Not now" }));
+    expect(api.acceptDeliveryV3Ledger).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(ledgerItem()).toBeInTheDocument();
   });
@@ -253,8 +281,18 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
     expect(within(dialog).queryByTestId("ledger-accept")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /accept/i })).toBeNull();
     expect(within(dialog).getByTestId("ledger-note")).toHaveTextContent(
-      "Nothing starts or moves until the file is corrected or restored.",
+      /^There is nothing to accept\. Nothing starts or moves until the file is corrected or restored\.$/,
     );
+    // The dialog of an error has its own title, keeps the rows of the change,
+    // and its one button closes it.
+    expect(dialog).toHaveAccessibleName("The changed ledger has an error");
+    expect(within(dialog).getByTestId("ledger-error")).toHaveTextContent(
+      "The kernel cannot accept this ledger",
+    );
+    expect(within(dialog).getAllByTestId("ledger-change-row")).toHaveLength(3);
+    const buttons = within(dialog).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Close"]);
+    expect(buttons[0]).toHaveAttribute("data-variant", "primary");
   });
 
   it("test_dcb_tc_131_the_waiting_units_and_the_line_main_session_name_the_wait_ledger_change_as_text", () => {

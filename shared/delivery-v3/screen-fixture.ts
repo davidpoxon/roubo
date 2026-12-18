@@ -6,7 +6,7 @@
 // each prototype screen reaches the built screen through this entry.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
-// `history`, `events`, `seen`, `cases` and `shown`:
+// `history`, `events`, `seen`, `cases`, `shown` and `spec`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
@@ -30,6 +30,11 @@
 //             for the `plan-changed` screen: the plan confirmation marks what
 //             the plan of the record changes against it. Without it, the
 //             bench showed no other plan, and the screen marks nothing
+//   spec      the one specification of the project `demo`, for the `setup`
+//             screen: its slug and the counts of its cases, its units and
+//             its gates. The Set up Spec Bench dialog of the fixture bench
+//             lists it and opens on it. Without it, the project has no
+//             specification
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -153,6 +158,18 @@ const ScreenFixtureCaseSchema = z
 /** A case of the test plan of the fixture bench, with its status. */
 export type ScreenFixtureCase = z.infer<typeof ScreenFixtureCaseSchema>;
 
+const ScreenFixtureSpecSchema = z
+  .object({
+    slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+    cases: z.number().int().min(0),
+    units: z.number().int().min(0),
+    gates: z.number().int().min(0),
+  })
+  .strict();
+
+/** The specification of the fixture project, with its counts. */
+export type ScreenFixtureSpec = z.infer<typeof ScreenFixtureSpecSchema>;
+
 /** A record of a major that Roubo does not read, as the fixture holds it. */
 export type UnreadRecord = Record<string, unknown>;
 
@@ -166,6 +183,8 @@ export interface ScreenFixture {
   cases: ScreenFixtureCase[];
   // The plan that the bench showed before the plan of the record, or null.
   shown: DeliveryV3Plan | null;
+  // The one specification of the fixture project, or null.
+  spec: ScreenFixtureSpec | null;
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -179,6 +198,7 @@ const ScreenFixtureFileSchema = z
     seen: z.number().int().min(0).nullable().optional(),
     cases: z.array(ScreenFixtureCaseSchema).optional(),
     shown: DeliveryV3PlanSchema.optional(),
+    spec: ScreenFixtureSpecSchema.optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -212,6 +232,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     seen: file.data.seen ?? null,
     cases: file.data.cases ?? [],
     shown: file.data.shown ?? null,
+    spec: file.data.spec ?? null,
     session,
     open,
   };

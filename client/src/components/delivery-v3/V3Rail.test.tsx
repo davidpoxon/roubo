@@ -315,12 +315,62 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     });
     const { rerender } = rail(complete, "2026-12-15T19:00:00Z");
     expect(screen.getByTestId("v3-run-time")).toHaveTextContent("10 h of 9 h 30 min run time");
-    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
-      "30 min over the estimate.",
-    );
+    // The row "Finished" has the time of the end, and says with text that
+    // the run was 30 min over.
+    expect(screen.getByTestId("v3-run-time-finished")).toHaveTextContent(/^18:40 UTC$/);
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(/^30 min over$/);
+    expect(screen.getByText("Finished")).toBeInTheDocument();
     expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
     rerender(<V3Rail record={complete} now="2026-12-16T09:00:00Z" />);
     expect(screen.getByTestId("v3-run-time")).toHaveTextContent("10 h of 9 h 30 min run time");
+    expect(screen.getByTestId("v3-run-time-finished")).toHaveTextContent(/^18:40 UTC$/);
+  });
+
+  it("says that a complete run with no time of its end was over the estimate", () => {
+    // The record holds no end time, so the run ends at the time of the record.
+    const base = record();
+    const complete = record({
+      phase: "complete",
+      updated_at: "2026-12-15T18:40:00Z",
+      timings: { ...base.timings, run_ended_at: null },
+    });
+    rail(complete, "2026-12-15T19:00:00Z");
+    expect(screen.queryByTestId("v3-run-time-finished")).toBeNull();
+    expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(
+      "30 min over the estimate.",
+    );
+  });
+
+  it("keeps the talk beside the summary while the delivery waits for the final approval", () => {
+    renderWithProviders(
+      <V3Rail
+        record={record({ phase: "awaiting_approval" })}
+        now="2026-12-15T19:00:00Z"
+        bench={{ controls: [], projectId: "demo", benchId: 4 }}
+        atEnd
+      />,
+    );
+    // The phase takes a message, so the operator can ask before the approval.
+    expect(screen.getByTestId("v3-talk")).toBeInTheDocument();
+    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
+    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
+  });
+
+  it("shows the cost and the time only beside the summary of a complete delivery", () => {
+    renderWithProviders(
+      <V3Rail
+        record={record({ phase: "complete" })}
+        now="2026-12-15T19:00:00Z"
+        bench={{ controls: [], projectId: "demo", benchId: 4 }}
+        atEnd
+      />,
+    );
+    const region = document.querySelector('[data-region="rail"]');
+    expect(region).not.toBeNull();
+    expect(within(region as HTMLElement).getAllByRole("heading", { level: 3 })).toHaveLength(1);
+    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
+    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
+    expect(screen.queryByTestId("v3-talk")).toBeNull();
   });
 
   it("test_dcb_tc_119_after_a_wind_down_shows_the_run_time_only", () => {
@@ -334,6 +384,8 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent(/^10 h$/);
     expect(screen.getByTestId("v3-run-time-of")).toHaveTextContent(/^run time$/);
     expect(screen.queryByTestId("v3-run-time-estimate")).toBeNull();
+    expect(screen.queryByTestId("v3-run-time-finished")).toBeNull();
+    expect(screen.queryByText("Finished")).toBeNull();
   });
 });
 

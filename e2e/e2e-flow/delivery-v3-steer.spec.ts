@@ -215,7 +215,7 @@ test.describe("the screens of the controls of the delivery", () => {
       summary: 1,
       rail: 2,
     });
-    await expect(page.locator('[data-region="summary"]')).toContainText("The delivery is complete");
+    await expect(page.locator('[data-region="summary"]')).toContainText("What the delivery made");
     // A complete delivery takes no more controls: the header links to no Steer.
     await expect(page.getByTestId("v3-header-phase")).toHaveText("complete");
     await expect(page.getByTestId("v3-open-steer")).toHaveCount(0);
@@ -488,7 +488,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
       await expect(summary, CONTROLS).toHaveAttribute("data-phase", "complete", {
         timeout: 15_000,
       });
-      await expect(summary).toContainText("The delivery is complete");
+      await expect(summary).toContainText("What the delivery made");
       await expect(page.locator('[data-region="needs-you"]'), CONTROLS).toHaveCount(0);
       // A complete delivery takes no more controls: the header links to no Steer.
       await expect(page.getByTestId("v3-header-phase"), CONTROLS).toHaveText("complete");

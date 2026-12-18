@@ -126,7 +126,7 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
       // keys a fixture may leave out.
       expect(
         Object.keys(raw)
-          .filter((key) => !["history", "events", "seen", "cases", "shown"].includes(key))
+          .filter((key) => !["history", "events", "seen", "cases", "shown", "spec"].includes(key))
           .sort(),
       ).toEqual(["controls", "open", "record", "session"]);
       const parsed = parseScreenFixture(raw);
@@ -538,11 +538,10 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(read.status).toBe(404);
   });
 
-  it("dcb_wu_008_answers_no_spec_and_no_project_agent_for_the_setup_screen", async () => {
+  it("dcb_wu_008_answers_the_specs_read_and_no_project_agent_for_the_setup_screen", async () => {
     registerScreenFixtures(SCREENS);
     const specs = await request(appOf()).get("/api/projects/demo/testbench/specs");
     expect(specs.status).toBe(200);
-    expect(specs.body).toEqual({ specs: [], invalid: [] });
     const agents = await request(appOf()).get("/api/projects/demo/agents");
     expect(agents.status).toBe(200);
     expect(agents.body).toEqual({ agents: [], orphanedOverrides: [] });

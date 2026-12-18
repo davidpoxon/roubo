@@ -233,9 +233,12 @@ describe("DCB-WU-003 the view that a fixture opens", () => {
 });
 
 // DCB-WU-011: the screens of the host session. The stopped host and the host
-// outside Roubo show the tab with its regions; each relaunch dialog is the
-// screen, with no region of the tab behind it.
+// outside Roubo show the tab with its regions; each relaunch dialog stands
+// over the board of the stopped host.
 describe("DCB-WU-011 the screens of the host session", () => {
+  // The regions of the delivery home, in the order of the page.
+  const HOME_REGIONS = ["header", "main-session", "needs-you", "stack-board", "rail"];
+
   function regions(): string[] {
     return [...document.querySelectorAll("[data-region]")].map(
       (element) => element.getAttribute("data-region") ?? "",
@@ -266,23 +269,30 @@ describe("DCB-WU-011 the screens of the host session", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("dcb_wu_011_the_relaunch_screen_shows_the_dialog_of_a_live_session_alone", async () => {
+  it("dcb_wu_011_the_relaunch_screen_shows_the_dialog_of_a_live_session_over_the_stopped_host", async () => {
     open(`${PATH}?delivery-state=relaunch`);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("A session of this delivery is still open");
     expect(dialog).toHaveTextContent("It shows no sign of life for 4 minutes.");
     expect(within(dialog).getByRole("button", { name: "Open the terminal" })).toBeInTheDocument();
-    expect(regions()).toEqual(["dialog"]);
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    // The board of the stopped host is behind the dialog.
+    expect(regions()).toEqual([...HOME_REGIONS, "dialog"]);
+    expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
+      "data-host",
+      "stopped",
+    );
   });
 
-  it("dcb_wu_011_the_relaunch_model_screen_shows_the_dialog_of_the_model_alone", async () => {
+  it("dcb_wu_011_the_relaunch_model_screen_shows_the_dialog_of_the_model_over_the_stopped_host", async () => {
     open(`${PATH}?delivery-state=relaunch-model`);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Start the host again");
     expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeInTheDocument();
-    expect(regions()).toEqual(["dialog"]);
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(regions()).toEqual([...HOME_REGIONS, "dialog"]);
+    expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
+      "data-host",
+      "stopped",
+    );
   });
 
   it("dcb_wu_011_opens_each_relaunch_dialog_only_for_its_screen", () => {

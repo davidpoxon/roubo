@@ -38,9 +38,16 @@
 //            the request on, and the bench has no test plan.
 //
 //   GET /demo/testbench/specs
-//     -> 200 {specs: [], invalid: []}: the specs that the Set up Spec Bench
+//     -> 200 {specs, invalid: []}: the specs that the Set up Spec Bench
 //            dialog of the `setup` screen lists. The project `demo` has no
-//            checkout, so it has no spec.
+//            checkout, so its one spec is the `spec` of the `setup` file (see
+//            screenFixtureSpec), with no result and no lifecycle record. With
+//            no `spec` in that file, the list is empty.
+//
+//   GET /demo/specbench/specs/:slug/summary
+//     -> 200 {slug, units, gates}: the units and the gates of that spec, which
+//            the dialog shows under it. For any other slug the route passes
+//            the request on.
 //
 //   GET /demo/agents
 //     -> 200 {agents: [], orphanedOverrides: []}: the project `demo` overrides
@@ -48,12 +55,14 @@
 //            Roubo for the model and the effort.
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import type { DiscoveredSpec } from "../lib/testbench-spec-discovery.js";
 import {
   ScreenFixtureError,
   listScreenFixtures,
   readScreenFixture,
   screenFixtureDigest,
   screenFixturePlan,
+  screenFixtureSpec,
   screenFixtureTimeline,
   screenFixtureRegistration,
 } from "../services/delivery-v3/screen-fixtures.js";
@@ -126,8 +135,43 @@ router.post(
 );
 
 router.get("/demo/testbench/specs", screenFixtureRateLimiter, (_req, res, next) => {
-  if (screenFixtureRegistration() === undefined) return next();
-  res.json({ specs: [], invalid: [] });
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const spec = screenFixtureSpec(registration.dir);
+  if (spec === null) {
+    res.json({ specs: [], invalid: [] });
+    return;
+  }
+  const discovered: DiscoveredSpec = {
+    slug: spec.slug,
+    path: `.specifications/${spec.slug}/test-cases.json`,
+    caseCount: spec.cases,
+    verification: {
+      classification: "needs-attention",
+      statusCounts: {
+        not_started: spec.cases,
+        in_progress: 0,
+        passed: 0,
+        failed: 0,
+        blocked: 0,
+      },
+      resultsPresent: false,
+      resultsValid: true,
+      planHashMatch: true,
+      recoveryReason: null,
+      aggregationError: false,
+    },
+    lifecycle: { archived: false, reason: null, supersededBy: null, recordError: null },
+  };
+  res.json({ specs: [discovered], invalid: [] });
+});
+
+router.get("/demo/specbench/specs/:slug/summary", screenFixtureRateLimiter, (req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const spec = screenFixtureSpec(registration.dir);
+  if (spec === null || spec.slug !== req.params.slug) return next();
+  res.json({ slug: spec.slug, units: spec.units, gates: spec.gates });
 });
 
 router.get("/demo/agents", screenFixtureRateLimiter, (_req, res, next) => {

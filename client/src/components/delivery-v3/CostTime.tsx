@@ -131,14 +131,29 @@ function RunTime({ record, now }: { record: DeliveryV3Record; now: string }) {
             </dd>
           </div>
         )}
+        {run.state === "ended" && run.finishedText !== null && (
+          <div className={ROW}>
+            <dt className="text-text-secondary">Finished</dt>
+            <dd className="min-w-0 text-right font-mono text-text-body">
+              <span data-testid="v3-run-time-finished">{run.finishedText}</span>
+              {run.overText !== null && (
+                <>
+                  {", "}
+                  <span data-testid="v3-run-time-estimate">{run.overText}</span>
+                </>
+              )}
+            </dd>
+          </div>
+        )}
         {
           // A run that cannot say how far it is from the estimate says why
           // (`The plan has no run-time estimate.`), beside an expected finish
-          // too; a complete run says how far it was over or under the
-          // estimate.
+          // too. A complete run says how far it was over or under the
+          // estimate beside the time of its end, or here when the record
+          // holds no such time.
           run.state !== "not_started" &&
             run.estimateText !== null &&
-            (run.state === "ended" || run.behindText === null) && (
+            (run.state === "ended" ? run.finishedText === null : run.behindText === null) && (
               <div className={ROW}>
                 <dt className="sr-only">Estimate</dt>
                 <dd data-testid="v3-run-time-estimate" className="min-w-0 text-text-secondary">

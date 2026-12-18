@@ -58,6 +58,7 @@ export default function V3Rail({
   now,
   onOpenDecision,
   bench,
+  atEnd = false,
 }: {
   record: DeliveryV3Record;
   // The time of the server: the base of the run time.
@@ -68,9 +69,35 @@ export default function V3Rail({
   // The bench of the delivery. Without it the rail sends no answer and shows
   // no talk.
   bench?: V3RailBench | undefined;
+  // The rail beside the summary of a delivery at its end. It has no panel of
+  // decisions: the strip holds what is left to do. It has the talk while the
+  // phase takes a message, which is before the final approval (DCB-FR-052),
+  // then the cost and the time.
+  atEnd?: boolean;
 }) {
   const waiting = selectDecisionCards(record).open;
   const answers = controlAvailability(record.phase, "decision.answer").available;
+  if (atEnd) {
+    const talks = controlAvailability(record.phase, "thread.message").available;
+    return (
+      <aside
+        data-region="rail"
+        aria-label="Rail"
+        tabIndex={0}
+        className={`${RAIL_COLUMN} ${focusRing}`}
+      >
+        {bench !== undefined && talks && (
+          <V3Talk
+            record={record}
+            controls={bench.controls}
+            projectId={bench.projectId}
+            benchId={bench.benchId}
+          />
+        )}
+        <CostTime record={record} now={now} />
+      </aside>
+    );
+  }
   return (
     <aside
       data-region="rail"
