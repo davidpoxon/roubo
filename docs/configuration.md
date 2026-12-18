@@ -44,9 +44,23 @@ project:
 `repo` takes one of two forms:
 
 - `owner/repo` names a repository on `https://github.com`.
-- `https://<host>/<owner>/<repo>` names a repository on another forge host, such as a GitHub Enterprise host: `repo: https://ghe.example.com/acme/app`. A value that starts with `https://` must have this form, or the config fails validation.
+- `https://<host>/<owner>/<repo>` names a repository on another forge host, such as a GitHub Enterprise host: `repo: https://ghe.example.com/acme/app`. The URL can also be longer:
+  - Subgroups are part of the name of the repository. `https://gitlab.example.com/group/subgroup/app` names `group/subgroup/app`.
+  - The path of a page of the repository is dropped. `https://github.com/acme/app/tree/main` names `acme/app`.
 
-The forge origin of the project is `https://<host>` of a full URL, and `https://github.com` for `owner/repo` or no `repo`. The Delivery tab opens the pull request of a layer only on that origin. Each reader that needs `owner/repo`, such as the derived issue sources, takes it from the path of a full URL.
+On `github.com` the repository is always the first two parts of the path. On any other host it ends before `/-/`, or after the first two parts when the third part is one of these page names: `actions`, `blame`, `blob`, `branches`, `commit`, `commits`, `compare`, `discussions`, `issues`, `pull`, `pulls`, `raw`, `releases`, `tags`, `tree`, `wiki`. If neither applies, the whole path is the repository. If a repository in a subgroup has one of these names, put `/-/` and the path of a page after it: `https://gitlab.example.com/group/subgroup/wiki/-/tree/main` names `group/subgroup/wiki`.
+
+A value that starts with `https://` and names no repository in this way fails validation, and the error names `project.repo` and the accepted forms. These values fail, and before the full URL form was added they loaded:
+
+| Value that fails                                                             | Change it to                                                           |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| No repository: `https://github.com/acme`                                     | Add the repository, `https://github.com/acme/app`, or remove `repo`.   |
+| A user: `https://me@github.com/acme/app`                                     | Remove the user and the `@`.                                           |
+| A query or a fragment: `.../acme/app?tab=readme`                             | Remove the text from the `?` or the `#`.                               |
+| An empty part, or a part of dots only                                        | Write the URL of the repository with no `//`, `.` or `..` in its path. |
+| A host, a port or a name that is not valid: `https://github.com/acme/my app` | Correct it. A name has letters, digits, `.`, `_` and `-` only.         |
+
+The forge origin of the project is `https://<host>` of a full URL, and `https://github.com` for `owner/repo` or no `repo`. The Delivery tab opens the pull request of a layer only on that origin. Each reader that needs `owner/repo`, such as the derived issue sources, takes the repository from the path of a full URL.
 
 ---
 

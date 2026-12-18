@@ -101,6 +101,12 @@ describe("collectDesiredRepos", () => {
     expect(collectDesiredRepos(config, tmpDir)).toEqual(["acme/demo"]);
   });
 
+  it("takes owner/name from the URL of a page of the repo", () => {
+    const config = baseConfig();
+    config.project.repo = "https://github.com/acme/demo/tree/main";
+    expect(collectDesiredRepos(config, tmpDir)).toEqual(["acme/demo"]);
+  });
+
   it("includes submodules whose .gitmodules URL parses to owner/repo", () => {
     const config = baseConfig();
     config.layout = {
