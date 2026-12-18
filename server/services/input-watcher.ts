@@ -738,8 +738,9 @@ export function watchInput(
     // Record the input as this run finds it, and say whether that is how the
     // last run found it. Called before the content is read, so a save that
     // lands during the read is still a change to the next look.
-    const take = (list: () => readonly string[]): boolean => {
-      const whole = signatureOf(unit, () => watchedFiles(unit));
+    const watched = () => watchedFiles(unit);
+    const take = (list: () => readonly string[], every = watched): boolean => {
+      const whole = signatureOf(unit, every);
       const same = seen.get(unit)?.whole === whole;
       seen.set(unit, { polled: signatureOf(unit, list), list, whole });
       return same;
@@ -748,7 +749,8 @@ export function watchInput(
     // The input can have become a symlink out of every root since the watch
     // was armed: it is refused unread, and the handler does not run.
     if (!realpathAllowed(unit, roots)) {
-      if (!take(() => []) && mode !== "seed") {
+      const none = () => [];
+      if (!take(none, none) && mode !== "seed") {
         emit("refused", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.outside);
       }
       return;
@@ -762,6 +764,9 @@ export function watchInput(
       // Absent: hashed as null below.
     }
     if (isDir && options.settled) {
+      // Taken before the gate looks, so a file that lands after its last look
+      // is still a change to the next poll.
+      const before = signatureOf(unit, watched);
       let complete: boolean | readonly string[];
       try {
         complete = await options.settled(unit);
@@ -770,7 +775,7 @@ export function watchInput(
       }
       if (disposed) return;
       if (complete === false) {
-        take(() => watchedFiles(unit));
+        seen.set(unit, { polled: before, list: watched, whole: before });
         if (mode !== "seed") {
           emit("rejected", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.incomplete);
         }

@@ -704,6 +704,48 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("finds a file that completes a directory after the completeness gate looked", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const entry = path.join(plugins, "p1", "index.js");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => {
+      if (fs.existsSync(entry)) return ["index.js"];
+      fs.writeFileSync(entry, "one");
+      return false;
+    });
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(entry));
+    await waitFor(() => outcomeCount("applied") === 1);
+
+    expect(outcomeCount("rejected")).toBe(1);
+  });
+
+  it("HR-NFR-001 lists nothing of an input whose watched directory became a symlink out of every root", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const p1 = path.join(plugins, "p1");
+    fs.mkdirSync(p1, { recursive: true });
+    fs.mkdirSync(path.join(outsideDir, "p1"));
+    const send = silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(
+      watchInput(plugins, { ...OPTS, surface: "plugin", rearmPollMs: 60_000 }, handler),
+    );
+    await w.ready;
+
+    send("change", p1);
+    fs.renameSync(plugins, path.join(stateDir, "plugins-away"));
+    fs.symlinkSync(outsideDir, plugins);
+    const readdir = vi.spyOn(fs, "readdirSync");
+    await waitFor(() => outcomeCount("refused") === 1);
+
+    expect(readdir).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("rejects an incomplete directory once while nothing in it changes", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
