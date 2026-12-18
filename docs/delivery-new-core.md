@@ -23,7 +23,7 @@ A delivery runs on a kernel. The **Set up Spec Bench** dialog offers two, in the
 | **Current kernel** (the default) | `/product-dev:deliver-spec` |
 | **New delivery core**            | `/product-dev:deliver-next` |
 
-Each entry of the field **Delivery kernel** shows its skill after its name. The launch prompt starts with that skill, such as `Use the skill /product-dev:deliver-next to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-next to resume the delivery <id> of the spec <slug>.`. The mode **Attach to a record** has no kernel field.
+Each entry of the field **Delivery kernel** shows its skill after its name. The dialog does not show the launch prompt, so read the skill there. The launch prompt starts with that skill, such as `Use the skill /product-dev:deliver-next to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-next to resume the delivery <id> of the spec <slug>.`. The mode **Attach to a record** has no kernel field.
 
 The dialog also offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and with **New delivery core** it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
 
@@ -408,7 +408,7 @@ In **Steering note**, choose the units that the note is for, write the note, and
 
 ### Change the settings of a running delivery
 
-The screen **Steer** holds a panel **Settings** with two fields, and with no field for another setting:
+The screen **Steer and control** holds a panel **Settings** with two fields, and with no field for another setting:
 
 | Field           | What it sets                             | Limit                     |
 | --------------- | ---------------------------------------- | ------------------------- |
@@ -432,7 +432,7 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 - **Decisions**: who took them, such as `2 by you, 1 by the judge and reviewed`, with the ones that are still open
 - **Spec changes**: `none`, the one change in words, or their count
 
-The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
+The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
 ### Accept a changed ledger
 
@@ -458,23 +458,24 @@ The digest and the timeline come from the events that the server holds in memory
 
 With this page alone, you can run a delivery from set-up to its end. Each step names the part of the page that holds the details.
 
-1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose **New delivery core** in the field **Delivery kernel**. The launch prompt then names `/product-dev:deliver-next`. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
-2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, the tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed after you saw it** shows, read the new plan and press **Use the new plan** first. See [Confirm the plan](#confirm-the-plan).
+1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. Choose **New delivery core** in the field **Delivery kernel**, which then shows `/product-dev:deliver-next`, and press **Confirm**. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
+2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, press **Open delivery** on the card of the bench. The tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed after you saw it** shows, read the new plan and press **Use the new plan** first. See [Confirm the plan](#confirm-the-plan).
 3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
 5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
 6. **Change the open cap or the round limit** in the panel **Settings** of **Steer and control**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
 7. **Accept a changed ledger.** When the strip shows the item **The ledger changed outside the kernel**, press **Review the change**, read each changed path with its value before and after, and press **Accept ledger** with its digest. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
 8. **Start the host again.** When the line **Main session** reads `Stopped` and the strip shows the item **The host session stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
-9. **Give the final approval.** When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
+9. **Give the final approval.** Repeat step 5 until each layer is merged. When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
 
 ### The way back, step by step
 
-1. Check the bench. The way back is open while the bench has no record of a delivery. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel.
-2. Open **Set up Spec Bench** and choose the mode **Launch a delivery**.
+1. Check that the bench has no record of a delivery. A bench that the project shows as `Available` is not set up yet and has none. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel.
+2. Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**.
 3. Leave the field **Delivery kernel** on **Current kernel**, or choose it. It is the default.
-4. Check that the launch prompt starts with `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`, and start the delivery.
-5. Each relaunch and each resume of a record of the old contract then names `/product-dev:deliver-spec`, and the tab is the old Delivery tab.
+4. Check that the field shows `/product-dev:deliver-spec` after the name of the kernel, and press **Confirm**. The delivery starts with the launch prompt `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`, which the dialog does not show.
+5. Once the kernel has written its record, press **Open delivery** on the card of the bench. The tab is the old Delivery tab.
+6. To start the session again after it ended or after a wind-down, press **Cost, health and controls** in that tab, and then **Resume**. **Resume** is disabled while a session of the delivery is live. To wind the delivery down, press **Wind down** there, and then **Confirm wind down**. Each relaunch and each resume of a record of the old contract names `/product-dev:deliver-spec`, and the tab stays the old Delivery tab.
 
 See [The way back to the old kernel](#the-way-back-to-the-old-kernel) for the rule that decides the kernel of a bench.
 
