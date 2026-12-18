@@ -3,14 +3,16 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 
 // The check of each built screen of the Delivery home against its prototype
 // screen, in the BUILT app: DCB-TC-137, DCB-TC-138, DCB-TC-151 and DCB-TC-154
-// to DCB-TC-159. Each test opens the screen from its fixture file at 1440 by
-// 900, as the recipe of the screen says, and compares two things with the
-// prototype screen:
+// to DCB-TC-159. DCB-TC-163 and DCB-TC-164 check the two screens that show no
+// delivery the same way. Each test opens the screen from its fixture file at
+// 1440 by 900, as the recipe of the screen says, and compares two things with
+// the prototype screen:
 //
 //   - the placement map: each region, its column and its place in the column;
 //   - the parts inside the regions: the header on one line with its three
 //     links, the line "Main session" on one row, the numbered items of the
-//     strip with one primary button, and the board with one trunk.
+//     strip with one primary button, and the board with one trunk. A screen
+//     with no delivery has its heading and the parts below it instead.
 //
 // The server of the harness runs with ROUBO_E2E=1, so the path
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the screen. No
@@ -49,21 +51,27 @@ function region(page: Page, name: string): Locator {
   return page.locator(`[data-region="${name}"]`).first();
 }
 
-async function openScreen(page: Page, screen: string): Promise<void> {
+/** Opens the screen, and waits for the region that shows once it is drawn. */
+async function openScreen(page: Page, screen: string, drawn = "stack-board"): Promise<void> {
   const res = await page.goto(screenFixturePath(screen));
   expect(res?.status(), `${VISUAL}: the path of ${screen} loads`).toBe(200);
-  await expect(region(page, "stack-board"), `${VISUAL}: ${screen} shows`).toBeVisible({
+  await expect(region(page, drawn), `${VISUAL}: ${screen} shows`).toBeVisible({
     timeout: 20_000,
   });
 }
 
-/** The placement map of the built screen equals the one of the prototype. */
-async function expectHomePlacement(page: Page, screen: string): Promise<void> {
-  const regions = await page.evaluate(() =>
+/** The regions of the page, in the order of the document. */
+async function regionsOf(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
     [...document.querySelectorAll("[data-region]")].map(
       (element) => element.getAttribute("data-region") ?? "",
     ),
   );
+}
+
+/** The placement map of the built screen equals the one of the prototype. */
+async function expectHomePlacement(page: Page, screen: string): Promise<void> {
+  const regions = await regionsOf(page);
   expect(regions, `${VISUAL}: the regions of ${screen}`).toEqual(HOME_REGIONS);
   const board = await boxOf(region(page, "stack-board"));
   const columns: Record<string, number> = {};
@@ -210,6 +218,43 @@ async function expectRail(
   ).toHaveText(note);
   await expect(rail.getByTestId("v3-cost"), VISUAL).toBeVisible();
   await expect(rail.getByTestId("v3-run-time"), VISUAL).toBeVisible();
+}
+
+/**
+ * The placement map of a screen with no delivery: the sidebar, then the region
+ * "empty", both in column 1. The region stands to the right of the sidebar and
+ * below the tabs, and starts at the left edge of the tabs. There is no other
+ * region, so there is no board and no rail.
+ */
+async function expectEmptyPlacement(page: Page, screen: string): Promise<void> {
+  expect(await regionsOf(page), `${VISUAL}: the regions of ${screen}`).toEqual([
+    "sidebar",
+    "empty",
+  ]);
+  const sidebar = await boxOf(region(page, "sidebar"));
+  const tabs = await boxOf(page.getByRole("tablist"));
+  const empty = await boxOf(region(page, "empty"));
+  expect(sidebar.x + sidebar.width, `${VISUAL}: the sidebar of ${screen}`).toBeLessThanOrEqual(
+    empty.x,
+  );
+  expect(empty.y, `${VISUAL}: ${screen} is below the tabs`).toBeGreaterThanOrEqual(
+    tabs.y + tabs.height,
+  );
+  expect(
+    Math.abs(empty.x - tabs.x),
+    `${VISUAL}: ${screen} starts at the left edge of the tabs`,
+  ).toBeLessThan(1);
+}
+
+/** The parts run down in this order, with no overlap. */
+async function expectInOrder(screen: string, parts: Locator[]): Promise<void> {
+  for (let index = 1; index < parts.length; index += 1) {
+    const above = await boxOf(parts[index - 1] as Locator);
+    const below = await boxOf(parts[index] as Locator);
+    expect(below.y, `${VISUAL}: part ${index + 1} of ${screen}`).toBeGreaterThanOrEqual(
+      above.y + above.height,
+    );
+  }
 }
 
 function title(item: Locator): Locator {
@@ -422,4 +467,57 @@ test("DCB-TC-159 dcb_tc_159 the built wound-down screen has the placement map an
   const runTime = region(page, "rail").getByTestId("v3-run-time");
   await expect(runTime, VISUAL).toContainText("run time");
   await expect(runTime, VISUAL).not.toContainText("Expected finish");
+});
+
+test("DCB-TC-163 dcb_tc_163 the built no-delivery screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openScreen(page, "no-delivery", "empty");
+  await expectEmptyPlacement(page, "no-delivery");
+  const empty = region(page, "empty");
+  const heading = empty.getByRole("heading", { level: 2 });
+  await expect(heading, VISUAL).toHaveText("No delivery on this bench");
+  // Accepted difference (the operator, 2026-12-16): below the heading, the
+  // prototype has a prompt of one line and the primary button "Set up Spec
+  // Bench". The fixture bench is already a Spec Bench, so the build shows the
+  // start-up card of today there (DCB-FR-004), and no button.
+  const card = empty.getByRole("status", { name: "Delivery start-up" });
+  await expect(empty.locator(":scope > *"), `${VISUAL}: the parts of no-delivery`).toHaveCount(2);
+  await expectInOrder("no-delivery", [heading, card]);
+  await expect(card.getByTestId("delivery-startup-phase"), VISUAL).toHaveText(
+    "Waiting for the delivery",
+  );
+  await expect(card.getByRole("listitem"), VISUAL).toHaveText([
+    /^Workspace ready/,
+    /^Waiting for the running delivery to write its record/,
+  ]);
+  await expect(empty.getByRole("button"), VISUAL).toHaveCount(0);
+});
+
+test("DCB-TC-164 dcb_tc_164 the built version screen has the placement map and the parts of its prototype screen", async ({
+  page,
+}) => {
+  await openScreen(page, "version", "empty");
+  await expectEmptyPlacement(page, "version");
+  const empty = region(page, "empty");
+  await expect(empty.getByRole("heading", { level: 2 }), VISUAL).toHaveCount(1);
+  // The heading, the two paragraphs and the path line of the prototype.
+  // Accepted difference (the operator, 2026-12-16): the data of the fixture is
+  // not the data of the prototype, which has version 4.1.0 and the spec
+  // delivery-core-bench.
+  const parts = empty.locator(":scope > *");
+  await expect(parts, `${VISUAL}: the parts of version`).toHaveText([
+    "This record has contract version 4.0.0",
+    "This version of Roubo reads the major versions 1 and 3. It shows no data of this delivery and sends no control to it.",
+    "Update Roubo to read it. The delivery itself continues in its session.",
+    ".specifications/demo-spec/delivery-observation.json",
+  ]);
+  await expectInOrder("version", await parts.all());
+  // The second part of the same accepted difference: the text of the build is
+  // up to 672 px wide, and the text of the prototype up to 560 px, so the first
+  // paragraph wraps at another place.
+  expect((await boxOf(empty)).width, `${VISUAL}: the width of version`).toBe(672);
+  // The screen offers no control, as in the prototype.
+  await expect(empty.getByRole("button"), VISUAL).toHaveCount(0);
+  await expect(empty.getByRole("link"), VISUAL).toHaveCount(0);
 });
