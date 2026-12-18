@@ -11,15 +11,19 @@ import {
   incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
+  planChangeNote,
+  planChangeText,
   planChanges,
   planChoices,
   planOverrides,
+  planOverridesText,
   plannedParams,
   selectPermissionMode,
   selectPlan,
   selectPlanRefusal,
   selectPlanSettings,
   unitChanged,
+  unitMarked,
   waitingPlanConfirm,
   waitingPlanEdits,
 } from "./plan";
@@ -62,16 +66,26 @@ describe("selectPlan", () => {
     expect(plan.stacks[0]?.units[0]).toMatchObject({
       model: "model-a",
       effort: "medium",
-      estimateText: "USD 2.50 · 30 min",
+      costText: "USD 2.50",
+      timeText: "30 min",
     });
     expect(plan.roles).toEqual([
-      { role: "coder", model: "model-a", effort: "medium", units: 6 },
-      { role: "verifier", model: "model-b", effort: "high", units: 0 },
+      { role: "coder", model: "model-a", effort: "medium", units: 6, text: "Writes each unit" },
+      {
+        role: "verifier",
+        model: "model-b",
+        effort: "high",
+        units: 0,
+        text: "Verifies each gate",
+      },
     ]);
     expect(plan.parallelLimit).toBe(3);
+    expect(plan.parallelText).toBe("3 units");
+    expect(plan.summaryText).toBe("6 units, 2 stacks, 3 at a time");
+    expect(plan.gates).toEqual([]);
     expect(plan.costText).toBe("USD 15");
     expect(plan.agentTimeText).toBe("3 h");
-    expect(plan.runTimeText).toBe("2 h");
+    expect(plan.runTimeText).toBe("about 2 h");
   });
 
   it("dcb_wu_009_puts_the_units_of_no_stack_last_and_names_an_unknown_run_time", () => {
@@ -110,8 +124,8 @@ describe("DCB-TC-132: the settings read-only and the permission mode with its so
         allow_api_key: false,
       }),
     ).toEqual({
-      openCapText: "5",
-      roundLimitText: "3",
+      openCapText: "5 layers",
+      roundLimitText: "3 rounds",
       branchPrefix: "delivery/dcb/",
       trackerText: "GitHub",
       apiKeyText: "API key: not allowed",
@@ -126,20 +140,34 @@ describe("DCB-TC-132: the settings read-only and the permission mode with its so
         permission_mode: "acceptEdits",
         permission_mode_source: "option",
       }),
-    ).toEqual({ mode: "acceptEdits", sourceText: "from the option of init", warning: null });
+    ).toEqual({
+      mode: "acceptEdits",
+      sourceText: "from the option of init",
+      warning: null,
+      warningNote: null,
+    });
     expect(selectPermissionMode({ ...host, permission_mode: "acceptEdits" })).toEqual({
       mode: "acceptEdits",
       sourceText: null,
       warning: null,
+      warningNote: null,
     });
+    expect(
+      selectPermissionMode({
+        ...host,
+        permission_mode: "acceptEdits",
+        permission_mode_source: "transcript",
+      }).sourceText,
+    ).toBe("from the transcript of the session");
   });
 });
 
 describe("DCB-TC-133: the warning of the modes manual and dontAsk", () => {
   it.each(["manual", "dontAsk"])("test_dcb_tc_133_warns_for_the_mode_%s", (mode) => {
     const model = selectPermissionMode({ ...record().host, permission_mode: mode });
-    expect(model.warning).toContain(PERMISSION_DENIAL_TEXT);
-    expect(model.warning).toContain(mode);
+    expect(model.warning).toBe(PERMISSION_DENIAL_TEXT);
+    // The mode shows as text in the warning.
+    expect(model.warningNote).toContain(`In ${mode} mode no one can approve a call`);
   });
 
   it.each(["default", "acceptEdits", "auto"])("test_dcb_tc_133_does_not_warn_for_%s", (mode) => {
@@ -169,6 +197,18 @@ describe("DCB-TC-041: the changes of a plan", () => {
     expect(unitChanged(changes, "WU-002", "effort")).toBe(false);
     expect(unitChanged(changes, "WU-007")).toBe(true);
     expect(unitChanged(changes, "WU-001")).toBe(false);
+    // The plan marks both, and no unit whose only change is what it waits for.
+    expect(unitMarked(changes, "WU-002")).toBe(true);
+    expect(unitMarked(changes, "WU-007")).toBe(true);
+    expect(unitMarked(changes, "WU-001")).toBe(false);
+    const waits = planChanges(before, {
+      ...after,
+      units: after.units.map((unit) =>
+        unit.id === "WU-001" ? { ...unit, depends_on: ["WU-007"] } : unit,
+      ),
+    });
+    expect(unitChanged(waits, "WU-001", "depends_on")).toBe(true);
+    expect(unitMarked(waits, "WU-001")).toBe(false);
   });
 
   it("dcb_wu_009_marks_a_removed_unit_a_changed_role_the_limit_and_the_estimates", () => {
@@ -224,6 +264,169 @@ describe("DCB-TC-041: the changes of a plan", () => {
   });
 });
 
+describe("DCB-TC-041: the changes of a plan in words", () => {
+  function plans() {
+    const before = record().plan;
+    const [first, second] = before.units;
+    if (first === undefined || second === undefined) throw new Error("no unit");
+    const after = {
+      ...before,
+      hash: "plan-B",
+      units: [
+        ...before.units
+          .filter((unit) => unit.id !== "WU-006")
+          .map((unit) =>
+            unit.id === "WU-002"
+              ? {
+                  ...unit,
+                  title: "Another title",
+                  stack: "s2",
+                  depends_on: ["WU-001", "WU-003"],
+                  model: "model-b",
+                  effort: "high",
+                  est_cost_usd: unit.est_cost_usd + 1,
+                  est_minutes: unit.est_minutes + 5,
+                }
+              : unit.id === "WU-003"
+                ? { ...unit, depends_on: [] }
+                : unit,
+          ),
+        { ...second, id: "WU-007", title: "One more unit" },
+      ],
+    };
+    return { before, after, second };
+  }
+
+  it("test_dcb_tc_041_says_what_each_changed_unit_was_before_and_names_a_new_unit", () => {
+    const { before, after, second } = plans();
+    const text = planChangeText(before, after);
+    // WU-003 changed only what it waits for: it comes after the changed and
+    // the new units, and it has no line of its own.
+    expect(text.summary).toEqual([
+      "WU-002 changed",
+      "WU-007 is new",
+      "WU-003 now waits for no unit",
+      "WU-006 left the plan",
+    ]);
+    expect(text.units["WU-002"]).toBe(
+      `Its title was "${second.title}". It was in stack ${String(second.stack)}. ` +
+        "It now waits for WU-001 and WU-003. Its model was model-a. Its effort was medium. " +
+        "Its cost was USD 2.50. Its time was 30 min.",
+    );
+    expect(text.units["WU-003"]).toBeUndefined();
+    expect(text.units["WU-007"]).toBe("This unit was not in plan plan-7f3a.");
+    expect(text.units["WU-001"]).toBeUndefined();
+  });
+
+  it("test_dcb_tc_041_a_plan_with_no_hash_before_names_no_plan_for_a_new_unit", () => {
+    const { before, after } = plans();
+    expect(planChangeText({ ...before, hash: null }, after).units["WU-007"]).toBe(
+      "This unit was not in the plan before.",
+    );
+  });
+
+  it("test_dcb_tc_042_the_note_says_that_the_delivery_did_not_start_and_lists_the_changes", () => {
+    const { before, after } = plans();
+    const text = planChangeText(before, after);
+    expect(planChangeNote(after, text, true)).toBe(
+      "The delivery did not start. Plan plan-B has 4 changes: WU-002 changed, WU-007 is new, WU-003 now waits for no unit, and WU-006 left the plan.",
+    );
+    // A plan that changed with no refusal: the changes only.
+    const one = planChangeText(before, {
+      ...before,
+      hash: "plan-C",
+      units: before.units.map((unit) =>
+        unit.id === "WU-001" ? { ...unit, effort: "high" } : unit,
+      ),
+    });
+    expect(planChangeNote({ ...before, hash: "plan-C" }, one, false)).toBe(
+      "Plan plan-C has 1 change: WU-001 changed.",
+    );
+    // A unit that waits for one more unit, and for fewer units.
+    const [first, other, third] = before.units;
+    if (first === undefined || other === undefined || third === undefined) {
+      throw new Error("the plan has fewer than three units");
+    }
+    const waits = planChangeText(
+      {
+        ...before,
+        units: [first, { ...other, depends_on: [first.id, third.id] }, third],
+      },
+      {
+        ...before,
+        hash: "plan-E",
+        units: [
+          first,
+          { ...other, depends_on: [first.id] },
+          { ...third, depends_on: [first.id, other.id] },
+        ],
+      },
+    );
+    const more = [first.id, other.id].filter((id) => !third.depends_on.includes(id));
+    expect(waits.summary).toEqual([
+      `${other.id} now waits for ${first.id} only`,
+      `${third.id} now needs ${more.join(" and ")}`,
+    ]);
+    expect(waits.units).toEqual({});
+    // More units and fewer units at once: each unit that it needs now. The
+    // same units in another order are no change.
+    const both = planChangeText(
+      { ...before, units: [first, other, { ...third, depends_on: [first.id] }] },
+      {
+        ...before,
+        hash: "plan-F",
+        units: [first, other, { ...third, depends_on: [other.id] }],
+      },
+    );
+    expect(both.summary).toEqual([`${third.id} now waits for ${other.id}`]);
+    const order = { ...third, depends_on: [first.id, other.id] };
+    expect(
+      planChanges(
+        { ...before, units: [first, other, order] },
+        { ...before, units: [first, other, { ...order, depends_on: [other.id, first.id] }] },
+      ).any,
+    ).toBe(false);
+    // A refusal with no plan that the bench saw before: no list.
+    expect(planChangeNote(after, null, true)).toBe("The delivery did not start.");
+    // A change of the roles, the limit or the estimates only.
+    const limit = { ...before, hash: "plan-D", parallel_limit: before.parallel_limit + 1 };
+    expect(planChangeNote(limit, planChangeText(before, limit), false)).toBe(
+      "Plan plan-D changes its roles, its limit or its estimates.",
+    );
+  });
+});
+
+describe("the gates of a plan", () => {
+  it("dcb_wu_009_puts_the_gates_in_a_group_of_their_own_and_counts_them_apart", () => {
+    const base = record();
+    const first = base.plan.units[0];
+    if (first === undefined) throw new Error("no unit");
+    const gate = {
+      ...first,
+      id: "WU-090",
+      title: "Gate: the reader",
+      kind: "gate" as const,
+      stack: null,
+      role: "verifier",
+    };
+    const plan = selectPlan({
+      stacks: base.stacks,
+      plan: { ...base.plan, units: [...base.plan.units, gate] },
+    });
+    expect(plan.gates.map((unit) => unit.id)).toEqual(["WU-090"]);
+    expect(plan.stacks.flatMap((stack) => stack.units.map((unit) => unit.id))).not.toContain(
+      "WU-090",
+    );
+    expect(plan.summaryText).toBe("6 units, 1 gate, 2 stacks, 3 at a time");
+    // A role that the bench does not know shows its count of units.
+    const odd = selectPlan({
+      stacks: base.stacks,
+      plan: { ...base.plan, roles: { ...base.plan.roles, scribe: first } },
+    });
+    expect(odd.roles.find((role) => role.role === "scribe")?.text).toBe("0 units");
+  });
+});
+
 describe("the confirmation", () => {
   it("test_dcb_tc_038_the_overrides_hold_only_the_unit_that_the_operator_changed", () => {
     const plan = record().plan;
@@ -234,6 +437,28 @@ describe("the confirmation", () => {
         "WU-001": { model: "model-a", effort: "medium" },
       }),
     ).toEqual([{ unit: "WU-003", model: "model-b", effort: "medium" }]);
+  });
+
+  it("test_dcb_tc_038_the_changes_of_the_operator_show_as_text", () => {
+    const plan = record().plan;
+    expect(planOverridesText(plan, {})).toBe("none");
+    expect(
+      planOverridesText(plan, {
+        "WU-003": { model: "model-b", effort: "high" },
+        // Set back to the value of the plan: no change.
+        "WU-001": { model: "model-a" },
+      }),
+    ).toBe("WU-003 model-a to model-b, WU-003 medium to high");
+    // A field that the plan does not name has no value before.
+    const first = plan.units[0];
+    if (first === undefined) throw new Error("no unit");
+    const bare = {
+      ...plan,
+      units: [{ ...first, role: null, model: null }, ...plan.units.slice(1)],
+    };
+    expect(planOverridesText(bare, { [first.id]: { model: "model-b" } })).toBe(
+      `${first.id} model model-b`,
+    );
   });
 
   it("dcb_wu_009_a_unit_with_no_model_or_effort_takes_the_values_of_its_role", () => {

@@ -121,11 +121,12 @@ describe("DCB-WU-028 the fixture files of the prototype screens", () => {
     "dcb_wu_028_the_%s_file_holds_record_controls_session_and_open",
     (screen) => {
       const raw = readJson(path.join(SCREENS, `${screen}.json`)) as Record<string, unknown>;
-      // `history` (DCB-WU-012), `events` (DCB-WU-029), and `seen` and
-      // `cases` (the digest screen) are the keys a fixture may leave out.
+      // `history` (DCB-WU-012), `events` (DCB-WU-029), `seen` and `cases`
+      // (the digest screen), and `shown` (the plan-changed screen) are the
+      // keys a fixture may leave out.
       expect(
         Object.keys(raw)
-          .filter((key) => !["history", "events", "seen", "cases"].includes(key))
+          .filter((key) => !["history", "events", "seen", "cases", "shown"].includes(key))
           .sort(),
       ).toEqual(["controls", "open", "record", "session"]);
       const parsed = parseScreenFixture(raw);

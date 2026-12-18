@@ -111,10 +111,11 @@ describe("the plan in full (the demonstration)", () => {
       "coder",
       "verifier",
     ]);
-    expect(screen.getByTestId("plan-parallel-limit").textContent).toBe("3");
+    expect(screen.getByTestId("plan-parallel-limit").textContent).toBe("3 units");
+    expect(screen.getByTestId("plan-summary").textContent).toBe("6 units, 2 stacks, 3 at a time");
     expect(screen.getByTestId("plan-estimate-cost").textContent).toBe("USD 15");
     expect(screen.getByTestId("plan-estimate-agent-time").textContent).toBe("3 h");
-    expect(screen.getByTestId("plan-estimate-run-time").textContent).toBe("2 h");
+    expect(screen.getByTestId("plan-estimate-run-time").textContent).toBe("about 2 h");
     expect(screen.getByTestId("plan-hash").textContent).toBe("plan-A");
   });
 
@@ -162,8 +163,8 @@ describe("DCB-TC-132: the settings read-only and the permission mode", () => {
       ),
     );
     const settings = screen.getByTestId("plan-settings");
-    expect(within(settings).getByTestId("plan-setting-open-cap").textContent).toBe("5");
-    expect(within(settings).getByTestId("plan-setting-round-limit").textContent).toBe("3");
+    expect(within(settings).getByTestId("plan-setting-open-cap").textContent).toBe("5 layers");
+    expect(within(settings).getByTestId("plan-setting-round-limit").textContent).toBe("3 rounds");
     expect(within(settings).getByTestId("plan-setting-branch-prefix").textContent).toBe(
       "delivery/dcb/",
     );
@@ -208,7 +209,7 @@ describe("DCB-TC-038: confirm with a changed model, a budget and a mode", () => 
     expect(within(unitRow("WU-003")).getByTestId("plan-unit-edited").textContent).toBe(
       "your change",
     );
-    fireEvent.change(screen.getByLabelText("Soft budget (USD)"), { target: { value: "60" } });
+    fireEvent.change(screen.getByLabelText("Soft budget in USD"), { target: { value: "60" } });
     fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "auto" } });
     fireEvent.click(confirmButton());
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
@@ -236,12 +237,12 @@ describe("DCB-TC-044: confirm with no change and no budget", () => {
 
   it("test_dcb_tc_044_a_budget_of_minus_5_names_the_error_and_sends_no_control", async () => {
     renderWithProviders(plan(viewOf(record())));
-    fireEvent.change(screen.getByLabelText("Soft budget (USD)"), { target: { value: "-5" } });
+    fireEvent.change(screen.getByLabelText("Soft budget in USD"), { target: { value: "-5" } });
     fireEvent.click(confirmButton());
     expect((await screen.findByTestId("plan-soft-budget-error")).textContent).toBe(
       "The soft budget is an amount in USD of 0 or more",
     );
-    expect(screen.getByLabelText("Soft budget (USD)").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText("Soft budget in USD").getAttribute("aria-invalid")).toBe("true");
     expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
   });
 });
@@ -419,12 +420,43 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     rerender(plan(viewOf(after)));
     await waitFor(() => expect(screen.getByTestId("plan-changed-note")).toBeTruthy());
     expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
-    expect(confirmButton().hasAttribute("disabled")).toBe(true);
+    // The new plan has no confirmation before the operator takes it.
+    expect(screen.queryByTestId("plan-confirm")).toBeNull();
     fireEvent.click(screen.getByTestId("plan-accept-new"));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     fireEvent.click(confirmButton());
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A2");
+  });
+});
+
+describe("the groups of the plan table", () => {
+  it("shows the gates as a group after the stacks, and counts them in the summary", () => {
+    const base = record();
+    const last = base.plan.units.at(-1);
+    if (last === undefined) throw new Error("no unit");
+    const gate = { ...last, id: "WU-090", title: "Verify the stacks", kind: "gate" as const };
+    renderWithProviders(
+      plan(viewOf({ ...base, plan: { ...base.plan, units: [...base.plan.units, gate] } })),
+    );
+    const table = screen.getByTestId("plan-units");
+    const groups = [...table.querySelectorAll("tbody")];
+    const gates = screen.getByTestId("plan-gates");
+    // The group of the gates is the last one, after each stack.
+    expect(groups.at(-1)).toBe(gates);
+    expect(gates).toHaveTextContent("Gates");
+    expect(within(gates).getAllByTestId("plan-unit")).toHaveLength(1);
+    expect(unitRow("WU-090").closest("tbody")).toBe(gates);
+    for (const stack of screen.getAllByTestId("plan-stack")) {
+      expect(within(stack).queryByText("Verify the stacks")).toBeNull();
+    }
+    expect(screen.getByTestId("plan-summary").textContent).toContain("1 gate");
+    // The heads of the columns read as written.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["Unit", "Title", "Model", "Effort", "Cost", "Time"]);
   });
 });
 
@@ -447,6 +479,31 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     };
   }
 
+  it("names a unit that only waits for another unit in the notice, with no mark on its row", () => {
+    const before = record();
+    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const after = planB(before);
+    rerender(
+      plan(
+        viewOf({
+          ...after,
+          plan: {
+            ...after.plan,
+            units: after.plan.units.map((unit) =>
+              unit.id === "WU-001" ? { ...unit, depends_on: ["WU-007"] } : unit,
+            ),
+          },
+        }),
+      ),
+    );
+    expect(screen.getByTestId("plan-changed-note").textContent).toBe(
+      "Plan plan-B has 3 changes: WU-002 changed, WU-007 is new, and WU-001 now needs WU-007.",
+    );
+    expect(unitRow("WU-001").getAttribute("data-changed")).toBe("false");
+    expect(within(unitRow("WU-001")).queryByTestId("plan-changed-mark")).toBeNull();
+    expect(within(unitRow("WU-001")).queryByTestId("plan-unit-change")).toBeNull();
+  });
+
   it("test_dcb_tc_041_marks_the_new_unit_and_the_model_of_wu_002_and_sends_b_only_once_seen", async () => {
     const before = record();
     const { rerender } = renderWithProviders(plan(viewOf(before)));
@@ -455,11 +512,29 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     expect(within(unitRow("WU-007")).getByText("new")).toBeTruthy();
     expect(unitRow("WU-002").getAttribute("data-changed")).toBe("true");
     expect(unitRow("WU-001").getAttribute("data-changed")).toBe("false");
-    expect(screen.getByTestId("plan-changed-note")).toBeTruthy();
-    // The hash B is not sent before the operator has seen the new plan.
-    expect(confirmButton().hasAttribute("disabled")).toBe(true);
-    fireEvent.click(confirmButton());
+    // Each mark says what changed, and the callout lists the changes.
+    expect(within(unitRow("WU-007")).getByTestId("plan-unit-change").textContent).toBe(
+      "This unit was not in plan plan-A.",
+    );
+    expect(within(unitRow("WU-002")).getByTestId("plan-unit-change").textContent).toBe(
+      "Its model was model-a.",
+    );
+    expect(screen.getByTestId("plan-changed-note").textContent).toBe(
+      "Plan plan-B has 2 changes: WU-002 changed and WU-007 is new.",
+    );
+    // The marks are on the units: the estimates of the plan carry none.
+    expect(
+      within(screen.getByTestId("plan-estimates")).queryAllByTestId("plan-changed-mark"),
+    ).toHaveLength(0);
+    // The hash B is not sent before the operator has seen the new plan: the
+    // bench offers no confirmation, and Enter in the form sends none.
+    expect(screen.queryByTestId("plan-confirm")).toBeNull();
+    expect(screen.getByTestId("plan-confirm-note").textContent).toBe(
+      "The confirmation is available after you take the new plan. Your budget, your mode and your model changes stay.",
+    );
+    fireEvent.submit(screen.getByTestId("plan-soft-budget"));
     expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
+    expect(screen.getByTestId("plan-accept-new").textContent).toBe("Use the new plan");
     fireEvent.click(screen.getByTestId("plan-accept-new"));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     fireEvent.click(confirmButton());
@@ -522,7 +597,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
     const controls = [
       screen.getByLabelText("Model of WU-003"),
       screen.getByLabelText("Effort of WU-003"),
-      screen.getByLabelText("Soft budget (USD)"),
+      screen.getByLabelText("Soft budget in USD"),
       screen.getByLabelText("Mode"),
       confirmButton(),
     ];
@@ -535,7 +610,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
 
   it("test_dcb_tc_045_enter_in_the_budget_field_sends_the_confirmation", async () => {
     renderWithProviders(plan(viewOf(record())));
-    const budget = screen.getByLabelText("Soft budget (USD)");
+    const budget = screen.getByLabelText("Soft budget in USD");
     fireEvent.change(budget, { target: { value: "60" } });
     fireEvent.submit(budget);
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));

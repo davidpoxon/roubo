@@ -6,7 +6,7 @@
 // each prototype screen reaches the built screen through this entry.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
-// `history`, `events`, `seen` and `cases`:
+// `history`, `events`, `seen`, `cases` and `shown`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
@@ -26,6 +26,10 @@
 //   cases     the cases of the test plan that the fixture bench serves from
 //             the `digest` file, each with its id, its title and its status.
 //             Without it, the fixture bench has no test plan
+//   shown     the plan that the bench showed before the plan of the record,
+//             for the `plan-changed` screen: the plan confirmation marks what
+//             the plan of the record changes against it. Without it, the
+//             bench showed no other plan, and the screen marks nothing
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -41,9 +45,11 @@ import { CaseStatusSchema } from "../testbench-contracts";
 import {
   DeliveryV3ControlSchema,
   DeliveryV3EventSchema,
+  DeliveryV3PlanSchema,
   parseDeliveryV3Record,
   type DeliveryV3Control,
   type DeliveryV3Event,
+  type DeliveryV3Plan,
   type DeliveryV3Record,
 } from "./contract";
 import { DELIVERY_READ_MAJORS, type DeliveryV3SessionView, type DeliveryView } from "./view";
@@ -158,6 +164,8 @@ export interface ScreenFixture {
   // The seq that the operator last viewed, or null with no prior view.
   seen: number | null;
   cases: ScreenFixtureCase[];
+  // The plan that the bench showed before the plan of the record, or null.
+  shown: DeliveryV3Plan | null;
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -170,6 +178,7 @@ const ScreenFixtureFileSchema = z
     events: z.array(DeliveryV3EventSchema).optional(),
     seen: z.number().int().min(0).nullable().optional(),
     cases: z.array(ScreenFixtureCaseSchema).optional(),
+    shown: DeliveryV3PlanSchema.optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -202,6 +211,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     events,
     seen: file.data.seen ?? null,
     cases: file.data.cases ?? [],
+    shown: file.data.shown ?? null,
     session,
     open,
   };

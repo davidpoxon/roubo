@@ -397,6 +397,18 @@ export const V3CostSchema = z.object({
 
 // ── The record ──
 
+/** The plan of a record. */
+export const DeliveryV3PlanSchema = z.object({
+  hash: IdOrNullSchema,
+  confirmed: z.boolean(),
+  parallel_limit: z.number().int().min(1),
+  est_cost_usd: AmountSchema,
+  est_minutes: AmountSchema,
+  est_run_minutes: AmountOrNullSchema,
+  roles: z.record(z.string(), z.object({ model: IdSchema, effort: IdSchema })),
+  units: z.array(PlanUnitSchema),
+});
+
 export const DeliveryV3RecordSchema = z
   .object({
     contract: ReadContractSchema,
@@ -420,16 +432,7 @@ export const DeliveryV3RecordSchema = z
       permission_mode_source: IdOrNullSchema.optional(),
     }),
     kernel: z.object({ version: IdOrNullSchema, pinned: z.boolean() }),
-    plan: z.object({
-      hash: IdOrNullSchema,
-      confirmed: z.boolean(),
-      parallel_limit: z.number().int().min(1),
-      est_cost_usd: AmountSchema,
-      est_minutes: AmountSchema,
-      est_run_minutes: AmountOrNullSchema,
-      roles: z.record(z.string(), z.object({ model: IdSchema, effort: IdSchema })),
-      units: z.array(PlanUnitSchema),
-    }),
+    plan: DeliveryV3PlanSchema,
     settings: V3SettingsSchema,
     stacks: z.array(V3StackSchema),
     open: V3OpenSchema,
