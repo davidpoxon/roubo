@@ -506,27 +506,30 @@ function statSignature(abs: string): string {
 
 /**
  * What tells one state of an input from the next without reading its content.
- * A save changes it even when it writes the same bytes, so an event that finds
- * it unchanged since the last run brings nothing new, and a poll that finds it
- * changed has found a change whose event is late or lost. A directory input is
- * described by `files`, the files its last run hashed, or every file below it
- * when `files` is null. Another file of it can change unseen here, as its hash
- * does not cover that file either.
+ * A save changes it even when it writes the same bytes. A directory input is
+ * described by the files that `list` gives, relative to it or absolute.
  */
-function signatureOf(unit: string, files: readonly string[] | null): string {
+function signatureOf(unit: string, list: () => readonly string[]): string {
   const own = statSignature(unit);
   if (!own.startsWith("dir:")) return own;
-  const hashed = (files ?? walkFiles(unit)).map(
-    (file) => `${file}\0${statSignature(path.resolve(unit, file))}`,
-  );
-  return [own, ...hashed].join("\n");
+  const files = list().map((file) => `${file}\0${statSignature(path.resolve(unit, file))}`);
+  return [own, ...files].join("\n");
 }
 
 /** An input as its last run found it. */
 interface SeenInput {
-  signature: string;
-  /** The files that run hashed, as `signatureOf` takes them. */
-  files: readonly string[] | null;
+  /**
+   * The signature over `list`, which the lifecycle poll compares: a difference
+   * is a change whose event is late or lost. `list` gives the files that the
+   * run hashed, so the poll does not find a change of another file, which the
+   * hash does not cover either. For a directory that was not complete it gives
+   * each watched file, so the poll does not find one that an ignored file, such
+   * as one in `node_modules`, completes.
+   */
+  polled: string;
+  list: () => readonly string[];
+  /** The signature over each watched file. An event that finds it the same brings no save. */
+  whole: string;
 }
 
 type RunMode = "event" | "quiet" | "seed";
@@ -610,6 +613,27 @@ export function watchInput(
     return options.ignored?.(abs) ?? false;
   }
 
+  /** Each file below a directory input that the watch does not ignore. */
+  function watchedFiles(unit: string): string[] {
+    const out: string[] = [];
+    const walk = (below: string): void => {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(below, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const abs = path.join(below, entry.name);
+        if (isIgnored(abs)) continue;
+        if (entry.isDirectory()) walk(abs);
+        else out.push(abs);
+      }
+    };
+    walk(unit);
+    return out.sort();
+  }
+
   function listUnits(): string[] {
     let names: string[];
     try {
@@ -658,7 +682,7 @@ export function watchInput(
     for (const unit of new Set([...listUnits(), ...seen.keys()])) {
       if (timers.has(unit) || running.has(unit)) continue;
       const last = seen.get(unit);
-      if (last && signatureOf(unit, last.files) === last.signature) continue;
+      if (last && signatureOf(unit, last.list) === last.polled) continue;
       schedule(unit);
     }
   }
@@ -714,17 +738,17 @@ export function watchInput(
     // Record the input as this run finds it, and say whether that is how the
     // last run found it. Called before the content is read, so a save that
     // lands during the read is still a change to the next look.
-    const take = (files: readonly string[] | null): boolean => {
-      const signature = signatureOf(unit, files);
-      const same = seen.get(unit)?.signature === signature;
-      seen.set(unit, { signature, files });
+    const take = (list: () => readonly string[]): boolean => {
+      const whole = signatureOf(unit, () => watchedFiles(unit));
+      const same = seen.get(unit)?.whole === whole;
+      seen.set(unit, { polled: signatureOf(unit, list), list, whole });
       return same;
     };
 
     // The input can have become a symlink out of every root since the watch
     // was armed: it is refused unread, and the handler does not run.
     if (!realpathAllowed(unit, roots)) {
-      if (!take([]) && mode !== "seed") {
+      if (!take(() => []) && mode !== "seed") {
         emit("refused", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.outside);
       }
       return;
@@ -746,7 +770,7 @@ export function watchInput(
       }
       if (disposed) return;
       if (complete === false) {
-        take([]);
+        take(() => watchedFiles(unit));
         if (mode !== "seed") {
           emit("rejected", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.incomplete);
         }
@@ -755,7 +779,8 @@ export function watchInput(
       if (Array.isArray(complete)) files = complete;
     }
 
-    const stale = take(files);
+    const hashed = files;
+    const stale = take(() => hashed ?? walkFiles(unit));
     const hash = hashUnit(unit, files, roots);
     // The content this run reads is taken in now, before the handler runs, so
     // an app write the handler makes, such as a write-back, is not taken for

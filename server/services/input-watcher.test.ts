@@ -660,6 +660,50 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     expect(applyLines()).toHaveLength(1);
   });
 
+  it("runs a rejected directory again when a file outside its settled list is saved, and not for a repeated event", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const p1 = path.join(plugins, "p1");
+    const readme = path.join(p1, "docs", "README.md");
+    fs.mkdirSync(plugins);
+    const send = silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
+    const settled = vi.fn(async () => ["roubo-plugin.yaml"]);
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(readme), { recursive: true });
+    fs.writeFileSync(readme, "one");
+    fs.writeFileSync(path.join(p1, "roubo-plugin.yaml"), "id: p1\n");
+    send("addDir", p1);
+    await waitFor(() => outcomeCount("rejected") === 1);
+    send("change", readme);
+    await sleep(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    fs.writeFileSync(readme, "two");
+    send("change", readme);
+    await waitFor(() => outcomeCount("rejected") === 2);
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds that an incomplete directory was completed by a nested file with no event", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const entry = path.join(plugins, "p1", "dist", "index.js");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => fs.existsSync(entry) && [path.join("dist", "index.js")]);
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    await waitFor(() => outcomeCount("rejected") === 1);
+    fs.writeFileSync(entry, "one");
+    await waitFor(() => outcomeCount("applied") === 1);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an incomplete directory once while nothing in it changes", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
