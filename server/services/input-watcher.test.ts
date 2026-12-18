@@ -5,6 +5,7 @@
  * the server runs.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +27,7 @@ vi.mock("chokidar", async (importOriginal) => {
   return { ...actual, watch: vi.fn(actual.watch) };
 });
 
-import { watch } from "chokidar";
+import { watch, type FSWatcher } from "chokidar";
 import { atomicWrite } from "./state.js";
 import {
   DEFAULT_OUTCOME_REASONS,
@@ -72,6 +73,23 @@ async function waitFor(pred: () => boolean, timeoutMs = 4_000) {
     if (Date.now() > end) throw new Error(`timed out; log so far:\n${lines.join("\n")}`);
     await sleep(20);
   }
+}
+
+/**
+ * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
+ * macOS can drop the event of the rename. Nothing then tells the watch that its
+ * directory was gone, and it stays live, so the rename is made again.
+ */
+async function renameAwayAndBackUntilRearmed(dir: string, away: string): Promise<void> {
+  const rearmed = () => lines.some((l) => l.startsWith("[input-watcher] re-armed "));
+  for (let attempt = 0; attempt < 5 && !rearmed(); attempt++) {
+    fs.renameSync(dir, away);
+    await sleep(150);
+    fs.renameSync(away, dir);
+    const end = Date.now() + 3_000;
+    while (!rearmed() && Date.now() < end) await sleep(20);
+  }
+  expect(rearmed()).toBe(true);
 }
 
 function applyLines(): string[] {
@@ -431,10 +449,7 @@ describe("watchInput lifecycle", () => {
     const w = track(watchInput(plugins, { surface: "plugin", settleMs: 50 }, handler));
     await w.ready;
 
-    fs.renameSync(plugins, away);
-    await sleep(150);
-    fs.renameSync(away, plugins);
-    await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")), 3_000);
+    await renameAwayAndBackUntilRearmed(plugins, away);
 
     const added = path.join(plugins, "fresh");
     fs.mkdirSync(added);
@@ -447,7 +462,7 @@ describe("watchInput lifecycle", () => {
       `[input-watcher] re-armed path=${plugins}`,
     ]);
     expect(lines.filter((l) => l.includes("error"))).toEqual([]);
-  });
+  }, 25_000);
 
   it("HR-TC-052 re-arms a file watch whose parent directory is renamed away and back within one poll", async () => {
     const dir = path.join(projectDir, "conf");
@@ -459,10 +474,7 @@ describe("watchInput lifecycle", () => {
     const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
     await w.ready;
 
-    fs.renameSync(dir, away);
-    await sleep(150);
-    fs.renameSync(away, dir);
-    await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")), 3_000);
+    await renameAwayAndBackUntilRearmed(dir, away);
 
     fs.writeFileSync(file, "name: two\n");
     await waitFor(() => outcomeCount("applied") === 1, 2_000);
@@ -470,7 +482,7 @@ describe("watchInput lifecycle", () => {
     expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
       `[input-watcher] re-armed path=${dir}`,
     ]);
-  });
+  }, 25_000);
 
   it("HR-TC-055 arms a file watch on a missing file and handles the file once it appears", async () => {
     const file = path.join(stateDir, "settings.json");
@@ -502,6 +514,256 @@ describe("watchInput lifecycle", () => {
   });
 });
 
+/**
+ * Arm the next watch on a chokidar stand-in that delivers only the events a
+ * case sends. On macOS the system can drop the event of a save, repeat it, or
+ * deliver one for a write made before the watch was armed; this makes each of
+ * those happen every time.
+ */
+function silentChokidar(dir: string): (event: string, file: string) => void {
+  const fake = Object.assign(new EventEmitter(), {
+    getWatched: () => ({ [dir]: [] }),
+    close: async () => {},
+  });
+  vi.mocked(watch).mockImplementationOnce(() => {
+    setImmediate(() => fake.emit("ready"));
+    return fake as unknown as FSWatcher;
+  });
+  return (event, file) => void fake.emit("all", event, file);
+}
+
+describe("watchInput when the system drops, repeats or delays events", () => {
+  const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };
+
+  it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
+    const file = path.join(projectDir, "roubo.yaml");
+    fs.writeFileSync(file, "name: one\n");
+    silentChokidar(projectDir);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(file, OPTS, handler));
+    await w.ready;
+
+    fs.writeFileSync(file, "name: two\n");
+    await waitFor(() => outcomeCount("applied") === 1);
+    expect(handler).toHaveBeenLastCalledWith({ path: file, hash: hashContent("name: two\n") });
+    fs.unlinkSync(file);
+    await waitFor(() => outcomeCount("applied") === 2);
+    expect(handler).toHaveBeenLastCalledWith({ path: file, hash: null });
+    fs.writeFileSync(file, "name: three\n");
+    await waitFor(() => outcomeCount("applied") === 3);
+    await sleep(200);
+
+    expect(handler).toHaveBeenCalledTimes(3);
+    expect(applyLines()).toHaveLength(3);
+  });
+
+  it("takes an app write whose event never arrives as a self-write", async () => {
+    const file = path.join(stateDir, "settings.json");
+    fs.writeFileSync(file, "{}");
+    silentChokidar(stateDir);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(file, OPTS, handler));
+    await w.ready;
+
+    atomicWrite(file, '{"theme":"dark"}');
+    await waitFor(() => outcomeCount("self-write") === 1);
+    await sleep(200);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(applyLines()).toHaveLength(1);
+  });
+
+  it("sees a directory added, changed in a listed nested file and removed with no event, and no change of an ignored entry", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const p1 = path.join(plugins, "p1");
+    const entry = path.join(p1, "dist", "index.js");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => ["roubo-plugin.yaml", path.join("dist", "index.js")]);
+    const ignored = (p: string) => path.basename(p) === "logs";
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled, ignored }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.writeFileSync(entry, "one");
+    fs.writeFileSync(path.join(p1, "roubo-plugin.yaml"), "id: p1\n");
+    await waitFor(() => outcomeCount("applied") >= 1);
+    await sleep(200);
+    const afterAdd = handler.mock.calls.length;
+
+    fs.writeFileSync(entry, "two");
+    await waitFor(() => handler.mock.calls.length === afterAdd + 1);
+    await sleep(200);
+    const looks = settled.mock.calls.length;
+    fs.mkdirSync(path.join(p1, "logs"));
+    fs.writeFileSync(path.join(p1, "logs", "out.log"), "line");
+    await sleep(200);
+    expect(settled).toHaveBeenCalledTimes(looks);
+
+    fs.rmSync(p1, { recursive: true });
+    await waitFor(() => handler.mock.calls.length === afterAdd + 2);
+    expect(handler).toHaveBeenLastCalledWith({ path: p1, hash: null });
+  });
+
+  it("logs nothing for an event of a write made before the watch was armed", async () => {
+    const file = path.join(projectDir, "roubo.yaml");
+    fs.writeFileSync(file, "name: one\n");
+    const send = silentChokidar(projectDir);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(file, OPTS, handler));
+    await w.ready;
+
+    send("change", file);
+    await sleep(200);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(applyLines()).toEqual([]);
+  });
+
+  it("HR-NFR-003 runs a rejected save once when its event arrives twice, and again when it is saved again", async () => {
+    const file = path.join(projectDir, "roubo.yaml");
+    fs.writeFileSync(file, "name: one\n");
+    const send = silentChokidar(projectDir);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
+    const w = track(watchInput(file, OPTS, handler));
+    await w.ready;
+
+    fs.writeFileSync(file, "name: bad\n");
+    send("change", file);
+    await waitFor(() => outcomeCount("rejected") === 1);
+    send("change", file);
+    await sleep(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    fs.writeFileSync(file, "name: bad\n");
+    send("change", file);
+    await waitFor(() => outcomeCount("rejected") === 2);
+    expect(applyLines()).toHaveLength(2);
+  });
+
+  it("HR-NFR-003 refuses a symlink outside every root once, however many events it gets", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    fs.mkdirSync(plugins);
+    const send = silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin" }, handler));
+    await w.ready;
+
+    const link = path.join(plugins, "linked");
+    fs.symlinkSync(outsideDir, link);
+    await waitFor(() => outcomeCount("refused") === 1);
+    send("add", link);
+    await sleep(200);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(applyLines()).toHaveLength(1);
+  });
+
+  it("runs a rejected directory again when a file outside its settled list is saved, and not for a repeated event", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const p1 = path.join(plugins, "p1");
+    const readme = path.join(p1, "docs", "README.md");
+    fs.mkdirSync(plugins);
+    const send = silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
+    const settled = vi.fn(async () => ["roubo-plugin.yaml"]);
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(readme), { recursive: true });
+    fs.writeFileSync(readme, "one");
+    fs.writeFileSync(path.join(p1, "roubo-plugin.yaml"), "id: p1\n");
+    send("addDir", p1);
+    await waitFor(() => outcomeCount("rejected") === 1);
+    send("change", readme);
+    await sleep(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    fs.writeFileSync(readme, "two");
+    send("change", readme);
+    await waitFor(() => outcomeCount("rejected") === 2);
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds that an incomplete directory was completed by a nested file with no event", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const entry = path.join(plugins, "p1", "dist", "index.js");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => fs.existsSync(entry) && [path.join("dist", "index.js")]);
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    await waitFor(() => outcomeCount("rejected") === 1);
+    fs.writeFileSync(entry, "one");
+    await waitFor(() => outcomeCount("applied") === 1);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds a file that completes a directory after the completeness gate looked", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const entry = path.join(plugins, "p1", "index.js");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => {
+      if (fs.existsSync(entry)) return ["index.js"];
+      fs.writeFileSync(entry, "one");
+      return false;
+    });
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.dirname(entry));
+    await waitFor(() => outcomeCount("applied") === 1);
+
+    expect(outcomeCount("rejected")).toBe(1);
+  });
+
+  it("HR-NFR-001 lists nothing of an input whose watched directory became a symlink out of every root", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    const p1 = path.join(plugins, "p1");
+    fs.mkdirSync(p1, { recursive: true });
+    fs.mkdirSync(path.join(outsideDir, "p1"));
+    const send = silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(
+      watchInput(plugins, { ...OPTS, surface: "plugin", rearmPollMs: 60_000 }, handler),
+    );
+    await w.ready;
+
+    send("change", p1);
+    fs.renameSync(plugins, path.join(stateDir, "plugins-away"));
+    fs.symlinkSync(outsideDir, plugins);
+    const readdir = vi.spyOn(fs, "readdirSync");
+    await waitFor(() => outcomeCount("refused") === 1);
+
+    expect(readdir).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("rejects an incomplete directory once while nothing in it changes", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async (): Promise<boolean> => false);
+    const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
+    await w.ready;
+
+    fs.mkdirSync(path.join(plugins, "p1"));
+    await waitFor(() => outcomeCount("rejected") === 1);
+    await sleep(300);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(applyLines()).toHaveLength(1);
+  });
+});
+
 describe("watchInput logging", () => {
   it("HR-TC-055 writes exactly one key=value line per outcome and no other line naming the paths", async () => {
     const dir = path.join(projectDir, "inputs");
@@ -516,7 +778,13 @@ describe("watchInput logging", () => {
       "refused.json": () => "refused",
     };
     const handler = vi.fn(async (change: InputChange) => plan[path.basename(change.path)]());
-    const w = track(watchInput(dir, { surface: "settings", settleMs: 50, allow: names }, handler));
+    const w = track(
+      watchInput(
+        dir,
+        { surface: "settings", settleMs: 50, rearmPollMs: 100, allow: names },
+        handler,
+      ),
+    );
     await w.ready;
 
     fs.writeFileSync(path.join(dir, "applied.json"), '{"a":1}');
