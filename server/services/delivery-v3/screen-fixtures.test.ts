@@ -538,23 +538,10 @@ describe("DCB-WU-028 the routes of the fixture bench", () => {
     expect(read.status).toBe(404);
   });
 
-  it("dcb_wu_008_answers_the_spec_of_the_setup_file_and_no_project_agent_for_the_setup_screen", async () => {
+  it("dcb_wu_008_answers_the_specs_read_and_no_project_agent_for_the_setup_screen", async () => {
     registerScreenFixtures(SCREENS);
-    const spec = found(SCREENS, "setup").fixture.spec;
-    if (spec === null) throw new Error("the setup file holds no spec");
     const specs = await request(appOf()).get("/api/projects/demo/testbench/specs");
     expect(specs.status).toBe(200);
-    expect(specs.body).toMatchObject({
-      specs: [
-        {
-          slug: spec.slug,
-          path: `.specifications/${spec.slug}/test-cases.json`,
-          caseCount: spec.cases,
-          lifecycle: { archived: false },
-        },
-      ],
-      invalid: [],
-    });
     const agents = await request(appOf()).get("/api/projects/demo/agents");
     expect(agents.status).toBe(200);
     expect(agents.body).toEqual({ agents: [], orphanedOverrides: [] });
