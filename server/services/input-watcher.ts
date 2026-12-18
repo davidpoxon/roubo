@@ -45,6 +45,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
+import { normalizeAbsolutePath } from "../lib/safe-path.js";
 import { getRouboDir, loadProjects } from "./state.js";
 import {
   consumeSelfWrites,
@@ -491,10 +492,15 @@ export function hashInputFiles(unit: string, files: readonly string[] | null): s
   return hashUnit(unit, files, getWatchRoots());
 }
 
-/** The identity, size and write time of one entry. A symlink is not followed. */
+/**
+ * The identity, size and write time of one entry. A symlink is not followed.
+ * CodeQL traces the path of a watched project back to request input, so it is
+ * normalised first, as in self-write-tokens.ts.
+ */
 function statSignature(abs: string): string {
   try {
-    const stat = fs.lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+    const target = normalizeAbsolutePath(abs, "input path");
+    const stat = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
     if (stat === undefined) return "absent";
     // The write time of a directory moves with entries the watch ignores.
     if (stat.isDirectory()) return `dir:${stat.ino}`;
@@ -619,7 +625,8 @@ export function watchInput(
     const walk = (below: string): void => {
       let entries: fs.Dirent[];
       try {
-        entries = fs.readdirSync(below, { withFileTypes: true });
+        const target = normalizeAbsolutePath(below, "input path");
+        entries = fs.readdirSync(target, { withFileTypes: true });
       } catch {
         return;
       }
