@@ -198,23 +198,22 @@ function DigestEntry({
       );
       break;
     case "decision": {
-      // A decision opens the unit that it is about. A decision with no unit
-      // shows its id and its question, so two such lines stay apart.
+      // A line names its decision by its id, so two decisions of one unit
+      // stay apart, and opens the unit that the decision is about. A decision
+      // with no unit shows its question too.
       const unit = unitOf(entry.id);
-      const about =
-        unit === null ? (
-          <>
-            {" "}
-            <span className="font-mono text-12">{entry.id}</span>
-          </>
-        ) : (
-          <> on {open(unit)}</>
-        );
+      const about = (
+        <>
+          {" "}
+          <span className="font-mono text-12">{entry.id}</span>
+          {unit !== null && <> on {open(unit)}</>}
+        </>
+      );
       const question = unit === null ? <>: {entry.label}</> : null;
       line =
         entry.status === "raised" ? (
           <>
-            The agent raised a decision{about}
+            The agent raised decision{about}
             {question}
           </>
         ) : (

@@ -22,7 +22,7 @@ function noop(): void {}
 
 // The change view of the changed ledger of the fixture's record, or null.
 function fixtureLedger(view: Extract<ScreenFixtureResponse, { found: true }>["view"]) {
-  return view.contract === "v3" ? selectLedgerChange(view.record) : null;
+  return view.contract === "v3" ? selectLedgerChange(view.record, view.now) : null;
 }
 
 // How long the host of the fixture's record gives no sign of life, at the time

@@ -111,6 +111,20 @@ describe("DCB-TC-086: a steering note to chosen units and to each unit", () => {
     ]);
   });
 
+  it("names the day of a note that the bench sent on another day", () => {
+    // Built from local calendar parts, so the case holds in any time zone.
+    const sent = { ...note(1, "Share the layer", ["WU-003", "WU-004"], "applied") };
+    sent.at = new Date(2026, 11, 16, 9, 20).toISOString();
+    const sameDay = new Date(2026, 11, 16, 18, 0).toISOString();
+    const twoDaysOn = new Date(2026, 11, 18, 8, 0).toISOString();
+    expect(selectSteer(RECORD, [sent], sameDay).notes[0]?.directive?.fromText).toBe(
+      "from your note of 09:20, WU-003, WU-004",
+    );
+    expect(selectSteer(RECORD, [sent], twoDaysOn).notes[0]?.directive?.fromText).toBe(
+      "from your note of 16 Dec, 09:20, WU-003, WU-004",
+    );
+  });
+
   it("names no time for the directive of a note that only this page knows", () => {
     const own = { ...note(1, "Share the layer", ["WU-003", "WU-004"], "applied"), at: null };
     expect(selectSteer(RECORD, [own]).notes[0]?.directive?.fromText).toBe(

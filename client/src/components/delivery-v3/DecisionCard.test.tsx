@@ -723,6 +723,41 @@ describe("the decisions in the rail", () => {
     }
   });
 
+  it("test_dcb_tc_136_the_rail_names_what_each_option_does_and_what_a_skip_takes_with_it", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    const view = screenView("decisions");
+    renderWithProviders(
+      <V3Rail
+        record={view.record}
+        now={view.now}
+        bench={{ controls: [], projectId: "demo", benchId: 4 }}
+      />,
+    );
+    const fix = screen
+      .getAllByTestId("v3-rail-decision")
+      .find((element) => element.getAttribute("data-decision") === "D-2");
+    if (fix === undefined) throw new Error("no decision D-2 in the rail");
+    // One press sends the answer, so the button says what the answer does.
+    expect(
+      within(fix)
+        .getAllByTestId("v3-rail-answer-option")
+        .map((option) => option.textContent),
+    ).toEqual(["More rounds, 3 more", "Skip WU-005 and WU-008"]);
+    expect(within(fix).getByTestId("v3-rail-answer-note")).toHaveTextContent(
+      "A skip also skips WU-008, which needs WU-005 and has not merged.",
+    );
+    fireEvent.click(
+      within(fix).getByRole("button", {
+        name: "Skip WU-005 and WU-008: answer of decision D-2",
+      }),
+    );
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
+      ]),
+    );
+  });
+
   it("with no decisions screen to open, the rail takes the answer of a choice and gives a gate case no button", () => {
     const record = recordWith([
       decision(),

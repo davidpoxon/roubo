@@ -3,6 +3,8 @@ import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/control
 import {
   DECISION_CONTROL_KINDS,
   answerRequest,
+  decisionOptionText,
+  fixRoundsNote,
   lastDecisionControl,
   selectDecisionCards,
   sentControlText,
@@ -26,7 +28,9 @@ import V3Talk from "./V3Talk";
 // operator. Each one shows as a short card, after the Decision item of
 // DESIGN.md: its mark, its unit, the question, and the rationale when the
 // record has one. A raised decision with options has one small button for
-// each option, which sends the answer from the rail. A gate case takes no
+// each option, which sends the answer from the rail. An option of a decision
+// about the round limit names what it does, with the line about a skip, as on
+// the full card. A gate case takes no
 // answer from the rail: its case and its evidence are on the full card, and
 // Not met needs the reason field of that card (DCB-FR-047). Its one button
 // opens the card on the `decisions` screen, and so does the one button of a
@@ -220,10 +224,11 @@ function RailAnswer({
   bench,
 }: {
   card: DecisionCardModel;
-  record: Pick<DeliveryV3Record, "controls">;
+  record: Pick<DeliveryV3Record, "controls" | "settings">;
   bench: V3RailBench;
 }) {
   const { send, sending, error, setError, sent } = useV3Control(bench.projectId, bench.benchId);
+  const skipNote = fixRoundsNote(card);
   const own: SentControl[] = sent
     .filter(
       (control) =>
@@ -246,22 +251,35 @@ function RailAnswer({
   return (
     <>
       <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="v3-rail-answer">
-        {card.options.map((option) => (
-          <Button
-            key={option}
-            size="sm"
-            data-testid="v3-rail-answer-option"
-            data-option={option}
-            isDisabled={sending || waiting}
-            // The name starts with the text of the button (WCAG 2.1 SC
-            // 2.5.3).
-            aria-label={`${option}: answer of decision ${card.id}`}
-            onPress={() => void answer(option)}
-          >
-            {option}
-          </Button>
-        ))}
+        {card.options.map((option) => {
+          // An option of a `fix_rounds` decision names what it does, as on
+          // the full card: a skip names each unit that it skips.
+          const text = decisionOptionText(card, option, record.settings.round_limit);
+          return (
+            <Button
+              key={option}
+              size="sm"
+              data-testid="v3-rail-answer-option"
+              data-option={option}
+              isDisabled={sending || waiting}
+              // The name starts with the text of the button (WCAG 2.1 SC
+              // 2.5.3).
+              aria-label={`${text}: answer of decision ${card.id}`}
+              onPress={() => void answer(option)}
+            >
+              {text}
+            </Button>
+          );
+        })}
       </div>
+      {skipNote !== null && (
+        <p
+          data-testid="v3-rail-answer-note"
+          className="min-w-0 break-words text-12 text-text-secondary"
+        >
+          {skipNote}
+        </p>
+      )}
       {error !== null && (
         <p role="alert" data-testid="v3-rail-answer-error" className={FIELD_ERROR_CLASS}>
           {error}

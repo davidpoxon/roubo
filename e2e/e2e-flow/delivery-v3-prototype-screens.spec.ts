@@ -235,7 +235,7 @@ test("DCB-TC-137 dcb_tc_137 the built delivery screen has the placement map and 
   // host session, then the cost and the run time as the large figures.
   await expectRail(page, "delivery");
   const rail = region(page, "rail");
-  await expect(rail.getByTestId("v3-cost"), VISUAL).toHaveText("USD 9.40 of 20 soft budget");
+  await expect(rail.getByTestId("v3-cost"), VISUAL).toHaveText("USD 9.40 of USD 20 soft budget");
   await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("of 2 h run time");
   await expect(rail.getByTestId("v3-run-time"), VISUAL).toContainText("Expected finish");
   await expect(rail.getByTestId("v3-idle-share"), VISUAL).toHaveText("Idle share20%");

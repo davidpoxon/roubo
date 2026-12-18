@@ -52,7 +52,7 @@ function changedRecord(error: string | null = null): DeliveryV3Record {
 
 describe("selectLedgerChange", () => {
   it("dcb_tc_129_shows_a_row_for_each_changed_path_with_its_value_before_and_after", () => {
-    const change = selectLedgerChange(changedRecord());
+    const change = selectLedgerChange(changedRecord(), SINCE);
     expect(change).not.toBeNull();
     expect(change?.digest).toBe("b81d07c");
     // The time of the change, in the zone of the reader.
@@ -71,7 +71,7 @@ describe("selectLedgerChange", () => {
   it("dcb_tc_131_a_change_with_an_error_offers_no_accept_and_says_that_nothing_moves", () => {
     const error =
       'units.WU-007.status cannot go from "published" to "planned": the ledger model has no such transition.';
-    const change = selectLedgerChange(changedRecord(error));
+    const change = selectLedgerChange(changedRecord(error), SINCE);
     expect(change?.error).toBe(error);
     expect(change?.canAccept).toBe(false);
     expect(change?.notes).toEqual([
@@ -79,9 +79,24 @@ describe("selectLedgerChange", () => {
     ]);
   });
 
+  it("shows the day of a change that the kernel saw on another day", () => {
+    // Built from local calendar parts, so the case holds in any time zone.
+    const seen = new Date(2026, 11, 16, 10, 4);
+    const record = changedRecord();
+    const pending = record.ledger.pending;
+    if (pending === null) throw new Error("no change");
+    pending.since = seen.toISOString();
+    const sameDay = new Date(2026, 11, 16, 23, 50).toISOString();
+    const twoDaysOn = new Date(2026, 11, 18, 9, 0).toISOString();
+    const nextYear = new Date(2027, 0, 2, 9, 0).toISOString();
+    expect(selectLedgerChange(record, sameDay)?.seenAt).toBe("10:04");
+    expect(selectLedgerChange(record, twoDaysOn)?.seenAt).toBe("16 Dec, 10:04");
+    expect(selectLedgerChange(record, nextYear)?.seenAt).toBe("16 Dec 2026, 10:04");
+  });
+
   it("dcb_wu_030_a_phase_that_does_not_permit_ledger_accept_offers_no_accept_and_says_why", () => {
     const record = { ...changedRecord(), phase: "complete" as const };
-    const change = selectLedgerChange(record);
+    const change = selectLedgerChange(record, SINCE);
     expect(change?.canAccept).toBe(false);
     expect(change?.notes).toHaveLength(1);
     expect(change?.notes[0]).toContain("does not permit ledger.accept");
@@ -92,14 +107,14 @@ describe("selectLedgerChange", () => {
     const pending = record.ledger.pending;
     if (pending === null) throw new Error("no change");
     pending.changes = [{ path: "units.WU-007.\u202etitle", before: 1, after: 2 }];
-    const change = selectLedgerChange(record);
+    const change = selectLedgerChange(record, SINCE);
     expect(change?.rows[0]?.path).toBe("units.WU-007.\\u202etitle");
     // An error keeps its line breaks and escapes the rest.
     expect(change?.error).toBe("bad\\u202eline one\nline two\\u001b[0m");
   });
 
   it("dcb_wu_030_has_no_change_view_with_ledger_pending_null", () => {
-    expect(selectLedgerChange(fixture())).toBeNull();
+    expect(selectLedgerChange(fixture(), SINCE)).toBeNull();
   });
 });
 

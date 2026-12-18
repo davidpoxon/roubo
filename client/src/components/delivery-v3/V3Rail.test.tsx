@@ -179,7 +179,7 @@ describe("DCB-TC-017: the cost and the timings of the rail", () => {
   it("test_dcb_tc_017_the_rail_shows_usd_21_40_of_the_soft_budget_of_usd_60 (the demonstration)", () => {
     rail(record());
     expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(/^USD 21\.40$/);
-    expect(screen.getByTestId("v3-cost")).toHaveTextContent("USD 21.40 of 60 soft budget");
+    expect(screen.getByTestId("v3-cost")).toHaveTextContent("USD 21.40 of USD 60 soft budget");
     expect(screen.getByTestId("v3-cost-meter")).toBeInTheDocument();
     expect(screen.queryByTestId("v3-cost-over")).toBeNull();
   });
@@ -407,7 +407,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       /^The delivery is running$/,
     );
     expect(screen.getByTestId("v3-digest-entry-decision-D-1")).toHaveTextContent(
-      /^The agent raised a decision on WU-005$/,
+      /^The agent raised decision D-1 on WU-005$/,
     );
     expect(screen.getByRole("heading", { name: "Since you left" })).toBeInTheDocument();
     expect(screen.getByTestId("v3-digest-events")).toHaveTextContent(/^4 events$/);
@@ -629,10 +629,46 @@ describe("the digest line of a decision with no unit", () => {
     );
     const raised = screen.getByTestId("v3-digest-entry-decision-D-9");
     expect(raised).toHaveTextContent(
-      /^The agent raised a decision D-9: Where does the reason show\?$/,
+      /^The agent raised decision D-9: Where does the reason show\?$/,
     );
     // A decision with no unit has no unit to open.
     expect(within(raised).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("the digest lines of two decisions of one unit", () => {
+  it("names each decision by its id, so the two lines stay apart", async () => {
+    const base = record();
+    const decision = at(base.decisions, 0);
+    const entry = at(DIGEST.entries, 2);
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      ...DIGEST,
+      entries: [
+        { ...entry, id: "D-8", status: "answered" },
+        { ...entry, id: "D-9", status: "raised" },
+      ],
+    });
+    renderWithProviders(
+      <V3DeliveryTab
+        view={view(
+          record({
+            decisions: [
+              { ...decision, id: "D-8", unit: "WU-005" },
+              { ...decision, id: "D-9", unit: "WU-005" },
+            ],
+          }),
+        )}
+        projectId="demo"
+        benchId={4}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
+    expect(await screen.findByTestId("v3-digest-entry-decision-D-8")).toHaveTextContent(
+      /^The decision D-8 on WU-005 is answered$/,
+    );
+    const raised = screen.getByTestId("v3-digest-entry-decision-D-9");
+    expect(raised).toHaveTextContent(/^The agent raised decision D-9 on WU-005$/);
+    expect(within(raised).getByRole("button", { name: "Open unit WU-005" })).toBeInTheDocument();
   });
 });
 

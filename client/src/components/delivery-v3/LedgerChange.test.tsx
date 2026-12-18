@@ -8,7 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
@@ -104,6 +104,19 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(screen.getByTestId("v3-header-repairs")).toHaveTextContent("2 repairs accepted");
   });
 
+  it("shows the day of a change that the bench saw on another day than the view", async () => {
+    const user = userEvent.setup();
+    // Built from local calendar parts, so the case holds in any time zone.
+    const since = new Date(2026, 11, 16, 10, 4).toISOString();
+    const viewAt = new Date(2026, 11, 18, 9, 0).toISOString();
+    const view = viewOf(recordOf({ ...changed(), since }, 2, { updated_at: viewAt }));
+    renderWithProviders(tab({ ...view, now: viewAt }));
+    const dialog = await openChange(user);
+    expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
+      "digest b81d07c, seen at 16 Dec, 10:04",
+    );
+  });
+
   it("test_dcb_tc_129_the_change_view_shows_each_path_before_and_after_and_the_accept_of_b81d07c", async () => {
     const user = userEvent.setup();
     renderWithProviders(tab(viewOf(recordOf(changed()))));
@@ -129,7 +142,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     // The head names the digest and the time of the change, in local time.
     expect(dialog).toHaveAccessibleName("The ledger changed outside the kernel");
     expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
-      `digest b81d07c, seen at ${localClockText(SINCE)}`,
+      `digest b81d07c, seen at ${localDayClockText(SINCE, NOW)}`,
     );
     expect(
       within(dialog)

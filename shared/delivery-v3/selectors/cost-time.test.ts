@@ -75,7 +75,7 @@ describe("DCB-TC-017: the cost against the soft budget and the time split", () =
     const cost = selectCost(withCost(21.4, 60));
     expect(cost.text).toBe("USD 21.40 of USD 60");
     expect(cost.spentText).toBe("USD 21.40");
-    expect(cost.ofBudgetText).toBe("of 60 soft budget");
+    expect(cost.ofBudgetText).toBe("of USD 60 soft budget");
     expect(cost.budgetUsd).toBe(60);
     expect(cost.overText).toBeNull();
     expect(cost.share).toBeCloseTo(21.4 / 60);
