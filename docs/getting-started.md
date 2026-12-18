@@ -109,7 +109,7 @@ To run another stream of work in parallel, set up a second bench from a differen
 
 A Spec Bench shows its delivery in the **Delivery** tab.
 
-At set-up, the dialog **Set up Spec Bench** offers the kernel of the delivery, the model and the effort of its main session, and the skill that the launch prompt names. The default kernel is the current one. Choose **New delivery core** to run the delivery on the new core. A bench with a record of the old contract or of contract 3 keeps the kernel of that record.
+At set-up, the dialog **Set up Spec Bench** offers the kernel of the delivery, the model and the effort of its main session, and it shows the skill of each kernel after its name. The default kernel is the current one. Choose **New delivery core** to run the delivery on the new core. A bench with a record of the old contract or of contract 3 keeps the kernel of that record, and a new bench starts with the record that is committed for its spec, if there is one.
 
 For a delivery of the new delivery core, the tab shows:
 
