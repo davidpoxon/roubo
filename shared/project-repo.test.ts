@@ -50,6 +50,12 @@ describe("the forge origin and the owner/name of project.repo", () => {
     ["https://gitlab.example.com/a/b/c/app.git", "https://gitlab.example.com", "a/b/c/app"],
     // "/-/" ends the repository, also when its name is the word of a page.
     ["https://gitlab.example.com/a/b/app/-/tree/main", "https://gitlab.example.com", "a/b/app"],
+    ["https://gitlab.example.com/a/b/packages/ui", "https://gitlab.example.com", "a/b"],
+    [
+      "https://gitlab.example.com/a/b/packages/ui/-/tree/main",
+      "https://gitlab.example.com",
+      "a/b/packages/ui",
+    ],
     ["https://gitlab.example.com/a/b/wiki/-/issues", "https://gitlab.example.com", "a/b/wiki"],
   ])("reads the longer URL %s", (repo, origin, slug) => {
     expect(projectRepoProblem(repo)).toBeNull();
