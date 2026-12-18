@@ -31,7 +31,8 @@ export const ProjectConfigSchema = z
     // afterwards.
     // `owner/name` for a repository on github.com, or the full URL
     // `https://<host>/<owner>/<name>` for one on another forge host, such as
-    // a GitHub Enterprise host (see project-repo.ts).
+    // a GitHub Enterprise host. A longer URL with subgroups or the path of a
+    // page is also valid (see project-repo.ts).
     repo: z
       .string()
       .min(1, "Required")

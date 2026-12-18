@@ -12,6 +12,7 @@ import {
   type ResolvedTemplateContext,
 } from "./config-parser.js";
 import { makeConfig } from "../test/fixtures.js";
+import { PROJECT_REPO_FORMS } from "@roubo/shared/project-repo";
 
 // --- Pure function tests (no mocking) ---
 
@@ -431,6 +432,27 @@ describe("parseConfig", () => {
     expect(result.valid).toBe(true);
     if (!result.config) throw new Error("expected config");
     expect(result.config.project.name).toBe("test-project");
+  });
+
+  it.each([
+    "https://github.com/acme/app/tree/main",
+    "https://gitlab.example.com/group/subgroup/app",
+  ])("loads a roubo.yaml whose project.repo is the longer URL %s", (repo) => {
+    const config = makeConfig({ project: { name: "demo", displayName: "Demo", repo } });
+    vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    vi.spyOn(fs, "readFileSync").mockReturnValue(JSON.stringify(config) as any);
+    const result = parseConfig("/some/repo");
+    expect(result.errors).toBeUndefined();
+    expect(result.config?.project.repo).toBe(repo);
+  });
+
+  it("names project.repo and its forms when it refuses a full URL", () => {
+    const config = makeConfig({
+      project: { name: "demo", displayName: "Demo", repo: "https://github.com/acme" },
+    });
+    vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    vi.spyOn(fs, "readFileSync").mockReturnValue(JSON.stringify(config) as any);
+    expect(parseConfig("/some/repo").errors).toEqual([`project.repo: ${PROJECT_REPO_FORMS}`]);
   });
 
   it("strips a legacy project.type and still parses (backward compat)", () => {

@@ -11,6 +11,7 @@ import {
 import * as projectRegistry from "./project-registry.js";
 import { resolveActivePlugin } from "./active-plugin.js";
 import type { RegisteredProject, RouboConfig } from "@roubo/shared";
+import { PROJECT_REPO_FORMS } from "@roubo/shared/project-repo";
 
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(),
@@ -137,7 +138,7 @@ describe("setIntegrationFields", () => {
     expect(written).toMatch(/repo: https:\/\/ghe\.example\.com\/acme\/app/);
 
     expect(() => setIntegrationFields("demo", { repo: "https://ghe.example.com/acme" })).toThrow(
-      "A full URL must be https://<host>/<owner>/<name>",
+      PROJECT_REPO_FORMS,
     );
   });
 

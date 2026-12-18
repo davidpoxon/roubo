@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import * as YAML from "yaml";
 import { z } from "zod";
+import { PROJECT_REPO_FORMS } from "./project-repo";
 import {
   RouboConfigSchema,
   BenchesConfigSchema,
@@ -1276,12 +1277,15 @@ describe("project.repo: owner/name or the full URL of a forge (DCB-WU-029)", () 
   const withRepo = (repo: string) =>
     makeConfig({ project: { name: "test-project", displayName: "Test Project", repo } });
 
-  it.each(["acme/app", "https://ghe.example.com/acme/app", "https://github.com/acme/app.git"])(
-    "dcb_wu_029_accepts_%s",
-    (repo) => {
-      expect(RouboConfigSchema.safeParse(withRepo(repo)).success).toBe(true);
-    },
-  );
+  it.each([
+    "acme/app",
+    "https://ghe.example.com/acme/app",
+    "https://github.com/acme/app.git",
+    "https://github.com/acme/app/tree/main",
+    "https://gitlab.example.com/group/subgroup/app",
+  ])("dcb_wu_029_accepts_%s", (repo) => {
+    expect(RouboConfigSchema.safeParse(withRepo(repo)).success).toBe(true);
+  });
 
   it.each(["https://ghe.example.com/acme", "https://user@ghe.example.com/acme/app"])(
     "dcb_wu_029_refuses_the_full_url_%s",
@@ -1289,9 +1293,7 @@ describe("project.repo: owner/name or the full URL of a forge (DCB-WU-029)", () 
       const result = RouboConfigSchema.safeParse(withRepo(repo));
       expect(result.success).toBe(false);
       expect(result.error?.issues[0]?.path).toEqual(["project", "repo"]);
-      expect(result.error?.issues[0]?.message).toBe(
-        "A full URL must be https://<host>/<owner>/<name>",
-      );
+      expect(result.error?.issues[0]?.message).toBe(PROJECT_REPO_FORMS);
     },
   );
 });
