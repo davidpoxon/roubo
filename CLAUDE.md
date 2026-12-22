@@ -46,6 +46,14 @@ Roubo is tool-agnostic across AI coding agents (Claude Code, Codex, Gemini CLI, 
 - Vitest hides captured console output on passing runs. Confirm a suite is genuinely silent with `npx vitest run --disableConsoleIntercept`.
 - `npm ls --package-lock-only @electron-forge/maker-base --all` exits `ELSPROBLEMS` by design: `@reforged/maker-appimage` declares `^6.0.0 || ^7.0.0` against a tree overridden to Forge 8. The rationale, and the rule that the override moves with every Forge bump, are in [docs/development.md](docs/development.md#electron-forgemaker-base-is-overridden-for-the-appimage-maker).
 
+## Stacked pull requests
+
+`.claude/skills/gh-stack/` is GitHub's own `gh-stack` skill, installed with `gh skill install github/gh-stack gh-stack --agent claude-code --scope project`. It covers the `gh stack` commands. It is a vendored copy, so do not edit it: refresh it with `gh skill update gh-stack --all`. `.prettierignore` leaves it out for the same reason. The rules below are what the skill does not know, and they win where the two differ.
+
+- Review every layer before `gh stack push`, `submit`, `sync` or `link`, as the working agreements below require for any push.
+- Open the pull requests ready, not draft: `gh stack submit --auto --open`. `--auto` titles a branch of more than one commit with its branch name, so retitle each such pull request to a conventional subject with `gh pr edit`.
+- Never run `gh stack merge`, with or without `--yes`. Merging is the user's action.
+
 ## Vocabulary
 
 Never reintroduce the legacy terms. Slot is a **bench**, application is a **project**, service is a **component**, launcher is a **tool**, prompt is a **jig**, worktree is a **workspace**. Definitions, status labels, and action labels are in [docs/brand.md](docs/brand.md#vocabulary).

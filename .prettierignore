@@ -29,3 +29,7 @@ DESIGN.md
 # never hand-edited. Prettier would lowercase every hex value and the next emit would
 # rewrite them, so the file keeps the emitter's own formatting (davidpoxon/roubo#1283).
 design-tokens/tokens.tailwind.css
+# A vendored copy of GitHub's gh-stack skill, written by `gh skill install` and
+# refreshed by `gh skill update`. Reformatting it here would make every update a
+# diff against upstream.
+.claude/skills/gh-stack
