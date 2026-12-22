@@ -30,7 +30,7 @@ export default defineConfig({
       "e2e/fixtures/clasp-deploy-stub/src/**/*.test.ts",
     ],
     environmentMatchGlobs: [["client/src/**", "jsdom"]],
-    setupFiles: ["./client/src/test/setup.ts"],
+    setupFiles: ["./server/test/setup-home.ts", "./client/src/test/setup.ts"],
     coverage: {
       provider: "v8",
       include: [
