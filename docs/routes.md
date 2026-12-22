@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 207 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 210 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -35,6 +35,8 @@ Request and response shapes are not derivable from the route registrations, so t
 | GET    | `/api/marketplace/sources`                                                                 | `server/routes/marketplace.ts`              |
 | POST   | `/api/marketplace/sources`                                                                 | `server/routes/marketplace.ts`              |
 | DELETE | `/api/marketplace/sources/:id`                                                             | `server/routes/marketplace.ts`              |
+| POST   | `/api/migration/banner/dismiss`                                                            | `server/routes/migration.ts`                |
+| GET    | `/api/migration/status`                                                                    | `server/routes/migration.ts`                |
 | GET    | `/api/notifications/stream`                                                                | `server/routes/notifications.ts`            |
 | GET    | `/api/plugins`                                                                             | `server/routes/plugins.ts`                  |
 | DELETE | `/api/plugins/:id`                                                                         | `server/routes/plugins.ts`                  |
@@ -200,6 +202,7 @@ Request and response shapes are not derivable from the route registrations, so t
 | GET    | `/api/system/status`                                                                       | `server/routes/system.ts`                   |
 | GET    | `/test/__connection-state-log`                                                             | `server/routes/test.ts`                     |
 | POST   | `/test/__crash-plugin`                                                                     | `server/routes/test.ts`                     |
+| GET    | `/test/__credential-present`                                                               | `server/routes/test.ts`                     |
 | GET    | `/test/__input-watcher-log`                                                                | `server/routes/test.ts`                     |
 | GET    | `/test/__inspect-bench-git`                                                                | `server/routes/test.ts`                     |
 | GET    | `/test/__inspect-marketplace-source`                                                       | `server/routes/test.ts`                     |

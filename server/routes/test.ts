@@ -1696,6 +1696,22 @@ router.get("/__input-watcher-log", (_req: Request, res: Response) => {
   res.status(200).json({ lines: inputWatcher.__test.getE2EApplyLogTap() });
 });
 
+// IP-TC-158: say whether a credential slot holds a value in the ROUBO_E2E
+// in-memory keyring, and never the value. The journey of the github.com
+// migration reads it to see that the token of the legacy auth.json reached the
+// slot of the plugin. Gated by ROUBO_E2E.
+router.get("/__credential-present", async (req: Request, res: Response) => {
+  if (process.env.ROUBO_E2E !== "1") {
+    return res.status(404).end();
+  }
+  const { pluginId, slot } = req.query;
+  if (typeof pluginId !== "string" || typeof slot !== "string") {
+    return res.status(400).json({ error: "pluginId and slot are required" });
+  }
+  const value = await credentialStore.get(pluginId, slot);
+  res.status(200).json({ present: value !== null });
+});
+
 // TC-154 (#261): read the persisted plugin-enable-state file so a Playwright
 // spec can assert the NFR-024 invariant ("plugin remains in its previous
 // disabled state on spawn failure") without poking the filesystem from the
