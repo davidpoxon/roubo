@@ -39,7 +39,6 @@ function rouboYaml(pluginSource: string): string {
   name: ${PROJECT_ID}
   displayName: Missing Plugin Journey
   type: web
-  repo: acme/widgets
 layout:
   type: single-repo
 components:

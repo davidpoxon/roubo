@@ -136,7 +136,7 @@ function makeContext(overrides: Partial<ProjectOutletContext> = {}): ProjectOutl
     pickIssueForBench: vi.fn(),
     testBenchEnabled: false,
     onCreateTestBench: vi.fn(),
-    hasGitHub: false,
+    hasIssueSource: false,
     benches: [],
     projectConfig: makeConfig(),
     pendingIssueExternalIds: new Set(),
@@ -279,18 +279,18 @@ describe("BenchesTab", () => {
     expect(openCreateBench).toHaveBeenCalledOnce();
   });
 
-  it("shows IssueQueuePanel when hasGitHub is true and not collapsed", () => {
-    renderTab(makeContext({ hasGitHub: true, issueQueueCollapsed: false }));
+  it("shows IssueQueuePanel when hasIssueSource is true and not collapsed", () => {
+    renderTab(makeContext({ hasIssueSource: true, issueQueueCollapsed: false }));
     expect(screen.getByTestId("issue-queue-panel")).toBeInTheDocument();
   });
 
-  it("hides IssueQueuePanel when hasGitHub is false", () => {
-    renderTab(makeContext({ hasGitHub: false }));
+  it("hides IssueQueuePanel when hasIssueSource is false", () => {
+    renderTab(makeContext({ hasIssueSource: false }));
     expect(screen.queryByTestId("issue-queue-panel")).not.toBeInTheDocument();
   });
 
   it("hides IssueQueuePanel when issueQueueCollapsed is true", () => {
-    renderTab(makeContext({ hasGitHub: true, issueQueueCollapsed: true }));
+    renderTab(makeContext({ hasIssueSource: true, issueQueueCollapsed: true }));
     expect(screen.queryByTestId("issue-queue-panel")).not.toBeInTheDocument();
   });
 
@@ -298,7 +298,7 @@ describe("BenchesTab", () => {
     const onToggleIssueQueue = vi.fn();
     renderTab(
       makeContext({
-        hasGitHub: true,
+        hasIssueSource: true,
         issueQueueCollapsed: false,
         onToggleIssueQueue,
       }),

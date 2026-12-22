@@ -43,9 +43,9 @@ test.afterAll(async () => {
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
   await removeCommunityPlugin(request);
-  // The project has a repository, because the project page hides the cut list
-  // of a project that has none (#1867).
-  await registerFixtureProject(request, { projectId: PROJECT_ID, projectRepo: "acme/widgets" });
+  // The project has no repository in its roubo.yaml: the cut list shows because
+  // the project has the plugin (#1867).
+  await registerFixtureProject(request, { projectId: PROJECT_ID });
 });
 
 test.afterEach(async ({ request }) => {

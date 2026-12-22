@@ -48,7 +48,7 @@ export type ProjectOutletContext = {
   // handler opens the spec-picker modal for the empty slot.
   testBenchEnabled: boolean;
   onCreateTestBench: (position: number) => void;
-  hasGitHub: boolean;
+  hasIssueSource: boolean;
   benches: Bench[];
   projectConfig: RouboConfig;
   pendingIssueExternalIds: Set<string>;
@@ -155,8 +155,15 @@ export default function BenchDashboard() {
     }
   }, [currentProject, hasConfig, isOnSettings, projectId, navigate]);
 
-  const hasGitHub =
-    !!currentProject?.config?.project?.github?.project || !!currentProject?.config?.project?.repo;
+  // The cut list shows for a project that has an issue source (#1867): an
+  // integration plugin that is installed and not disabled, or one of the two
+  // keys that roubo.yaml had for GitHub before plugins. A plugin that is
+  // installed and has an error keeps the cut list, which shows the error.
+  const sourcePlugin = integration?.plugin;
+  const hasIssueSource =
+    (!!sourcePlugin?.installed && sourcePlugin.status !== "disabled") ||
+    !!currentProject?.config?.project?.github?.project ||
+    !!currentProject?.config?.project?.repo;
   const maxBenches = currentProject?.config?.benches?.max ?? 0;
 
   const benchPositions = useMemo(() => {
@@ -396,7 +403,7 @@ export default function BenchDashboard() {
         pickIssueForBench: handleEmptyBenchPickIssue,
         testBenchEnabled,
         onCreateTestBench: handleCreateTestBench,
-        hasGitHub,
+        hasIssueSource,
         benches: benches ?? [],
         projectConfig: currentProject?.config as RouboConfig,
         pendingIssueExternalIds,
@@ -417,7 +424,7 @@ export default function BenchDashboard() {
       handleEmptyBenchPickIssue,
       testBenchEnabled,
       handleCreateTestBench,
-      hasGitHub,
+      hasIssueSource,
       benches,
       currentProject?.config,
       pendingIssueExternalIds,
@@ -550,7 +557,7 @@ export default function BenchDashboard() {
         </nav>
         <div className="border-b border-border px-8 pt-3">
           <nav aria-label="Project tabs" className="flex items-center gap-1">
-            {hasConfig && hasGitHub && issueQueueCollapsed && !isOnSettings && (
+            {hasConfig && hasIssueSource && issueQueueCollapsed && !isOnSettings && (
               <Button
                 onPress={onToggleIssueQueue}
                 className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none mr-1 focus-visible:ring-2 focus-visible:ring-focus-ring"
