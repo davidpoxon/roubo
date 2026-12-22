@@ -195,7 +195,10 @@ export async function run(): Promise<MigrationOutcome> {
     const reason = (err as Error).message || String(err);
     const record: MigrationRecord = {
       status: "rolled-back",
-      at,
+      // A migration that fails again keeps the time of its first failure. That
+      // time is the key of the banner, so a banner that the user dismissed does
+      // not come back at each start while the cause lasts (IP-FR-027).
+      at: state.migration?.status === "rolled-back" ? state.migration.at : at,
       reason,
       migratedProjectIds: [],
     };

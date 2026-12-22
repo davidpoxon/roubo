@@ -491,3 +491,63 @@ describe("migrate.dismissBanner (IP-FR-027)", () => {
     expect(stateMocks.saveState).not.toHaveBeenCalled();
   });
 });
+
+describe("migrate.run: a migration that fails at each start (IP-FR-027)", () => {
+  const firstFailure = "2026-05-01T00:00:00.000Z";
+
+  function mockOneProjectWithToken(): void {
+    mockProjects({ projects: [{ id: "alpha", repoPath: "/repo/alpha" }] });
+    mockAuth("ghp_secret_token");
+    configParserMocks.parseConfig.mockReturnValue({
+      valid: true,
+      config: { project: { github: { project: 1 } } },
+    });
+    credentialMocks.deleteSlot.mockResolvedValue();
+  }
+
+  it("keeps the key of the banner, so a dismissed banner does not come back", async () => {
+    mockState({
+      benches: [],
+      migration: {
+        status: "rolled-back",
+        at: firstFailure,
+        reason: "keyring-unavailable",
+        migratedProjectIds: [],
+      },
+      migrationBannerDismissed: firstFailure,
+    });
+    mockOneProjectWithToken();
+    credentialMocks.set.mockRejectedValue(new Error("keyring-unavailable"));
+
+    const outcome = await mod.run();
+
+    expect(outcome).toMatchObject({ status: "rolled-back", at: firstFailure });
+    const written = stateMocks.saveState.mock.calls[0][0] as PersistedState;
+    expect(written.migration?.at).toBe(firstFailure);
+    mockState(written);
+    expect(mod.getBanner()).toBeNull();
+  });
+
+  it("gives the success banner when the migration then succeeds", async () => {
+    mockState({
+      benches: [],
+      migration: {
+        status: "rolled-back",
+        at: firstFailure,
+        reason: "keyring-unavailable",
+        migratedProjectIds: [],
+      },
+      migrationBannerDismissed: firstFailure,
+    });
+    mockOneProjectWithToken();
+    credentialMocks.set.mockResolvedValue();
+
+    const outcome = await mod.run();
+
+    expect(outcome.status).toBe("success");
+    const written = stateMocks.saveState.mock.calls[0][0] as PersistedState;
+    expect(written.migration?.at).not.toBe(firstFailure);
+    mockState(written);
+    expect(mod.getBanner()).toEqual({ status: "success", at: written.migration?.at });
+  });
+});

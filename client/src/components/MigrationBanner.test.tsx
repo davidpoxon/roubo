@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { renderWithProviders } from "../test/renderWithProviders";
+import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import MigrationBanner from "./MigrationBanner";
 
 vi.mock("../lib/api");
@@ -29,9 +29,18 @@ beforeEach(() => {
 describe("MigrationBanner (IP-FR-027)", () => {
   it("shows nothing when the server has no banner", async () => {
     mockedApi.fetchMigrationStatus.mockResolvedValue({ banner: null });
-    const { container } = renderBanner();
+    const queryClient = makeQueryClient();
+    const { container } = renderWithProviders(
+      <MemoryRouter>
+        <MigrationBanner />
+      </MemoryRouter>,
+      { queryClient },
+    );
 
-    await waitFor(() => expect(mockedApi.fetchMigrationStatus).toHaveBeenCalled());
+    // The component shows nothing while it loads too, so wait for the answer.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["migration-status"])).toEqual({ banner: null }),
+    );
     expect(container).toBeEmptyDOMElement();
   });
 

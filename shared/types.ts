@@ -2617,7 +2617,11 @@ export interface PersistedState {
 
 export interface MigrationRecord {
   status: "success" | "rolled-back";
-  /** ISO 8601. The banner uses this as the dismissal-marker key. */
+  /**
+   * ISO 8601. The banner uses this as the dismissal-marker key. A rolled-back
+   * migration that fails again at a later start keeps the time of its first
+   * failure, so its banner has one key.
+   */
   at: string;
   reason?: string;
   migratedProjectIds: string[];
