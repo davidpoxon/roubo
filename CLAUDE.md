@@ -38,13 +38,21 @@ Roubo is tool-agnostic across AI coding agents (Claude Code, Codex, Gemini CLI, 
 - **`lint:repo-refs`** fails if any tracked file, of any type, names a repository this public repository must not reference. The disallowed names are stored only as SHA-256 digests. Cite spec case and requirement ids or this repository's own issue and PR numbers, and use a neutral fixture project id (`demo`). FR-020 journey guards name their owning slices by title for the same reason. Guard: `scripts/repo-reference-guard.mjs`.
 - The `commit-msg` hook installed by `npm install` requires a DCO `Signed-off-by` line matching the commit's author email (`git var GIT_AUTHOR_IDENT`). Commits authored by `poxon-agent[bot]` or Dependabot are exempt, here and in the DCO workflow: the maintainer signs off an app-authored pull request in its squash commit when merging it.
 - `npm run typecheck` covers the SDK, client, server, and e2e fixture workspaces. The CI `typecheck` job only runs client and server, so the local command is the stricter gate, not the looser one.
-- `.claude/hooks/pre-push-checks.sh` runs prettier, lint, and typecheck on any `git push` but always exits 0. It advises rather than blocks, so read what it prints.
+- `.claude/hooks/pre-push-checks.sh` runs prettier, lint, and typecheck on any `git push`, and on a `gh stack push`, `submit`, `sync` or `link`, but always exits 0. It advises rather than blocks, so read what it prints.
 
 ## Gotchas
 
 - Terminals opened by a released Roubo app may carry the host's `ROUBO_PRODUCTION` and `ROUBO_PORT` (fixed by #877, but the app you are running may predate the fix). With `ROUBO_PRODUCTION` inherited, a dev or e2e server resolves state to the real `~/.roubo` instead of `~/.roubo-dev/<checkout>`, so it writes to live state. Prefix server and e2e commands with `env -u ROUBO_PRODUCTION -u ROUBO_PORT` when in doubt.
 - Vitest hides captured console output on passing runs. Confirm a suite is genuinely silent with `npx vitest run --disableConsoleIntercept`.
 - `npm ls --package-lock-only @electron-forge/maker-base --all` exits `ELSPROBLEMS` by design: `@reforged/maker-appimage` declares `^6.0.0 || ^7.0.0` against a tree overridden to Forge 8. The rationale, and the rule that the override moves with every Forge bump, are in [docs/development.md](docs/development.md#electron-forgemaker-base-is-overridden-for-the-appimage-maker).
+
+## Stacked pull requests
+
+`.claude/skills/gh-stack/` is GitHub's own `gh-stack` skill, installed with `gh skill install github/gh-stack gh-stack --agent claude-code --scope project`. It covers the `gh stack` commands. It is a vendored copy, so do not edit it: refresh it with `gh skill update gh-stack --all`. `.prettierignore` leaves it out for the same reason. Its `LICENSE` is GitHub's MIT licence for the copy, which `NOTICE` records; `gh skill` does not write that file, so keep it through an update. The rules below are what the skill does not know, and they win where the two differ.
+
+- Review every layer before `gh stack push`, `submit`, `sync` or `link`, as the working agreements below require for any push.
+- Open the pull requests ready, not draft: `gh stack submit --auto --open`. `--auto` titles a branch of more than one commit with its branch name, so retitle each such pull request to a conventional subject with `gh pr edit`.
+- Never run `gh stack merge`, with or without `--yes`. Merging is the user's action.
 
 ## Vocabulary
 

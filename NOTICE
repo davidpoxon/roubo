@@ -28,3 +28,16 @@ JetBrains Mono (weights 400, 500)
 Copyright 2020 The JetBrains Mono Project Authors
 (https://github.com/JetBrains/JetBrainsMono)
 Licence text: client/src/assets/fonts/OFL-JetBrainsMono.txt
+
+---
+
+Third-party agent skill
+
+This repository holds a copy of the gh-stack agent skill
+(https://github.com/github/gh-stack) in .claude/skills/gh-stack/. It guides
+coding agents that work in the repository and is not part of the product. It
+is licensed under the MIT License and is not covered by the Apache License.
+
+gh-stack skill
+Copyright GitHub, Inc.
+Licence text: .claude/skills/gh-stack/LICENSE
