@@ -16,6 +16,7 @@ import {
   useInstallPluginPreview,
 } from "../hooks/usePlugins";
 import { useMarketplaceInstallPreview } from "../hooks/useMarketplace";
+import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import { PermissionsScreen, SourceScreen } from "./settings/plugins/install-screens";
 import {
   initialSourceStep,
@@ -297,7 +298,9 @@ function MissingPluginDialogContent({
       onSuccess: () => {
         // The server sends the one notice of this install, which
         // InputChangeNotices shows (HR-TC-022), so no success toast here.
-        void queryClient.invalidateQueries({ queryKey: ["project-integration", projectId] });
+        // The prompt goes away with the fresh integration, and the cut list
+        // loads with the plugin that is now installed (#1869).
+        invalidateIssueSourceQueries(queryClient, projectId);
         // Resume whatever the missing plugin blocked (bench start, for the
         // component flow: CPHMTP-TC-077 S003-O02). Fired only after the install is
         // COMMITTED, so the retried start finds the plugin actually installed.

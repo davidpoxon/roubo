@@ -280,6 +280,36 @@ describe("MissingPluginDialog", () => {
       });
     });
 
+    it("confirming the install makes the cut list of the project load again (#1869)", async () => {
+      const user = userEvent.setup();
+      setupMutations({
+        previewMutate: (_body, callbacks) => {
+          callbacks.onSuccess?.(fixturePreview());
+        },
+        confirmMutate: (_token, callbacks) => {
+          callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
+        },
+      });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      // The cut list ran while the plugin was missing, and holds that result.
+      const cutList = ["issues", "demo", {}, null, undefined, null, null];
+      const facets = ["filter-facets", "demo", "acme-jira"];
+      const otherProject = ["issues", "other", {}, null, undefined, null, null];
+      for (const key of [cutList, facets, otherProject]) client.setQueryData(key, { items: [] });
+      const { onClose } = renderDialog(
+        { projectId: "demo", pluginSource: "git@github.com:acme/roubo-jira-plugin.git" },
+        client,
+      );
+
+      await user.click(screen.getByTestId("missing-plugin-one-click-install"));
+      await user.click(await screen.findByTestId("install-plugin-confirm"));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(client.getQueryState(cutList)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(facets)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(otherProject)?.isInvalidated).toBe(false);
+    });
+
     it("when pluginSource clone fails, shows the error and offers manual source entry (IP-TC-066)", async () => {
       const user = userEvent.setup();
       setupMutations({

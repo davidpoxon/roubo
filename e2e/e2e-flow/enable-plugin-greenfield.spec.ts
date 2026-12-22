@@ -67,3 +67,28 @@ test("greenfield → Enable lands the project loaded and flips github-com to ena
   const githubCom = plugins.find((p) => p.id === "github-com");
   expect(githubCom?.status).toBe("enabled");
 });
+
+// #1869: the cut list ran while the plugin was disabled, and holds that error.
+// After Enable it loads again, with no press of Retry. The project has a
+// repository, because the project page hides the cut list of a project that
+// has none (#1867).
+test("the cut list loads again after Enable, with no press of Retry", async ({ page, request }) => {
+  const projectId = "enable-prompt-cut-list";
+  await resetWithScenario(request, SCENARIO, NOW, { bundledPluginsDisabled: true });
+  await registerFixtureProject(request, {
+    projectId,
+    plugin: "github-com",
+    projectRepo: "acme/widgets",
+  });
+  await loadAppShell(page);
+  await page.locator(`[data-project-id="${projectId}"] >> role=button`).first().click();
+
+  const modal = page.getByTestId("enable-plugin-modal");
+  await expect(modal).toBeVisible();
+  const unavailable = page.getByText("Integration not available");
+  await expect(unavailable, "the cut list cannot load while the plugin is disabled").toBeVisible();
+
+  await page.getByTestId("enable-plugin-confirm").click();
+  await expect(modal).toBeHidden();
+  await expect(unavailable, "the cut list loads again after Enable").toHaveCount(0);
+});

@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithProviders } from "../test/renderWithProviders";
+import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import EnablePluginPromptModal from "./EnablePluginPromptModal";
 
 vi.mock("../lib/api");
@@ -96,6 +96,37 @@ describe("EnablePluginPromptModal", () => {
 
     await waitFor(() => expect(mockedApi.enablePlugin).toHaveBeenCalledWith("github-com"));
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
+  });
+
+  it("makes the cut list of the project load again after the enable (#1869)", async () => {
+    const user = userEvent.setup();
+    mockedApi.enablePlugin.mockResolvedValue(undefined);
+    const queryClient = makeQueryClient();
+    // The cut list ran while the plugin was disabled, and holds that result.
+    const integration = ["project-integration", "proj-1"];
+    const cutList = ["issues", "proj-1", {}, null, undefined, null, null];
+    const otherProject = ["issues", "proj-2", {}, null, undefined, null, null];
+    for (const key of [integration, cutList, otherProject]) {
+      queryClient.setQueryData(key, { items: [] });
+    }
+    const onEnabled = vi.fn();
+    renderWithProviders(
+      <EnablePluginPromptModal
+        projectId="proj-1"
+        pluginId="github-com"
+        pluginName="GitHub.com"
+        onCancel={vi.fn()}
+        onEnabled={onEnabled}
+      />,
+      { queryClient },
+    );
+
+    await user.click(screen.getByTestId("enable-plugin-confirm"));
+
+    await waitFor(() => expect(onEnabled).toHaveBeenCalled());
+    expect(queryClient.getQueryState(integration)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(cutList)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(false);
   });
 
   it("displays an inline error on enable failure and keeps the modal open (IP-TC-154)", async () => {
