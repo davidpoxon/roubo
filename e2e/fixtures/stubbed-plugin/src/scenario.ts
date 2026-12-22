@@ -52,6 +52,13 @@ export interface Scenario {
   // "connected on first call, auth-problem on next call" without restarting
   // the stub process.
   connectionStatusSequence?: ConnectionStatus[];
+  // IP-TC-156: when present, the connection of the stub follows a credential
+  // of the host. `getConnectionStatus` reads this slot: with no value it
+  // reports `auth-problem`, and with a value it reports `connectionStatus` (or
+  // the sequence). So a journey can sign in through the app and see the plugin
+  // take the token. The manifest that the stub runs under must declare the
+  // slot, or the host refuses the read.
+  connectionCredentialSlot?: string;
   sourceCandidates: SourceCandidatesResponse;
   issues: ScenarioIssue[];
   // IP-WU-069: per-call warnings returned alongside the static `issues` page.
