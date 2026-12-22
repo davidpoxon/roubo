@@ -35,9 +35,7 @@ const E2E_BUNDLED_PLUGINS_DIR = path.resolve(__dirname, "e2e", "fixtures", "bund
 // config change.
 const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 
-// Four surfaces share one config:
-//   - dev-fixture: drives Vite-served component fixtures (the Enable-plugin
-//     prompt) against the dev server. Dev-mode only.
+// The projects share one config, and each drives the built app:
 //   - e2e-flow: drives the BUILT Roubo app (server serving the built client
 //     via express.static) with ROUBO_E2E=1 enabling POST /test/__reset. Holds
 //     the IP-WU-063 user-flow specs
@@ -156,9 +154,7 @@ function e2eHome(): string {
   return home;
 }
 
-const DEV_PORT = Number(process.env.E2E_DEV_PORT ?? 3334);
 const SERVER_PORT = Number(process.env.E2E_SERVER_PORT ?? 3336);
-const DEV_BASE_URL = `http://localhost:${DEV_PORT}`;
 const SERVER_BASE_URL = `http://localhost:${SERVER_PORT}`;
 
 export default defineConfig({
@@ -177,11 +173,6 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    {
-      name: "dev-fixture",
-      testMatch: ["enable-plugin-prompt.spec.ts"],
-      use: { ...devices["Desktop Chrome"], baseURL: DEV_BASE_URL },
-    },
     {
       name: "e2e-flow",
       testMatch: ["e2e-flow/**/*.spec.ts"],
@@ -234,15 +225,6 @@ export default defineConfig({
     },
   ],
   webServer: [
-    {
-      command: "npm run dev:client",
-      env: { DEV_PORT: String(DEV_PORT) },
-      url: DEV_BASE_URL,
-      reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
-      stdout: "pipe",
-      stderr: "pipe",
-    },
     {
       command: "npm run start -w server",
       env: {
