@@ -121,7 +121,10 @@ export function ImportPermissionsModal({
               {/* Header */}
               <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-border">
                 <div className="flex items-center gap-4">
-                  <Heading className="text-16 font-semibold text-text-primary shrink-0">
+                  <Heading
+                    slot="title"
+                    className="text-16 font-semibold text-text-primary shrink-0"
+                  >
                     Import from project
                   </Heading>
                   <div className="w-56">

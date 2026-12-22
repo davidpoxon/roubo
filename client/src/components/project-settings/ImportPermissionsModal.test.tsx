@@ -58,8 +58,6 @@ async function selectSourceProject(user: ReturnType<typeof userEvent.setup>, pro
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // React Aria Dialog warns when Heading lacks slot="title"; suppress library noise in tests.
-  vi.spyOn(console, "warn").mockImplementation(() => {});
   mockedUseProjects.mockReturnValue({
     data: [PROJECT_A, PROJECT_B],
   } as unknown as ReturnType<typeof useProjects>);
@@ -68,6 +66,11 @@ beforeEach(() => {
 describe("ImportPermissionsModal", () => {
   // #985 / #902: React Aria omits aria-modal and strips the prop, so the
   // shared stampAriaModal ref is what makes the modality explicit to AT.
+  it("names the dialog by its heading", () => {
+    renderModal();
+    expect(screen.getByRole("dialog", { name: "Import from project" })).toBeInTheDocument();
+  });
+
   it("stamps aria-modal on the dialog", () => {
     renderModal();
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
@@ -350,7 +353,6 @@ describe("ImportPermissionsModal", () => {
 
   it("shows error message when fetching source permissions fails", async () => {
     mockedFetchProjectPermissions.mockRejectedValue(new Error("Network error"));
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
     renderModal();
 
