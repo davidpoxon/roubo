@@ -94,7 +94,7 @@ describe("ConnectionStatusPill: rechecking state (IP-TC-111)", () => {
   });
 });
 
-describe("ConnectionStatusPill: tooltip surfaces detail (IP-TC-109)", () => {
+describe("ConnectionStatusPill: tooltip surfaces detail (IP-TC-193)", () => {
   it("attaches an accessible name combining label + detail on auth-problem", async () => {
     render(
       <ConnectionStatusPill

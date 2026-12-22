@@ -38,7 +38,7 @@ const SLICE = {
   ledger: { title: "ResourceOwnershipLedger" },
   cleanup: { title: "crash cleanup + teardown" },
   // The bench-manager -> engine dispatch removal that wires the imperative
-  // start hook end to end. OPEN at authoring time.
+  // start hook end to end (#663).
   dispatch: { title: "remove component-type dispatch from bench-manager" },
 } as const;
 
@@ -92,7 +92,8 @@ async function listPlugins(request: APIRequestContext): Promise<PluginListEntry[
 /**
  * Whether the imperative dispatch has driven the plugin-bound `deploy`
  * component to a lifecycle status of its own: launchComponent hands it to the
- * plugin start hook (#663), so it reaches "running" and then "completed".
+ * plugin start hook (#663). The stub reports "starting" and then "completed";
+ * "running" counts too, as another sign that the hook ran.
  */
 async function dispatchWired(
   request: APIRequestContext,

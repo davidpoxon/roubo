@@ -2829,7 +2829,7 @@ describe("plugin-enable-state integration (IP-WU-046)", () => {
     expect(echo.status).toBe("enabled");
   });
 
-  it("write-throughs enable() to setPluginEnabled after a successful spawn (IP-TC-154)", async () => {
+  it("write-throughs enable() to setPluginEnabled after a successful spawn (IP-TC-119)", async () => {
     enableStateMocks.loadEnableState.mockReturnValueOnce({
       schemaVersion: 1,
       installInitialized: true,

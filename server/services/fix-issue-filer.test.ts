@@ -163,7 +163,7 @@ describe("FixIssueFiler: empty notes are rejected before any tracker call (VG-TC
   });
 });
 
-describe("FixIssueFiler: capability-absent degrades up front, never an orphan issue (VG-TC-049 degrade)", () => {
+describe("FixIssueFiler: capability-absent degrades up front, never an orphan issue (VG-TC-051)", () => {
   it("throws capability-absent and creates nothing when supportsBlockingLinks is absent", async () => {
     const { deps, createIssue, addBlockedBy } = makeDeps({
       getCapabilities: () => ({ supportsCreateIssue: true, supportsBlockingLinks: false }),
