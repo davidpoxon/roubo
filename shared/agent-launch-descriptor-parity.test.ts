@@ -5,8 +5,7 @@
 // The check is a type-level one, so it is only worth anything if a compiler
 // actually runs it. Test files are outside every `tsc --noEmit` project here,
 // which is why this suite drives the TypeScript compiler itself: it type-checks
-// a small in-memory program asserting mutual assignability, and a deliberately
-// drifted twin of it to prove the assertion is not vacuous.
+// a small in-memory program asserting mutual assignability.
 import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +25,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  * the one direction that holds, schema into SDK, which is the direction a
  * plugin author relies on.
  */
-function paritySource(sdkType: string): string {
-  return `
+const PARITY_SOURCE = `
 import type { z } from "zod";
 import type {
   NotificationWiringSchema,
@@ -45,7 +43,7 @@ type Member<T> = T extends unknown
   : never;
 
 type Schema = z.infer<typeof NotificationWiringSchema>;
-type Sdk = ${sdkType};
+type Sdk = SdkNotificationWiring;
 
 export const sameKinds: Mutual<Schema["kind"], Sdk["kind"]> = true;
 export const sameMembers: Mutual<Member<Schema>, Member<Sdk>> = true;
@@ -53,7 +51,6 @@ export const writeFits: [z.infer<typeof WorkspaceWriteSpecSchema>] extends [SdkW
   ? true
   : false = true;
 `;
-}
 
 /** Type-check one in-memory file beside the schema; returns its diagnostics. */
 function typeCheck(source: string): string[] {
@@ -88,6 +85,6 @@ function typeCheck(source: string): string[] {
 
 describe("NotificationWiring parity between the schema and the SDK (APCC-TC-010)", () => {
   it("carries the same members at both definition sites", () => {
-    expect(typeCheck(paritySource("SdkNotificationWiring"))).toEqual([]);
+    expect(typeCheck(PARITY_SOURCE)).toEqual([]);
   }, 30_000);
 });
