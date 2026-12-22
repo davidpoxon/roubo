@@ -54,6 +54,12 @@ export default defineConfig({
         // state directory before it wipes it.
         "server/routes/test.ts",
         "server/lib/e2e-state-dir.ts",
+        // The same holds for the screen fixture bench: with ROUBO_E2E=1 the
+        // server registers the project `demo` and these modules answer for it.
+        // Their tests show that nothing registers and each route passes the
+        // request on without it.
+        "server/routes/screen-fixtures.ts",
+        "server/services/delivery-v3/screen-fixtures.ts",
       ],
       thresholds: {
         lines: 80,

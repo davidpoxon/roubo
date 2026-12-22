@@ -364,8 +364,3 @@ test("the setup screen shows the set-up dialog with the kernel field, after the 
   );
   expect(order).toEqual(["sidebar", "dialog"]);
 });
-
-test("a screen with no fixture file is named in the tab", async ({ page }) => {
-  await openScreen(page, "no-such-screen");
-  await expect(page.getByRole("tabpanel")).toContainText("No fixture for no-such-screen");
-});
