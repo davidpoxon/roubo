@@ -37,6 +37,7 @@ import * as pluginProvenanceState from "../services/plugin-provenance-state.js";
 import * as credentialStore from "../services/credential-store.js";
 import { resetProbeRunnerCache } from "../services/agent-probe-runner.js";
 import { PROJECT_ID_RE, resolveWithin } from "../lib/safe-path.js";
+import { accountHome, stateWipeRefusal } from "../lib/e2e-state-dir.js";
 import {
   IntegrationConfigSchema,
   type AssignedIssue,
@@ -341,14 +342,25 @@ interface ParsedResetConfig {
 // ROUBO_E2E=1 (returns 404 otherwise), but the env vars are independent and
 // the destructive op keeps its own guard rather than trusting only the
 // caller.
-function wipePersistedTestState(): void {
-  if (process.env.ROUBO_PRODUCTION) {
-    throw new Error("wipePersistedTestState refuses to run when ROUBO_PRODUCTION is set");
-  }
+//
+// #1839: it also refuses the state directories of the account itself,
+// `~/.roubo` and `~/.roubo-dev/<checkout>`, which a dev server and every other
+// checkout of the same name share. The server of an e2e run starts with a
+// throwaway home directory (playwright.config.ts), so its state directory is
+// below that home. A server that was started by hand with ROUBO_E2E=1 keeps
+// the state directory of the developer, and a reset of it is refused.
+function assertStateWipeAllowed(): string {
   const rouboDir = state.getRouboDir();
-  if (!rouboDir.includes(`${path.sep}.roubo-dev${path.sep}`)) {
-    throw new Error(`wipePersistedTestState refuses to wipe a non-dev roubo dir: ${rouboDir}`);
-  }
+  const refusal = stateWipeRefusal(rouboDir, {
+    production: Boolean(process.env.ROUBO_PRODUCTION),
+    accountHome: accountHome(),
+  });
+  if (refusal !== null) throw new Error(refusal);
+  return rouboDir;
+}
+
+function wipePersistedTestState(): void {
+  const rouboDir = assertStateWipeAllowed();
   for (const name of [
     "projects.json",
     "state.json",
@@ -551,6 +563,10 @@ router.post("/__reset", async (req: Request, res: Response) => {
   }
 
   try {
+    // #1839: refuse before any step runs. A reset that is refused at the wipe,
+    // after the plugin manager shut down, would leave the server of a developer
+    // with no plugins and its state untouched.
+    assertStateWipeAllowed();
     migrate.__test.reset();
     githubOauth.__test.reset();
     // Clear the connection-status cache before shutdown. shutdown() itself

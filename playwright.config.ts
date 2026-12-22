@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
@@ -129,6 +131,32 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     plugins replacing the real github-com / ghe / jira-self-hosted under
 //     ROUBO_BUNDLED_PLUGINS_DIR, plus `/test/__register-fixture-project` to
 //     hand each spec a registered project pointing at the right overlay.
+// #1839: the server under test starts with a throwaway home directory. It
+// resolves its state directory from the home directory
+// (`<home>/.roubo-dev/<checkout>`), and each spec calls POST /test/__reset,
+// which wipes that directory. With the home of the developer, a local run
+// removed the registered projects and benches of the developer, which a dev
+// server and every checkout of the same name share. /test/__reset now refuses
+// that directory, so the run needs a home of its own.
+//
+// Playwright loads this file in the runner and again in each worker. The runner
+// makes the directory, removes it when it exits, and hands its path to the
+// workers in the environment, so that every load agrees on it. The path is the
+// real one: the temp directory of macOS is behind a link, and a home directory
+// is not.
+const E2E_HOME = e2eHome();
+
+function e2eHome(): string {
+  const inherited = process.env.ROUBO_E2E_HOME;
+  if (inherited) return inherited;
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roubo-e2e-home-")));
+  process.env.ROUBO_E2E_HOME = home;
+  process.on("exit", () => {
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
 const DEV_PORT = Number(process.env.E2E_DEV_PORT ?? 3334);
 const SERVER_PORT = Number(process.env.E2E_SERVER_PORT ?? 3336);
 const DEV_BASE_URL = `http://localhost:${DEV_PORT}`;
@@ -226,6 +254,9 @@ export default defineConfig({
       env: {
         ROUBO_PORT: String(SERVER_PORT),
         ROUBO_E2E: "1",
+        // #1839: see E2E_HOME. USERPROFILE is the home directory on Windows.
+        HOME: E2E_HOME,
+        USERPROFILE: E2E_HOME,
         ROUBO_USER_PLUGINS_DIR: E2E_USER_PLUGINS_DIR,
         ROUBO_BUNDLED_PLUGINS_DIR: E2E_BUNDLED_PLUGINS_DIR,
         // AP-TC-087 (#1083): make `roubo-e2e-claude-stub` resolvable, and switch on
@@ -236,7 +267,7 @@ export default defineConfig({
         ROUBO_E2E_AGENT_ARGV_LOG: AGENT_ARGV_LOG_PATH,
         // Neutralise host-app env inherited by bench terminals (issue #877):
         // with ROUBO_PRODUCTION set, the server under test would resolve state
-        // to the real ~/.roubo and startServer now refuses to boot alongside
+        // to `<home>/.roubo` and startServer now refuses to boot alongside
         // ROUBO_E2E. Every consumer is a truthiness check, so empty strings
         // override the inherited values (Playwright merges this env over the
         // parent's).
