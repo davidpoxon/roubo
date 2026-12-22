@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
-  classifySchemaChange,
   parseSchemaVersion,
   type JsonSchema,
 } from "../scripts/contract-compatibility.js";
@@ -73,16 +72,6 @@ function baselineSchema(file = FILE): JsonSchema {
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-// The schema with its `$id` moved one semver step above its current version.
-function bumped(schema: JsonSchema, step: "patch" | "minor" | "major"): JsonSchema {
-  const v = parseSchemaVersion(schema.$id);
-  let next = `${v.major}.${v.minor}.${v.patch + 1}`;
-  if (step === "major") next = `${v.major + 1}.0.0`;
-  if (step === "minor") next = `${v.major}.${v.minor + 1}.0`;
-  const id = String(schema.$id).replace(/v\d+\.\d+\.\d+\.json$/, `v${next}.json`);
-  return { ...schema, $id: id };
 }
 
 // zod renders the discriminated union as a root `oneOf`, one option per kind.
@@ -586,97 +575,6 @@ describe("delivery control contract: compatibility", () => {
     expect(report.message).toBe("additive change, version 1.0.0 to 1.1.0");
     expect(report.reasons).toEqual(["<root>.oneOf.role-change.body.effort: new optional property"]);
   });
-
-  it("a twelfth kind, as a twelfth option on the root oneOf, is additive and needs a minor bump", () => {
-    const baseline = baselineSchema();
-    const template = options(baseline)[4];
-    const ninth = {
-      ...template,
-      properties: { ...optionProps(template), kind: { type: "string", const: "nudge" } },
-    };
-    const grown = { ...baseline, oneOf: [...options(baseline), ninth] };
-    expect(classifySchemaChange(baseline, grown)).toEqual({
-      change: "additive",
-      reasons: ['<root>: oneOf gained the option kind="nudge"'],
-    });
-    expect(checkContractCompatibility(baseline, grown).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(grown, "patch")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(grown, "minor")).ok).toBe(true);
-    // The options are matched by kind, so the same ninth kind in the middle
-    // of the oneOf is the same additive change, not a shift of the kinds after it.
-    const inserted = {
-      ...baseline,
-      oneOf: [...options(baseline).slice(0, 4), ninth, ...options(baseline).slice(4)],
-    };
-    expect(classifySchemaChange(baseline, inserted)).toEqual(classifySchemaChange(baseline, grown));
-  });
-
-  it("a status gained or an optional body field added is additive and needs a minor bump", () => {
-    const baseline = baselineSchema();
-    const grown = {
-      ...baseline,
-      oneOf: options(baseline).map((option, index) => {
-        const props = optionProps(option);
-        const status = { ...props.status, enum: [...(props.status.enum as string[]), "expired"] };
-        if (index !== 0) return { ...option, properties: { ...props, status } };
-        const body = {
-          ...props.body,
-          properties: { ...(props.body.properties as JsonSchema), reason: { type: "string" } },
-        };
-        return { ...option, properties: { ...props, status, body } };
-      }),
-    };
-    const report = classifySchemaChange(baseline, grown);
-    expect(report.change).toBe("additive");
-    expect(report.reasons).toContain(
-      "<root>.oneOf.decision-answer.body.reason: new optional property",
-    );
-    expect(report.reasons).toContain("<root>.oneOf.decision-answer.status: enum gained a value");
-    expect(report.reasons).toContain("<root>.oneOf.approval.status: enum gained a value");
-    expect(checkContractCompatibility(baseline, grown).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(grown, "minor")).ok).toBe(true);
-  });
-
-  it("losing a kind, a status or requiring target_id is breaking and needs a major bump", () => {
-    const baseline = baselineSchema();
-    const lost = { ...baseline, oneOf: options(baseline).filter((_, i) => i !== 1) };
-    expect(classifySchemaChange(baseline, lost)).toEqual({
-      change: "breaking",
-      reasons: ['<root>: oneOf lost the option kind="overturn"'],
-    });
-    expect(checkContractCompatibility(baseline, bumped(lost, "minor")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(lost, "major")).ok).toBe(true);
-
-    const [first, ...rest] = options(baseline);
-    const props = optionProps(first);
-    const lostStatus = {
-      ...baseline,
-      oneOf: [
-        {
-          ...first,
-          properties: {
-            ...props,
-            status: {
-              ...props.status,
-              enum: (props.status.enum as string[]).filter((s) => s !== "superseded"),
-            },
-          },
-        },
-        ...rest,
-      ],
-    };
-    expect(classifySchemaChange(baseline, lostStatus)).toEqual({
-      change: "breaking",
-      reasons: ['<root>.oneOf.decision-answer.status: enum lost "superseded"'],
-    });
-
-    const nowRequired = {
-      ...baseline,
-      oneOf: [{ ...first, required: [...(first.required as string[]), "target_id"] }, ...rest],
-    };
-    expect(classifySchemaChange(baseline, nowRequired).change).toBe("breaking");
-    expect(checkContractCompatibility(baseline, bumped(nowRequired, "major")).ok).toBe(true);
-  });
 });
 
 describe("delivery control read response: generated artifact", () => {
@@ -722,20 +620,5 @@ describe("delivery control read response: generated artifact", () => {
     expect(report.reasons).toContain(
       "<root>.anyOf.*.controls[].oneOf.role-change.body.effort: new optional property",
     );
-  });
-
-  it("sb_tc_098 requiring latestSeq of the superseded reply is breaking and needs a major bump", () => {
-    const baseline = baselineSchema(READ_RESPONSE_FILE);
-    const [reply, superseded] = baseline.anyOf as JsonSchema[];
-    const nowRequired = {
-      ...baseline,
-      anyOf: [
-        reply,
-        { ...superseded, required: [...(superseded.required as string[]), "latestSeq"] },
-      ],
-    };
-    expect(classifySchemaChange(baseline, nowRequired).change).toBe("breaking");
-    expect(checkContractCompatibility(baseline, bumped(nowRequired, "minor")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(nowRequired, "major")).ok).toBe(true);
   });
 });

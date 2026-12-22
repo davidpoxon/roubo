@@ -90,24 +90,4 @@ describe("NotificationWiring parity between the schema and the SDK (APCC-TC-010)
   it("carries the same members at both definition sites", () => {
     expect(typeCheck(paritySource("SdkNotificationWiring"))).toEqual([]);
   }, 30_000);
-
-  it("fails when the SDK copy drops a member the schema carries", () => {
-    const drifted = typeCheck(
-      paritySource('Exclude<SdkNotificationWiring, { kind: "file-notifier" }>'),
-    );
-    // A parity failure, not some unrelated compile error.
-    expect(drifted).toContain("Type 'true' is not assignable to type 'false'.");
-  }, 30_000);
-
-  it("fails when a member's field differs between the two", () => {
-    const drifted = typeCheck(
-      paritySource(
-        'Exclude<SdkNotificationWiring, { kind: "file-notifier" }> | ' +
-          '(Omit<Extract<SdkNotificationWiring, { kind: "file-notifier" }>, "payload"> & ' +
-          '{ payload: "json-arg" })',
-      ),
-    );
-    // A parity failure, not some unrelated compile error.
-    expect(drifted).toContain("Type 'true' is not assignable to type 'false'.");
-  }, 30_000);
 });

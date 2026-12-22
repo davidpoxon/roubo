@@ -45,8 +45,11 @@ export default defineConfig({
         "**/node_modules/**",
         "electron/src/main.ts",
         "e2e/**",
-        // The router that only an e2e run mounts (ROUBO_E2E=1). It is test
-        // support, not production code, so no test has it as its subject.
+        // The /test router is mounted in every build, and each of its handlers
+        // answers 404 unless ROUBO_E2E is "1". That gate is production
+        // behaviour and server/routes/test.test.ts tests it for each route.
+        // What a handler does in an e2e run is test support, so no test has it
+        // as its subject, and the module stays out of the coverage figures.
         "server/routes/test.ts",
       ],
       thresholds: {
