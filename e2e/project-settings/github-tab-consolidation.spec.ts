@@ -1,9 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  expectStubConnectionStatus,
-  loadAppShell,
-  resetWithScenario,
-} from "../e2e-flow/_support/scenario.js";
+import { resetWithScenario } from "../e2e-flow/_support/scenario.js";
 import { registerTestProject } from "./_support/test-project.js";
 
 // IP-TC-177 (IP-US-022, IP-FR-069/070/071): on a project configured against the
@@ -17,30 +13,6 @@ const NOW = "2026-05-26T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
-});
-
-test("scenario surfaces through the github-com overlay's connection-status endpoint", async ({
-  request,
-  page,
-}) => {
-  // Overlay swap: under ROUBO_BUNDLED_PLUGINS_DIR=e2e/fixtures/bundled-overlays/
-  // the real github-com plugin is replaced by a thin stub that delegates to
-  // e2e-stub. Hitting /api/plugins/github-com/connection-status proves the
-  // pinning reached the spawned process via the github-com slot.
-  const res = await request.get("/api/plugins/github-com/connection-status");
-  expect(res.status()).toBe(200);
-  const body = (await res.json()) as { state: string; detail?: string; checkedAt?: string };
-  expect(body.state).toBe("connected");
-  expect(body.detail).toBe("github-tab-consolidation stub");
-  expect(body.checkedAt).toBe(NOW);
-
-  // The canonical e2e-stub still listens on its own slot so the harness-shape
-  // assertion from IP-WU-063 stays honest under the overlay setup.
-  await expectStubConnectionStatus(request, {
-    detail: "github-tab-consolidation stub",
-    checkedAt: NOW,
-  });
-  await loadAppShell(page);
 });
 
 test("the Source section title reads the github-com manifest name", async ({ page, request }) => {

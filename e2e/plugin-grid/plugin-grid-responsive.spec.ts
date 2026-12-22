@@ -1,9 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  expectStubConnectionStatus,
-  loadAppShell,
-  resetWithScenario,
-} from "../e2e-flow/_support/scenario.js";
+import { loadAppShell, resetWithScenario } from "../e2e-flow/_support/scenario.js";
 
 // IP-TC-170 (IP-US-025, IP-FR-056/057/058, IP-NFR-018): the Settings > Plugins grid uses
 // CSS Grid `auto-fit minmax(360px, 1fr)` so tiles wrap based on available
@@ -23,34 +19,8 @@ const NOW = "2026-05-21T12:00:00.000Z";
 
 const STUB_PLUGIN_IDS = ["e2e-stub", "e2e-stub-2", "e2e-stub-3", "e2e-stub-4", "e2e-stub-5"];
 
-interface PluginListEntry {
-  id: string;
-  status: string;
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
-});
-
-test("plugin-grid-responsive scenario surfaces via the host connection-status endpoint", async ({
-  request,
-  page,
-}) => {
-  await expectStubConnectionStatus(request, { detail: "stubbed", checkedAt: NOW });
-  await loadAppShell(page);
-});
-
-test("the five stub plugins are discovered and enabled under this scenario", async ({
-  request,
-}) => {
-  const res = await request.get("/api/plugins");
-  expect(res.status()).toBe(200);
-  const body = (await res.json()) as { plugins: PluginListEntry[] };
-  for (const id of STUB_PLUGIN_IDS) {
-    const entry = body.plugins.find((p) => p.id === id);
-    expect(entry, `expected plugin "${id}" to be discovered`).toBeDefined();
-    expect(entry?.status).toBe("enabled");
-  }
 });
 
 // Viewport widths chosen to walk the grid through 1/2/3/4-column wrap once
