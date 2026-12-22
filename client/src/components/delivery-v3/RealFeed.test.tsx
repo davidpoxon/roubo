@@ -76,9 +76,8 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         // A layer that can merge shows the wait for the merge in place of a
         // wait for the operator's merge (DCB-WU-029).
         const merges = layer.state === "ready" && layer.base === null;
-        expect(within(shown).queryByTestId("layer-merge-wait")?.textContent ?? "").toContain(
-          merges ? "Waits for the merge" : "",
-        );
+        const mergeWait = within(shown).queryByTestId("layer-merge-wait")?.textContent ?? "";
+        expect(mergeWait.includes("Waits for the merge")).toBe(merges);
         const wait = within(shown).queryByTestId("layer-wait");
         const reason =
           layer.wait === null || (merges && layer.wait.reason === "operator_merge")

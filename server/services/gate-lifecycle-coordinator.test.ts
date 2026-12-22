@@ -139,7 +139,7 @@ const PLUGIN_TRANSITION_TO_STATE: Record<string, "closed" | "open"> = {
   reopen: "open",
 };
 
-function assertPluginTransition(params: unknown): { externalId: string; transition: string } {
+function parsePluginTransition(params: unknown): { externalId: string; transition: string } {
   const { externalId, transition } = params as { externalId: string; transition?: unknown };
   if (typeof transition !== "string" || !PLUGIN_TRANSITION_TO_STATE[transition]) {
     throw new Error(
@@ -166,7 +166,7 @@ describe("onGatePassed / onGateReopened: qualify a bare tracker.ref (issue #1006
       }
       if (method === "getIssue") return makeIssue({ externalId }) as never;
       if (method === "applyTransition") {
-        applyTransitionCalls.push(assertPluginTransition(params));
+        applyTransitionCalls.push(parsePluginTransition(params));
         return makeIssue({ currentState: "closed", allowedTransitions: ["reopen"] }) as never;
       }
       throw new Error(`unexpected method ${method}`);
@@ -208,7 +208,7 @@ describe("onGatePassed / onGateReopened: qualify a bare tracker.ref (issue #1006
           allowedTransitions: ["reopen"],
         }) as never;
       }
-      applyTransitionCalls.push(assertPluginTransition(params));
+      applyTransitionCalls.push(parsePluginTransition(params));
       return makeIssue({ currentState: "open", allowedTransitions: ["close"] }) as never;
     });
 

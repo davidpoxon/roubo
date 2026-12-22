@@ -237,15 +237,16 @@ async function assertPartition(
 
   // Re-point only: the focused spec's row carries the Active badge. This is the
   // one intended difference from the create picker (an addition, not a re-grouping)
-  // and never changes which group a spec falls into.
-  if (opts.activeSlug) {
-    await expect(
-      dialog
-        .getByRole("radio", { name: new RegExp(`^${opts.activeSlug}`) })
-        .getByText("Active", { exact: true }),
-      `${OWNING_SLICES_TSPF_TC011.identicalPartition}: focused spec carries the Active badge`,
-    ).toBeVisible();
-  }
+  // and never changes which group a spec falls into. The create picker has the
+  // badge on no row.
+  const badgeRows = opts.activeSlug ? new RegExp(`^${opts.activeSlug}`) : /./;
+  await expect(
+    dialog
+      .getByRole("radio", { name: badgeRows })
+      .getByText("Active", { exact: true })
+      .filter({ visible: true }),
+    `${OWNING_SLICES_TSPF_TC011.identicalPartition}: the focused spec carries the Active badge, and the create picker has it on no row`,
+  ).toHaveCount(opts.activeSlug ? 1 : 0);
 
   // Expand the disclosure: the all-passed spec appears with its "All M passed"
   // summary. Collapse again to restore the default (collapsed) partition.

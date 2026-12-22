@@ -188,8 +188,6 @@ describe("plugin-spawn", () => {
       }>;
       expect(responseErr).toBeInstanceOf(ResponseError);
       return responseErr.data as { reason: string; path?: string; category: string };
-
-      throw new Error("expected denial");
     }
 
     describe("assertSpawnCwdConfined", () => {

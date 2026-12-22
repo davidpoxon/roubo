@@ -7,6 +7,35 @@ import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 
+// A call that counts as an assertion in a test file (#1845): `expect`,
+// `assert`, a method of `assert`, a helper named `expect...` or `assert...`,
+// and the observer of a journey (`observe...`).
+const ASSERTION =
+  ":matches(CallExpression[callee.name=/^(expect|assert|observe)([A-Z]\\w*)?$/], CallExpression[callee.object.name='assert'])";
+
+// The plugin rules on conditional assertions see only `expect`, and only in
+// the body of a test. These selectors also see a helper function, and a call
+// of a helper that asserts.
+const noConditionalAssertion = [
+  "error",
+  ...[
+    `IfStatement > .consequent ${ASSERTION}`,
+    `IfStatement > .alternate ${ASSERTION}`,
+    `CatchClause ${ASSERTION}`,
+    `SwitchCase ${ASSERTION}`,
+    `ConditionalExpression > .consequent ${ASSERTION}`,
+    `ConditionalExpression > .alternate ${ASSERTION}`,
+    `ConditionalExpression > ${ASSERTION}:not(.test)`,
+    `LogicalExpression > .right ${ASSERTION}`,
+    `LogicalExpression > ${ASSERTION}.right`,
+    `CallExpression[callee.property.name='catch'] > :function ${ASSERTION}`,
+  ].map((selector) => ({
+    selector,
+    message:
+      "This assertion is under a condition, so it runs only on some runs. Work out what you expect and assert on every run (docs/development.md, Testing).",
+  })),
+];
+
 export default tseslint.config(
   { ignores: ["**/dist", "**/node_modules", "**/coverage"] },
 
@@ -73,6 +102,7 @@ export default tseslint.config(
         { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },
       ],
       "vitest/no-conditional-expect": "error",
+      "no-restricted-syntax": noConditionalAssertion,
       "vitest/no-focused-tests": "error",
     },
   },
@@ -89,6 +119,7 @@ export default tseslint.config(
         { assertFunctionPatterns: ["^expect", "^assert", "^observe"] },
       ],
       "playwright/no-conditional-expect": "error",
+      "no-restricted-syntax": noConditionalAssertion,
       "playwright/no-focused-test": "error",
     },
   },

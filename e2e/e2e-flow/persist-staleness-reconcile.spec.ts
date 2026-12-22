@@ -121,8 +121,8 @@ async function openCaseNotes(panel: ReturnType<Page["getByRole"]>) {
   const notes = panel.getByRole("complementary", { name: "Notes" });
   if (!(await notes.isVisible())) {
     await panel.getByRole("button", { name: /^Notes \(/ }).click();
-    await expect(notes).toBeVisible();
   }
+  await expect(notes).toBeVisible();
   return notes;
 }
 
