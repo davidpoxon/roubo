@@ -23,6 +23,8 @@ import { TooltipTrigger } from "react-aria-components";
 import StaleBenchMarker, {
   RESTART_WITH_CONFIG_LABEL,
   RESTART_WITH_CONFIG_TOOLTIP,
+  STALE_BENCH_REASON,
+  SWAP_STALE_BENCH_REASON,
 } from "./StaleBenchMarker";
 import Tooltip from "./ui/Tooltip";
 import { useToast } from "../hooks/useToast";
@@ -286,7 +288,10 @@ export default function BenchCard({
                     {restartWithConfig.isPending ? "Restarting..." : RESTART_WITH_CONFIG_LABEL}
                   </Button>
                   <Tooltip data-testid="bench-card-restart-with-config-tooltip">
-                    {RESTART_WITH_CONFIG_TOOLTIP}
+                    <span className="block">
+                      {bench.staleFromSwap === true ? SWAP_STALE_BENCH_REASON : STALE_BENCH_REASON}
+                    </span>{" "}
+                    <span className="block mt-1">{RESTART_WITH_CONFIG_TOOLTIP}</span>
                   </Tooltip>
                 </TooltipTrigger>
               </div>

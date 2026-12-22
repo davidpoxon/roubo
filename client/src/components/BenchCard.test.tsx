@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -140,21 +140,37 @@ function renderCard(bench: Bench, projectName?: string) {
 
 describe("BenchCard", () => {
   describe("stale bench marker and Restart with new config", () => {
-    it("HR-TC-007: a stale bench shows the marker beside its status label, with its tooltip", async () => {
-      const user = userEvent.setup();
+    const YAML_REASON =
+      "This bench keeps the component definitions it was set up with. Restart to apply the current roubo.yaml.";
+    const RESTART_ACTION =
+      "Stop all components, apply the current roubo.yaml, and start them again";
+
+    it("HR-TC-007: a stale bench shows the marker beside its status label, with its reason", () => {
       makeDefaultMutations();
       renderCard(makeBench({ stale: true }));
       const marker = screen.getByTestId("bench-card-stale-marker");
       expect(marker).toHaveTextContent("stale · Set up with an older roubo.yaml");
       // Beside the status label: both sit in the same group of the card head.
       expect(marker.parentElement).toBe(screen.getByTestId("bench-card-status").parentElement);
-      // The card itself takes the first Tab, the marker the next.
-      await user.tab();
-      await user.tab();
-      expect(marker).toHaveFocus();
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        "This bench keeps the component definitions it was set up with. Restart to apply the current roubo.yaml.",
-      );
+      // #1854: the marker is a note that carries its reason as its description.
+      expect(marker).toHaveRole("note");
+      expect(marker).toHaveAccessibleDescription(YAML_REASON);
+    });
+
+    it("#1854: the stale marker is not a tab stop, and the keyboard reaches the reason on Restart with new config", async () => {
+      const user = userEvent.setup();
+      makeDefaultMutations();
+      renderCard(makeBench({ stale: true }));
+      const marker = screen.getByTestId("bench-card-stale-marker");
+      const restart = screen.getByRole("button", { name: /Restart with new config/ });
+      for (let tabs = 0; tabs < 10 && document.activeElement !== restart; tabs++) {
+        await user.tab();
+        expect(marker).not.toHaveFocus();
+      }
+      expect(restart).toHaveFocus();
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip).toHaveTextContent(YAML_REASON);
+      expect(tooltip).toHaveTextContent(RESTART_ACTION);
     });
 
     it("HR-TC-056: a bench a plugin swap left stale names the swap, not roubo.yaml", async () => {
@@ -164,15 +180,17 @@ describe("BenchCard", () => {
       const marker = screen.getByTestId("bench-card-stale-marker");
       expect(marker).toHaveTextContent("stale · A plugin swap left it unbound");
       expect(marker).not.toHaveTextContent(/roubo\.yaml/);
-      await user.tab();
-      await user.tab();
-      expect(marker).toHaveFocus();
+      expect(marker).toHaveAccessibleDescription(/did not re-bind to the new plugin process/);
+      expect(marker).not.toHaveAccessibleDescription(/roubo\.yaml/);
+      // The reason on the restart action names the swap too.
+      await user.pointer({ target: document.body });
+      await user.hover(screen.getByRole("button", { name: /Restart with new config/ }));
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent(/did not re-bind to the new plugin process/);
-      expect(tooltip).not.toHaveTextContent(/roubo\.yaml/);
+      expect(tooltip).not.toHaveTextContent(YAML_REASON);
     });
 
-    it("HR-TC-007: Restart with new config carries its tooltip", async () => {
+    it("HR-TC-007: Restart with new config carries the reason and what it does", async () => {
       const user = userEvent.setup();
       makeDefaultMutations();
       renderCard(makeBench({ stale: true }));
@@ -182,9 +200,9 @@ describe("BenchCard", () => {
       // does on its way to the button (#1734).
       await user.pointer({ target: document.body });
       await user.hover(screen.getByRole("button", { name: /Restart with new config/ }));
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        "Stop all components, apply the current roubo.yaml, and start them again",
-      );
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip).toHaveTextContent(YAML_REASON);
+      expect(tooltip).toHaveTextContent(RESTART_ACTION);
     });
 
     it("HR-TC-007: Restart with new config calls the restart action for the bench", async () => {
@@ -1124,7 +1142,7 @@ describe("BenchCard", () => {
       renderCard(specBench());
       const user = userEvent.setup();
       const open = await screen.findByRole("button", { name: "Open delivery" });
-      open.focus();
+      act(() => open.focus());
       await user.keyboard("{Enter}");
       expect(mockNavigate).toHaveBeenCalledTimes(1);
       expect(mockNavigate).toHaveBeenCalledWith("/projects/demo/benches/3");
