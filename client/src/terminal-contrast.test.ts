@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { DESIGN_PATH, designColors } from "./semantic-dark-guard.mjs";
+import { designColors } from "./test/design-colors";
 
 // The terminal ANSI roles (issue #1323) are the hues program output chooses, on
 // the terminal's own ground, so each must clear WCAG AA for normal text on
@@ -26,7 +25,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const colors = designColors(readFileSync(DESIGN_PATH, "utf8"));
+const colors = designColors();
 const ansiRoles = Object.keys(colors)
   .filter((key) => key.startsWith("terminal-ansi-") && !key.endsWith("-dark"))
   .sort();

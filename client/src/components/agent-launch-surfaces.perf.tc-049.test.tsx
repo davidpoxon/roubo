@@ -20,8 +20,7 @@
  *
  * Same shape as the server-side AP-TC-048 harness: the wall-clock budget is
  * gated behind RUN_PERF_HARNESS=1 (jsdom render timings on a loaded CI box are
- * too noisy to gate a merge on), with a sentinel keeping the file contributing a
- * passing assertion under the default run.
+ * too noisy to gate a merge on).
  *
  * The non-gated structural tests pin the architectural properties the budgets
  * rest on: opening the override dialog performs no I/O at all (every layer it
@@ -32,7 +31,7 @@
  *
  * Neither describe below may name the case: the mapper matches `classname` plus
  * `name`, so an id in a describe is inherited by every child and would leave the
- * gated test tied with a skipped sentinel.
+ * gated test tied with each other test of that describe.
  */
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -369,14 +368,6 @@ it.runIf(RUN)(
   },
   240_000,
 );
-
-describe("launch-surface perf harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
 
 describe("the override dialog stays cheap by construction", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;

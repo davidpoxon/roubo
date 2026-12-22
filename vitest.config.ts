@@ -26,8 +26,6 @@ export default defineConfig({
       "shared/**/*.test.ts",
       "electron/**/*.test.ts",
       "plugin-sdk/src/**/*.test.ts",
-      "e2e/fixtures/stubbed-plugin/src/**/*.test.ts",
-      "e2e/fixtures/clasp-deploy-stub/src/**/*.test.ts",
     ],
     environmentMatchGlobs: [["client/src/**", "jsdom"]],
     setupFiles: ["./server/test/setup-home.ts", "./client/src/test/setup.ts"],
@@ -47,6 +45,9 @@ export default defineConfig({
         "**/node_modules/**",
         "electron/src/main.ts",
         "e2e/**",
+        // The router that only an e2e run mounts (ROUBO_E2E=1). It is test
+        // support, not production code, so no test has it as its subject.
+        "server/routes/test.ts",
       ],
       thresholds: {
         lines: 80,

@@ -1,8 +1,10 @@
+// @vitest-environment node
+/// <reference types="node" />
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { DESIGN_PATH, designColors } from "./semantic-dark-guard.mjs";
+import { DESIGN_PATH, designColors, readDesign, type DesignColor } from "./test/design-colors";
 
 // The plugin kind pill roles (issue #1340) are the categorical set the other
 // two contrast suites left uncovered. A pill is text on its own tinted ground
@@ -28,7 +30,7 @@ const THEMES = [
   ["dark", "-dark"],
 ] as const;
 
-type Token = { hex: string; role: string; alpha?: number };
+type Token = DesignColor;
 
 function rgb(hex: string): number[] {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -50,12 +52,13 @@ function contrast(a: number[], b: number[]): number {
 // 8-bit hex first shifts several of the recorded figures in the last decimal,
 // and the browser does not round here either.
 function over(token: Token, ground: number[]): number[] {
-  if (token.alpha === undefined) return rgb(token.hex);
-  return rgb(token.hex).map((v, i) => v * token.alpha + ground[i] * (1 - token.alpha));
+  const { alpha } = token;
+  if (alpha === undefined) return rgb(token.hex);
+  return rgb(token.hex).map((v, i) => v * alpha + ground[i] * (1 - alpha));
 }
 
-const design = readFileSync(DESIGN_PATH, "utf8");
-const colors = designColors(design) as Record<string, Token>;
+const design = readDesign();
+const colors = designColors(design);
 
 // The figures are read from the kind bullet alone. Its neighbours at
 // DESIGN.md:61 and :63 record their own families the same way, in the same

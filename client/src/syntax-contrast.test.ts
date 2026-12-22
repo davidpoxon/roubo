@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { DESIGN_PATH, designColors } from "./semantic-dark-guard.mjs";
+import { designColors } from "./test/design-colors";
 
 // The code syntax roles (issue #1331) are text on the editor's input ground, so
 // each must clear WCAG AA for normal text on `bg-field` in both themes. A
@@ -21,7 +20,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const colors = designColors(readFileSync(DESIGN_PATH, "utf8"));
+const colors = designColors();
 const syntaxRoles = Object.keys(colors)
   .filter((key) => key.startsWith("syntax-") && !key.endsWith("-dark"))
   .sort();

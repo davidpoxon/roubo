@@ -14,9 +14,7 @@
  * Pattern mirrors IP-TC-151 (cut-list-filter-recompute.perf.ip-tc-151.test.tsx) and
  * IP-TC-098 (roubo-plugins plugins/github-com/.../list-issues.perf.ip-tc-098.test.ts):
  * RUN_PERF_HARNESS=1 gates the latency assertion, an inline p95 helper, warmup
- * mounts plus measured iterations, a structured perf-evidence JSON log, and a
- * sentinel test so the file always contributes one passing assertion under the
- * default coverage run.
+ * mounts plus measured iterations, and a structured perf-evidence JSON log.
  *
  * ConnectionStatusPill renders synchronously from an already-resolved
  * ConnectionStatus (the "cached" case: no query, no async). The harness measures
@@ -24,7 +22,7 @@
  * that makes the cached chip render path expensive (IP-NFR-017's 50ms budget).
  */
 
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type { ConnectionStatus } from "@roubo/shared";
 import ConnectionStatusPill from "./ConnectionStatusPill";
@@ -103,11 +101,3 @@ test.runIf(RUN)(
   },
   120_000,
 );
-
-describe("IP-TC-145 harness (smoke)", () => {
-  // Sentinel so the file always contributes one passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  test.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});

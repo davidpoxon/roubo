@@ -5,8 +5,7 @@
  * The budget assertion is gated behind RUN_PERF_HARNESS=1 (mirrors IP-TC-098 /
  * IP-TC-151): it warms up, measures `DiskSnapshotStore.put` (cache write) and
  * `get` (cache read) over many iterations against a temp directory, computes
- * p95, and emits a structured perf-evidence line. A sentinel test keeps the file
- * contributing a passing assertion under the default coverage run.
+ * p95, and emits a structured perf-evidence line.
  *
  * The non-gated structural test pins the architectural property that a warm
  * `queryFirstOrPage` serves the snapshot synchronously from disk (no awaited
@@ -129,14 +128,6 @@ it.runIf(RUN)(
   },
   120_000,
 );
-
-describe("CLI-TC-012 harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
 
 describe("CLI-TC-012: warm serve reads from disk without an extra blocking RPC", () => {
   it("a put followed by a get round-trips the snapshot synchronously", () => {

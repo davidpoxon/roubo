@@ -12,9 +12,8 @@
  *   - First contentful paint of the grid < 100ms (IP-NFR-017)
  *
  * Pattern mirrors IP-TC-151 / IP-TC-145 / IP-TC-098: RUN_PERF_HARNESS=1 gates the latency
- * assertion, an inline p95 helper, warmup renders plus measured iterations, a
- * structured perf-evidence JSON log, and a sentinel test so the file always
- * contributes one passing assertion under the default coverage run.
+ * assertion, an inline p95 helper, warmup renders plus measured iterations, and
+ * a structured perf-evidence JSON log.
  *
  * The grid is the real PluginCard component rendered five-up (the shape
  * PluginsTab's PluginList lays out). Cards are rendered `disabled` so the
@@ -24,7 +23,7 @@
  * that follows is a separate concern measured by IP-TC-145.
  */
 
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { cleanup } from "@testing-library/react";
 import type { PluginRecord, PluginStatus } from "@roubo/shared";
 import PluginCard from "./PluginCard";
@@ -122,11 +121,3 @@ test.runIf(RUN)(
   },
   120_000,
 );
-
-describe("IP-TC-147 harness (smoke)", () => {
-  // Sentinel so the file always contributes one passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  test.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
