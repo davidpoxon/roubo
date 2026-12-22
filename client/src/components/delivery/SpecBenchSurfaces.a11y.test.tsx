@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -9,7 +9,6 @@ import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 import ModeSwitch from "./ModeSwitch";
 import ProvisionalMarkCard from "./ProvisionalMark";
 import { readProvisionalMark } from "./provisional-mark-model";
@@ -92,7 +91,6 @@ function expectVisibleRing(element: Element) {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("Spec Bench surfaces: keyboard and screen reader", () => {
@@ -202,33 +200,30 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
     expectNoAxeFindings(await axe(container));
   });
 
-  for (const theme of THEMES) {
-    it(`SB-TC-102 the four surfaces have no WCAG 2.1 AA finding in ${theme}`, async () => {
-      const user = userEvent.setup();
-      const { container } = renderInTheme(
-        <QueryClientProvider client={makeQueryClient()}>
-          <main>
-            <ModeSwitch value="auto" onChange={vi.fn()} pending="attended" />
-            {pileOf([
-              ...OPEN_REVIEW,
-              other(11, "review.reply", {
-                decision_id: "D-1",
-                text: "The fixtures carry no repo key.",
-                in_reply_to: "1",
-              }),
-            ])}
-            {provisionalInSitting()}
-          </main>
-        </QueryClientProvider>,
-        theme,
-      );
-      await user.click(screen.getByRole("button", { name: "Discuss" }));
-      expect(screen.getByRole("log", { name: "Messages on D-1" })).toBeInTheDocument();
-      expectNoAxeFindings(
-        await axe(container, {
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
-        }),
-      );
-    });
-  }
+  it("SB-TC-102 the four surfaces have no WCAG 2.1 AA finding", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <main>
+          <ModeSwitch value="auto" onChange={vi.fn()} pending="attended" />
+          {pileOf([
+            ...OPEN_REVIEW,
+            other(11, "review.reply", {
+              decision_id: "D-1",
+              text: "The fixtures carry no repo key.",
+              in_reply_to: "1",
+            }),
+          ])}
+          {provisionalInSitting()}
+        </main>
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Discuss" }));
+    expect(screen.getByRole("log", { name: "Messages on D-1" })).toBeInTheDocument();
+    expectNoAxeFindings(
+      await axe(container, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+      }),
+    );
+  });
 });

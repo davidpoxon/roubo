@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // DCB-TC-020: axe with the rules of WCAG 2.1 AA on each view and each dialog
-// of the v3 Delivery tab, in the dark and the light theme. Each of the 28
+// of the v3 Delivery tab. Each of the 28
 // screens of the prototype has a fixture file in
 // shared/delivery-v3/fixtures/screens, and the fixture bench draws it as the
 // built app does (see ScreenFixtureBench). A dialog renders in a portal, so
 // axe reads the whole document.
 //
-// jsdom has no layout and no paint, so axe cannot decide the contrast of a
-// colour here: the built app checks it in a real browser
+// jsdom has no layout and no paint, and no stylesheet loads here. So axe
+// cannot decide the contrast of a colour, and a pass in the dark theme would
+// repeat the pass in the light theme: the built app checks both in a real browser
 // (e2e/e2e-flow/delivery-v3-controls.spec.ts and delivery-v3-map.spec.ts).
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +25,6 @@ import {
 import * as api from "../../lib/api";
 import { expectNoAxeFindings } from "../../test/axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { THEMES, resetTheme } from "../../test/themes";
 import ScreenFixtureBench from "./ScreenFixtureBench";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
@@ -95,28 +95,24 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
-describe("DCB-TC-020: pass axe in each view and dialog in both themes", () => {
+describe("DCB-TC-020: pass axe in each view and dialog", () => {
   it("test_dcb_tc_020_reads_one_fixture_for_each_of_the_28_screens", () => {
     expect(SCREEN_NAMES).toHaveLength(28);
     expect(SCREEN_NAMES).toContain("map");
   });
 
-  for (const theme of THEMES) {
-    for (const name of SCREEN_NAMES) {
-      it(`test_dcb_tc_020_the_${name}_screen_has_no_axe_violation_in_the_${theme}_theme`, async () => {
-        document.documentElement.classList.toggle("dark", theme === "dark");
-        open(name);
-        await screen.findByTestId("screen-fixture-bench");
-        await waitFor(() => {
-          expect(screen.queryByText(`Reading the fixture of ${name}...`)).toBeNull();
-        });
-        // Each query of the screen settles before axe reads it.
-        await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
-        expectNoAxeFindings(await axe(document.body, WCAG_21_AA));
+  for (const name of SCREEN_NAMES) {
+    it(`test_dcb_tc_020_the_${name}_screen_has_no_axe_violation`, async () => {
+      open(name);
+      await screen.findByTestId("screen-fixture-bench");
+      await waitFor(() => {
+        expect(screen.queryByText(`Reading the fixture of ${name}...`)).toBeNull();
       });
-    }
+      // Each query of the screen settles before axe reads it.
+      await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+      expectNoAxeFindings(await axe(document.body, WCAG_21_AA));
+    });
   }
 });

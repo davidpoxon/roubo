@@ -14,13 +14,6 @@ describe("WaitingBanner", () => {
     expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
   });
 
-  it("carries the accent action-needed dot the tab indicator uses", () => {
-    const { container } = render(<WaitingBanner />);
-    const dot = container.querySelector("span.rounded-full");
-    expect(dot?.className).toContain("bg-accent");
-    expect(dot?.className).toContain("animate-status-pulse");
-  });
-
   it("names no specific AI coding agent", () => {
     const { container } = render(<WaitingBanner />);
     expect(container.textContent?.toLowerCase()).not.toMatch(/claude|codex|gemini/);

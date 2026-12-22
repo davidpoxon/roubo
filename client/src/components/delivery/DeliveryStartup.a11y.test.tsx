@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, vi } from "vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { Bench } from "@roubo/shared";
 import { expectNoAxeFindings } from "../../test/axe";
 import { makeQueryClient } from "../../test/renderWithProviders";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -50,27 +49,23 @@ const bench = {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("DeliveryStartup", () => {
-  for (const theme of THEMES) {
-    it(`has no WCAG 2.1 AA finding while it waits for the operator in ${theme}`, async () => {
-      const { container } = renderInTheme(
-        <QueryClientProvider client={makeQueryClient()}>
-          <main>
-            <DeliveryStartup bench={bench} onOpenTerminal={vi.fn()} />
-          </main>
-        </QueryClientProvider>,
-        theme,
-      );
-      await screen.findByRole("button", { name: "Open the terminal" });
-      await screen.findByTestId("delivery-startup-counts");
-      expectNoAxeFindings(
-        await axe(container, {
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
-        }),
-      );
-    });
-  }
+  it("has no WCAG 2.1 AA finding while it waits for the operator", async () => {
+    const { container } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <main>
+          <DeliveryStartup bench={bench} onOpenTerminal={vi.fn()} />
+        </main>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Open the terminal" });
+    await screen.findByTestId("delivery-startup-counts");
+    expectNoAxeFindings(
+      await axe(container, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+      }),
+    );
+  });
 });

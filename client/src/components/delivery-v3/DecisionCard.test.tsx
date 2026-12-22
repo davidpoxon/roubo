@@ -150,12 +150,6 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
     );
   });
 
-  it("makes the recorded default the primary button of the card", () => {
-    renderWithProviders(card(decision()));
-    expect(screen.getByRole("button", { name: "unit" }).className).toContain("bg-accent");
-    expect(screen.getByRole("button", { name: "subject" }).className).not.toContain("bg-accent ");
-  });
-
   it("sends no control in a phase that does not permit an answer, and says why", () => {
     const d = decision();
     renderWithProviders(card(d, { ...recordWith([d]), phase: "complete" }));

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // The Time panel (#1671): the delivery's elapsed time, or one unit's, split
 // into four states whose parts add up to the total, each value in words for
-// the screen reader, with keyboard and axe checks in both themes (SB-NFR-004).
+// the screen reader, with keyboard and axe checks (SB-NFR-004).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { axe } from "vitest-axe";
@@ -11,7 +11,6 @@ import type { DeliveryTimeSplit as DeliveryTimeSplitData } from "@roubo/shared/d
 import { DELIVERY_TIME_REFETCH_MS } from "../../hooks/useDelivery";
 import { expectNoAxeFindings } from "../../test/axe";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -51,7 +50,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("DeliveryTimeSplit", () => {
@@ -198,23 +196,20 @@ describe("DeliveryTimeSplit", () => {
     expect(screen.getByRole("button", { name: "after" })).toHaveFocus();
   });
 
-  for (const theme of THEMES) {
-    it(`has no axe findings in ${theme}`, async () => {
-      vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
-        split({
-          notes: { historyTruncated: true, reviewCloseInferred: true, sessionTimesUnknown: true },
-        }),
-      );
-      const { container } = renderInTheme(
-        <QueryClientProvider client={makeQueryClient()}>
-          <DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />
-          <DeliveryTimeSplit projectId="demo" benchId={3} seq={9} unitId="B" />
-        </QueryClientProvider>,
-        theme,
-      );
-      await screen.findByTestId("delivery-time-notes");
-      await screen.findByTestId("unit-time-agent");
-      expectNoAxeFindings(await axe(container));
-    });
-  }
+  it("has no axe findings", async () => {
+    vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
+      split({
+        notes: { historyTruncated: true, reviewCloseInferred: true, sessionTimesUnknown: true },
+      }),
+    );
+    const { container } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />
+        <DeliveryTimeSplit projectId="demo" benchId={3} seq={9} unitId="B" />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("delivery-time-notes");
+    await screen.findByTestId("unit-time-agent");
+    expectNoAxeFindings(await axe(container));
+  });
 });

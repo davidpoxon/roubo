@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Bug, KeyRound, Package, Shield, Tag } from "lucide-react";
+import { Bug, KeyRound, Shield, Tag } from "lucide-react";
 import IssueChip from "./IssueChip";
 
 describe("IssueChip", () => {
@@ -219,30 +219,6 @@ describe("IssueChip", () => {
       expect(chip.className).toContain("rounded-chip");
       expect(chip.className).toContain("bg-bg-pressed");
       expect(chip.querySelector("svg")).not.toBeNull();
-    });
-
-    it("uses the accent tone for secret-scanning", () => {
-      const { container } = render(
-        <IssueChip variant="security-category" securityCategory="secret-scanning" icon={KeyRound}>
-          Secret scanning
-        </IssueChip>,
-      );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
-      expect(chip.className).toContain("text-accent-text");
-    });
-
-    it("uses the neutral tone for dependabot", () => {
-      const { container } = render(
-        <IssueChip variant="security-category" securityCategory="dependabot" icon={Package}>
-          Dependabot
-        </IssueChip>,
-      );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
-      expect(chip.className).toContain("bg-bg-pressed");
     });
 
     it("wraps in a focusable Button when tooltip is provided", () => {

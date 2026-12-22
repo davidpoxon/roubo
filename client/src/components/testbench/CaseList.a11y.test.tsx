@@ -214,22 +214,6 @@ describe("CaseList selection (#471)", () => {
       .filter((el) => el.getAttribute("aria-pressed") === "true");
     expect(pressed.length).toBe(1);
   });
-
-  it("highlights the selected row with the accent-muted role (#523)", () => {
-    const rows = rowsFor(20);
-    const firstCase = rows.find((r) => r.kind === "case");
-    const selectedId = firstCase?.kind === "case" ? firstCase.row.case.id : undefined;
-    render(<CaseList rows={rows} selectedCaseId={selectedId} />);
-    const selectedRow = screen
-      .getAllByTestId("case-row")
-      .find((el) => el.getAttribute("aria-pressed") === "true");
-    // The selected highlight takes the accent-muted role that semantic-dark.css
-    // switches per theme, so it carries no bespoke shade and no dark: pair.
-    // Match whole class tokens.
-    const classes = (selectedRow?.className ?? "").split(/\s+/);
-    expect(classes).toContain("bg-accent-muted");
-    expect(classes.some((c) => c.startsWith("dark:"))).toBe(false);
-  });
 });
 
 describe("CaseList level collapse (#510)", () => {

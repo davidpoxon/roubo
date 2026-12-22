@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
@@ -9,7 +9,6 @@ import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -56,7 +55,6 @@ function snapshot() {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("Decision pile accessibility", () => {
@@ -93,16 +91,13 @@ describe("Decision pile accessibility", () => {
     expectNoAxeFindings(await axe(container));
   });
 
-  for (const theme of THEMES) {
-    it(`has no axe findings in ${theme}`, async () => {
-      const { container } = renderInTheme(
-        <QueryClientProvider client={makeQueryClient()}>
-          <DecisionPile projectId="demo" benchId={3} snapshot={snapshot()} />
-        </QueryClientProvider>,
-        theme,
-      );
-      expect(screen.getByRole("list", { name: "Decision pile" })).toBeInTheDocument();
-      expectNoAxeFindings(await axe(container));
-    });
-  }
+  it("has no axe findings", async () => {
+    const { container } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <DecisionPile projectId="demo" benchId={3} snapshot={snapshot()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("list", { name: "Decision pile" })).toBeInTheDocument();
+    expectNoAxeFindings(await axe(container));
+  });
 });
