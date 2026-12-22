@@ -1325,7 +1325,7 @@ describe("BenchDashboard", () => {
 
     it.each([
       ["enabled", sourcePlugin({})],
-      ["errored, so that its error shows", sourcePlugin({ status: "errored" })],
+      ["has an error", sourcePlugin({ status: "errored" })],
     ])(
       "shows the cut list for a project with no repository whose plugin is installed and %s",
       (_label, integration) => {

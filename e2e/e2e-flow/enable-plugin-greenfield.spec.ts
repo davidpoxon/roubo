@@ -70,8 +70,9 @@ test("greenfield → Enable lands the project loaded and flips github-com to ena
 
 // #1869: the cut list ran while the plugin was disabled, and holds that error.
 // After Enable it loads again, with no press of Retry. The project has a
-// repository, because the project page hides the cut list of a project that
-// has none (#1867).
+// repository, because the plugin is disabled at the start, and the project
+// page hides the cut list of a project that has a disabled plugin and no
+// repository.
 test("the cut list loads again after Enable, with no press of Retry", async ({ page, request }) => {
   const projectId = "enable-prompt-cut-list";
   await resetWithScenario(request, SCENARIO, NOW, { bundledPluginsDisabled: true });

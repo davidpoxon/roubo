@@ -158,7 +158,8 @@ export default function BenchDashboard() {
   // The cut list shows for a project that has an issue source (#1867): an
   // integration plugin that is installed and not disabled, or one of the two
   // keys that roubo.yaml had for GitHub before plugins. A plugin that is
-  // installed and has an error keeps the cut list, which shows the error.
+  // installed and has an error keeps the cut list, which then tells the user
+  // that the integration is not available.
   const sourcePlugin = integration?.plugin;
   const hasIssueSource =
     (!!sourcePlugin?.installed && sourcePlugin.status !== "disabled") ||
