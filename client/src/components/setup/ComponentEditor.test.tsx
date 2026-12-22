@@ -257,11 +257,9 @@ describe("ComponentEditor: env vars section", () => {
     render(<ComponentEditor {...baseProps} component={componentWithEnv} onChange={onChange} />);
     // env var key is in an input
     const keyInputs = screen.getAllByPlaceholderText("KEY");
-    if (keyInputs.length > 0) {
-      await userEvent.clear(keyInputs[0]);
-      await userEvent.type(keyInputs[0], "NEW_KEY");
-      expect(onChange).toHaveBeenCalled();
-    }
+    await userEvent.clear(keyInputs[0]);
+    await userEvent.type(keyInputs[0], "NEW_KEY");
+    expect(onChange).toHaveBeenCalled();
   });
 
   it("shows Add variable buttons", () => {
@@ -487,10 +485,9 @@ describe("ComponentEditor: remove interactions", () => {
     };
     render(<ComponentEditor {...baseProps} component={dbWithConnection} onChange={onChange} />);
     const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    if (xButtons.length > 0) {
-      await userEvent.click(xButtons[xButtons.length - 1]);
-      expect(onChange).toHaveBeenCalled();
-    }
+    expect(xButtons.length).toBeGreaterThan(0);
+    await userEvent.click(xButtons[xButtons.length - 1]);
+    expect(onChange).toHaveBeenCalled();
   });
 
   it("calls onChange when migration arg X button is clicked", async () => {
@@ -501,10 +498,9 @@ describe("ComponentEditor: remove interactions", () => {
     };
     render(<ComponentEditor {...baseProps} component={dbWithArgs} onChange={onChange} />);
     const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    if (xButtons.length > 0) {
-      await userEvent.click(xButtons[0]);
-      expect(onChange).toHaveBeenCalled();
-    }
+    expect(xButtons.length).toBeGreaterThan(0);
+    await userEvent.click(xButtons[0]);
+    expect(onChange).toHaveBeenCalled();
   });
 
   it("calls onChange when process env var X button is clicked", async () => {

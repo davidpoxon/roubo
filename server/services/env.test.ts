@@ -1186,14 +1186,9 @@ describe("resolveAgentCommand (#1056)", () => {
     mockFs({});
     const { resolveAgentCommand, AgentCommandNotFoundError } = await import("./env.js");
     expect(() => resolveAgentCommand("acme")).toThrow(AgentCommandNotFoundError);
-    try {
-      resolveAgentCommand("acme");
-    } catch (err) {
-      expect((err as InstanceType<typeof AgentCommandNotFoundError>).tried).toEqual([
-        "/usr/bin/acme",
-        "/bin/acme",
-      ]);
-    }
+    expect(() => resolveAgentCommand("acme")).toThrow(
+      expect.objectContaining({ tried: ["/usr/bin/acme", "/bin/acme"] }),
+    );
   });
 });
 

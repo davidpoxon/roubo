@@ -424,14 +424,11 @@ describe("createPluginFetcher: response surfacing", () => {
     await expect(fetcher(serverInfo.url("/png"))).rejects.toBeInstanceOf(
       PluginUnsupportedResponseError,
     );
-    try {
-      await fetcher(serverInfo.url("/png"));
-    } catch (err) {
-      const e = err as PluginUnsupportedResponseError;
-      expect(e.code).toBe("unsupported-response");
-      expect(e.contentType).toBe("image/png");
-      expect(e.host).toBe("127.0.0.1");
-    }
+    await expect(fetcher(serverInfo.url("/png"))).rejects.toMatchObject({
+      code: "unsupported-response",
+      contentType: "image/png",
+      host: "127.0.0.1",
+    });
     expect(logger).toHaveBeenCalledWith(
       expect.objectContaining({ level: "warn", kind: "unsupported-response" }),
     );

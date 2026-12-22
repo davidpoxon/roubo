@@ -970,12 +970,9 @@ describe("createBench", () => {
   it("throws PROJECT_NOT_FOUND when project not found", () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(undefined as any);
 
-    expect(() => benchManager.createBench("nonexistent")).toThrow();
-    try {
-      benchManager.createBench("nonexistent");
-    } catch (err) {
-      expect((err as any).code).toBe("PROJECT_NOT_FOUND");
-    }
+    expect(() => benchManager.createBench("nonexistent")).toThrow(
+      expect.objectContaining({ code: "PROJECT_NOT_FOUND" }),
+    );
   });
 
   it("throws NO_BENCHES when all benches used", () => {
@@ -991,12 +988,9 @@ describe("createBench", () => {
       benchManager.createBench("test-project");
     }
 
-    expect(() => benchManager.createBench("test-project")).toThrow();
-    try {
-      benchManager.createBench("test-project");
-    } catch (err) {
-      expect((err as any).code).toBe("NO_BENCHES");
-    }
+    expect(() => benchManager.createBench("test-project")).toThrow(
+      expect.objectContaining({ code: "NO_BENCHES" }),
+    );
   });
 
   it("assigns different bench IDs when called concurrently", () => {
@@ -3539,12 +3533,9 @@ describe("teardownBench", () => {
   });
 
   it("throws NOT_FOUND for unknown bench", () => {
-    expect(() => benchManager.teardownBench("test-project", 99)).toThrow();
-    try {
-      benchManager.teardownBench("test-project", 99);
-    } catch (err) {
-      expect((err as any).code).toBe("NOT_FOUND");
-    }
+    expect(() => benchManager.teardownBench("test-project", 99)).toThrow(
+      expect.objectContaining({ code: "NOT_FOUND" }),
+    );
   });
 
   it("returns existing bench when teardown already in progress", async () => {
@@ -5676,23 +5667,19 @@ describe("startComponent", () => {
   });
 
   it("throws NOT_FOUND for unknown bench", async () => {
-    await expect(benchManager.startComponent("test-project", 99, "backend")).rejects.toThrow();
-    try {
-      await benchManager.startComponent("test-project", 99, "backend");
-    } catch (err) {
-      expect((err as any).code).toBe("NOT_FOUND");
-    }
+    await expect(benchManager.startComponent("test-project", 99, "backend")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
   });
 
   it("throws COMPONENT_NOT_FOUND for unknown component", async () => {
     setupExistingBench();
 
-    await expect(benchManager.startComponent("test-project", 1, "nonexistent")).rejects.toThrow();
-    try {
-      await benchManager.startComponent("test-project", 1, "nonexistent");
-    } catch (err) {
-      expect((err as any).code).toBe("COMPONENT_NOT_FOUND");
-    }
+    await expect(
+      benchManager.startComponent("test-project", 1, "nonexistent"),
+    ).rejects.toMatchObject({
+      code: "COMPONENT_NOT_FOUND",
+    });
   });
 
   it("sets statusDetail phases during docker service startup", async () => {
@@ -6232,12 +6219,11 @@ describe("stopComponent", () => {
   it("throws COMPONENT_NOT_FOUND for unknown component", async () => {
     setupExistingBench();
 
-    await expect(benchManager.stopComponent("test-project", 1, "nonexistent")).rejects.toThrow();
-    try {
-      await benchManager.stopComponent("test-project", 1, "nonexistent");
-    } catch (err) {
-      expect((err as any).code).toBe("COMPONENT_NOT_FOUND");
-    }
+    await expect(
+      benchManager.stopComponent("test-project", 1, "nonexistent"),
+    ).rejects.toMatchObject({
+      code: "COMPONENT_NOT_FOUND",
+    });
   });
 
   // Guard against CodeQL js/prototype-polluting-assignment (alert #66): the

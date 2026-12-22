@@ -1089,18 +1089,21 @@ describe("BenchDashboard", () => {
       expect(() => dndCallbacks.onDragEnd?.({ active: {}, over: null })).not.toThrow();
     });
 
-    it("fires handleDragStart and sets dragging item", () => {
+    it("shows the dragged issue in the overlay from drag start", () => {
       stubDefaults({ projects: [makeProject()], benches: [] });
       renderDashboard("/projects/proj-1");
+      expect(screen.queryByText("Dragged issue")).not.toBeInTheDocument();
       act(() => {
         dndCallbacks.onDragStart?.({
           active: {
             data: {
-              current: { item: { issue: { number: 5, title: "Drag" } } },
+              current: { issue: { externalId: "EXT-5", title: "Dragged issue" } },
             },
           },
         });
       });
+      expect(screen.getByText("Dragged issue")).toBeInTheDocument();
+      expect(screen.getByText("EXT-5")).toBeInTheDocument();
     });
 
     it("toggles issue queue collapsed state when panel collapse button is clicked", async () => {

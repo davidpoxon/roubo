@@ -335,15 +335,9 @@ describe("registerProject", () => {
 
   it("throws INVALID_PATH for a repoPath containing a NUL byte (CodeQL #92)", () => {
     mockedParseConfig.mockClear();
-    try {
-      registryModule.registerProject("/repos/test\0project");
-      expect.unreachable("expected registerProject to throw");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "INVALID_PATH",
-      );
-    }
+    const register = () => registryModule.registerProject("/repos/test\0project");
+    expect(register).toThrow(registryModule.ProjectRegistryError);
+    expect(register).toThrow(expect.objectContaining({ code: "INVALID_PATH" }));
     expect(mockedParseConfig).not.toHaveBeenCalled();
   });
 
@@ -356,14 +350,9 @@ describe("registerProject", () => {
     expect(() => registryModule.registerProject("/repos/missing")).toThrow(
       registryModule.ProjectRegistryError,
     );
-
-    try {
-      registryModule.registerProject("/repos/missing");
-    } catch (e) {
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "NO_CONFIG",
-      );
-    }
+    expect(() => registryModule.registerProject("/repos/missing")).toThrow(
+      expect.objectContaining({ code: "NO_CONFIG" }),
+    );
   });
 
   it("throws INVALID_CONFIG when schema invalid", () => {
@@ -372,14 +361,12 @@ describe("registerProject", () => {
       errors: ['(root): must have required property "project"'],
     });
 
-    try {
-      registryModule.registerProject("/repos/bad");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "INVALID_CONFIG",
-      );
-    }
+    expect(() => registryModule.registerProject("/repos/bad")).toThrow(
+      registryModule.ProjectRegistryError,
+    );
+    expect(() => registryModule.registerProject("/repos/bad")).toThrow(
+      expect.objectContaining({ code: "INVALID_CONFIG" }),
+    );
   });
 
   it("throws DUPLICATE when already registered", () => {
@@ -389,14 +376,12 @@ describe("registerProject", () => {
 
     registryModule.registerProject("/repos/test-project");
 
-    try {
-      registryModule.registerProject("/repos/test-project");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "DUPLICATE",
-      );
-    }
+    expect(() => registryModule.registerProject("/repos/test-project")).toThrow(
+      registryModule.ProjectRegistryError,
+    );
+    expect(() => registryModule.registerProject("/repos/test-project")).toThrow(
+      expect.objectContaining({ code: "DUPLICATE" }),
+    );
   });
 
   it("throws PORT_CONFLICT when conflicts detected", () => {
@@ -406,14 +391,12 @@ describe("registerProject", () => {
       "Port conflict: test-project.backend (5000-5004) overlaps with other.backend (5002-5006)",
     ]);
 
-    try {
-      registryModule.registerProject("/repos/test-project");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "PORT_CONFLICT",
-      );
-    }
+    expect(() => registryModule.registerProject("/repos/test-project")).toThrow(
+      registryModule.ProjectRegistryError,
+    );
+    expect(() => registryModule.registerProject("/repos/test-project")).toThrow(
+      expect.objectContaining({ code: "PORT_CONFLICT" }),
+    );
   });
 });
 
@@ -436,23 +419,16 @@ describe("unregisterProject", () => {
   });
 
   it("does not evict the disk cache when unregister throws NOT_FOUND", async () => {
-    try {
-      await registryModule.unregisterProject("nonexistent");
-    } catch {
-      // expected
-    }
+    await expect(registryModule.unregisterProject("nonexistent")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
     expect(cutListMocks.evictProject).not.toHaveBeenCalled();
   });
 
   it("throws NOT_FOUND", async () => {
-    try {
-      await registryModule.unregisterProject("nonexistent");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "NOT_FOUND",
-      );
-    }
+    const refused = registryModule.unregisterProject("nonexistent");
+    await expect(refused).rejects.toBeInstanceOf(registryModule.ProjectRegistryError);
+    await expect(refused).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("throws HAS_BENCHES when benches exist", async () => {
@@ -473,14 +449,9 @@ describe("unregisterProject", () => {
       },
     ]);
 
-    try {
-      await registryModule.unregisterProject("test-project");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "HAS_BENCHES",
-      );
-    }
+    const refused = registryModule.unregisterProject("test-project");
+    await expect(refused).rejects.toBeInstanceOf(registryModule.ProjectRegistryError);
+    await expect(refused).rejects.toMatchObject({ code: "HAS_BENCHES" });
   });
 
   it("carries the persisted bench count and ids on the HAS_BENCHES refusal (#1191)", async () => {
@@ -512,14 +483,10 @@ describe("unregisterProject", () => {
       },
     ]);
 
-    expect.assertions(2);
-    try {
-      await registryModule.unregisterProject("test-project");
-    } catch (e) {
-      const err = e as InstanceType<typeof registryModule.ProjectRegistryError>;
-      expect(err.code).toBe("HAS_BENCHES");
-      expect(err.details).toEqual({ benchCount: 2, benchIds: [3, 5] });
-    }
+    await expect(registryModule.unregisterProject("test-project")).rejects.toMatchObject({
+      code: "HAS_BENCHES",
+      details: { benchCount: 2, benchIds: [3, 5] },
+    });
   });
 
   it("force-unregisters by dropping persisted benches", async () => {
@@ -583,15 +550,9 @@ describe("unregisterProject", () => {
       },
     ]);
 
-    try {
-      await registryModule.unregisterProject("test-project");
-      expect.unreachable("expected unregisterProject to throw HAS_BENCHES");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "HAS_BENCHES",
-      );
-    }
+    const refused = registryModule.unregisterProject("test-project");
+    await expect(refused).rejects.toBeInstanceOf(registryModule.ProjectRegistryError);
+    await expect(refused).rejects.toMatchObject({ code: "HAS_BENCHES" });
     expect(mockedRemoveProject).not.toHaveBeenCalled();
     expect(cutListMocks.evictProject).not.toHaveBeenCalled();
 
@@ -645,14 +606,10 @@ describe("unregisterProject with a live bench source (#1204)", () => {
       removeWorkspaces: async () => ({ leftovers: [] }),
     });
 
-    expect.assertions(3);
-    try {
-      await registryModule.unregisterProject("test-project");
-    } catch (e) {
-      const err = e as InstanceType<typeof registryModule.ProjectRegistryError>;
-      expect(err.code).toBe("HAS_BENCHES");
-      expect(err.details).toEqual({ benchCount: 1, benchIds: [4] });
-    }
+    await expect(registryModule.unregisterProject("test-project")).rejects.toMatchObject({
+      code: "HAS_BENCHES",
+      details: { benchCount: 1, benchIds: [4] },
+    });
     expect(mockedRemoveProject).not.toHaveBeenCalled();
   });
 
@@ -667,14 +624,10 @@ describe("unregisterProject with a live bench source (#1204)", () => {
       removeWorkspaces: async () => ({ leftovers: [] }),
     });
 
-    expect.assertions(2);
-    try {
-      await registryModule.unregisterProject("test-project");
-    } catch (e) {
-      const err = e as InstanceType<typeof registryModule.ProjectRegistryError>;
-      expect(err.code).toBe("HAS_BENCHES");
-      expect(err.details).toEqual({ benchCount: 1, benchIds: [2] });
-    }
+    await expect(registryModule.unregisterProject("test-project")).rejects.toMatchObject({
+      code: "HAS_BENCHES",
+      details: { benchCount: 1, benchIds: [2] },
+    });
   });
 
   it("counts a bench present in both representations once", async () => {
@@ -686,14 +639,10 @@ describe("unregisterProject with a live bench source (#1204)", () => {
       removeWorkspaces: async () => ({ leftovers: [] }),
     });
 
-    expect.assertions(2);
-    try {
-      await registryModule.unregisterProject("test-project");
-    } catch (e) {
-      const err = e as InstanceType<typeof registryModule.ProjectRegistryError>;
-      expect(err.code).toBe("HAS_BENCHES");
-      expect(err.details).toEqual({ benchCount: 3, benchIds: [1, 2, 3] });
-    }
+    await expect(registryModule.unregisterProject("test-project")).rejects.toMatchObject({
+      code: "HAS_BENCHES",
+      details: { benchCount: 3, benchIds: [1, 2, 3] },
+    });
   });
 
   it("force-unregister drops both the persisted records and the in-memory entries", async () => {
@@ -869,14 +818,12 @@ describe("reloadConfig", () => {
   });
 
   it("throws NOT_FOUND for unknown", () => {
-    try {
-      registryModule.reloadConfig("nonexistent");
-    } catch (e) {
-      expect(e).toBeInstanceOf(registryModule.ProjectRegistryError);
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "NOT_FOUND",
-      );
-    }
+    expect(() => registryModule.reloadConfig("nonexistent")).toThrow(
+      registryModule.ProjectRegistryError,
+    );
+    expect(() => registryModule.reloadConfig("nonexistent")).toThrow(
+      expect.objectContaining({ code: "NOT_FOUND" }),
+    );
   });
 });
 
@@ -1061,13 +1008,9 @@ describe("updateProjectSettings", () => {
     expect(() => registryModule.updateProjectSettings("nope", next)).toThrow(
       registryModule.ProjectRegistryError,
     );
-    try {
-      registryModule.updateProjectSettings("nope", next);
-    } catch (e) {
-      expect((e as InstanceType<typeof registryModule.ProjectRegistryError>).code).toBe(
-        "NOT_FOUND",
-      );
-    }
+    expect(() => registryModule.updateProjectSettings("nope", next)).toThrow(
+      expect.objectContaining({ code: "NOT_FOUND" }),
+    );
   });
 });
 
