@@ -1,5 +1,6 @@
 import type { QueryKey } from "@tanstack/react-query";
 import type { InputChangedEvent, InputSurface } from "@roubo/shared";
+import { ISSUE_SOURCE_QUERY_KEYS } from "./issue-source-queries";
 
 /** How long an applied or refused input-change notice stays before it goes. */
 export const INPUT_NOTICE_TIMEOUT_MS = 8_000;
@@ -91,7 +92,9 @@ export const INPUT_QUERY_KEYS: Record<ChangedInput, (event: InputChangedEvent) =
   // ["agent-plugins"] is the AI Agents tab and the default-agent picker: a
   // plugin folder adds or swaps an agent plugin, and consent and the enable
   // state decide whether one is available, so each of those inputs refreshes it.
-  plugin: () => [["plugins"], ["agent-plugins"], ["project-integration"], ["benches"]],
+  // A plugin folder adds, removes or swaps the plugin of a project too, so what
+  // each project shows from its integration plugin is refreshed (#1873).
+  plugin: () => [["plugins"], ["agent-plugins"], ...ISSUE_SOURCE_QUERY_KEYS, ["benches"]],
   settings: () => [["settings"]],
   projects: () => [["projects"], ["benches"], ["issues"]],
   // A bench's detail view reads ["bench", projectId, benchId], which
@@ -109,9 +112,10 @@ export const INPUT_QUERY_KEYS: Record<ChangedInput, (event: InputChangedEvent) =
     ["github-derived-sources"],
   ],
   consent: () => [["plugins"], ["agent-plugins"]],
-  // plugins-state.json holds the enable state of each plugin, and the
-  // integration of a project carries the status of its plugin (#1873).
-  "plugin-state": () => [["plugins"], ["agent-plugins"], ["project-integration"]],
+  // plugins-state.json holds the enable state of each plugin. The integration
+  // of a project carries the status of its plugin, and the cut list holds the
+  // error of a plugin that was not usable (#1873).
+  "plugin-state": () => [["plugins"], ["agent-plugins"], ...ISSUE_SOURCE_QUERY_KEYS],
   // The Setup view lists the .env key names from ["env-keys"].
   env: () => [["settings"], ["env-keys"]],
 };

@@ -530,6 +530,21 @@ describe("useNotificationStream", () => {
     // map holds the spec's keys plus the keys of the views that each input
     // also feeds. Each input is sent as the server sends it: its surface, and
     // for a state file the file's name as `input`.
+    // What a project shows from its integration plugin: the integration of the
+    // project, and the queries that the plugin answers (#1873).
+    const ISSUE_SOURCE_KEYS = [
+      ["project-integration"],
+      ["issues"],
+      ["filter-facets"],
+      ["sort-fields"],
+      ["facet-options"],
+      ["issue-types"],
+      ["integration-source-candidates"],
+      ["integration-status-categories"],
+      ["github-derived-sources"],
+      ["source-options"],
+      ["bench-issue"],
+    ];
     const EXPECTED_KEYS: [string, Partial<InputChangedEvent>, unknown[][]][] = [
       [
         "project-config",
@@ -539,7 +554,7 @@ describe("useNotificationStream", () => {
       [
         "plugin",
         { surface: "plugin" },
-        [["plugins"], ["agent-plugins"], ["project-integration"], ["benches"]],
+        [["plugins"], ["agent-plugins"], ...ISSUE_SOURCE_KEYS, ["benches"]],
       ],
       ["settings", { surface: "settings", input: "settings.json" }, [["settings"]]],
       [
@@ -566,7 +581,7 @@ describe("useNotificationStream", () => {
       [
         "plugin-state",
         { surface: "plugin", input: "plugins-state.json" },
-        [["plugins"], ["agent-plugins"], ["project-integration"]],
+        [["plugins"], ["agent-plugins"], ...ISSUE_SOURCE_KEYS],
       ],
       ["env", { surface: "environment", input: ".env" }, [["settings"], ["env-keys"]]],
     ];

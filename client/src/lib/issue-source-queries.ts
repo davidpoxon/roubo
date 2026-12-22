@@ -1,22 +1,26 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+
+/** The integration of a project: its plugin, the status of the plugin, and its config. */
+const PROJECT_INTEGRATION_KEY: QueryKey = ["project-integration"];
 
 /**
- * The queries of a project that its integration plugin answers, each by the
- * first part of its key. The second part of each key is the project.
+ * What each project shows from its integration plugin: the integration of the
+ * project, and the queries that the plugin answers. Each key is the first part
+ * of the key of a query, so it matches that query of every project.
  */
-const ISSUE_SOURCE_QUERIES = [
-  "project-integration",
-  "issues",
-  "filter-facets",
-  "sort-fields",
-  "facet-options",
-  "issue-types",
-  "integration-source-candidates",
-  "integration-status-categories",
-  "github-derived-sources",
-  "source-options",
-  "bench-issue",
-] as const;
+export const ISSUE_SOURCE_QUERY_KEYS: QueryKey[] = [
+  PROJECT_INTEGRATION_KEY,
+  ["issues"],
+  ["filter-facets"],
+  ["sort-fields"],
+  ["facet-options"],
+  ["issue-types"],
+  ["integration-source-candidates"],
+  ["integration-status-categories"],
+  ["github-derived-sources"],
+  ["source-options"],
+  ["bench-issue"],
+];
 
 /**
  * Refetch what each project shows from its integration plugin, after a plugin
@@ -30,7 +34,11 @@ const ISSUE_SOURCE_QUERIES = [
  * available" until the user presses Retry or loads the page again (#1869).
  */
 export function invalidateIssueSourceQueries(queryClient: QueryClient): void {
-  for (const name of ISSUE_SOURCE_QUERIES) {
-    void queryClient.invalidateQueries({ queryKey: [name] });
+  for (const queryKey of ISSUE_SOURCE_QUERY_KEYS) {
+    void queryClient.invalidateQueries({ queryKey });
   }
+  // The page of a project decides its prompts from the integration that is in
+  // the cache. A project that is not on screen gets its new copy now, and not
+  // at its next render, where the old status would show first.
+  void queryClient.refetchQueries({ queryKey: PROJECT_INTEGRATION_KEY, type: "inactive" });
 }
