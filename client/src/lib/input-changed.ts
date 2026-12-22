@@ -109,7 +109,9 @@ export const INPUT_QUERY_KEYS: Record<ChangedInput, (event: InputChangedEvent) =
     ["github-derived-sources"],
   ],
   consent: () => [["plugins"], ["agent-plugins"]],
-  "plugin-state": () => [["plugins"], ["agent-plugins"]],
+  // plugins-state.json holds the enable state of each plugin, and the
+  // integration of a project carries the status of its plugin (#1873).
+  "plugin-state": () => [["plugins"], ["agent-plugins"], ["project-integration"]],
   // The Setup view lists the .env key names from ["env-keys"].
   env: () => [["settings"], ["env-keys"]],
 };

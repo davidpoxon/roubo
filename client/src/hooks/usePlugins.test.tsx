@@ -18,6 +18,8 @@ vi.mock("../lib/api", async () => {
     fetchConnectionStatus: vi.fn(),
     fetchPluginConsent: vi.fn(),
     grantPluginConsent: vi.fn(),
+    confirmInstallPlugin: vi.fn(),
+    fetchProjectIntegration: vi.fn(),
   };
 });
 vi.mock("./useToast");
@@ -37,7 +39,9 @@ import {
   connectionStatusQueryKey,
   useConsentStatus,
   useGrantConsent,
+  useInstallPluginConfirm,
 } from "./usePlugins";
+import { useProjectIntegration } from "./useProjectIntegration";
 
 const mockedApi = vi.mocked(api);
 const mockedUseToast = vi.mocked(_useToast);
@@ -212,6 +216,54 @@ describe("useUninstallPlugin", () => {
     });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(addToast).toHaveBeenCalledWith("Failed to uninstall plugin.");
+  });
+});
+
+// The project page reads the status of the plugin from the integration of the
+// project, which stays fresh for 30 seconds. So each plugin action must refresh
+// it, or the page keeps the old status (#1873).
+describe("a plugin action refreshes the integration of each project (#1873)", () => {
+  function integrationWith(status: "enabled" | "disabled") {
+    return {
+      effective: { plugin: "github-com" },
+      committed: null,
+      override: null,
+      plugin: { id: "github-com", installed: true, status, manifest: { name: "GitHub.com" } },
+    } as Awaited<ReturnType<typeof api.fetchProjectIntegration>>;
+  }
+
+  const record = { id: "github-com" } as Awaited<ReturnType<typeof api.reinstallPluginShared>>;
+
+  it.each([
+    ["enable", useEnablePlugin, () => mockedApi.enablePlugin.mockResolvedValue(undefined)],
+    ["disable", useDisablePlugin, () => mockedApi.disablePlugin.mockResolvedValue(undefined)],
+    ["restart", useRestartPlugin, () => mockedApi.restartPlugin.mockResolvedValue(undefined)],
+    [
+      "reinstall in the shared location",
+      useReinstallShared,
+      () => mockedApi.reinstallPluginShared.mockResolvedValue(record),
+    ],
+    ["uninstall", useUninstallPlugin, () => mockedApi.uninstallPlugin.mockResolvedValue(undefined)],
+    [
+      "install",
+      useInstallPluginConfirm,
+      () => mockedApi.confirmInstallPlugin.mockResolvedValue({ plugin: record }),
+    ],
+  ])("after %s, a project has the new status with no wait", async (_action, useAction, arrange) => {
+    arrange();
+    mockedApi.fetchProjectIntegration.mockResolvedValue(integrationWith("disabled"));
+    const { result } = renderHookWithProviders(() => ({
+      integration: useProjectIntegration("p1"),
+      action: useAction(),
+    }));
+    await waitFor(() => expect(result.current.integration.data?.plugin?.status).toBe("disabled"));
+
+    mockedApi.fetchProjectIntegration.mockResolvedValue(integrationWith("enabled"));
+    await act(async () => {
+      result.current.action.mutate("github-com");
+    });
+
+    await waitFor(() => expect(result.current.integration.data?.plugin?.status).toBe("enabled"));
   });
 });
 

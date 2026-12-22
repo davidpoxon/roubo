@@ -566,7 +566,7 @@ describe("useNotificationStream", () => {
       [
         "plugin-state",
         { surface: "plugin", input: "plugins-state.json" },
-        [["plugins"], ["agent-plugins"]],
+        [["plugins"], ["agent-plugins"], ["project-integration"]],
       ],
       ["env", { surface: "environment", input: ".env" }, [["settings"], ["env-keys"]]],
     ];

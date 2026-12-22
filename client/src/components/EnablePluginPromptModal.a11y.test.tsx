@@ -47,7 +47,6 @@ describe("EnablePluginPromptModal: axe-core (IP-TC-152, WCAG 2.1 AA)", () => {
   it("has no axe violations in the idle state", async () => {
     const { baseElement } = renderWithClient(
       <EnablePluginPromptModal
-        projectId="proj-1"
         pluginId="github-com"
         pluginName="GitHub.com"
         onCancel={() => {}}
@@ -65,7 +64,6 @@ describe("EnablePluginPromptModal: axe-core (IP-TC-152, WCAG 2.1 AA)", () => {
     const user = userEvent.setup();
     const { baseElement, getByTestId } = renderWithClient(
       <EnablePluginPromptModal
-        projectId="proj-1"
         pluginId="github-com"
         pluginName="GitHub.com"
         onCancel={() => {}}

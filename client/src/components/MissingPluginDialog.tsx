@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { stampAriaModal } from "../lib/aria-modal";
@@ -16,7 +15,6 @@ import {
   useInstallPluginPreview,
 } from "../hooks/usePlugins";
 import { useMarketplaceInstallPreview } from "../hooks/useMarketplace";
-import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import { PermissionsScreen, SourceScreen } from "./settings/plugins/install-screens";
 import {
   initialSourceStep,
@@ -105,7 +103,6 @@ function errorMessage(err: unknown, fallback: string): string {
  * the resume-bench-start hook the caller supplies (CPHMTP-TC-077 S003-O02).
  */
 export default function MissingPluginDialog({
-  projectId,
   pluginId,
   pluginSource,
   resolution,
@@ -115,7 +112,6 @@ export default function MissingPluginDialog({
   onSkip,
   onInstalled,
 }: {
-  projectId: string;
   pluginId: string;
   pluginSource: string | undefined;
   resolution?: MissingPluginResolution;
@@ -127,7 +123,6 @@ export default function MissingPluginDialog({
 }) {
   return (
     <MissingPluginDialogContent
-      projectId={projectId}
       pluginId={pluginId}
       pluginSource={pluginSource}
       resolution={resolution}
@@ -141,7 +136,6 @@ export default function MissingPluginDialog({
 }
 
 function MissingPluginDialogContent({
-  projectId,
   pluginId,
   pluginSource,
   resolution,
@@ -151,7 +145,6 @@ function MissingPluginDialogContent({
   onSkip,
   onInstalled,
 }: {
-  projectId: string;
   pluginId: string;
   pluginSource: string | undefined;
   resolution?: MissingPluginResolution;
@@ -165,7 +158,6 @@ function MissingPluginDialogContent({
   const marketplacePreviewMutation = useMarketplaceInstallPreview();
   const confirmMutation = useInstallPluginConfirm();
   const cancelMutation = useInstallPluginCancel();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   // A resolution carries the id the SERVER resolved against the catalog, so it is
@@ -298,9 +290,8 @@ function MissingPluginDialogContent({
       onSuccess: () => {
         // The server sends the one notice of this install, which
         // InputChangeNotices shows (HR-TC-022), so no success toast here.
-        // The prompt goes away with the fresh integration, and the cut list
-        // loads with the plugin that is now installed (#1869).
-        invalidateIssueSourceQueries(queryClient, projectId);
+        // The install action refreshes the integration and the cut list of
+        // each project (#1869, #1873), so the prompt goes away with it.
         // Resume whatever the missing plugin blocked (bench start, for the
         // component flow: CPHMTP-TC-077 S003-O02). Fired only after the install is
         // COMMITTED, so the retried start finds the plugin actually installed.

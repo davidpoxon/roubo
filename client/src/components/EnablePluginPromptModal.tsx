@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { stampAriaModal } from "../lib/aria-modal";
 import { AlertTriangle, Power } from "lucide-react";
 import { ApiError } from "../lib/api";
-import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import { useEnablePlugin } from "../hooks/usePlugins";
 
 const STRINGS = {
@@ -21,7 +19,6 @@ const STRINGS = {
 };
 
 interface Props {
-  projectId: string;
   pluginId: string;
   pluginName: string;
   onCancel: () => void;
@@ -35,13 +32,11 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 export default function EnablePluginPromptModal({
-  projectId,
   pluginId,
   pluginName,
   onCancel,
   onEnabled,
 }: Props) {
-  const queryClient = useQueryClient();
   const enableMutation = useEnablePlugin();
   const [error, setError] = useState<string | null>(null);
 
@@ -55,10 +50,9 @@ export default function EnablePluginPromptModal({
   function handleConfirm() {
     setError(null);
     enableMutation.mutate(pluginId, {
+      // The enable action refreshes the integration and the cut list of each
+      // project (#1869, #1873), so the prompt goes away with no more work here.
       onSuccess: () => {
-        // The prompt goes away with the fresh integration, and the cut list
-        // loads with the plugin that is now enabled (#1869).
-        invalidateIssueSourceQueries(queryClient, projectId);
         onEnabled();
       },
       onError: (err) => {
