@@ -2601,6 +2601,12 @@ export interface PersistedState {
   /** Set alongside `schemaVersion` so the one-time banner can pick its variant. */
   migration?: MigrationRecord;
   /**
+   * The `at` of the migration record whose banner the user dismissed
+   * (IP-FR-027). The banner shows while this differs from `migration.at`, so a
+   * dismissed banner stays dismissed and a later migration shows its own.
+   */
+  migrationBannerDismissed?: string;
+  /**
    * Legacy one-time notice markers (marker id to ISO 8601 timestamp or the
    * `"seeded"` sentinel) written by older builds (#582). Nothing reads or
    * writes this key any more (#1278); it stays on the type so existing
@@ -2615,6 +2621,15 @@ export interface MigrationRecord {
   at: string;
   reason?: string;
   migratedProjectIds: string[];
+}
+
+/** The one-time banner of the migration (IP-FR-027): its variant and its key. */
+export type MigrationBanner = Pick<MigrationRecord, "status" | "at">;
+
+/** `GET /api/migration/status`. */
+export interface MigrationStatusResponse {
+  /** The banner to show, or null when no migration ran or its banner was dismissed. */
+  banner: MigrationBanner | null;
 }
 
 export interface PersistedProjects {

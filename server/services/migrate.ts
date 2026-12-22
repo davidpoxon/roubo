@@ -4,6 +4,7 @@ import {
   BUNDLED_PLUGIN_IDS,
   PLUGIN_ENABLE_STATE_SCHEMA_VERSION,
   type IntegrationOverride,
+  type MigrationBanner,
   type MigrationRecord,
   type PluginEnableState,
   type PluginEnableStateValue,
@@ -58,6 +59,31 @@ let lastOutcome: MigrationOutcome | null = null;
 
 export function getOutcome(): MigrationOutcome | null {
   return lastOutcome;
+}
+
+/**
+ * The one-time banner of IP-FR-027. A migration that ran leaves its record in
+ * `state.json`, so the banner outlives a restart and shows until the user
+ * dismisses it. A no-op migration leaves no record, so it shows no banner.
+ */
+export function getBanner(): MigrationBanner | null {
+  const { migration, migrationBannerDismissed } = loadState();
+  if (!migration || migrationBannerDismissed === migration.at) return null;
+  return { status: migration.status, at: migration.at };
+}
+
+/**
+ * Dismiss the banner of the migration record written at `at`. Returns false
+ * when `at` is not the current record: a later migration replaced it, and its
+ * own banner must still show.
+ */
+export function dismissBanner(at: string): boolean {
+  const state = loadState();
+  if (state.migration?.at !== at) return false;
+  if (state.migrationBannerDismissed !== at) {
+    saveState({ ...state, migrationBannerDismissed: at });
+  }
+  return true;
 }
 
 function authFilePath(): string {
