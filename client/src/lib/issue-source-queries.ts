@@ -20,6 +20,7 @@ export function invalidateIssueSourceQueries(queryClient: QueryClient, projectId
     ["issue-types", projectId],
     ["integration-source-candidates", projectId],
     ["integration-status-categories", projectId],
+    ["github-derived-sources", projectId],
     ["source-options", projectId],
     ["bench-issue", projectId],
   ];
