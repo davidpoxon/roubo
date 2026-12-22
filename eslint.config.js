@@ -8,10 +8,12 @@ import prettier from "eslint-config-prettier";
 import globals from "globals";
 
 // A call that counts as an assertion in a test file (#1845): `expect`,
-// `assert`, a method of `assert`, a helper named `expect...` or `assert...`,
-// and the observer of a journey (`observe...`).
+// `assert`, a method of `assert`, a method of `expect` that asserts (such as
+// `expect.poll` and `expect.soft`, and not a matcher such as `expect.any`), a
+// helper named `expect...` or `assert...`, and the observer of a journey
+// (`observe...`).
 const ASSERTION =
-  ":matches(CallExpression[callee.name=/^(expect|assert|observe)([A-Z]\\w*)?$/], CallExpression[callee.object.name='assert'])";
+  ":matches(CallExpression[callee.name=/^(expect|assert|observe)([A-Z]\\w*)?$/], CallExpression[callee.object.name='assert'], CallExpression[callee.object.name='expect'][callee.property.name=/^(soft|poll|element|unreachable|assert)$/])";
 
 // The plugin rules on conditional assertions see only `expect`, and only in
 // the body of a test. These selectors also see a helper function, and a call
