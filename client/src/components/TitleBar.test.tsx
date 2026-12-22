@@ -1,15 +1,7 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import TitleBar from "./TitleBar";
-
-afterEach(() => {
-  // Clean up window.roubo between tests
-  Object.defineProperty(window, "roubo", {
-    value: undefined,
-    configurable: true,
-  });
-});
 
 describe("TitleBar", () => {
   it("renders the ROUBO title when no projectName is given", () => {

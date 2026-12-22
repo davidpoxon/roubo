@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { writeClipboard } from "./clipboard";
 
 afterEach(() => {
-  // Clean up window.roubo between tests, same as TitleBar.test.tsx.
+  // Clean up window.roubo between tests.
   Object.defineProperty(window, "roubo", {
     value: undefined,
     configurable: true,
