@@ -888,6 +888,55 @@ describe("PluginConfigureDialog", () => {
       expect(preview).toHaveTextContent(/did not find this repository/i);
     });
 
+    it("derived sources line does not report an unsaved repository as missing", async () => {
+      const user = userEvent.setup();
+      installMocks({ test: vi.fn(), save: vi.fn() });
+      // Nothing is saved yet: the server reads roubo.yaml, which has no repo.
+      mockedUseFields.mockReturnValue({
+        data: { layoutType: "single-repo" },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useIntegrationFields>);
+      mockedUseDerivedSources.mockReturnValue({
+        data: { repos: [], projects: [], alertsRequested: [] },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useDerivedGithubSources>);
+
+      renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
+
+      await user.type(screen.getByPlaceholderText("org/repo-name"), "acme/new");
+
+      const preview = screen.getByTestId("derived-sources-preview");
+      expect(preview).not.toHaveTextContent(/did not find this repository/i);
+      expect(preview).toHaveTextContent(/not saved/i);
+    });
+
+    it("derived sources line names the saved repo only with a saved label when the field differs", async () => {
+      const user = userEvent.setup();
+      installMocks({ test: vi.fn(), save: vi.fn() });
+      mockedUseFields.mockReturnValue({
+        data: { repo: "acme/old", layoutType: "single-repo" },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useIntegrationFields>);
+      mockedUseDerivedSources.mockReturnValue({
+        data: { repos: ["acme/old"], projects: [], alertsRequested: [] },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useDerivedGithubSources>);
+
+      renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
+
+      // Saved line is labelled as the saved state.
+      expect(screen.getByTestId("derived-sources-preview")).toHaveTextContent(/saved/i);
+
+      const repoInput = screen.getByPlaceholderText("org/repo-name");
+      await user.clear(repoInput);
+      await user.type(repoInput, "acme/new");
+
+      const preview = screen.getByTestId("derived-sources-preview");
+      expect(preview).not.toHaveTextContent("acme/old");
+      expect(preview).not.toHaveTextContent(/did not find this repository/i);
+      expect(preview).toHaveTextContent(/not saved/i);
+    });
+
     it("renders an actionable card when the repo's org has not approved the app", () => {
       installMocks({ test: vi.fn(), save: vi.fn() });
       mockedUseFields.mockReturnValue({

@@ -150,7 +150,9 @@ const STRINGS = {
   derivedSourcesLoading: "Looking up what Roubo will pull from your repo…",
   derivedSourcesNoRepo:
     "Set a repository above so Roubo knows where to pull issues, projects, and alerts from.",
-  derivedSourcesPrefix: "Roubo will pull from ",
+  derivedSourcesPrefix: "Saved: Roubo will pull from ",
+  derivedSourcesUnsaved:
+    "Not saved yet. Save to see what Roubo will pull from this repository.",
   derivedSourcesNoRepos:
     "Roubo did not find this repository. Check the owner and name in roubo.yaml.",
   derivedSourcesUnknown: "Could not preview derived sources. Save will still try.",
@@ -700,7 +702,11 @@ function ConfigureFlow(props: ConfigureFlowProps) {
                   <Input placeholder={STRINGS.repositoryPlaceholder} className={INPUT} />
                 </TextField>
                 {mode === "project" && plugin.id === "github-com" && (
-                  <DerivedSourcesPreview projectId={props.projectId} repo={fields.repo} />
+                  <DerivedSourcesPreview
+                    projectId={props.projectId}
+                    repo={fields.repo}
+                    savedRepo={serverFields?.repo}
+                  />
                 )}
                 {isMetaRepo && (
                   <SubmodulesEditor
@@ -1234,19 +1240,37 @@ function SourcePickerSection({
   );
 }
 
+/**
+ * The server derives sources from the SAVED repo (roubo.yaml), so this line is
+ * only a valid preview while the field matches the saved value. While they
+ * differ, it says the value is not saved yet instead of naming a repo.
+ */
 function DerivedSourcesPreview({
   projectId,
   repo,
+  savedRepo,
 }: {
   projectId: string;
   repo: string | undefined;
+  savedRepo: string | undefined;
 }) {
   const trimmedRepo = repo?.trim() ?? "";
+  const trimmedSaved = savedRepo?.trim() ?? "";
   const query = useDerivedGithubSources(trimmedRepo.length > 0 ? projectId : undefined);
 
   if (trimmedRepo.length === 0) {
     return (
       <p className="text-11 text-text-secondary leading-relaxed">{STRINGS.derivedSourcesNoRepo}</p>
+    );
+  }
+  if (trimmedRepo !== trimmedSaved) {
+    return (
+      <p
+        className="text-11 text-text-secondary leading-relaxed"
+        data-testid="derived-sources-preview"
+      >
+        {STRINGS.derivedSourcesUnsaved}
+      </p>
     );
   }
   if (query.isLoading) {
