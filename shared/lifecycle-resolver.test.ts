@@ -531,5 +531,7 @@ describe("the shared fixture corpus", () => {
     // The count assertion is the point: an entry can never be silently skipped
     // on this side of the copy.
     expect(ran).toBe(corpus.fixtures.length);
+    // With no entry, the loop checks nothing of parseReplacementPointer.
+    expect(ran).toBeGreaterThan(0);
   });
 });

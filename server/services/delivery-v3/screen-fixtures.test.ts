@@ -13,6 +13,24 @@ import {
   unregisterScreenFixtures,
 } from "./screen-fixtures.js";
 
+interface RouteLayer {
+  route?: { path: string; methods: Record<string, boolean> };
+}
+
+type Method = "get" | "post" | "put" | "patch" | "delete";
+
+// Each route of the router, read from the router itself, so that a route added
+// later is checked with no edit of this file.
+const routes = (screenFixturesRouter as unknown as { stack: RouteLayer[] }).stack.flatMap(
+  (layer) =>
+    layer.route === undefined
+      ? []
+      : Object.keys(layer.route.methods).map((method) => ({
+          method: method as Method,
+          path: layer.route?.path ?? "",
+        })),
+);
+
 function appOf() {
   const app = express();
   app.use("/api/projects", screenFixturesRouter);
@@ -34,21 +52,21 @@ describe("DCB-WU-028 the registration of the fixture project", () => {
 });
 
 describe("DCB-WU-028 the routes of the fixture bench", () => {
-  const base = "/api/projects/demo/benches/fixture";
+  it("has the route of the fixture bench among its routes", () => {
+    expect(routes).toContainEqual({ method: "get", path: "/demo/benches/fixture" });
+  });
 
-  it("dcb_wu_028_without_the_registration_each_route_passes_the_request_on", async () => {
-    const app = appOf();
-    for (const url of [
-      base,
-      `${base}/delivery/screens/delivery`,
-      "/api/projects/demo/benches/0/delivery/v3/timeline",
-      "/api/projects/demo/benches/0/delivery/v3/digest",
-      "/api/projects/demo/testbench/specs",
-      "/api/projects/demo/agents",
-    ]) {
-      const res = await request(app).get(url);
+  it.each(routes)(
+    "dcb_wu_028_without_the_registration $method $path passes the request on",
+    async (route) => {
+      // A path parameter takes any value: the route passes the request on
+      // before it reads one.
+      const url = `/api/projects${route.path.replace(/:[A-Za-z]+/g, "any")}`;
+
+      const res = await request(appOf())[route.method](url);
+
       expect(res.status, url).toBe(404);
       expect(res.body, url).toEqual({ error: "Project not found" });
-    }
-  });
+    },
+  );
 });
