@@ -37,6 +37,7 @@ import {
   destroyTerminal,
   fetchIssuesPage,
   fetchIssueComments,
+  fetchDerivedGithubSources,
   applyTransition,
   fetchLabels,
   assignIssue,
@@ -848,6 +849,28 @@ describe("applyTransition", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/p1/issues/a%2Fb/transitions",
       expect.anything(),
+    );
+  });
+});
+
+describe("fetchDerivedGithubSources", () => {
+  const preview = { repos: [], projects: [], alertsRequested: [] };
+
+  it("asks for the sources of the saved repository when it is given none", async () => {
+    mockFetch.mockResolvedValue(jsonResponse(preview));
+    await fetchDerivedGithubSources("p1");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/projects/p1/integration/derived-sources",
+      expect.objectContaining({}),
+    );
+  });
+
+  it("sends the repository that it is given, which may not be saved yet (#1878)", async () => {
+    mockFetch.mockResolvedValue(jsonResponse(preview));
+    await fetchDerivedGithubSources("p1", "acme/new");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/projects/p1/integration/derived-sources?repo=acme%2Fnew",
+      expect.objectContaining({}),
     );
   });
 });

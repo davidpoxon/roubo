@@ -146,11 +146,22 @@ export function parseGitHubRepoFromUrl(url: string): string | null {
  * fetches whichever security categories the repo has enabled; the categories
  * the repo doesn't expose surface as `not-enabled` and are silently dropped by
  * the alerts runtime.
+ *
+ * `options.repo` takes the place of the saved `project.repo` for this one
+ * derivation. The Configure dialog gives the repository of its field, which
+ * the user may not have saved yet (#1878). Nothing is written.
  */
-export async function deriveGithubSources(projectId: string): Promise<DerivedSourcesResult> {
+export async function deriveGithubSources(
+  projectId: string,
+  options: { repo?: string } = {},
+): Promise<DerivedSourcesResult> {
   const project = projectRegistry.getProject(projectId);
   if (!project) throw new Error(`Project not found: ${projectId}`);
   if (!project.config) throw new Error(`Project config invalid: ${projectId}`);
+  const config: RouboConfig =
+    options.repo === undefined
+      ? project.config
+      : { ...project.config, project: { ...project.config.project, repo: options.repo } };
 
   // Derivation only applies to the GitHub family. Resolve the active plugin and
   // address every RPC to it (not a hard-coded github-com) so GHE projects derive
@@ -164,7 +175,7 @@ export async function deriveGithubSources(projectId: string): Promise<DerivedSou
     };
   }
 
-  const desiredRepos = collectDesiredRepos(project.config, project.repoPath);
+  const desiredRepos = collectDesiredRepos(config, project.repoPath);
   if (desiredRepos.length === 0) {
     return {
       sources: {},

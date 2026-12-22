@@ -154,6 +154,18 @@ export function repoSlugOf(repo: string | null | undefined): string | null {
 }
 
 /**
+ * Whether a `project.repo` can name a repository: `owner/name`, also with
+ * subgroups between the two, or the full URL of a repository. A value that a
+ * user has not finished, such as `owner` or `owner/`, cannot.
+ * `repoSlugOf` is no such check: it gives a value in neither form as its own
+ * slug.
+ */
+export function namesARepository(repo: string | null | undefined): boolean {
+  const parts = repoSlugOf(repo)?.split("/") ?? [];
+  return parts.length >= 2 && parts.every((part) => NAME_RE.test(part) && !isDots(part));
+}
+
+/**
  * Why a `project.repo` that starts with `https://` is no full URL of a
  * repository, or null.
  * Any other value is read as `owner/name`, as before the full URL form.

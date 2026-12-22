@@ -182,6 +182,53 @@ describe("deriveGithubSources", () => {
     expect(pluginManager.invoke).not.toHaveBeenCalled();
   });
 
+  // #1878: the Configure dialog asks about the repository in its field, which
+  // the user may not have saved yet.
+  describe("for a repository that is given and not saved", () => {
+    const candidates = {
+      shape: "categorized-multi-list",
+      categories: [
+        {
+          id: "Repository",
+          items: [
+            { externalId: "acme/demo", label: "acme/demo" },
+            { externalId: "acme/other", label: "acme/other" },
+          ],
+        },
+      ],
+    };
+
+    it("derives the sources of the given repository, and not of the saved one", async () => {
+      vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(baseConfig()));
+      vi.mocked(pluginManager.invoke).mockResolvedValue(candidates);
+
+      const result = await deriveGithubSources("demo", { repo: "acme/other" });
+
+      expect(result.preview.repos).toEqual(["acme/other"]);
+    });
+
+    it("derives the sources of the given repository for a project with no saved repository", async () => {
+      const config = baseConfig();
+      delete (config.project as { repo?: string }).repo;
+      vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(config));
+      vi.mocked(pluginManager.invoke).mockResolvedValue(candidates);
+
+      const result = await deriveGithubSources("demo", { repo: "acme/other" });
+
+      expect(result.preview.repos).toEqual(["acme/other"]);
+    });
+
+    it("leaves the saved config of the project as it is", async () => {
+      const project = projectFor(baseConfig());
+      vi.mocked(projectRegistry.getProject).mockReturnValue(project);
+      vi.mocked(pluginManager.invoke).mockResolvedValue(candidates);
+
+      await deriveGithubSources("demo", { repo: "acme/other" });
+
+      expect(project.config?.project.repo).toBe("acme/demo");
+    });
+  });
+
   it("filters the plugin's candidate list down to the project's repos and matching-owner projects", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(baseConfig()));
     vi.mocked(pluginManager.invoke).mockResolvedValue({
