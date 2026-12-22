@@ -764,10 +764,17 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
   });
 
   it("CC-HOOK-03: an unknown session id returns 404", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     const res = await request(app)
       .post("/api/hooks/claude-notification")
       .send({ session_id: "00000000-0000-4000-8000-000000000000" });
+
     expect(res.status).toBe(404);
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[hooks] rejected notification for unknown session %s",
+      "00000000-0000-4000-8000-000000000000",
+    );
   });
 
   it("CC-HOOK-04: a session with no hook wiring returns 400 and records nothing", async () => {

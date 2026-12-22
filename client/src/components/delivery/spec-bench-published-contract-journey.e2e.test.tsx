@@ -279,6 +279,8 @@ import BenchDashboard from "../BenchDashboard";
 import BenchesTab from "../BenchesTab";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
+import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -993,6 +995,9 @@ async function setUpAttachedSpecBench(
   expect(screen.getByTestId(`unit-node-${UNIT_ID}`)).toHaveAttribute("data-status", "pending");
   return { benchId, descriptor };
 }
+
+declareIntegrationTest();
+expectCrossCheckWithoutGit();
 
 describe("Spec Bench published contract journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-018: Tooling author opens a Spec Bench from the published contract alone", async () => {

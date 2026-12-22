@@ -14,7 +14,7 @@
 // themes, both modes, and both partition states.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -265,7 +265,7 @@ describe("SpecPickerModal a11y (#939)", () => {
       const user = userEvent.setup();
       renderModal();
       const control = screen.getByRole("button", { name: /Show archived/ });
-      control.focus();
+      act(() => control.focus());
       expect(control).toHaveFocus();
       await user.keyboard("{Enter}");
       expect(control).toHaveAttribute("aria-pressed", "true");
@@ -321,7 +321,7 @@ describe("SpecPickerModal a11y (#939)", () => {
       const user = userEvent.setup();
       renderModal();
       const trigger = screen.getByRole("button", { name: "Actions for testbench" });
-      trigger.focus();
+      act(() => trigger.focus());
       await user.keyboard(key);
       expect(await screen.findByRole("menu")).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: /Archive/ })).toHaveFocus();
@@ -340,7 +340,7 @@ describe("SpecPickerModal a11y (#939)", () => {
       renderModal();
       const trigger = screen.getByRole("button", { name: "Actions for testbench" });
       const other = screen.getByRole("button", { name: "Actions for billing" });
-      trigger.focus();
+      act(() => trigger.focus());
       await user.keyboard("{ArrowDown}");
       // One menu is shared by every row, so the expanded state has to follow the
       // row that opened it rather than the menu being mounted at all.
@@ -360,7 +360,7 @@ describe("SpecPickerModal a11y (#939)", () => {
     it("opens onto the last item from ArrowUp", async () => {
       const user = userEvent.setup();
       renderModal();
-      screen.getByRole("button", { name: "Actions for testbench" }).focus();
+      act(() => screen.getByRole("button", { name: "Actions for testbench" }).focus());
       await user.keyboard("{ArrowUp}");
       await screen.findByRole("menu");
       expect(screen.getByRole("menuitem", { name: /Supersede/ })).toHaveFocus();

@@ -519,7 +519,7 @@ describe("Unit drill-in", () => {
       post(...events);
       const [from, to] = batch % 2 === 0 ? ["Diff", "Verify"] : ["Verify", "Diff"];
       const tab = screen.getByRole("tab", { name: from });
-      tab.focus();
+      act(() => tab.focus());
       fireEvent.keyDown(tab, { key: batch % 2 === 0 ? "ArrowRight" : "ArrowLeft" });
       expect(screen.getByRole("tab", { name: to })).toHaveAttribute("aria-selected", "true");
       const last = events.at(-1)?.seq ?? 0;
@@ -545,7 +545,7 @@ describe("Unit drill-in", () => {
 
     // Step 1: Tab from the timeline to the Diff and Verify tabs and their
     // panels; each announces its name.
-    within(drillIn).getByRole("button", { name: "Close" }).focus();
+    act(() => within(drillIn).getByRole("button", { name: "Close" }).focus());
     await user.tab();
     expect(screen.getByRole("region", { name: "Timeline of unit B" })).toHaveFocus();
     await user.tab();

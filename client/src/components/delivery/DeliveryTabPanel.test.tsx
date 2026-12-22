@@ -625,7 +625,7 @@ describe("DeliveryTabPanel", () => {
       expect(detail).toHaveTextContent("FIX-US-001");
 
       // The arrow keys move the selection, and the Met filter hides the unmet cases.
-      first.focus();
+      act(() => first.focus());
       await userEvent.keyboard("{ArrowDown}");
       expect(screen.getByTestId(`delivery-case-${ids[1]}`)).toHaveFocus();
       expect(screen.getByTestId(`delivery-verify-record-${ids[1]}`)).toBeInTheDocument();
@@ -1168,7 +1168,7 @@ describe("The Delivery tab's views (#1620)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "List" }));
     const row = screen.getByTestId("unit-row-C");
 
-    row.focus();
+    act(() => row.focus());
     await userEvent.keyboard("{Enter}");
     expect(screen.getByTestId("delivery-view-map")).not.toBeVisible();
     expect(screen.getByRole("region", { name: "Unit C" })).toBeVisible();

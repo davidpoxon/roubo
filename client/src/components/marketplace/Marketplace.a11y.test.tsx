@@ -253,7 +253,7 @@ describe("Marketplace: axe-core (WCAG 2.1 AA, CP-NFR-007)", () => {
 
     // The confirm control is aria-disabled while gated but remains focusable.
     const confirm = getByTestId("marketplace-consent-confirm");
-    confirm.focus();
+    act(() => confirm.focus());
     expect(confirm).toHaveFocus();
     expect(confirm.getAttribute("aria-disabled")).toBe("true");
 

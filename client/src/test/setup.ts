@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import "./console-guard";
 import { afterEach, expect, vi } from "vitest";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -30,6 +31,20 @@ if (typeof window !== "undefined" && !window.matchMedia) {
       removeEventListener: () => {},
       dispatchEvent: () => false,
     }),
+  });
+}
+
+// A query that settles while a test waits on something else updates React
+// state outside act(), and React then warns on the console (#1844). Each
+// notification of a query is an update that the test expects, so it runs
+// inside act(), as it does in the tests of TanStack Query itself.
+if (typeof window !== "undefined") {
+  const [{ act }, { notifyManager }] = await Promise.all([
+    import("@testing-library/react"),
+    import("@tanstack/react-query"),
+  ]);
+  notifyManager.setNotifyFunction((notify) => {
+    act(notify);
   });
 }
 

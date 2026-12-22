@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -151,7 +151,7 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
     expect(lower).toHaveAttribute("data-position", "lower");
     expect(lower).toHaveAccessibleName(/D-2 · to review/);
 
-    lower.focus();
+    act(() => lower.focus());
     await user.keyboard("{Enter}");
     const raised = screen.getByRole("article", { name: "Agent decision D-2" });
     expect(raised).toHaveAttribute("data-position", "top");
@@ -165,7 +165,7 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
     const user = userEvent.setup();
     const { container, rerender } = renderWithProviders(pileOf(OPEN_REVIEW));
     const discuss = screen.getByRole("button", { name: "Discuss" });
-    discuss.focus();
+    act(() => discuss.focus());
     await user.keyboard("{Enter}");
     expect(discuss).toHaveAttribute("aria-expanded", "true");
     expect(discuss).toHaveFocus();

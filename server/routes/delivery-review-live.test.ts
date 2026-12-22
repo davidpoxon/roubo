@@ -82,6 +82,10 @@ vi.mock("../services/git-helpers.js", () => ({
 import * as benchManager from "../services/bench-manager.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
+import {
+  forgetDeliveryCrossCheck,
+  whenDeliveryCrossCheckIdle,
+} from "../services/delivery-cross-check-loader.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { getNotifications } from "../services/notification.js";
@@ -94,6 +98,8 @@ import notificationsRouter from "./notifications.js";
 import { useNotificationStream } from "../../client/src/hooks/useNotificationStream";
 import DeliveryTabPanel from "../../client/src/components/delivery/DeliveryTabPanel";
 import { openCostView, openDecisionsView } from "../../client/src/test/delivery-views";
+import { expectCrossCheckWithoutGit } from "../../client/src/test/cross-check-log";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 
 // The jsdom URL global is not the one fileURLToPath takes, so the path is
 // joined from this file's own path.
@@ -433,8 +439,15 @@ afterEach(async () => {
   _resetClientsForTest();
   forgetDeliveryEventLog();
   forgetDeliveryControlMemory();
+  // The folder goes next, and no refresh of the cross-check may run git in a
+  // folder that is gone: wait for each refresh, then disarm.
+  await whenDeliveryCrossCheckIdle(PROJECT_ID, BENCH_ID);
+  forgetDeliveryCrossCheck();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
+expectCrossCheckWithoutGit();
 
 describe("Agent decisions and the review call over the live path", () => {
   it("SB-TC-080 a decision.decided joins the pile as a card with its choice, rationale and affected units, and raises no notification", async () => {

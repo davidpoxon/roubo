@@ -30,6 +30,7 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
@@ -249,6 +250,8 @@ afterEach(async () => {
   forgetDeliveryEventLog();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Burn meter over the live event path", () => {
   it("SB-TC-046 updates the burn meter and both breakdowns within 2 seconds of a posted budget.changed", async () => {

@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 import type { Bench, BenchNotification } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
@@ -202,6 +203,8 @@ afterEach(async () => {
   forgetDeliveryEventLog();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Decision notification over the live event path", () => {
   it("SB-TC-036 a posted decision.raised raises one delivery-decision notification per decision, deduplicated by the decision id", async () => {

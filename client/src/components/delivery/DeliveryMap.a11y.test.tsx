@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
@@ -81,7 +81,7 @@ describe("Delivery map accessibility", () => {
 
     // Step 2: Enter on a node opens its drill-in, which the tab shows as a
     // view of its own (#1620).
-    screen.getByTestId("unit-node-B").focus();
+    act(() => screen.getByTestId("unit-node-B").focus());
     await user.keyboard("{Enter}");
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "unit", id: "B" });
 
@@ -106,7 +106,7 @@ describe("Delivery map accessibility", () => {
       const row = screen.getByTestId(`unit-row-${id}`);
       for (const ring of FOCUS_RING) expect(row.className).toContain(ring);
     }
-    screen.getByTestId("unit-row-C").focus();
+    act(() => screen.getByTestId("unit-row-C").focus());
     await user.keyboard("{Enter}");
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "unit", id: "C" });
     expectNoAxeFindings(await axe(container));

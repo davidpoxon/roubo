@@ -261,6 +261,8 @@ import BenchesTab from "../BenchesTab";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
 import { openDecisionsView } from "../../test/delivery-views";
+import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -438,6 +440,10 @@ interface ServerModules {
     resetDeliveryLaunchExecutor: () => void;
     whenDeliveryBound: (projectId: string, benchId: number) => Promise<void>;
   };
+  crossCheck: {
+    whenDeliveryCrossCheckIdle: (projectId: string, benchId: number) => Promise<void>;
+    forgetDeliveryCrossCheck: () => void;
+  };
   sse: {
     addClient: (res: StreamResponse) => void;
     broadcastBenchStatus: (bench: Bench) => void;
@@ -462,6 +468,9 @@ async function loadServerModules(): Promise<ServerModules> {
     ),
     launcher: await loadServerModule<ServerModules["launcher"]>(
       "services/delivery-session-launcher.js",
+    ),
+    crossCheck: await loadServerModule<ServerModules["crossCheck"]>(
+      "services/delivery-cross-check-loader.js",
     ),
     sse: await loadServerModule<ServerModules["sse"]>("services/sse.js"),
   };
@@ -890,8 +899,16 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof useProjects>);
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // The scratch folder goes below, and no refresh of the cross-check may run
+  // git in a folder that is gone: wait for each refresh, then disarm.
+  await Promise.all(
+    server.benches.map((bench) =>
+      serverModules.crossCheck.whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id),
+    ),
+  );
+  serverModules.crossCheck.forgetDeliveryCrossCheck();
   server.close();
   serverModules.sse._resetClientsForTest();
   bridge.uninstall();
@@ -900,6 +917,9 @@ afterEach(() => {
   serverModules.controlOutbox.forgetDeliveryControlMemory();
   rmSync(scratch, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
+expectCrossCheckWithoutGit();
 
 describe("Spec Bench decision journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-044: Operator answers a question from the inbox without blocking the delivery", async () => {

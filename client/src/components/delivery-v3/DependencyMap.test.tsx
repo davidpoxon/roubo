@@ -420,7 +420,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
       { id: "WU-012", stack: "s2", needs: ["WU-011"] },
     ]);
     renderWithProviders(<DependencyMap record={record} now={NOW} onBack={() => {}} />);
-    screen.getByTestId("map-fold").focus();
+    act(() => screen.getByTestId("map-fold").focus());
     await user.keyboard("{Enter}");
     expect(mapNode("WU-010")).toHaveFocus();
     expect(mapNode("WU-012")).toBeInTheDocument();
@@ -450,7 +450,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
     expect(record.stacks).toHaveLength(10);
     renderTab(viewOf(record));
     const link = screen.getByRole("button", { name: "Dependencies" });
-    link.focus();
+    act(() => link.focus());
     await user.keyboard("{Enter}");
     const canvas = screen.getByRole("group", { name: "Map of the dependencies" });
 
@@ -473,7 +473,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
 
     // Go to WU-016 and select it with Enter: the bar names each unit it needs
     // (WU-012 of the stack before) and each unit that needs it.
-    mapNode("WU-016").focus();
+    act(() => mapNode("WU-016").focus());
     await user.keyboard("{Enter}");
     expect(mapNode("WU-016")).toHaveAttribute("aria-pressed", "true");
     expect(bar()).toHaveAttribute("data-unit", "WU-016");

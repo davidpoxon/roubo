@@ -682,8 +682,13 @@ describe("Launching again without a record", () => {
 
   it("launches a launch-mode bench whose create-time launch failed, with no resume argument", async () => {
     failFirstLaunch();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { bench } = await createSpecBench("launch");
     expect(launches).toHaveLength(0);
+    expect(warnSpy).toHaveBeenCalledWith(
+      `[delivery] the delivery session of bench ${bench.id} did not start:`,
+      expect.objectContaining({ message: "no agent plugin is installed" }),
+    );
     expect(notification.createNotification).toHaveBeenCalledWith(
       expect.objectContaining({ id: bench.id }),
       "agent-launch-failed",

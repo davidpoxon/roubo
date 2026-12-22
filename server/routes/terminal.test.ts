@@ -861,9 +861,11 @@ describe("POST /:projectId/benches/:id/terminals with agentPluginId (AP-FR-011)"
   });
 
   it("returns 500 when the PTY spawn itself fails", async () => {
-    vi.mocked(terminalService.createAgentSession).mockRejectedValue(
-      new Error("Failed to spawn agent session (command: acme, cwd: /workspace): ENOENT"),
+    const spawnError = new Error(
+      "Failed to spawn agent session (command: acme, cwd: /workspace): ENOENT",
     );
+    vi.mocked(terminalService.createAgentSession).mockRejectedValue(spawnError);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const res = await request(app)
       .post("/project1/benches/1/terminals")
@@ -871,6 +873,13 @@ describe("POST /:projectId/benches/:id/terminals with agentPluginId (AP-FR-011)"
 
     expect(res.status).toBe(500);
     expect(res.body.error).toMatch(/Agent session could not be started/);
+    // The cause goes to the server log, and not to the client.
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[terminal] createAgentSession failed for bench %d (agent: %s):",
+      1,
+      "acme-agent",
+      spawnError,
+    );
   });
 
   it("refuses a non-operable bench before reaching the agent pipeline", async () => {

@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
@@ -182,6 +183,8 @@ afterEach(async () => {
   forgetDeliveryEventLog();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Since-you-left digest over the live event path", () => {
   it("SB-TC-023 the since-you-left digest summarises changes since the last view, linking each to its unit, decision or gate, and a dismissed digest stays away until new events arrive", async () => {

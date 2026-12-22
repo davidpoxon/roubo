@@ -145,9 +145,15 @@ describe("assignIssue on a meta-repo bench (#1437)", () => {
         benches: { max: 5 },
       },
     } as never);
+    // No agent resolves in this test, so the bench has no session and the
+    // server says so in its log.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const result = await assignIssue("meta", 1, issue(), []);
 
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("so bench 1 was created without a session"),
+    );
     expect(result.bench.branch).toBe(BRANCH);
     expect(git(workspace, "rev-parse", "--abbrev-ref", "HEAD")).toBe(BRANCH);
     expect(git(workspace, "ls-tree", "HEAD", "sub").split(/\s+/)[2]).toBe(pinB);
