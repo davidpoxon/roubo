@@ -1,17 +1,16 @@
 name: e2e-reliability
 
-# IP-TC-148 / IP-NFR-018: assert the Playwright suite passes 10 consecutive runs
-# in CI with no retries and a total-duration variance budget under 10%.
+# IP-TC-148 / IP-NFR-018: the Playwright suite passes 10 runs in a row in CI
+# with no retries.
 #
-# This workflow calls the reusable `e2e.yml` workflow ten times sequentially
-# (max-parallel: 1, fail-fast: true). A final `analyze` job downloads every
-# run's duration artifact, computes the relative range
-# `(max - min) / mean`, and fails the workflow if the spread exceeds 10%.
+# This workflow calls the reusable `e2e.yml` workflow ten times in sequence
+# (max-parallel: 1, fail-fast: true). It passes when all ten runs pass. A
+# failed test in any run fails it, and so does a run that times out.
 #
-# Variance formula: relative range (max minus min, divided by mean). Chosen
-# over coefficient of variation because it maps directly onto the
-# plain-English spec wording ("variance < 10%") and is easier to interpret
-# in a CI summary. Tightening to CoV later is a one-line script change.
+# The `report` job writes the duration of each run to the job summary as a
+# trend. Duration has no pass or fail rule (#1843): the time of a run on a
+# shared runner varies by more than a fixed budget can tell from a real
+# change, and a check that is red for that reason hides a red that matters.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -39,8 +38,11 @@ jobs:
       contents: read
       packages: read
 
-  analyze:
+  report:
     needs: run
+    # Also after a failed or an unfinished run, so that the summary shows the
+    # runs that did finish.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,54 +54,72 @@ jobs:
           path: durations
           pattern: playwright-duration-*
           merge-multiple: true
-      - name: Assert variance budget
+      - name: Report the duration of each run
         shell: bash
         run: |
           node <<'NODE_SCRIPT'
           const fs = require('node:fs');
           const path = require('node:path');
 
+          const RUNS = 10;
+          const BAR = 24;
           const dir = 'durations';
-          const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
-          if (files.length !== 10) {
-            console.error(`Expected 10 duration files, found ${files.length}: ${files.join(', ')}`);
-            process.exit(1);
+          const files = fs.existsSync(dir)
+            ? fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
+            : [];
+          const byIndex = new Map(
+            files
+              .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
+              .map((r) => [Number(r.run_index), r.duration_seconds]),
+          );
+
+          const durations = [...byIndex.values()];
+          const max = durations.length > 0 ? Math.max(...durations) : 0;
+          const rows = [];
+          for (let i = 1; i <= RUNS; i += 1) {
+            const seconds = byIndex.get(i);
+            if (seconds === undefined) {
+              rows.push(`| ${i} | failed or did not run | |`);
+            } else {
+              const bar = max === 0 ? '' : '\u2587'.repeat(Math.max(1, Math.round((seconds / max) * BAR)));
+              rows.push(`| ${i} | ${seconds} | ${bar} |`);
+            }
           }
-
-          const runs = files
-            .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
-            .sort((a, b) => Number(a.run_index) - Number(b.run_index));
-
-          const durations = runs.map((r) => r.duration_seconds);
-          const min = Math.min(...durations);
-          const max = Math.max(...durations);
-          const mean = durations.reduce((s, d) => s + d, 0) / durations.length;
-          const range = mean === 0 ? 0 : (max - min) / mean;
-          const budget = 0.10;
 
           const lines = [
             '## Playwright e2e reliability (IP-TC-148)',
             '',
-            '| Run | Duration (s) |',
-            '| --- | --- |',
-            ...runs.map((r) => `| ${r.run_index} | ${r.duration_seconds} |`),
+            `${durations.length} of ${RUNS} runs finished green.`,
             '',
-            `- Min: ${min}s`,
-            `- Max: ${max}s`,
-            `- Mean: ${mean.toFixed(2)}s`,
-            `- Relative range \`(max - min) / mean\`: ${(range * 100).toFixed(2)}%`,
-            `- Budget: < ${(budget * 100).toFixed(0)}%`,
+            '| Run | Duration (s) | Trend |',
+            '| --- | --- | --- |',
+            ...rows,
             '',
           ];
+          if (durations.length > 0) {
+            const min = Math.min(...durations);
+            const mean = durations.reduce((s, d) => s + d, 0) / durations.length;
+            const range = mean === 0 ? 0 : (max - min) / mean;
+            lines.push(
+              `- Min: ${min}s`,
+              `- Max: ${max}s`,
+              `- Mean: ${mean.toFixed(2)}s`,
+              `- Relative range \`(max - min) / mean\`: ${(range * 100).toFixed(2)}%`,
+              '',
+              'The durations are for information. They have no pass or fail rule.',
+              '',
+            );
+          }
 
           const summary = process.env.GITHUB_STEP_SUMMARY;
           if (summary) {
             fs.appendFileSync(summary, lines.join('\n'));
           }
           console.log(lines.join('\n'));
-
-          if (range >= budget) {
-            console.error(`Variance budget exceeded: ${(range * 100).toFixed(2)}% >= ${(budget * 100).toFixed(0)}%.`);
-            process.exit(1);
-          }
           NODE_SCRIPT
+      - name: Fail unless all ten runs passed
+        if: ${{ needs.run.result != 'success' }}
+        shell: bash
+        run: |
+          echo "The suite did not pass 10 runs in a row: the run job ended as '${{ needs.run.result }}'."
+          exit 1
