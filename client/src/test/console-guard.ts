@@ -12,6 +12,11 @@ import { afterAll, afterEach } from "vitest";
 const LEVELS = ["error", "warn", "log", "info", "debug"] as const;
 const MAX_LENGTH = 400;
 const unexpected: string[] = [];
+// The calls of an attempt whose test body passed, by test. A retry does not
+// clear them: React prints some warnings once in a process, and a warning that
+// depends on timing can stay away on the second attempt, so a retry that is
+// quiet says nothing about the first attempt.
+const earlier = new Map<string, string[]>();
 
 for (const level of LEVELS) {
   console[level] = (...args: unknown[]) => {
@@ -22,14 +27,28 @@ for (const level of LEVELS) {
   };
 }
 
+const ADVICE = "Correct the cause, or replace the console method in the test and assert the call";
+
 function failOnOutput(when: string) {
   const calls = unexpected.splice(0);
   if (calls.length === 0) return;
-  throw new Error(
-    `${when} wrote to the console. Correct the cause, or replace the console method in the test and assert the call:\n  ${calls.join("\n  ")}`,
-  );
+  throw new Error(`${when} wrote to the console. ${ADVICE}:\n  ${calls.join("\n  ")}`);
 }
 
-afterEach(() => failOnOutput("This test"));
+afterEach(({ task }) => {
+  const calls = unexpected.splice(0);
+  const before = earlier.get(task.id) ?? [];
+  if (calls.length > 0) {
+    // The output of an attempt that failed for another reason is a part of
+    // that failure, and a retry may clear it.
+    if (task.result?.state !== "fail") earlier.set(task.id, [...before, ...calls]);
+    throw new Error(`This test wrote to the console. ${ADVICE}:\n  ${calls.join("\n  ")}`);
+  }
+  if (before.length > 0) {
+    throw new Error(
+      `An earlier attempt of this test wrote to the console, and a retry does not clear that. ${ADVICE}:\n  ${before.join("\n  ")}`,
+    );
+  }
+});
 // Output of an `afterAll` hook, or of a timer that fires after the last test.
 afterAll(() => failOnOutput("This test file, after its last test,"));
