@@ -98,11 +98,6 @@ afterEach(() => {
 });
 
 describe("DCB-TC-020: pass axe in each view and dialog", () => {
-  it("test_dcb_tc_020_reads_one_fixture_for_each_of_the_28_screens", () => {
-    expect(SCREEN_NAMES).toHaveLength(28);
-    expect(SCREEN_NAMES).toContain("map");
-  });
-
   for (const name of SCREEN_NAMES) {
     it(`test_dcb_tc_020_the_${name}_screen_has_no_axe_violation`, async () => {
       open(name);

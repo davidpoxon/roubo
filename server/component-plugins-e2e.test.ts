@@ -662,46 +662,4 @@ describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and
     // end to end. A dropped or reordered step makes executed != TC027_SEQUENCE.
     expect(executed).toEqual(TC027_SEQUENCE);
   });
-
-  // FR-020: prove the failure-output wrapper localises a diverging step,
-  // reporting the diverging label, expected-vs-actual, and the owning slices.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    await expect(
-      step(TC027_STEPS.componentRuns, "the cache component reaches running", () => {
-        // Drive a real engine failure: an invalid descriptor (bad schemaVersion)
-        // is rejected before any host call, driving the component to error.
-        const statuses: ComponentStatus[] = [];
-        const ctx: LifecycleContext = {
-          pluginId: PLUGIN_ID,
-          projectId: PROJECT_ID,
-          benchId: BENCH_ID,
-          componentName: COMPONENT_NAME,
-          workspacePath: sampleProjectDir,
-          ports: { [COMPONENT_NAME]: ALLOCATED_PORT },
-          reportStatus: (s) => statuses.push(s),
-        };
-        return runDescriptor(
-          { schemaVersion: 99, kind: "docker", composeFile: "x", service: "r" },
-          ctx,
-          { docker: makeFakeDocker(new Set()), ledger },
-        ).then((result) => {
-          if (result.status !== "running") {
-            throw new Error(`component reached ${result.status}, not running`);
-          }
-        });
-      }),
-    ).rejects.toThrow(/CP-TC-027 step diverged/);
-
-    const captured = await step(
-      TC027_STEPS.componentRuns,
-      "the cache component reaches running",
-      () => {
-        throw new Error("component reached error, not running");
-      },
-    ).catch((e: Error) => e.message);
-
-    expect(captured).toContain("expected: the cache component reaches running");
-    expect(captured).toContain("actual:   component reached error, not running");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

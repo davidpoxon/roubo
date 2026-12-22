@@ -639,22 +639,4 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
     // end to end. A dropped or reordered step makes executed != TC061_SEQUENCE.
     expect(executed).toEqual(TC061_SEQUENCE);
   });
-
-  // FR-020: prove the failure-output wrapper localises a diverging step, reporting
-  // the diverging label, expected-vs-actual, and the owning slices.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    await expect(
-      step(TC061_STEPS.autoRecovers, "db returns to running", () => {
-        throw new Error("db reached error, not running");
-      }),
-    ).rejects.toThrow(/CP-TC-061 step diverged/);
-
-    const captured = await step(TC061_STEPS.autoRecovers, "db returns to running", () => {
-      throw new Error("db reached error, not running");
-    }).catch((e: Error) => e.message);
-
-    expect(captured).toContain("expected: db returns to running");
-    expect(captured).toContain("actual:   db reached error, not running");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

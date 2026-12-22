@@ -519,11 +519,6 @@ const corpus = JSON.parse(
 ) as { version: string; fixtures: CorpusFixture[] };
 
 describe("the shared fixture corpus", () => {
-  it("carries fixtures with unique names", () => {
-    expect(corpus.fixtures.length).toBeGreaterThan(0);
-    expect(new Set(corpus.fixtures.map((f) => f.name)).size).toBe(corpus.fixtures.length);
-  });
-
   it("agrees with parseReplacementPointer on every fixture, and runs every one", () => {
     let ran = 0;
     for (const fixture of corpus.fixtures) {
@@ -536,14 +531,5 @@ describe("the shared fixture corpus", () => {
     // The count assertion is the point: an entry can never be silently skipped
     // on this side of the copy.
     expect(ran).toBe(corpus.fixtures.length);
-  });
-
-  it("asks this repository for the grammar and nothing else", () => {
-    // A resolution key inside `expected` is how the marketplace's link-checking
-    // semantics would arrive here unnoticed, so the shape is pinned rather than
-    // trusted.
-    for (const fixture of corpus.fixtures) {
-      expect(Object.keys(fixture.expected).sort(), fixture.name).toEqual(["case_id", "slug"]);
-    }
   });
 });

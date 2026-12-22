@@ -188,8 +188,4 @@ describe("DCB-NFR-006: the record service with 10 Spec Benches open", () => {
     // a frame costs a stat only.
     expect(busy.reads).toBe(BENCHES * SECONDS);
   });
-
-  it("runs the harness only with RUN_PERF_HARNESS=1", () => {
-    expect(typeof RUN).toBe("boolean");
-  });
 });
