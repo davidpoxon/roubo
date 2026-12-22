@@ -65,7 +65,12 @@ async function tokenPresent(): Promise<boolean> {
 test.beforeAll(async () => {
   fake = await startFakeGitHub();
   owned = makeOwnedHome();
-  server = await startOwnedServer(owned, { ROUBO_E2E_GITHUB_ORIGIN: fake.origin });
+  server = await startOwnedServer(owned, {
+    ROUBO_E2E_GITHUB_ORIGIN: fake.origin,
+    // The journey reads the client id of Roubo in the requests. An empty value
+    // keeps a GITHUB_CLIENT_ID of the shell of the developer out of the server.
+    GITHUB_CLIENT_ID: "",
+  });
   api = await playwrightRequest.newContext({ baseURL: server.baseUrl });
   await resetWithScenario(api, SCENARIO, NOW);
   // A project with no integration and no repository, in a git repository so
