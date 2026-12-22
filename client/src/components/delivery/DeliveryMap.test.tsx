@@ -9,6 +9,7 @@ import { cycleRecord, fourUnitRecord, unitChanged } from "../../test/delivery-fi
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+  const quiet = await import("../../test/delivery-fixtures");
   return {
     ...actual,
     fetchDelivery: vi.fn(),
@@ -17,6 +18,12 @@ vi.mock("../../lib/api", async (importOriginal) => {
     fetchTerminals: vi.fn(),
     fetchDeliveryEvents: vi.fn(),
     fetchDeliveryUnitDiff: vi.fn(),
+    // Not looked at here: each read answers as for a delivery where it has
+    // nothing to show (#1840).
+    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
+    fetchDeliveryCrossCheck: vi.fn(async () => quiet.noDeliveryCrossCheck()),
+    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
+    markDeliveryDigestSeen: vi.fn(async () => undefined),
   };
 });
 import * as api from "../../lib/api";

@@ -34,6 +34,9 @@ vi.mock("../../lib/api", async (importOriginal) => {
     openDeliverySitting: vi.fn(),
     closeDeliverySitting: vi.fn(),
     fetchGates: vi.fn(),
+    // Not looked at here. The view says the record is of the old contract, as
+    // the record of each test here is (#1840).
+    fetchDeliveryView: vi.fn(async () => ({ contract: "old" as const })),
   };
 });
 

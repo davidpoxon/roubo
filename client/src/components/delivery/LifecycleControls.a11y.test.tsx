@@ -19,6 +19,7 @@ import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+  const quiet = await import("../../test/delivery-fixtures");
   return {
     ...actual,
     changeDeliveryRole: vi.fn(),
@@ -26,6 +27,9 @@ vi.mock("../../lib/api", async (importOriginal) => {
     windDownDelivery: vi.fn(),
     resumeDelivery: vi.fn(),
     approveDelivery: vi.fn(),
+    // Not looked at here: each read answers as for a delivery where it has
+    // nothing to show (#1840).
+    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
   };
 });
 import * as api from "../../lib/api";
