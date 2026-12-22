@@ -71,8 +71,9 @@ const API_PID = 4242;
 //
 // state.ts freezes ROUBO_DIR at module-load time from os.homedir() (under
 // ROUBO_PRODUCTION). Mocking node:os.homedir (the ledger/state-test precedent)
-// is the reliable way to redirect it: $HOME is not honoured by os.homedir()
-// under the vitest worker. The mock is hoisted above every import so state.ts
+// pins it for this file whatever the pool: os.homedir() follows $HOME in a
+// forked worker, which the test setup relies on, but not in a worker thread.
+// The mock is hoisted above every import so state.ts
 // resolves its dir under the tmp HOME, never the real ~/.roubo. Everything else
 // on node:os delegates to the real module so tmpdir() and friends keep working.
 const isolation = vi.hoisted(() => {
