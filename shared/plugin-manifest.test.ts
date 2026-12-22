@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import { parseManifest } from "./plugin-manifest.js";
 
 describe("parseManifest", () => {
@@ -21,26 +21,23 @@ permissions:
 `;
     const result = parseManifest(yaml, "roubo-plugin.yaml");
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.manifest.id).toBe("my-plugin");
-      expect(result.manifest.entry).toBe("./dist/index.js");
-    }
+    assert(result.ok);
+    expect(result.manifest.id).toBe("my-plugin");
+    expect(result.manifest.entry).toBe("./dist/index.js");
   });
 
   it("returns invalid-yaml for unparseable YAML", () => {
     const result = parseManifest("id: foo\n  bad: : :", "broken.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("invalid-yaml");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("invalid-yaml");
   });
 
   it("returns invalid-yaml for empty input", () => {
     const result = parseManifest("", "empty.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("invalid-yaml");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("invalid-yaml");
   });
 
   it("returns schema error with field path for missing entry", () => {
@@ -61,10 +58,9 @@ permissions:
 `;
     const result = parseManifest(yaml, "missing-entry.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.path).toBe("entry");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.path).toBe("entry");
   });
 
   it("rejects an invalid kebab-case id", () => {
@@ -86,10 +82,9 @@ permissions:
 `;
     const result = parseManifest(yaml, "bad-id.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.path).toBe("id");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.path).toBe("id");
   });
 });
 
@@ -118,29 +113,26 @@ permissions:
   it("returns the raw roubo range alongside the unrecognized-key schema error", () => {
     const result = parseManifest(manifestWithUnknownKey("^9.0.0"), "future.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.declaredRoubo).toBe("^9.0.0");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.declaredRoubo).toBe("^9.0.0");
   });
 
   it("returns the raw roubo range even when the host is in range", () => {
     // The comparison is the server's job; parseManifest only reports what was declared.
     const result = parseManifest(manifestWithUnknownKey("^1.0.0"), "in-range.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.declaredRoubo).toBe("^1.0.0");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.declaredRoubo).toBe("^1.0.0");
   });
 
   it("omits the range when the YAML never parsed", () => {
     const result = parseManifest("id: foo\n  bad: : :", "broken.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("invalid-yaml");
-      expect(result.error.declaredRoubo).toBeUndefined();
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("invalid-yaml");
+    expect(result.error.declaredRoubo).toBeUndefined();
   });
 
   it("omits the range when the manifest declares no roubo field", () => {
@@ -161,10 +153,9 @@ permissions:
 `;
     const result = parseManifest(yaml, "no-roubo.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.declaredRoubo).toBeUndefined();
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.declaredRoubo).toBeUndefined();
   });
 
   it("omits the range when roubo is not a non-empty string", () => {
@@ -187,9 +178,8 @@ permissions:
 `;
     const result = parseManifest(yaml, "list-roubo.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.declaredRoubo).toBeUndefined();
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.declaredRoubo).toBeUndefined();
   });
 });

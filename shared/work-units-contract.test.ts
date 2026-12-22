@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import {
   validateWorkUnits,
   WORK_UNITS_SCHEMA_ID,
@@ -47,11 +47,10 @@ describe("validateWorkUnits", () => {
       const raw = JSON.parse(readFileSync(fixturePath, "utf8"));
       const result = validateWorkUnits(raw);
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        const verify = result.data.units.find((u) => u.kind === "verify");
-        expect(verify).toBeDefined();
-        expect(verify?.implements.test_case_ids.length).toBeGreaterThan(0);
-      }
+      assert(result.ok);
+      const verify = result.data.units.find((u) => u.kind === "verify");
+      expect(verify).toBeDefined();
+      expect(verify?.implements.test_case_ids.length).toBeGreaterThan(0);
     });
 
     it('accepts an envelope whose only unit is a kind:"verify" gate', () => {
@@ -98,17 +97,15 @@ describe("validateWorkUnits", () => {
         envelope([plainUnit({ design_reference: designReference })]),
       );
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.data.units[0].design_reference).toEqual(designReference);
-      }
+      assert(result.ok);
+      expect(result.data.units[0].design_reference).toEqual(designReference);
     });
 
     it("accepts a unit with no design_reference", () => {
       const result = validateWorkUnits(envelope([plainUnit()]));
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.data.units[0]).not.toHaveProperty("design_reference");
-      }
+      assert(result.ok);
+      expect(result.data.units[0]).not.toHaveProperty("design_reference");
     });
   });
 
@@ -160,25 +157,23 @@ describe("validateWorkUnits", () => {
       const touches = ["roubo/shared/work-units-*.ts", "roubo/schema/work-units.schema.json"];
       const result = validateWorkUnits(envelope([plainUnit({ touches })]));
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.data.units[0].touches).toEqual(touches);
-      }
+      assert(result.ok);
+      expect(result.data.units[0].touches).toEqual(touches);
     });
 
     it("accepts an empty touches list for a unit that changes no files", () => {
       const result = validateWorkUnits(envelope([plainUnit({ touches: [] })]));
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.data.units[0].touches).toEqual([]);
-      }
+      assert(result.ok);
+      expect(result.data.units[0].touches).toEqual([]);
     });
 
     it("accepts a unit with no touches and keeps the schema version at 1.0.0", () => {
       const result = validateWorkUnits(envelope([plainUnit()]));
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.data.units[0]).not.toHaveProperty("touches");
-      }
+      assert(result.ok);
+      expect(result.data.units[0]).not.toHaveProperty("touches");
+
       expect(WORK_UNITS_SCHEMA_VERSION).toBe("1.0.0");
     });
 
@@ -214,9 +209,8 @@ describe("validateWorkUnits", () => {
       }).not.toThrow();
       result = validateWorkUnits(raw);
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.errors.some((e) => e.includes("schemaVersion"))).toBe(true);
-      }
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.includes("schemaVersion"))).toBe(true);
     });
 
     it("wrong $schema", () => {
@@ -225,9 +219,8 @@ describe("validateWorkUnits", () => {
       });
       const result = validateWorkUnits(raw);
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.errors.some((e) => e.startsWith("$schema"))).toBe(true);
-      }
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith("$schema"))).toBe(true);
     });
 
     it("a unit missing a required field (title)", () => {
@@ -235,9 +228,8 @@ describe("validateWorkUnits", () => {
       delete (unit as Record<string, unknown>).title;
       const result = validateWorkUnits(envelope([unit]));
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.errors.some((e) => e.includes("units.0.title"))).toBe(true);
-      }
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.includes("units.0.title"))).toBe(true);
     });
 
     it('a kind:"verify" unit missing implements.test_case_ids', () => {
@@ -251,20 +243,16 @@ describe("validateWorkUnits", () => {
       });
       const result = validateWorkUnits(envelope([unit]));
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.errors.some((e) => e.includes("units.0.implements.test_case_ids"))).toBe(
-          true,
-        );
-      }
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.includes("units.0.implements.test_case_ids"))).toBe(true);
     });
 
     it("an unknown extra field on a unit", () => {
       const unit = plainUnit({ bogus: "nope" });
       const result = validateWorkUnits(envelope([unit]));
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.errors.length).toBeGreaterThan(0);
-      }
+      assert(!result.ok);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
 
     it("an unknown extra field on the envelope", () => {
@@ -284,10 +272,9 @@ describe("validateWorkUnits", () => {
   it("returns a typed WorkUnitsFile on success", () => {
     const result = validateWorkUnits(envelope([plainUnit()]));
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      const data: WorkUnitsFile = result.data;
-      expect(data.$schema).toBe(WORK_UNITS_SCHEMA_ID);
-      expect(data.schemaVersion).toBe(WORK_UNITS_SCHEMA_VERSION);
-    }
+    assert(result.ok);
+    const data: WorkUnitsFile = result.data;
+    expect(data.$schema).toBe(WORK_UNITS_SCHEMA_ID);
+    expect(data.schemaVersion).toBe(WORK_UNITS_SCHEMA_VERSION);
   });
 });

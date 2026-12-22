@@ -757,8 +757,9 @@ describe("assignIssue", () => {
       await assignIssue("project1", 1, githubIssue({ body: "Body" }), []);
 
       const opts = vi.mocked(terminalService.createAgentSession).mock.calls[0][0];
-      if (expected === undefined) expect(opts).not.toHaveProperty("appTheme");
-      else expect(opts.appTheme).toBe(expected);
+      // With no theme the option is left out, and not sent as undefined.
+      expect("appTheme" in opts).toBe(expected !== undefined);
+      expect(opts.appTheme).toBe(expected);
     },
   );
 

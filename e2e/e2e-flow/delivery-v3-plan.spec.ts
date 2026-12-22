@@ -299,7 +299,10 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
       expect(box.y + box.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
     }
     const sameLine = model.y < label.y + label.height && label.y < model.y + model.height;
-    if (sameLine) expect(label.x + label.width).toBeLessThanOrEqual(model.x + 0.5);
+    expect(
+      !sameLine || label.x + label.width <= model.x + 0.5,
+      `${PLAN}: on one line, the label of row ${index} ends at ${label.x + label.width} and its model starts at ${model.x}`,
+    ).toBe(true);
   }
   const long = page.getByTestId("plan-unit-title").getByText(longest, { exact: true });
   await expect(long).toHaveText(longest);

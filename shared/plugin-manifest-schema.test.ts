@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -76,12 +76,11 @@ describe("PluginManifestSchema: TC-006 happy paths", () => {
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.permissions.network.hosts).toHaveLength(2);
-      expect(result.data.permissions.credentials.slots).toHaveLength(2);
-      expect(result.data.permissions.filesystem.paths).toEqual(["~/.config/gh"]);
-      expect(result.data.permissions.processes).toEqual({ executables: ["git"] });
-    }
+    assert(result.success);
+    expect(result.data.permissions.network.hosts).toHaveLength(2);
+    expect(result.data.permissions.credentials.slots).toHaveLength(2);
+    expect(result.data.permissions.filesystem.paths).toEqual(["~/.config/gh"]);
+    expect(result.data.permissions.processes).toEqual({ executables: ["git"] });
   });
 
   it("accepts a manifest with all four permission categories empty", () => {
@@ -119,12 +118,11 @@ describe("PluginManifestSchema: TC-006 happy paths", () => {
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.capabilities).toEqual({
-        supportsCreateIssue: true,
-        supportsBlockingLinks: false,
-      });
-    }
+    assert(result.success);
+    expect(result.data.capabilities).toEqual({
+      supportsCreateIssue: true,
+      supportsBlockingLinks: false,
+    });
   });
 
   it("rejects an unknown key on capabilities (strict)", () => {
@@ -289,9 +287,8 @@ describe("PluginManifestSchema: component kind (FR-001)", () => {
     const manifest = makeManifest({ kind: "component", contractVersion: 1 });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.kind).toBe("component");
-    }
+    assert(result.success);
+    expect(result.data.kind).toBe("component");
   });
 
   it("still accepts a manifest with kind: integration unchanged", () => {
@@ -328,10 +325,9 @@ describe("PluginManifestSchema: component kind (FR-001)", () => {
     ].join("\n");
     const result = parseManifest(yaml, "/fake/roubo-plugin.yaml");
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.manifest.kind).toBe("component");
-      expect(result.manifest.contractVersion).toBe(1);
-    }
+    assert(result.ok);
+    expect(result.manifest.kind).toBe("component");
+    expect(result.manifest.contractVersion).toBe(1);
   });
 
   it("accepts componentMode: imperative (the escape-hatch dispatch signal, #887)", () => {
@@ -339,9 +335,8 @@ describe("PluginManifestSchema: component kind (FR-001)", () => {
       makeManifest({ kind: "component", contractVersion: 1, componentMode: "imperative" }),
     );
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.componentMode).toBe("imperative");
-    }
+    assert(result.success);
+    expect(result.data.componentMode).toBe("imperative");
   });
 
   it("accepts componentMode: declarative", () => {
@@ -354,9 +349,8 @@ describe("PluginManifestSchema: component kind (FR-001)", () => {
   it("treats an omitted componentMode as valid (declarative is the default)", () => {
     const result = PluginManifestSchema.safeParse(makeManifest({ kind: "component" }));
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.componentMode).toBeUndefined();
-    }
+    assert(result.success);
+    expect(result.data.componentMode).toBeUndefined();
   });
 
   it("rejects an unknown componentMode value", () => {
@@ -383,22 +377,20 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.kind).toBe("agent");
-      expect(result.data.agentCompatibility).toEqual({
-        minVersion: "2.1.83",
-        testedCeiling: "2.1.207",
-      });
-    }
+    assert(result.success);
+    expect(result.data.kind).toBe("agent");
+    expect(result.data.agentCompatibility).toEqual({
+      minVersion: "2.1.83",
+      testedCeiling: "2.1.207",
+    });
   });
 
   it("accepts a minimal kind: agent manifest with no agentCompatibility block", () => {
     const result = PluginManifestSchema.safeParse(makeManifest({ kind: "agent" }));
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.kind).toBe("agent");
-      expect(result.data.agentCompatibility).toBeUndefined();
-    }
+    assert(result.success);
+    expect(result.data.kind).toBe("agent");
+    expect(result.data.agentCompatibility).toBeUndefined();
   });
 
   it("accepts agentCompatibility with only a minVersion (both fields optional)", () => {
@@ -418,13 +410,12 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
       }),
     );
     expectFieldError(result, "agentCompatibility.minVersion");
-    if (!result.success) {
-      const errors = zodIssuesToValidationErrors(result.error.issues);
-      const match = errors.find((e) => e.path === "agentCompatibility.minVersion");
-      expect(match?.message).toBe(
-        "Must be an exact semver version (major.minor.patch, no prerelease or build metadata)",
-      );
-    }
+    assert(!result.success);
+    const errors = zodIssuesToValidationErrors(result.error.issues);
+    const match = errors.find((e) => e.path === "agentCompatibility.minVersion");
+    expect(match?.message).toBe(
+      "Must be an exact semver version (major.minor.patch, no prerelease or build metadata)",
+    );
   });
 
   // #1082: a prerelease or build-metadata bound is valid semver but
@@ -494,20 +485,20 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
         }),
       );
       expect(result.success).toBe(true);
-      if (result.success) {
-        // Order is the probe order, so it must survive parsing untouched.
-        expect(result.data.agentInstallLocations).toEqual([
-          "~/.local/bin/codex",
-          "/opt/homebrew/bin/codex",
-          "/usr/local/bin/codex",
-        ]);
-      }
+      assert(result.success);
+      // Order is the probe order, so it must survive parsing untouched.
+      expect(result.data.agentInstallLocations).toEqual([
+        "~/.local/bin/codex",
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+      ]);
     });
 
     it("stays optional, so an agent manifest that omits it validates unchanged", () => {
       const result = PluginManifestSchema.safeParse(makeManifest({ kind: "agent" }));
       expect(result.success).toBe(true);
-      if (result.success) expect(result.data.agentInstallLocations).toBeUndefined();
+      assert(result.success);
+      expect(result.data.agentInstallLocations).toBeUndefined();
     });
 
     it("rejects an empty list, which would silently mean nothing at all", () => {
@@ -562,11 +553,10 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
       ].join("\n");
       const result = parseManifest(yaml, "/fake/roubo-plugin.yaml");
       expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.error.code).toBe("schema");
-        expect(result.error.path).toBe("agentInstallLocations.0");
-        expect(result.error.message).not.toMatch(/\n\s+at\s/);
-      }
+      assert(!result.ok);
+      expect(result.error.code).toBe("schema");
+      expect(result.error.path).toBe("agentInstallLocations.0");
+      expect(result.error.message).not.toMatch(/\n\s+at\s/);
     });
   });
 
@@ -576,15 +566,15 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
         makeManifest({ kind: "agent", agentPermissionRuleTiers: ["allow", "deny"] }),
       );
       expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.agentPermissionRuleTiers).toEqual(["allow", "deny"]);
-      }
+      assert(result.success);
+      expect(result.data.agentPermissionRuleTiers).toEqual(["allow", "deny"]);
     });
 
     it("stays optional, so an agent manifest that omits it validates unchanged", () => {
       const result = PluginManifestSchema.safeParse(makeManifest({ kind: "agent" }));
       expect(result.success).toBe(true);
-      if (result.success) expect(result.data.agentPermissionRuleTiers).toBeUndefined();
+      assert(result.success);
+      expect(result.data.agentPermissionRuleTiers).toBeUndefined();
     });
 
     it("rejects an unknown tier rather than dropping it", () => {
@@ -631,7 +621,8 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
         makeManifest({ kind: "agent", agentInstallGuidance }),
       );
       expect(result.success).toBe(true);
-      if (result.success) expect(result.data.agentInstallGuidance).toEqual(agentInstallGuidance);
+      assert(result.success);
+      expect(result.data.agentInstallGuidance).toEqual(agentInstallGuidance);
     });
 
     it("accepts either step on its own, and a step with only a command or only a url", () => {
@@ -649,7 +640,8 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
     it("stays optional, so an agent manifest that omits it validates unchanged", () => {
       const result = PluginManifestSchema.safeParse(makeManifest({ kind: "agent" }));
       expect(result.success).toBe(true);
-      if (result.success) expect(result.data.agentInstallGuidance).toBeUndefined();
+      assert(result.success);
+      expect(result.data.agentInstallGuidance).toBeUndefined();
     });
 
     it("rejects an empty block and an empty step", () => {
@@ -753,16 +745,15 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
     ].join("\n");
     const result = parseManifest(yaml, "/fake/roubo-plugin.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.path).toBe("agentCompatibility.minVersion");
-      expect(result.error.message).toBe(
-        "agentCompatibility.minVersion: Must be an exact semver version (major.minor.patch, no prerelease or build metadata)",
-      );
-      // No raw stack trace leaks into the user-facing message.
-      expect(result.error.message).not.toMatch(/\n\s+at\s/);
-      expect(result.error.message).not.toContain(".ts:");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.path).toBe("agentCompatibility.minVersion");
+    expect(result.error.message).toBe(
+      "agentCompatibility.minVersion: Must be an exact semver version (major.minor.patch, no prerelease or build metadata)",
+    );
+    // No raw stack trace leaks into the user-facing message.
+    expect(result.error.message).not.toMatch(/\n\s+at\s/);
+    expect(result.error.message).not.toContain(".ts:");
   });
 
   it("discovers a kind: agent manifest through parseManifest", async () => {
@@ -785,10 +776,9 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
     ].join("\n");
     const result = parseManifest(yaml, "/fake/roubo-plugin.yaml");
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.manifest.kind).toBe("agent");
-      expect(result.manifest.agentCompatibility?.minVersion).toBe("2.1.83");
-    }
+    assert(result.ok);
+    expect(result.manifest.kind).toBe("agent");
+    expect(result.manifest.agentCompatibility?.minVersion).toBe("2.1.83");
   });
 });
 
@@ -857,11 +847,10 @@ describe("PluginManifestSchema: agent kind may not declare processes (#1030, AP-
     ].join("\n");
     const result = parseManifest(yaml, "/fake/roubo-plugin.yaml");
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("schema");
-      expect(result.error.path).toBe("permissions.processes");
-      expect(result.error.message).toContain("must declare `processes: false`");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("schema");
+    expect(result.error.path).toBe("permissions.processes");
+    expect(result.error.message).toContain("must declare `processes: false`");
   });
 });
 
@@ -880,12 +869,11 @@ describe("PluginManifestSchema: choiceProbes (#1263, APCC-TC-001)", () => {
       makeManifest({ kind: "agent", choiceProbes: { model: directive } }),
     );
     expect(result.success).toBe(true);
-    if (result.success) {
-      const probe = result.data.choiceProbes?.model;
-      expect(probe?.command).toBe("example-cli");
-      expect(probe?.args).toEqual(["models", "--list"]);
-      expect(probe?.parse).toBe("dash-line-pairs");
-    }
+    assert(result.success);
+    const probe = result.data.choiceProbes?.model;
+    expect(probe?.command).toBe("example-cli");
+    expect(probe?.args).toEqual(["models", "--list"]);
+    expect(probe?.parse).toBe("dash-line-pairs");
   });
 
   it("S002: rejects an unrecognised parse mode with an error naming the parse field", () => {
@@ -912,7 +900,8 @@ describe("PluginManifestSchema: choiceProbes (#1263, APCC-TC-001)", () => {
   it("is optional: a manifest with no choiceProbes still validates", () => {
     const result = PluginManifestSchema.safeParse(makeManifest());
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data.choiceProbes).toBeUndefined();
+    assert(result.success);
+    expect(result.data.choiceProbes).toBeUndefined();
   });
 
   it("is not kind-gated: an integration manifest may declare one", () => {
@@ -1047,9 +1036,8 @@ describe("PluginManifestSchema: ports / docker permission categories (FR-001/FR-
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.permissions.ports).toEqual({ names: ["postgres"] });
-    }
+    assert(result.success);
+    expect(result.data.permissions.ports).toEqual({ names: ["postgres"] });
   });
 
   it("accepts ports: false", () => {
@@ -1067,9 +1055,8 @@ describe("PluginManifestSchema: ports / docker permission categories (FR-001/FR-
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.permissions.docker).toEqual({});
-    }
+    assert(result.success);
+    expect(result.data.permissions.docker).toEqual({});
   });
 
   it("accepts docker: false", () => {
@@ -1119,19 +1106,17 @@ describe("PluginManifestSchema: contractVersion / descriptorSchemaVersion", () =
     });
     const result = PluginManifestSchema.safeParse(manifest);
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.contractVersion).toBe(1);
-      expect(result.data.descriptorSchemaVersion).toBe(1);
-    }
+    assert(result.success);
+    expect(result.data.contractVersion).toBe(1);
+    expect(result.data.descriptorSchemaVersion).toBe(1);
   });
 
   it("omitting both version fields still validates (integration manifests)", () => {
     const result = PluginManifestSchema.safeParse(makeManifest());
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.contractVersion).toBeUndefined();
-      expect(result.data.descriptorSchemaVersion).toBeUndefined();
-    }
+    assert(result.success);
+    expect(result.data.contractVersion).toBeUndefined();
+    expect(result.data.descriptorSchemaVersion).toBeUndefined();
   });
 
   it("rejects a non-positive contractVersion", () => {
@@ -1152,14 +1137,16 @@ describe("PluginManifestSchema: lifecycle (#883)", () => {
     for (const lifecycle of ["long-running", "one-shot"] as const) {
       const result = PluginManifestSchema.safeParse(makeManifest({ kind: "component", lifecycle }));
       expect(result.success).toBe(true);
-      if (result.success) expect(result.data.lifecycle).toBe(lifecycle);
+      assert(result.success);
+      expect(result.data.lifecycle).toBe(lifecycle);
     }
   });
 
   it("omitting lifecycle still validates (defaults are applied by the reader, not the schema)", () => {
     const result = PluginManifestSchema.safeParse(makeManifest());
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data.lifecycle).toBeUndefined();
+    assert(result.success);
+    expect(result.data.lifecycle).toBeUndefined();
   });
 
   it("rejects an unknown lifecycle value", () => {

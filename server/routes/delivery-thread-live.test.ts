@@ -563,17 +563,23 @@ describe("The discussion thread on a review card over the live path", () => {
     await user.click(
       within(screen.getByTestId("review-card-D-1")).getByRole("button", { name: "Discuss" }),
     );
-    // The card read the session as live before it stopped: a send is refused,
-    // and the card reads the session again.
+    // The card can still read the session as live, from before it stopped.
+    // Then a send is refused, and the card reads the session again. A card
+    // that already reads the session as stopped sends nothing.
     const field = within(screen.getByTestId("review-card-D-1")).getByLabelText(
       "Ask about this decision",
     );
-    if (!(field as HTMLTextAreaElement).disabled) {
+    const repliesBefore = threadReplies.length;
+    const stillLive = !(field as HTMLTextAreaElement).disabled;
+    if (stillLive) {
       await user.type(field, "Why?");
       await user.click(screen.getByRole("button", { name: "Send" }));
-      await waitFor(() => expect(threadReplies.at(-1)?.status).toBe(409), { timeout: 3000 });
-      expect(threadReplies.at(-1)?.body).toMatchObject({ reason: "no_session" });
     }
+    const refusal = { status: 409, body: expect.objectContaining({ reason: "no_session" }) };
+    const refusals = stillLive ? [refusal] : [];
+    await waitFor(() => expect(threadReplies.slice(repliesBefore)).toEqual(refusals), {
+      timeout: 3000,
+    });
     await waitFor(
       () =>
         expect(screen.getByTestId("review-thread-composer")).toHaveAttribute(

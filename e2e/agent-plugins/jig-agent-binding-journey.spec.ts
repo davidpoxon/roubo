@@ -17,6 +17,7 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-020".
@@ -243,9 +244,10 @@ async function readJigAgentSelect(page: Page, jigId: string, expected?: string):
   // rather than an unattributed Playwright timeout.
   await trigger.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   if (expected !== undefined) {
-    await expect(trigger)
-      .toHaveText(expected, { timeout: 15_000 })
-      .catch(() => {});
+    await waitUntil(
+      async () => ((await trigger.textContent({ timeout: 1_000 })) ?? "").trim() === expected,
+      15_000,
+    );
   }
   return (await trigger.count()) === 1 ? ((await trigger.textContent()) ?? "").trim() : "";
 }
@@ -435,9 +437,10 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
   // mutation's optimistic update re-renders on a later task than the click, so
   // reading straight away races it (#1463). Tolerated like the waits above: a
   // tile that never selects is reported by S001-O01 below, not by a timeout.
-  await expect(claudeTile)
-    .toHaveAttribute("data-selected", "true", { timeout: 15_000 })
-    .catch(() => {});
+  await waitUntil(
+    async () => (await claudeTile.getAttribute("data-selected", { timeout: 1_000 })) === "true",
+    15_000,
+  );
 
   // Read the selection once, so the boolean and the reported actual can never
   // disagree. `data-selected` mirrors the same `isSelected` that drives the
@@ -488,10 +491,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
     return ((await settingsRes.json()) as { jigs?: { defaultAgentPluginId?: string } }).jigs
       ?.defaultAgentPluginId;
   };
-  await expect
-    .poll(readPersistedDefault, { timeout: 15_000 })
-    .toBe(CLAUDE_PLUGIN_ID)
-    .catch(() => {});
+  await waitUntil(async () => (await readPersistedDefault()) === CLAUDE_PLUGIN_ID, 15_000);
   const persistedDefault = await readPersistedDefault();
   observe(
     STEPS.S001,

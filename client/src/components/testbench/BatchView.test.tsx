@@ -280,7 +280,7 @@ describe("BatchView", () => {
     await screen.findByText(/no gating cases/i);
     const signOff = screen.getByRole("button", { name: "Sign off batch" });
     fireEvent.click(signOff);
-    await screen.findByText(/no tracker issue/);
+    expect(await screen.findByText(/no tracker issue/)).toBeInTheDocument();
   });
 
   it("opens the fix-issue panel when the selected gating case is failed (VG-US-006, VG-TC-045 S001)", async () => {

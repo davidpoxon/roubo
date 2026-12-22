@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
@@ -653,12 +653,13 @@ describe("delivery selectors: decision mode (SB-FR-040)", () => {
       ["decision", "decision-1", "2026-10-16T10:00:00Z"],
     ]);
     const first = stack[0];
-    if (first.kind === "decision") expect(first.decision.chosen).toBe("reject it");
+    assert(first.kind === "decision");
+    expect(first.decision.chosen).toBe("reject it");
+
     const gate = stack[1];
-    if (gate.kind === "gate") {
-      expect(gate.gate.provisionalCases?.[0].case).toBe("DEMO-TC-003");
-      expect(gate.view.state.status).toBe("stale");
-    }
+    assert(gate.kind === "gate");
+    expect(gate.gate.provisionalCases?.[0].case).toBe("DEMO-TC-003");
+    expect(gate.view.state.status).toBe("stale");
   });
 
   it("selectReviewStack drops a reviewed decision, a confirmed gate and an operator's answer", () => {

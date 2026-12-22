@@ -14,6 +14,7 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-038".
@@ -448,9 +449,12 @@ test(
     );
     // Persisted, not only held in the screen's optimistic state.
     await page.reload();
-    await expect(postureTrigger)
-      .toHaveText(POSTURE_LABELS.guarded, { timeout: SETTLE_TIMEOUT_MS })
-      .catch(() => {});
+    await waitUntil(
+      async () =>
+        ((await postureTrigger.textContent({ timeout: 1_000 })) ?? "").trim() ===
+        POSTURE_LABELS.guarded,
+      SETTLE_TIMEOUT_MS,
+    );
     const reloadedPosture = ((await postureTrigger.textContent().catch(() => null)) ?? "").trim();
     observe(
       STEPS.S003,

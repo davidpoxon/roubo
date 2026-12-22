@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./project-registry.js", () => ({
   resolveEnforceIssueDependencies: vi.fn(),
@@ -123,11 +123,10 @@ describe("assertGateOpen", () => {
       const outcome = await settled;
 
       expect(outcome.ok).toBe(false);
-      if (!outcome.ok) {
-        expect(outcome.err).toBeInstanceOf(ServiceError);
-        expect(outcome.err.statusCode).toBe(409);
-        expect(outcome.err.data).toMatchObject({ code: "GATE_INDETERMINATE" });
-      }
+      assert(!outcome.ok);
+      expect(outcome.err).toBeInstanceOf(ServiceError);
+      expect(outcome.err.statusCode).toBe(409);
+      expect(outcome.err.data).toMatchObject({ code: "GATE_INDETERMINATE" });
     } finally {
       vi.useRealTimers();
     }
@@ -207,11 +206,11 @@ describe("fetchIssueForStart", () => {
       const outcome = await settled;
 
       expect(outcome.ok).toBe(false);
-      if (!outcome.ok) {
-        expect(outcome.err).toBeInstanceOf(ServiceError);
-        expect(outcome.err.statusCode).toBe(409);
-        expect(outcome.err.data).toMatchObject({ code: "GATE_INDETERMINATE" });
-      }
+      assert(!outcome.ok);
+      expect(outcome.err).toBeInstanceOf(ServiceError);
+      expect(outcome.err.statusCode).toBe(409);
+      expect(outcome.err.data).toMatchObject({ code: "GATE_INDETERMINATE" });
+
       // Exactly one getIssue RPC per start request (VG-NFR-002, the one-RPC half).
       expect(pluginManager.invoke).toHaveBeenCalledOnce();
     } finally {

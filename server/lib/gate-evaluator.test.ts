@@ -121,11 +121,7 @@ describe("evaluateGate: status truth table (VG-TC-009..VG-TC-011, VG-FR-004)", (
       const gate = makeGate(["TC-1"]);
       const state = evaluateGate(gate, results({ "TC-1": caseResult(row.derived) }), PLAN_HASH);
       expect(state.status).toBe(row.expected);
-      if (row.expected === "passed") {
-        expect(state.unresolvedCaseIds).toEqual([]);
-      } else {
-        expect(state.unresolvedCaseIds).toEqual(["TC-1"]);
-      }
+      expect(state.unresolvedCaseIds).toEqual(row.expected === "passed" ? [] : ["TC-1"]);
     });
   }
 

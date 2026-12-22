@@ -12,6 +12,7 @@ import {
   isExecutableAllowed,
   resolveAllowedExecutables,
 } from "./plugin-spawn.js";
+import { thrownBy } from "../test/thrown.js";
 
 function makeManifest(processes: PluginManifest["permissions"]["processes"]): PluginManifest {
   return {
@@ -85,26 +86,25 @@ describe("plugin-spawn", () => {
       expect(logCalls).toEqual([]);
     });
 
-    it("denies and logs when processes is false (null allowed list)", () => {
+    it("denies and logs when processes is false (null allowed list)", async () => {
       reset();
-      try {
-        assertSpawnAllowed("jira-plugin", "host.process.spawn", "rm", null, log);
-        throw new Error("expected denial");
-      } catch (err) {
-        const responseErr = err as ResponseError<{
-          code: string;
-          category: string;
-          executable: string;
-          reason: string;
-        }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data).toEqual({
-          code: "permission-denied",
-          category: "processes",
-          executable: "rm",
-          reason: "all-spawning-denied",
-        });
-      }
+      const err = await thrownBy(() =>
+        assertSpawnAllowed("jira-plugin", "host.process.spawn", "rm", null, log),
+      );
+      const responseErr = err as ResponseError<{
+        code: string;
+        category: string;
+        executable: string;
+        reason: string;
+      }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data).toEqual({
+        code: "permission-denied",
+        category: "processes",
+        executable: "rm",
+        reason: "all-spawning-denied",
+      });
+
       expect(
         logCalls.some(
           ([level, text]) =>
@@ -115,32 +115,28 @@ describe("plugin-spawn", () => {
       ).toBe(true);
     });
 
-    it("denies an executable not declared in the allow list", () => {
+    it("denies an executable not declared in the allow list", async () => {
       reset();
-      try {
-        assertSpawnAllowed("jira-plugin", "host.process.spawn", "curl", ["git"], log);
-        throw new Error("expected denial");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("executable-not-declared");
-      }
+      const err = await thrownBy(() =>
+        assertSpawnAllowed("jira-plugin", "host.process.spawn", "curl", ["git"], log),
+      );
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("executable-not-declared");
     });
 
-    it("denies an empty or missing executable parameter", () => {
+    it("denies an empty or missing executable parameter", async () => {
       reset();
-      try {
+      const err = await thrownBy(() =>
         assertSpawnAllowed(
           "jira-plugin",
           "host.process.spawn",
           "" as unknown as string,
           ["git"],
           log,
-        );
-        throw new Error("expected denial");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("invalid-params");
-      }
+        ),
+      );
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("invalid-params");
     });
   });
 
@@ -184,17 +180,15 @@ describe("plugin-spawn", () => {
       path?: string;
       category: string;
     }> {
-      try {
-        await run();
-      } catch (err) {
-        const responseErr = err as ResponseError<{
-          reason: string;
-          path?: string;
-          category: string;
-        }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        return responseErr.data as { reason: string; path?: string; category: string };
-      }
+      const err = await thrownBy(() => run());
+      const responseErr = err as ResponseError<{
+        reason: string;
+        path?: string;
+        category: string;
+      }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      return responseErr.data as { reason: string; path?: string; category: string };
+
       throw new Error("expected denial");
     }
 

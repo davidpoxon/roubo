@@ -12,6 +12,7 @@ import * as projectRegistry from "./project-registry.js";
 import { resolveActivePlugin } from "./active-plugin.js";
 import type { RegisteredProject, RouboConfig } from "@roubo/shared";
 import { PROJECT_REPO_FORMS } from "@roubo/shared/project-repo";
+import { thrownBy } from "../test/thrown.js";
 
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(),
@@ -157,31 +158,23 @@ describe("setIntegrationFields", () => {
     expect(written).not.toMatch(/submodules:/);
   });
 
-  it("rejects writes when no active plugin is configured", () => {
+  it("rejects writes when no active plugin is configured", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(withProject());
     vi.mocked(resolveActivePlugin).mockReturnValue(null);
-    try {
-      setIntegrationFields("demo", { repo: "acme/other" });
-      expect.fail("expected IntegrationFieldsError");
-    } catch (err) {
-      expect(err).toBeInstanceOf(IntegrationFieldsError);
-      expect((err as IntegrationFieldsError).code).toBe("NO_ACTIVE_PLUGIN");
-    }
+    const err = await thrownBy(() => setIntegrationFields("demo", { repo: "acme/other" }));
+    expect(err).toBeInstanceOf(IntegrationFieldsError);
+    expect((err as IntegrationFieldsError).code).toBe("NO_ACTIVE_PLUGIN");
   });
 
-  it("rejects writes when the active plugin is not in the supported list", () => {
+  it("rejects writes when the active plugin is not in the supported list", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(withProject());
     vi.mocked(resolveActivePlugin).mockReturnValue({
       pluginId: "jira-self-hosted",
       integrationId: "jira-self-hosted",
       pageSize: 50,
     });
-    try {
-      setIntegrationFields("demo", { repo: "acme/other" });
-      expect.fail("expected IntegrationFieldsError");
-    } catch (err) {
-      expect((err as IntegrationFieldsError).code).toBe("PLUGIN_NOT_SUPPORTED");
-    }
+    const err = await thrownBy(() => setIntegrationFields("demo", { repo: "acme/other" }));
+    expect((err as IntegrationFieldsError).code).toBe("PLUGIN_NOT_SUPPORTED");
   });
 
   it("rejects malformed updates with INVALID_FIELD", () => {

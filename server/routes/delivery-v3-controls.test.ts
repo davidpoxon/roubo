@@ -288,24 +288,32 @@ describe("DCB-TC-091: refuse a control in a phase that does not permit it", () =
   // route holds the operator to the rate limit of its presses.
   it("test_dcb_tc_091_each_phase_permits_its_kinds_and_refuses_another_with_409", async () => {
     const own = new Set<string>(["plan.confirm", "ledger.accept"]);
+    const tried = { permitted: 0, refused: 0 };
     for (const phase of V3_PHASES) {
       writeRecord(v3Record({ phase }));
       const sendable = V3_CONTROL_KINDS.filter((kind) => !own.has(kind));
-      const permitted = sendable.find((kind) => V3_CONTROL_PHASES[kind].includes(phase));
-      const refused = sendable.find((kind) => !V3_CONTROL_PHASES[kind].includes(phase));
-      if (permitted !== undefined) {
-        const res = await postControl({ kind: permitted, ...SAMPLE[permitted] });
-        expect(res.status, `${permitted} in ${phase}`).toBe(201);
+      // The first kind that the phase permits and the first that it refuses.
+      // A phase can have none of one of them, so each is a list of 0 or 1.
+      const permitted = sendable.filter((kind) => V3_CONTROL_PHASES[kind].includes(phase));
+      const refused = sendable.filter((kind) => !V3_CONTROL_PHASES[kind].includes(phase));
+      for (const kind of permitted.slice(0, 1)) {
+        const res = await postControl({ kind, ...SAMPLE[kind] });
+        expect(res.status, `${kind} in ${phase}`).toBe(201);
+        tried.permitted += 1;
       }
-      if (refused !== undefined) {
+      for (const kind of refused.slice(0, 1)) {
         const before = storedCount();
-        const res = await postControl({ kind: refused, ...SAMPLE[refused] });
-        expect(res.status, `${refused} in ${phase}`).toBe(409);
-        expect(res.body).toMatchObject({ code: "PHASE_REFUSES", phase, kind: refused });
-        expect(res.body.error).toContain(`does not permit ${refused}`);
+        const res = await postControl({ kind, ...SAMPLE[kind] });
+        expect(res.status, `${kind} in ${phase}`).toBe(409);
+        expect(res.body).toMatchObject({ code: "PHASE_REFUSES", phase, kind });
+        expect(res.body.error).toContain(`does not permit ${kind}`);
         expect(storedCount()).toBe(before);
+        tried.refused += 1;
       }
     }
+    // The table has a phase of each sort, so each branch above ran.
+    expect(tried.permitted).toBeGreaterThan(0);
+    expect(tried.refused).toBeGreaterThan(0);
   });
 
   it("test_dcb_tc_091_a_pause_in_the_phase_complete_answers_409_and_writes_no_control", async () => {

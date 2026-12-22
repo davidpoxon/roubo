@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import { validateWorkUnits } from "./work-units-contract.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,19 +46,18 @@ describe("TC-002: validate a spec's work-units.json on load", () => {
       )}. Owning slice: ${OWNING_SLICE}.`,
     ).toBe(true);
 
-    if (result.ok) {
-      // S002-O01: data.specSlug is "testbench".
-      expect(
-        result.data.specSlug,
-        `TC-002 step S002 (S002-O01) diverged: expected data.specSlug "testbench", got "${result.data.specSlug}". Owning slice: ${OWNING_SLICE}.`,
-      ).toBe("testbench");
+    assert(result.ok);
+    // S002-O01: data.specSlug is "testbench".
+    expect(
+      result.data.specSlug,
+      `TC-002 step S002 (S002-O01) diverged: expected data.specSlug "testbench", got "${result.data.specSlug}". Owning slice: ${OWNING_SLICE}.`,
+    ).toBe("testbench");
 
-      // S002-O01: data.units is a non-empty array.
-      expect(
-        result.data.units.length,
-        `TC-002 step S002 (S002-O01) diverged: expected data.units to be a non-empty array, got length ${result.data.units.length}. Owning slice: ${OWNING_SLICE}.`,
-      ).toBeGreaterThan(0);
-    }
+    // S002-O01: data.units is a non-empty array.
+    expect(
+      result.data.units.length,
+      `TC-002 step S002 (S002-O01) diverged: expected data.units to be a non-empty array, got length ${result.data.units.length}. Owning slice: ${OWNING_SLICE}.`,
+    ).toBeGreaterThan(0);
   });
 
   it("S003: rejects the malformed copy (schemaVersion removed) without throwing", () => {
@@ -86,14 +85,13 @@ describe("TC-002: validate a spec's work-units.json on load", () => {
       )}. Owning slice: ${OWNING_SLICE}.`,
     ).toBe(false);
 
-    if (result && !result.ok) {
-      // S003-O01: errors reference the missing schemaVersion field.
-      expect(
-        result.errors.some((e) => e.includes("schemaVersion")),
-        `TC-002 step S003 (S003-O01) diverged: expected errors to reference the missing "schemaVersion" field, got ${JSON.stringify(
-          result.errors,
-        )}. Owning slice: ${OWNING_SLICE}.`,
-      ).toBe(true);
-    }
+    assert(result && !result.ok);
+    // S003-O01: errors reference the missing schemaVersion field.
+    expect(
+      result.errors.some((e) => e.includes("schemaVersion")),
+      `TC-002 step S003 (S003-O01) diverged: expected errors to reference the missing "schemaVersion" field, got ${JSON.stringify(
+        result.errors,
+      )}. Owning slice: ${OWNING_SLICE}.`,
+    ).toBe(true);
   });
 });

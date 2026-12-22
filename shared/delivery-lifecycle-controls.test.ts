@@ -280,11 +280,15 @@ describe("lifecycle actions", () => {
     ["archived", { pause: false, "wind-down": false, resume: false, approve: false }],
   ] as const)("SB-FR-022 in the %s state the actions open are %o", (state, open) => {
     const snapshot = foldDelivery({ record: plainRecord(state), events: [] });
-    for (const action of ["pause", "wind-down", "resume", "approve"] as const) {
+    const actions = ["pause", "wind-down", "resume", "approve"] as const;
+    for (const action of actions) {
       const availability = selectLifecycleAction(snapshot, action);
       expect(availability.available).toBe(open[action]);
       expect(availability.state).toBe(state);
-      if (!open[action]) expect(availability.reason).toContain(state);
+    }
+    // An action that is not open says why, and names the state.
+    for (const action of actions.filter((each) => !open[each])) {
+      expect(selectLifecycleAction(snapshot, action).reason).toContain(state);
     }
   });
 

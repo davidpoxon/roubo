@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { DirtyReason } from "@roubo/shared";
 import {
   ApiError,
@@ -119,14 +119,10 @@ describe("request helper (tested through exported functions)", () => {
     mockFetch.mockResolvedValue(
       jsonResponse({ error: "Duplicate", code: "ALREADY_REGISTERED" }, 409, "Conflict"),
     );
-    try {
-      await registerProject("/some/path");
-      expect.fail("should have thrown");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ApiError);
-      expect((err as ApiError).status).toBe(409);
-      expect((err as ApiError).code).toBe("ALREADY_REGISTERED");
-    }
+    const err = await registerProject("/some/path").catch((thrown: unknown) => thrown);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(409);
+    expect((err as ApiError).code).toBe("ALREADY_REGISTERED");
   });
 
   it("isDirtyBenchError identifies 409 bench-dirty errors", async () => {
@@ -140,17 +136,12 @@ describe("request helper (tested through exported functions)", () => {
         "Conflict",
       ),
     );
-    try {
-      await teardownBench("p1", 2);
-      expect.fail("should have thrown");
-    } catch (err) {
-      expect(isDirtyBenchError(err)).toBe(true);
-      if (isDirtyBenchError(err)) {
-        expect(err.status).toBe(409);
-        expect(err.code).toBe("bench-dirty");
-        expect(err.details.reasons).toEqual(reasons);
-      }
-    }
+    const err = await teardownBench("p1", 2).catch((thrown: unknown) => thrown);
+    expect(isDirtyBenchError(err)).toBe(true);
+    assert(isDirtyBenchError(err));
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("bench-dirty");
+    expect(err.details.reasons).toEqual(reasons);
   });
 
   // #978 (CPHMTP-FR-008): the guard gates whether the missing-plugin dialog
@@ -171,9 +162,8 @@ describe("request helper (tested through exported functions)", () => {
         source: { sourceId: "acme-1a2b", label: "ACME", registered: true },
       });
       expect(isMissingPluginError(err)).toBe(true);
-      if (isMissingPluginError(err)) {
-        expect(err.details.resolution.pluginId).toBe("google-clasp");
-      }
+      assert(isMissingPluginError(err));
+      expect(err.details.resolution.pluginId).toBe("google-clasp");
     });
 
     it("identifies an ambiguous resolution", () => {
@@ -215,9 +205,8 @@ describe("request helper (tested through exported functions)", () => {
     it("identifies a consent-gate error and narrows to the plugin id", () => {
       const err = notConsented({ pluginId: "google-clasp" });
       expect(isConsentError(err)).toBe(true);
-      if (isConsentError(err)) {
-        expect(err.details.consent.pluginId).toBe("google-clasp");
-      }
+      assert(isConsentError(err));
+      expect(err.details.consent.pluginId).toBe("google-clasp");
     });
 
     it("rejects a COMPONENT_NOT_BOUND error carrying no consent payload", () => {

@@ -1,5 +1,5 @@
 // The phase table and the status of a control (DCB-WU-009, DCB-TC-091).
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { V3_CONTROL_KINDS, V3_PHASES, type DeliveryV3Record } from "../contract";
 import {
   V3_CONTROL_PHASES,
@@ -26,10 +26,14 @@ describe("DCB-TC-091: the controls that each phase permits", () => {
         expect(entry.available, `${kind} in ${phase}`).toBe(
           V3_CONTROL_PHASES[kind].includes(phase),
         );
-        if (!entry.available) {
-          expect(entry.reason).toContain(`does not permit ${kind}`);
-          expect(entry.reason).toContain(phase.replaceAll("_", " "));
-        }
+      }
+      // A kind that the phase does not permit says why.
+      const refused = V3_CONTROL_KINDS.filter((each) => !V3_CONTROL_PHASES[each].includes(phase));
+      for (const kind of refused) {
+        const entry = availability[kind];
+        assert(!entry.available);
+        expect(entry.reason).toContain(`does not permit ${kind}`);
+        expect(entry.reason).toContain(phase.replaceAll("_", " "));
       }
     }
   });

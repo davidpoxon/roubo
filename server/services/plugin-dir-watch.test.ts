@@ -605,13 +605,10 @@ describe("a plugin directory added by hand", () => {
       // A grant of consent starts it, unless the user had disabled it.
       hoisted.consented.add("copied-agent");
       await pluginManager.startAfterConsent("copied-agent");
-      if (value === "disabled") {
-        expect(hoisted.enableState?.plugins["copied-agent"]).toBe("disabled");
-        expect(record("copied-agent")?.pid).toBeNull();
-      } else {
-        expect(hoisted.enableState?.plugins["copied-agent"]).toBe("enabled");
-        expect(typeof record("copied-agent")?.pid).toBe("number");
-      }
+      const disabled = value === "disabled";
+      expect(hoisted.enableState?.plugins["copied-agent"]).toBe(disabled ? "disabled" : "enabled");
+      const pid = record("copied-agent")?.pid;
+      expect(pid === null ? "no process" : typeof pid).toBe(disabled ? "no process" : "number");
     },
     20_000,
   );

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, DeliveryOutboxControl } from "@roubo/shared";
 import type { DeliveryDecision, DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 
@@ -50,7 +50,8 @@ describe("loadBenchDeliveryRecord", () => {
     expect(fs.existsSync(path.join(workspace, ".specifications"))).toBe(false);
     const loaded = loadBenchDeliveryRecord({ workspacePath: workspace, focusedSpecPath });
     expect(loaded.ok).toBe(false);
-    if (!loaded.ok) expect(loaded.error.code).toBe("DELIVERY_RECORD_MISSING");
+    assert(!loaded.ok);
+    expect(loaded.error.code).toBe("DELIVERY_RECORD_MISSING");
   });
 
   it("answers DELIVERY_RECORD_MISSING when the workspace itself does not exist yet", () => {
@@ -59,7 +60,8 @@ describe("loadBenchDeliveryRecord", () => {
       focusedSpecPath,
     });
     expect(loaded.ok).toBe(false);
-    if (!loaded.ok) expect(loaded.error.code).toBe("DELIVERY_RECORD_MISSING");
+    assert(!loaded.ok);
+    expect(loaded.error.code).toBe("DELIVERY_RECORD_MISSING");
   });
 
   it("refuses a focused spec path whose slug fails the allowlist", () => {
@@ -68,7 +70,8 @@ describe("loadBenchDeliveryRecord", () => {
       focusedSpecPath: "/repo/.specifications/Bad Slug",
     });
     expect(loaded.ok).toBe(false);
-    if (!loaded.ok) expect(loaded.error.code).toBe("DELIVERY_INVALID");
+    assert(!loaded.ok);
+    expect(loaded.error.code).toBe("DELIVERY_INVALID");
   });
 
   it("refuses a workspace spec folder that is a symlink out of the workspace", () => {
@@ -77,7 +80,8 @@ describe("loadBenchDeliveryRecord", () => {
     fs.symlinkSync(outside, path.join(workspace, ".specifications"));
     const loaded = loadBenchDeliveryRecord({ workspacePath: workspace, focusedSpecPath });
     expect(loaded.ok).toBe(false);
-    if (!loaded.ok) expect(loaded.error.code).toBe("DELIVERY_INVALID");
+    assert(!loaded.ok);
+    expect(loaded.error.code).toBe("DELIVERY_INVALID");
   });
 });
 

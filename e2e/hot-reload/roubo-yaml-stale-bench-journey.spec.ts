@@ -365,12 +365,13 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
   const prepared = await waitForBench(request, benchId, (b) => b.status !== "preparing", 30_000);
   expect(prepared?.status, "precondition: the bench finishes setting up").not.toBe("preparing");
   // A bench set up with auto-start on is already starting its components.
-  if ((prepared?.components.web?.status ?? "stopped") === "stopped") {
-    const start = await request.post(`/api/projects/${PROJECT_ID}/benches/${benchId}/start`, {
-      data: {},
-    });
-    expect(start.status(), "precondition: POST start the bench").toBe(200);
-  }
+  const startNeeded = (prepared?.components.web?.status ?? "stopped") === "stopped";
+  const startStatus = startNeeded
+    ? (
+        await request.post(`/api/projects/${PROJECT_ID}/benches/${benchId}/start`, { data: {} })
+      ).status()
+    : 200;
+  expect(startStatus, "precondition: POST start the bench").toBe(200);
   // Settled: 'web' is up and the bench is out of its start, so a restart is
   // accepted later. 'web' reports running once its process is spawned, which
   // can be before its command has logged the start, so a running 'web' also

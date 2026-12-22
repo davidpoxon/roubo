@@ -533,11 +533,7 @@ describe("Marketplace catalog", () => {
       for (const card of cards) {
         const kind = within(card).getByTestId("marketplace-card-kind").textContent;
         const compat = within(card).queryByTestId("marketplace-card-agent-compatibility");
-        if (kind === "agent") {
-          expect(compat).toBeInTheDocument();
-        } else {
-          expect(compat, `${kind} listing must not show CLI compatibility`).not.toBeInTheDocument();
-        }
+        expect(compat !== null, `CLI compatibility on a ${kind} listing`).toBe(kind === "agent");
       }
     });
 

@@ -11,6 +11,7 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-018".
@@ -142,9 +143,10 @@ test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", a
   // reading straight away races it (#1463). Waited for only after the toast is
   // captured, and tolerated: a tile that never selects is reported by S001-O01
   // below, not by a timeout.
-  await expect(codexTile)
-    .toHaveAttribute("data-selected", "true", { timeout: 15_000 })
-    .catch(() => {});
+  await waitUntil(
+    async () => (await codexTile.getAttribute("data-selected", { timeout: 1_000 })) === "true",
+    15_000,
+  );
 
   // Read the selection once, so the boolean and the reported actual can never
   // disagree. `data-selected` mirrors the same `isSelected` that drives the

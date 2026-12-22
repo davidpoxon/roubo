@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
@@ -46,9 +46,8 @@ describe("foldDeliveryJson", () => {
     delete raw.budget;
     const result = foldDeliveryJson(raw, []);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((error) => error.startsWith("record: budget"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((error) => error.startsWith("record: budget"))).toBe(true);
   });
 
   it("rejects an invalid event and names its index", () => {
@@ -57,9 +56,8 @@ describe("foldDeliveryJson", () => {
       { seq: 9 },
     ]);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.every((error) => error.startsWith("events.1:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.every((error) => error.startsWith("events.1:"))).toBe(true);
   });
 
   it("folds a valid record and events, passing the optional inputs through", () => {
@@ -70,11 +68,10 @@ describe("foldDeliveryJson", () => {
       { now },
     );
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.snapshot.seq).toBe(8);
-      expect(result.snapshot.unitsById.B.status).toBe("done");
-      expect(result.snapshot.staleness.ageMs).toBe(10 * 60 * 1000);
-    }
+    assert(result.ok);
+    expect(result.snapshot.seq).toBe(8);
+    expect(result.snapshot.unitsById.B.status).toBe("done");
+    expect(result.snapshot.staleness.ageMs).toBe(10 * 60 * 1000);
   });
 });
 

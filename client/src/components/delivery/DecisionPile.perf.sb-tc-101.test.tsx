@@ -103,7 +103,7 @@ function pile(snapshot: DeliverySnapshot) {
 beforeEach(() => localStorage.clear());
 afterEach(() => cleanup());
 
-function benchmarkPile() {
+function expectPileWithinBudget() {
   const snapshot = foldDelivery({ record: hundredCardRecord(), events: [] });
 
   for (let i = 0; i < WARMUP_ITERATIONS; i++) renderWithProviders(pile(snapshot)).unmount();
@@ -139,7 +139,7 @@ function benchmarkPile() {
 
 it(
   "SB-TC-101 renders the decision pile with 100 cards under 200 ms at the median and p95",
-  benchmarkPile,
+  () => expectPileWithinBudget(),
   120_000,
 );
 

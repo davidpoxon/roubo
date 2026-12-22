@@ -3908,9 +3908,9 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
         expect(args.some((a) => a.includes("sekrit-1377-value"))).toBe(false);
         expect(args).not.toContain("FAKE_HOST_TOKEN");
         // No argv element following a -e flag carries a value at all (name-only).
-        for (let i = 0; i < args.length - 1; i++) {
-          if (args[i] === "-e") expect(args[i + 1]).not.toContain("=");
-        }
+        const afterEnvFlag = args.filter((_, i) => i > 0 && args[i - 1] === "-e");
+        expect(afterEnvFlag.length).toBeGreaterThan(0);
+        expect(afterEnvFlag.filter((arg) => arg.includes("="))).toEqual([]);
         // The spawn's own env still carries the secret (the docker CLI process
         // needs its host env to reach the daemon) and the plugin's declared env.
         expect(capturedDockerEnv?.FAKE_HOST_TOKEN).toBe("sekrit-1377-value");
