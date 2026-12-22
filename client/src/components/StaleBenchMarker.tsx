@@ -26,7 +26,8 @@ interface Props {
 // label. The chip is a note and not a tab stop (#1854): it carries its reason
 // as its description, and the tooltip of the action of the card ("Restart with
 // new config", or "Cleanup & Retry" when the bench has an error) shows the same
-// reason to a pointer and to the keyboard.
+// reason to a pointer and to the keyboard. That tooltip cannot open while the
+// action is disabled (#1856).
 export default function StaleBenchMarker({ fromSwap = false }: Props) {
   const label = fromSwap ? SWAP_STALE_BENCH_MARKER_LABEL : STALE_BENCH_MARKER_LABEL;
   return (
