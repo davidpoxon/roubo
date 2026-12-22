@@ -283,6 +283,18 @@ describe("DraggableIssueCard", () => {
     expect(getByText(/^\+\d+ more$/)).toBeInTheDocument();
   });
 
+  it("marks the card as disabled when the issue is blocked", () => {
+    const { container } = render(
+      <DraggableIssueCard issue={makeIssue({ blockedBy: ["other#99"] })} />,
+    );
+    expect(container.firstElementChild).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not mark the card as disabled when nothing blocks the issue", () => {
+    const { container } = render(<DraggableIssueCard issue={makeIssue()} />);
+    expect(container.firstElementChild).not.toHaveAttribute("aria-disabled");
+  });
+
   it("does not render blocked label when blockedBy is empty", () => {
     render(<DraggableIssueCard issue={makeIssue({ blockedBy: [] })} />);
     expect(screen.queryByText(/blocked by/i)).not.toBeInTheDocument();

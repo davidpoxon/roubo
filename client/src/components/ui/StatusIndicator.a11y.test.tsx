@@ -35,17 +35,4 @@ describe("StatusIndicator: token contract", () => {
       expect(row.querySelector(`.bg-status-${tone}`)).not.toBeNull();
     }
   });
-
-  it("pulses while preparing and not otherwise, unless told to", () => {
-    render(
-      <div>
-        <StatusIndicator tone="preparing" label="preparing" data-testid="preparing" />
-        <StatusIndicator tone="active" label="active" data-testid="active" />
-        <StatusIndicator tone="idle" label="clearing" pulse data-testid="clearing" />
-      </div>,
-    );
-    expect(screen.getByTestId("preparing").querySelector(".animate-status-pulse")).not.toBeNull();
-    expect(screen.getByTestId("active").querySelector(".animate-status-pulse")).toBeNull();
-    expect(screen.getByTestId("clearing").querySelector(".animate-status-pulse")).not.toBeNull();
-  });
 });

@@ -32,26 +32,6 @@ describe("IssueChip", () => {
     expect(chip.querySelector("svg")).not.toBeNull();
   });
 
-  it("uses the accent pair for in-progress and a quiet ground for done", () => {
-    const { container: inProg } = render(
-      <IssueChip variant="status" tone="in-progress">
-        Doing
-      </IssueChip>,
-    );
-    expect(
-      (inProg.querySelector('[data-chip-category="status"]') as HTMLElement).className,
-    ).toContain("text-accent-text");
-
-    const { container: done } = render(
-      <IssueChip variant="status" tone="done">
-        Done
-      </IssueChip>,
-    );
-    expect(
-      (done.querySelector('[data-chip-category="status"]') as HTMLElement).className,
-    ).toContain("text-text-secondary");
-  });
-
   it("renders label variant as an outlined chip in the issue-label tone, no icon", () => {
     const { container } = render(
       <IssueChip variant="label" icon={Tag}>

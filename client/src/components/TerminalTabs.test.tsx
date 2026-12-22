@@ -1212,6 +1212,21 @@ describe("TerminalTabs: agent-generic session tabs", () => {
     localStorage.clear();
   });
 
+  it("shows the agent glyph for a session that a plugin launched", () => {
+    setup([
+      {
+        id: "agent-session",
+        benchKey: "p:1",
+        label: "Acme Agent 1",
+        createdAt: "2024-01-01",
+        status: "live",
+        agentPluginId: "codex-cli",
+      },
+    ]);
+
+    expect(screen.getByTestId("session-agent-icon")).toBeInTheDocument();
+  });
+
   it("shows no agent glyph for a session whose only carrier is a command name (#1114)", () => {
     setup([
       {

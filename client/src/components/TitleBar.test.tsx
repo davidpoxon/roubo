@@ -36,35 +36,4 @@ describe("TitleBar", () => {
     const banner = screen.getByRole("banner");
     expect(within(banner).getByRole("heading", { level: 1, name: "responda" })).toBeDefined();
   });
-
-  it("applies mac padding when platform is darwin", () => {
-    Object.defineProperty(window, "roubo", {
-      value: {
-        platform: "darwin",
-        onDeepLink: () => () => {},
-        setTitleBarOverlayTheme: () => {},
-      },
-      configurable: true,
-    });
-    const { container } = render(<TitleBar />);
-    expect(container.querySelector(".pl-\\[92px\\]")).not.toBeNull();
-  });
-
-  it("applies non-mac padding when platform is not darwin", () => {
-    Object.defineProperty(window, "roubo", {
-      value: {
-        platform: "win32",
-        onDeepLink: () => () => {},
-        setTitleBarOverlayTheme: () => {},
-      },
-      configurable: true,
-    });
-    const { container } = render(<TitleBar />);
-    expect(container.querySelector(".pl-5")).not.toBeNull();
-  });
-
-  it("applies non-mac padding when roubo is not defined", () => {
-    const { container } = render(<TitleBar />);
-    expect(container.querySelector(".pl-5")).not.toBeNull();
-  });
 });

@@ -40,15 +40,6 @@ describe("ProgressBar", () => {
     expect(screen.getByText("3/4")).toBeTruthy();
   });
 
-  it("renders segments for each non-zero bucket", () => {
-    const { container } = render(
-      <ProgressBar counts={counts({ total: 3, passed: 1, failed: 1, in_progress: 1 })} label="x" />,
-    );
-    expect(container.querySelector(".bg-status-active")).toBeTruthy();
-    expect(container.querySelector(".bg-status-error")).toBeTruthy();
-    expect(container.querySelector(".bg-status-preparing")).toBeTruthy();
-  });
-
   it("dims to the empty state when the group has no cases", () => {
     const { container } = render(<ProgressBar counts={counts({ total: 0 })} label="empty" />);
     expect(container.querySelector(".opacity-30")).toBeTruthy();

@@ -351,6 +351,24 @@ describe("ProjectSettingsTab", () => {
     expect(screen.getByText("Project not found.")).toBeInTheDocument();
   });
 
+  it("hides the save bar from assistive technology when there are no unsaved changes", () => {
+    mockedUseSettingsOverviewDraft.mockReturnValue({
+      ...defaultDraft,
+      hasAnyDirty: false,
+    } as unknown as ReturnType<typeof useSettingsOverviewDraft>);
+    renderTab();
+    expect(screen.getByTestId("settings-save-bar")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("shows the save bar when there are unsaved changes", () => {
+    mockedUseSettingsOverviewDraft.mockReturnValue({
+      ...defaultDraft,
+      hasAnyDirty: true,
+    } as unknown as ReturnType<typeof useSettingsOverviewDraft>);
+    renderTab();
+    expect(screen.getByTestId("settings-save-bar")).toHaveAttribute("aria-hidden", "false");
+  });
+
   it("clicking Save calls save and addToast on success", async () => {
     const addToast = vi.fn();
     const save = vi.fn().mockResolvedValue({ ok: true, failed: [] });
