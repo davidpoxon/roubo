@@ -467,6 +467,29 @@ describe("PUT /:projectId/integration/override", () => {
     expect(saved.integration.sources).toBeUndefined();
   });
 
+  // #1868: an agent plugin or a component plugin cannot be an issue source.
+  it.each(["agent", "component"] as const)(
+    "refuses an installed %s plugin and saves nothing",
+    async (kind) => {
+      vi.mocked(projectRegistry.getProject).mockReturnValue(makeProject());
+      vi.mocked(integrationOverrides.loadOverride).mockReturnValue(null);
+      const other = makePlugin("not-a-source", "Not a source");
+      const manifest = other.manifest as NonNullable<PluginRecord["manifest"]>;
+      vi.mocked(pluginManager.listInstalled).mockReturnValue([
+        { ...other, manifest: { ...manifest, kind } },
+      ]);
+
+      const res = await request(app)
+        .put("/demo/integration/override")
+        .send({ plugin: "not-a-source" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("NOT_AN_INTEGRATION_PLUGIN");
+      expect(res.body.error).toMatch(/Not a source/);
+      expect(integrationOverrides.saveOverride).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns 400 when saveOverride throws an IntegrationOverrideError on plugin switch", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(makeProject());
     vi.mocked(integrationOverrides.saveOverride).mockImplementation(() => {

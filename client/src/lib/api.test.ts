@@ -61,6 +61,7 @@ import {
   fetchPluginConsent,
   grantPluginConsent,
   fetchMarketplaceCatalog,
+  fetchInstalledPlugins,
   registerMarketplaceSource,
 } from "./api";
 
@@ -1174,6 +1175,33 @@ describe("reconcileTestbench", () => {
         body: JSON.stringify({ confirm: true, purgeOrphans: true }),
       }),
     );
+  });
+});
+
+describe("fetchInstalledPlugins", () => {
+  function record(id: string, name: string, kind: string) {
+    return { id, status: "enabled", manifest: { id, name, kind } };
+  }
+
+  // #1868: a list that is for one kind of plugin reads the kind from here.
+  it("gives the kind of each plugin, and leaves out a plugin with no manifest", async () => {
+    mockFetch.mockResolvedValue(
+      jsonResponse({
+        hostApiVersion: "1.0.0",
+        plugins: [
+          record("github-com", "GitHub.com", "integration"),
+          record("process", "Process", "component"),
+          record("claude-code", "Claude Code", "agent"),
+          { id: "broken", status: "invalid", manifest: null },
+        ],
+      }),
+    );
+
+    await expect(fetchInstalledPlugins()).resolves.toEqual([
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
+      { id: "process", name: "Process", status: "enabled", kind: "component" },
+      { id: "claude-code", name: "Claude Code", status: "enabled", kind: "agent" },
+    ]);
   });
 });
 

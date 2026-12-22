@@ -25,12 +25,12 @@ beforeEach(() => {
 describe("useInstalledPlugins", () => {
   it("returns the array shape produced by fetchInstalledPlugins", async () => {
     mockedApi.fetchInstalledPlugins.mockResolvedValue([
-      { id: "github-com", name: "GitHub.com", status: "enabled" },
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
     ]);
     const { result } = renderHookWithProviders(() => useInstalledPlugins(true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([
-      { id: "github-com", name: "GitHub.com", status: "enabled" },
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
     ]);
   });
 
@@ -48,7 +48,7 @@ describe("useInstalledPlugins", () => {
   it("uses a cache key isolated from usePlugins", async () => {
     mockedApi.fetchPlugins.mockResolvedValue({ hostApiVersion: "1.0.0", plugins: [] });
     mockedApi.fetchInstalledPlugins.mockResolvedValue([
-      { id: "github-com", name: "GitHub.com", status: "enabled" },
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
     ]);
     const queryClient = makeQueryClient();
 
@@ -64,7 +64,7 @@ describe("useInstalledPlugins", () => {
 
     expect(Array.isArray(installedResult.current.data)).toBe(true);
     expect(installedResult.current.data).toEqual([
-      { id: "github-com", name: "GitHub.com", status: "enabled" },
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
     ]);
     expect(mockedApi.fetchInstalledPlugins).toHaveBeenCalledTimes(1);
   });
