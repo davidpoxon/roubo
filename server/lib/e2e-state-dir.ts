@@ -68,9 +68,11 @@ export function stateWipeRefusal(
     return `wipePersistedTestState refuses to wipe a non-dev roubo dir: ${rouboDir}`;
   }
   if (options.accountHome !== null) {
-    const home = realPathOf(options.accountHome);
+    const home = options.accountHome;
     const target = realPathOf(rouboDir);
-    if (ACCOUNT_STATE_DIRS.some((name) => isAtOrBelow(path.join(home, name), target))) {
+    // Each state directory is resolved whole, and not only the home above it:
+    // the directory itself can be a link, or be on disk in another letter case.
+    if (ACCOUNT_STATE_DIRS.some((name) => isAtOrBelow(realPathOf(path.join(home, name)), target))) {
       return `wipePersistedTestState refuses to wipe the state directory of this account: ${rouboDir}. Start the server of an e2e run with a throwaway home directory, as playwright.config.ts does.`;
     }
   }

@@ -119,6 +119,37 @@ describe("stateWipeRefusal", () => {
     },
   );
 
+  it("refuses the dev state directory of the account when it is a link to another directory", () => {
+    const root = tempDir();
+    const home = path.join(root, "home");
+    const elsewhere = path.join(root, "elsewhere");
+    fs.mkdirSync(path.join(elsewhere, "roubo"), { recursive: true });
+    fs.mkdirSync(home);
+    fs.symlinkSync(elsewhere, path.join(home, ".roubo-dev"));
+
+    expect(
+      stateWipeRefusal(path.join(home, ".roubo-dev", "roubo"), {
+        production: false,
+        accountHome: home,
+      }),
+    ).toMatch(/refuses to wipe the state directory of this account/);
+  });
+
+  it.runIf(caseInsensitiveFs)(
+    "refuses the dev state directory of the account when the disk holds it in another letter case",
+    () => {
+      const home = path.join(tempDir(), "home");
+      fs.mkdirSync(path.join(home, ".Roubo-Dev", "roubo"), { recursive: true });
+
+      expect(
+        stateWipeRefusal(path.join(home, ".roubo-dev", "roubo"), {
+          production: false,
+          accountHome: home,
+        }),
+      ).toMatch(/refuses to wipe the state directory of this account/);
+    },
+  );
+
   it("does not take a sibling of the dev directory of the account for it", () => {
     const home = path.join(tempDir(), "home");
 
