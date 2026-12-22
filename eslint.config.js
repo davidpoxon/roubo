@@ -2,6 +2,8 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import vitest from "@vitest/eslint-plugin";
+import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 
@@ -56,6 +58,38 @@ export default tseslint.config(
     files: ["**/*.test.ts", "**/*.test.tsx", "**/test/**/*.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
+
+  // Vitest files (#1845): a test must be able to fail. Each test has an
+  // assertion, no assertion is conditional, and no test is focused.
+  {
+    files: ["**/*.test.ts", "**/*.test.tsx"],
+    plugins: { vitest },
+    rules: {
+      // A helper that asserts is named `expect...` or `assert...`.
+      "vitest/expect-expect": [
+        "error",
+        { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },
+      ],
+      "vitest/no-conditional-expect": "error",
+      "vitest/no-focused-tests": "error",
+    },
+  },
+
+  // Playwright specs (#1845): the same three rules.
+  {
+    files: ["e2e/**/*.spec.ts"],
+    plugins: { playwright },
+    rules: {
+      // A journey reports each observation through `observe...` (the step
+      // runner of FR-020), which asserts.
+      "playwright/expect-expect": [
+        "error",
+        { assertFunctionPatterns: ["^expect", "^assert", "^observe"] },
+      ],
+      "playwright/no-conditional-expect": "error",
+      "playwright/no-focused-test": "error",
     },
   },
 
