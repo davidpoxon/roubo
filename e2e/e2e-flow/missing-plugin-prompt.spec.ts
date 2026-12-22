@@ -142,13 +142,19 @@ test("IP-TC-160: a project that names a plugin that is not installed offers the 
 
   await test.step("The project loads with the plugin", async () => {
     const after = await request.get(`/api/projects/${PROJECT_ID}/integration`);
+    const state = (await after.json()) as {
+      plugin: { installed: boolean; status: string | null };
+      effective: { sources?: Record<string, unknown[]> };
+    };
+    expect(state.plugin.installed, `${CASE}: the plugin is installed`).toBe(true);
+    expect(state.plugin.status, `${CASE}: the plugin is enabled`).toBe("enabled");
     expect(
-      ((await after.json()) as { plugin: { installed: boolean } }).plugin.installed,
-      `${CASE}: the plugin is installed`,
-    ).toBe(true);
+      Object.values(state.effective.sources ?? {}).flat(),
+      `${CASE}: the project keeps the source of its roubo.yaml`,
+    ).toEqual(["acme/widgets"]);
     await expect(
       page.getByText("Widget drawer sticks in the winter"),
-      `${CASE}: the cut list shows the issue of the source in roubo.yaml`,
+      `${CASE}: the cut list shows the issue of the plugin, with no press of Retry`,
     ).toBeVisible();
     await page.reload();
     await expect(

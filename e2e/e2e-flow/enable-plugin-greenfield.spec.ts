@@ -90,5 +90,11 @@ test("the cut list loads again after Enable, with no press of Retry", async ({ p
 
   await page.getByTestId("enable-plugin-confirm").click();
   await expect(modal).toBeHidden();
-  await expect(unavailable, "the cut list loads again after Enable").toHaveCount(0);
+  // The scenario has no issue, so a cut list that loaded shows its empty state.
+  // The error text alone is no proof: it goes away as soon as a fetch starts.
+  await expect(
+    page.getByText("No open cuts available"),
+    "the cut list loads again after Enable",
+  ).toBeVisible();
+  await expect(unavailable, "the error of the cut list is gone").toHaveCount(0);
 });

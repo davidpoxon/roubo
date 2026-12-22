@@ -56,6 +56,7 @@ test.afterEach(async ({ request }) => {
 
 test("IP-TC-159: install a community plugin from a git URL, configure it, and see its issues", async ({
   page,
+  request,
 }) => {
   await test.step("Settings > Plugins > Install plugin > Git URL", async () => {
     await page.goto("/settings#plugins");
@@ -156,17 +157,26 @@ test("IP-TC-159: install a community plugin from a git URL, configure it, and se
     await expect(sources, `${CASE}: the two sources are picked`).toContainText("Gadgets");
     await configure.getByTestId("save-config").click();
     await expect(configure, `${CASE}: the configuration is saved`).toBeHidden();
+    const saved = await request.get(`/api/projects/${PROJECT_ID}/integration`);
+    const { effective } = (await saved.json()) as {
+      effective: { plugin?: string; sources?: Record<string, unknown[]> };
+    };
+    expect(effective.plugin, `${CASE}: the project uses the plugin`).toBe(COMMUNITY_PLUGIN.id);
+    expect(
+      Object.values(effective.sources ?? {}).flat(),
+      `${CASE}: the project holds the two picked sources`,
+    ).toEqual(["acme/widgets", "acme/gadgets"]);
   });
 
-  await test.step("The cut list of the project shows the issues of the two sources", async () => {
+  await test.step("The cut list of the project shows the issues of the plugin", async () => {
     await page.goto(`/projects/${PROJECT_ID}`);
     await expect(
       page.getByText("Widget frame is out of square"),
-      `${CASE}: the issue of the first source`,
+      `${CASE}: the cut list shows the first issue of the plugin`,
     ).toBeVisible();
     await expect(
       page.getByText("Gadget hinge needs a shim"),
-      `${CASE}: the issue of the second source`,
+      `${CASE}: the cut list shows the second issue of the plugin`,
     ).toBeVisible();
   });
 });
