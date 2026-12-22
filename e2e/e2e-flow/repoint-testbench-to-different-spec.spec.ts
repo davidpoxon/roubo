@@ -184,7 +184,7 @@ test("TC-007: re-point a TestBench to a different spec, preserving each spec's r
         },
         { message: `${OWNING_SLICES_TC007.createBinding}: the bench finishes preparing` },
       )
-      .not.toBe("preparing");
+      .toBe("idle");
   });
 
   // ── Precondition: record at least one result against spec-A ──────────────────

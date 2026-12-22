@@ -21,6 +21,10 @@ afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// Whether the file system takes two spellings of a name that differ only in
+// letter case for one file, as the default one of macOS does.
+const caseInsensitiveFs = fs.existsSync(os.tmpdir().toUpperCase());
+
 describe("stateWipeRefusal", () => {
   it("allows the dev state directory below a throwaway home", () => {
     const home = path.join(tempDir(), "home");
@@ -87,6 +91,33 @@ describe("stateWipeRefusal", () => {
       }),
     ).toMatch(/refuses to wipe the state directory of this account/);
   });
+
+  it("refuses a checkout directory whose name starts with two dots", () => {
+    const home = path.join(tempDir(), "home");
+
+    expect(
+      stateWipeRefusal(path.join(home, ".roubo-dev", "..x"), {
+        production: false,
+        accountHome: home,
+      }),
+    ).toMatch(/refuses to wipe the state directory of this account/);
+  });
+
+  it.runIf(caseInsensitiveFs)(
+    "refuses the dev state directory of the account in another letter case",
+    () => {
+      const root = tempDir();
+      const home = path.join(root, "Home");
+      fs.mkdirSync(path.join(home, ".roubo-dev", "roubo"), { recursive: true });
+
+      expect(
+        stateWipeRefusal(path.join(root, "home", ".roubo-dev", "roubo"), {
+          production: false,
+          accountHome: home,
+        }),
+      ).toMatch(/refuses to wipe the state directory of this account/);
+    },
+  );
 
   it("does not take a sibling of the dev directory of the account for it", () => {
     const home = path.join(tempDir(), "home");

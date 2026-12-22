@@ -22,13 +22,15 @@ export function accountHome(): string | null {
 
 // The path with each link of its longest existing part resolved, so that a
 // path through a link to the home of the account is seen as below that home.
+// The native call also gives the letter case that the file system holds, so a
+// second spelling of the home on a file system that ignores case is seen too.
 function realPathOf(target: string): string {
   const resolved = path.resolve(target);
   const rest: string[] = [];
   let existing = resolved;
   for (;;) {
     try {
-      return path.join(fs.realpathSync(existing), ...rest);
+      return path.join(fs.realpathSync.native(existing), ...rest);
     } catch {
       const parent = path.dirname(existing);
       if (parent === existing) return resolved;
@@ -40,7 +42,10 @@ function realPathOf(target: string): string {
 
 function isAtOrBelow(dir: string, target: string): boolean {
   const rel = path.relative(dir, target);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  if (rel === "") return true;
+  // A name that only starts with two dots, such as `..x`, is still below.
+  const outside = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  return !outside;
 }
 
 /**
