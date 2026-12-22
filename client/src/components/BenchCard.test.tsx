@@ -205,6 +205,37 @@ describe("BenchCard", () => {
       expect(tooltip).toHaveTextContent(RESTART_ACTION);
     });
 
+    it("#1854: a stale bench with an error has no restart action, and Cleanup & Retry carries the reason", async () => {
+      const user = userEvent.setup();
+      makeDefaultMutations();
+      renderCard(makeBench({ stale: true, error: "Setup failed" }));
+      expect(screen.getByTestId("bench-card-stale-marker")).toHaveAccessibleDescription(
+        YAML_REASON,
+      );
+      expect(
+        screen.queryByRole("button", { name: /Restart with new config/ }),
+      ).not.toBeInTheDocument();
+      const retry = screen.getByRole("button", { name: "Cleanup & Retry" });
+      for (let tabs = 0; tabs < 10 && document.activeElement !== retry; tabs++) {
+        await user.tab();
+      }
+      expect(retry).toHaveFocus();
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(YAML_REASON);
+    });
+
+    it("#1854: Cleanup & Retry of a bench that is not stale has no tooltip", async () => {
+      const user = userEvent.setup();
+      makeDefaultMutations();
+      renderCard(makeBench({ error: "Setup failed" }));
+      const retry = screen.getByRole("button", { name: "Cleanup & Retry" });
+      for (let tabs = 0; tabs < 10 && document.activeElement !== retry; tabs++) {
+        await user.tab();
+      }
+      expect(retry).toHaveFocus();
+      // The delay of a tooltip that opens on focus is zero, so one is there now or never.
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
     it("HR-TC-007: Restart with new config calls the restart action for the bench", async () => {
       const user = userEvent.setup();
       const { restartMutate } = makeDefaultMutations();
