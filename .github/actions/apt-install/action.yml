@@ -42,6 +42,9 @@ runs:
             folder="$1"; shift
             if [ ! -e "$folder/updated" ]; then
               if apt-get update -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15; then
+                # A file of an attempt with the older index can be another
+                # version of a package.
+                rm -f "$folder"/*.deb
                 touch "$folder/updated"
               fi
             fi
@@ -57,10 +60,19 @@ runs:
           fi
         fi
         sudo rm -rf "$folder/partial" "$folder/lock" "$folder/updated"
+    # With the package lists of the runner, `apt-get` takes most packages from the
+    # mirror again and not from their files. So this step shows it no list and no
+    # source: it has the files and the packages of the image only.
+    - shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends \
+          -o Dir::State::lists="$(mktemp -d)" \
+          -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null \
+          -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache="" \
+          "$HOME"/apt-packages/*.deb
+    # Last, so that a set of files that does not install never gets in the cache.
     - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v6
       with:
         path: ~/apt-packages
         key: ${{ steps.key.outputs.key }}
-    - shell: bash
-      run: sudo apt-get install -y --no-install-recommends "$HOME"/apt-packages/*.deb
