@@ -3125,11 +3125,16 @@ export async function invoke<T = unknown>(
     throw makeRpcError("unknown-plugin", `Unknown plugin: ${pluginId}`, method);
   }
   if (!entry.connection || !entry.process) {
-    throw makeRpcError(
+    // The code is the same for each plugin that does not run, so the status
+    // goes with it: the user repairs a plugin that has an error in another
+    // way than a plugin that is turned off (#1874).
+    const err = makeRpcError(
       "plugin-not-enabled",
       `Plugin "${pluginId}" is not running (status=${entry.record.status})`,
       method,
     );
+    err.pluginStatus = entry.record.status;
+    throw err;
   }
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS;
   const tokenSource = new CancellationTokenSource();

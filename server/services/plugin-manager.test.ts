@@ -1874,8 +1874,28 @@ describe("invoke timeouts and errors (IP-TC-014, IP-TC-073, IP-TC-074)", () => {
     await mgr.disable("echo");
     await expect(mgr.invoke("echo", "ping", {})).rejects.toMatchObject({
       code: "plugin-not-enabled",
+      pluginStatus: "disabled",
     });
   });
+
+  // #1874: a caller must tell a plugin that the user turned off from a plugin
+  // that is enabled and has an error. The fix is different for each.
+  it("rejects invoke for a plugin that has an error, and says that it has one", async () => {
+    sandbox = await makeSandbox({ bundled: ["crashy"] });
+    mgr = await loadManager();
+    await mgr.initialize();
+    await waitFor(() => {
+      const rec = getManager()
+        .listInstalled()
+        .find((p) => p.id === "crashy");
+      return !!rec && rec.status === "errored";
+    }, 15_000);
+
+    await expect(mgr.invoke("crashy", "ping", {})).rejects.toMatchObject({
+      code: "plugin-not-enabled",
+      pluginStatus: "errored",
+    });
+  }, 30_000);
 });
 
 describe("restart budget (IP-TC-015)", () => {

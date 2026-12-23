@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import GitHubErrorState from "./GitHubErrorState";
 import { ApiError } from "../lib/api";
 
@@ -181,6 +182,68 @@ describe("GitHubErrorState", () => {
     render(<GitHubErrorState error={makeApiError("plugin-not-enabled")} onReconnect={() => {}} />);
     expect(screen.getByText("Integration not available")).toBeTruthy();
     expect(screen.getByRole("button", { name: /configure/i })).toBeTruthy();
+  });
+
+  // #1874: a plugin that is enabled and has an error is not one to enable.
+  describe("plugin-not-enabled for a plugin that has an error (#1874)", () => {
+    function renderErrored(onReconnect?: () => void) {
+      return render(
+        <MemoryRouter>
+          <GitHubErrorState
+            error={makeApiError("plugin-not-enabled", 'Plugin "ghe" is not running', {
+              pluginStatus: "errored",
+            })}
+            onReconnect={onReconnect}
+            onRetry={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    }
+
+    it("says that the plugin has an error, and does not tell the user to enable it", () => {
+      renderErrored(() => {});
+
+      expect(screen.getByText("Integration plugin has an error")).toBeInTheDocument();
+      expect(screen.queryByText("Integration not available")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Enable the integration plugin/)).not.toBeInTheDocument();
+    });
+
+    it("points to the Plugins page, where the error and Restart are", () => {
+      renderErrored(() => {});
+
+      expect(screen.getByRole("link", { name: "Open Plugins" })).toHaveAttribute(
+        "href",
+        "/settings#plugins",
+      );
+      // Configure opens the settings of the connection, which cannot repair a
+      // plugin that does not run.
+      expect(screen.queryByRole("button", { name: /configure/i })).not.toBeInTheDocument();
+    });
+
+    it("points to the Plugins page also with no Configure dialog to open", () => {
+      renderErrored(undefined);
+
+      expect(screen.getByRole("link", { name: "Open Plugins" })).toBeInTheDocument();
+    });
+
+    it("keeps Retry, for after the plugin runs again", () => {
+      renderErrored(() => {});
+
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+  });
+
+  it("plugin-not-enabled for a plugin that the user turned off keeps its text", () => {
+    render(
+      <GitHubErrorState
+        error={makeApiError("plugin-not-enabled", "not running", { pluginStatus: "disabled" })}
+        onReconnect={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Integration not available")).toBeInTheDocument();
+    expect(screen.getByText("Enable the integration plugin to load issues.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /configure/i })).toBeInTheDocument();
   });
 
   it("unknown-plugin: shares the integration-not-available copy", () => {
