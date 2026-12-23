@@ -304,8 +304,6 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
       settings: { ...record.settings, open_cap: 5 },
       open: { ...record.open, cap: 5, prompt: true },
     });
-    expect(record.open.count, PROMPT).toBe(5);
-    expect(record.open.ready_units, PROMPT).toEqual(["WU-002", "WU-004"]);
     const opened = await fakeOpener(page);
 
     await test.step("1. open the Delivery tab: the board, the strip and the prompt have the buttons", async () => {

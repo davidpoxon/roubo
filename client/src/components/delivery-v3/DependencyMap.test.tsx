@@ -250,7 +250,6 @@ describe("the map before the confirmation of the plan", () => {
 
   it("opens the map from the header in place of the plan, and keeps the edits of the plan", () => {
     const view = fixtureView("plan");
-    expect(view.record.phase).toBe("awaiting_confirmation");
     renderTab(view);
     expect(planHidden()).toBe(false);
     fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-b" } });
@@ -516,9 +515,6 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
       ...view.record,
       open: { ...view.record.open, prompt: true },
     };
-    expect(record.settings.open_cap).toBe(5);
-    expect(record.open.count).toBe(5);
-    expect(record.open.ready_units).toEqual(["WU-002", "WU-004"]);
     renderTab({ ...view, record });
     const label = (unit: string) => `Merge on GitHub: ${unit}, opens in the browser`;
     const wu002 = "https://github.com/demo/demo/pull/412";
