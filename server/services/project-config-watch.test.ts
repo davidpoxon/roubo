@@ -40,6 +40,7 @@ import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
 import { addClient, _resetClientsForTest } from "./sse.js";
+import { makeWaitFor, quiet } from "../test/watch-waits.js";
 
 let base: string;
 let lanternDir: string;
@@ -47,17 +48,11 @@ let configFile: string;
 let lines: string[];
 let streamed: unknown[];
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+// The settle window of the watches under test. A quiet follows it (see
+// ../test/watch-waits.ts).
+const SETTLE = { settleMs: 50 };
 
-async function waitFor(pred: () => boolean, timeoutMs = 4_000) {
-  const end = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > end) throw new Error(`timed out; log so far:\n${lines.join("\n")}`);
-    await sleep(20);
-  }
-}
+const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 
 function configLines(outcome: string): string[] {
   return lines.filter(
@@ -131,7 +126,7 @@ beforeEach(async () => {
   registry.__test.reset();
   registry.registerLiveBenchSource(null);
   registry.initialize();
-  registry.watchProjectConfigs();
+  registry.watchProjectConfigs(SETTLE);
   await armed("lantern");
 });
 
@@ -146,7 +141,7 @@ describe("roubo.yaml watch", () => {
   it("HR-TC-001: a saved roubo.yaml applies with no relaunch, with one applied log line and one notice", async () => {
     fs.writeFileSync(configFile, roubo("lantern", { worker: true }));
     await waitFor(() => configLines("applied").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
 
     expect(configLines("applied")).toHaveLength(1);
     expect(Object.keys(registry.getProject("lantern")?.config?.components ?? {})).toEqual([
@@ -193,7 +188,7 @@ describe("roubo.yaml watch", () => {
       ),
     );
     await waitFor(() => configLines("rejected").length === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     const events = inputEvents();
     expect(events).toHaveLength(1);
@@ -267,7 +262,7 @@ describe("roubo.yaml watch", () => {
     atomicWrite(configFile, roubo("lantern", { webBase: 4800 }));
     registry.reloadConfig("lantern");
     await waitFor(() => configLines("self-write").length === 2);
-    await sleep(300);
+    await quiet(SETTLE);
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4800);
     expect(inputEvents()).toHaveLength(2);
     expect(configLines("applied")).toHaveLength(1);
@@ -287,7 +282,7 @@ describe("roubo.yaml watch", () => {
     );
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4100);
 
-    registry.watchProjectConfigs();
+    registry.watchProjectConfigs(SETTLE);
     await armed("lantern");
     await armed("harbor");
 
@@ -308,13 +303,43 @@ describe("roubo.yaml watch", () => {
     expect(inputEvents()).toHaveLength(2);
   });
 
-  it("HR-TC-041: a watch armed over an unchanged roubo.yaml runs nothing", async () => {
+  // A save arms one timer for the length of the settle window, so the window
+  // shows here with no wait for it (#1911).
+  async function timerDelaysOfSave(): Promise<unknown[]> {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      fs.writeFileSync(configFile, roubo("lantern", { worker: true }));
+      await waitFor(() => configLines("applied").length === 1);
+      return timers.mock.calls.map(([, delay]) => delay);
+    } finally {
+      timers.mockRestore();
+    }
+  }
+
+  it("settles a saved roubo.yaml for 150 ms when the watches are armed with no settle time", async () => {
     await registry.unwatchProjectConfigs();
     registry.__test.reset();
     registry.initialize();
     registry.watchProjectConfigs();
     await armed("lantern");
-    await sleep(200);
+
+    expect(await timerDelaysOfSave()).toContain(150);
+  });
+
+  it("settles a saved roubo.yaml for the settle time that the watches are armed with", async () => {
+    const delays = await timerDelaysOfSave();
+
+    expect(delays).toContain(SETTLE.settleMs);
+    expect(delays).not.toContain(150);
+  });
+
+  it("HR-TC-041: a watch armed over an unchanged roubo.yaml runs nothing", async () => {
+    await registry.unwatchProjectConfigs();
+    registry.__test.reset();
+    registry.initialize();
+    registry.watchProjectConfigs(SETTLE);
+    await armed("lantern");
+    await quiet(SETTLE);
 
     expect(configLines("applied")).toHaveLength(0);
     expect(inputEvents()).toHaveLength(0);
@@ -338,7 +363,7 @@ describe("roubo.yaml watch", () => {
     atomicWrite(configFile, roubo("lantern", { webBase: 4500 }));
     registry.reloadConfig("lantern");
     await waitFor(() => configLines("self-write").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
 
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4500);
     expect(configLines("applied")).toHaveLength(0);
@@ -364,7 +389,7 @@ describe("roubo.yaml watch", () => {
     expect(registry.getProject("beacon")).toBeUndefined();
 
     await waitFor(() => configLines("self-write").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
     expect(configLines("applied")).toHaveLength(0);
     expect(inputEvents()).toHaveLength(0);
   });
@@ -388,7 +413,7 @@ describe("roubo.yaml watch", () => {
 
     // The watch takes the write as the app's own and sends nothing more.
     await waitFor(() => configLines("self-write").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
     expect(inputEvents()).toHaveLength(1);
 
     // The same content saved by hand is re-parsed, not deduped.
@@ -444,7 +469,7 @@ describe("roubo.yaml watch", () => {
     // The same content saved again is the applied content: deduped, no event.
     fs.writeFileSync(configFile, conflicting);
     await waitFor(() => configLines("deduped").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
     expect(configLines("applied")).toHaveLength(1);
     expect(lanternEvents()).toHaveLength(2);
   });
@@ -472,7 +497,7 @@ describe("roubo.yaml watch", () => {
 
     fs.writeFileSync(configFile, conflicting);
     await waitFor(() => configLines("deduped").length === 1);
-    await sleep(300);
+    await quiet(SETTLE);
     expect(configLines("applied")).toHaveLength(1);
     expect(lanternEvents()).toHaveLength(2);
   });

@@ -1,0 +1,68 @@
+// The two waits of the file-watcher tests (#1911). A test of a watch does not
+// sleep for a time that its author picked. It waits for a condition, or it
+// waits for quiet, and the length of the quiet follows the timings that the
+// test gave its watch.
+
+const POLL_MS = 10;
+
+/**
+ * Poll `pred` until it holds or the deadline passes, and say which. For a step
+ * that a test tries again when it did not work, such as a rename whose event
+ * the system can drop.
+ */
+export async function waitUntil(pred: () => boolean, timeoutMs: number): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  while (!pred()) {
+    if (Date.now() > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+  return true;
+}
+
+/**
+ * Make the `waitFor` of one test file. `waitFor(pred)` polls `pred` until it
+ * holds, and throws after the deadline with `detail()` in the message, so a
+ * timeout shows what the watch did do.
+ */
+export function makeWaitFor(
+  detail: () => string,
+  defaultTimeoutMs = 5_000,
+): (pred: () => boolean, timeoutMs?: number) => Promise<void> {
+  return async function waitFor(pred, timeoutMs = defaultTimeoutMs) {
+    if (!(await waitUntil(pred, timeoutMs))) {
+      throw new Error(`timed out after ${timeoutMs} ms; ${detail()}`);
+    }
+  };
+}
+
+/** The timings of the watch under test, as the test set them. */
+export interface WatchTimings {
+  /** The trailing settle window of the watch. */
+  settleMs: number;
+  /**
+   * A poll of the watch that stands between the last step of the test and
+   * what the watch does about it: the lifecycle poll, for a change that sent
+   * no event or a directory that went away, or the poll of a gate that the
+   * run waits on. Leave it out when an event alone starts the run.
+   */
+  pollMs?: number;
+}
+
+// The time for an event to arrive and for the run after the settle window to
+// end. chokidar holds an unlink event for 100 ms, and on macOS an event for a
+// new directory takes about 50 ms, so a shorter margin would miss the run that
+// a delete starts. A quiet that is too short before an assertion that nothing
+// happened cannot fail the test: it can only miss a run that came late.
+const QUIET_MARGIN_MS = 150;
+
+/**
+ * Wait for quiet: until a watch with these timings has done all that it is
+ * going to do about what the test did last. That is one poll, when the test
+ * names one, then one settle window, then a margin. Use it before an assertion
+ * that the watch did nothing, or nothing more, and before a step that needs
+ * the watch to have seen the step before it.
+ */
+export function quiet(timings: WatchTimings): Promise<void> {
+  const ms = (timings.pollMs ?? 0) + timings.settleMs + QUIET_MARGIN_MS;
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
