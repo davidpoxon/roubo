@@ -64,7 +64,7 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 
 ## Wait on a condition, not for a time
 
-A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed.
+A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise when it fires, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed, and so is a time limit that the code keeps in a variable to clear it.
 
 | The test waits for                                           | Use                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

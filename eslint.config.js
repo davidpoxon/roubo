@@ -7,6 +7,7 @@ import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
+import testWait from "./scripts/lib/test-wait-rule.mjs";
 
 // A call that counts as an assertion in a test file (#1845): `expect`,
 // `assert`, a method of `assert`, a method of `expect` that asserts (such as
@@ -77,25 +78,10 @@ const supportCodeImport = [
   `CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?([uU]nm|[mM])ock$|^import(Actual|Mock)$/] > Literal${supportCodeSelector}`,
 ].map((selector) => ({ selector, message: supportCodeMessage }));
 
-// A test waits on a condition or on a fake clock, and does not sleep (#1935). A
-// timer that settles a promise is a sleep, except in a `while` or a `for` loop,
-// where it is the pause of a poll. A `for...of` loop polls nothing.
-const fixedSleep = [
-  {
-    selector:
-      "NewExpression[callee.name='Promise'] CallExpression[callee.name='setTimeout']:matches([arguments.0.type='Identifier'], [arguments.0.body.type='CallExpression'][arguments.0.body.callee.name!=/^rej/]):not(:matches(ForStatement, WhileStatement, DoWhileStatement) *)",
-  },
-  { selector: "ImportDeclaration[source.value=/^(node:)?timers.promises$/]" },
-].map(({ selector }) => ({
-  selector,
-  message:
-    "This is a fixed sleep: it is too long on a fast machine and too short on a loaded one. Wait on a condition, or use a fake clock (docs/testing.md).",
-}));
-
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
-const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...fixedSleep];
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement];
 const vitestFileSyntax = [...testFileSyntax, ...supportCodeImport];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
@@ -234,16 +220,16 @@ export default tseslint.config(
     rules: { "test-reach/level": "error" },
   },
 
-  // The helpers of the tests do not sleep either. The exception is the `waits.ts`
-  // of a package, which has its shared waits. An assertion that nothing happened
-  // has no condition to wait on, and its helper there takes the length of the
-  // wait from the timings of the code under test.
+  // A test waits on a condition or on a fake clock, and does not sleep (#1935).
+  // The same holds for a helper of a test. The exception is the `waits.ts` of a
+  // package, which has its shared waits. An assertion that nothing happened has
+  // no condition to wait on, and its helper there takes the length of the wait
+  // from the timings of the code under test.
   {
-    files: ["e2e/**/*.ts", "**/test/**/*.ts"],
+    files: ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}", "e2e/**/*.ts"],
     ignores: ["**/test/waits.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", ...fixedSleep],
-    },
+    plugins: { "test-wait": testWait },
+    rules: { "test-wait/no-fixed-sleep": "error" },
   },
 
   // Playwright specs (#1845): the same three rules.
