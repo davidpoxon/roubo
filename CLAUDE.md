@@ -74,9 +74,11 @@ First, for each position: review the layer, push its branch with `git push`, and
   gh api --paginate repos/davidpoxon/roubo/stacks --jq '.[] | select(.open and any(.pull_requests[]; .number == <layer below>)) | .number'
   ```
 
-  When it prints a stack number, add the layer to that stack: `gh stack link --remote origin <stack number> <own pull request>`. When it prints nothing, make the stack: `gh stack link --remote origin --base <base of the stack> <layer below> <own pull request>`. The second form fails on a stack that holds more layers, because it must then name each of them.
+  When it prints a stack number, add the layer to that stack: `gh stack link --remote origin <stack number> <own pull request>`.
 
-- **`starts`**: the layer leads a new stack, whose base is the branch of the layer below. Do not add it to the stack of the layer below. `gh stack link` refuses a single pull request, so the new stack appears on GitHub with its second layer: the coder of the `continues` layer above runs `gh stack link --remote origin --base <branch of the layer below the first> <first layer> <own pull request>`, which is the second form of `continues`. For the `starts` layer itself, the pull request on that base is the whole publish step.
+  When it prints nothing, make the stack: `gh stack link --remote origin --base <base of the stack> <layer below> <own pull request>`. Use this form only when the pull request of the layer below has the base of the stack as its base. Otherwise an earlier link failed: follow the bases down from the layer below to the pull request that has that base, and name each pull request from that one up to your own. A list that leaves out a lower layer gives the next layer the wrong base.
+
+- **`starts`**: the layer leads a new stack, whose base is the branch of the layer below. Do not add it to the stack of the layer below. `gh stack link` refuses a single pull request, so the new stack appears on GitHub with its second layer: the coder of the `continues` layer above runs `gh stack link --remote origin --base <branch of the layer below the first> <first layer> <own pull request>`, which is the form of `continues` that makes a stack. For the `starts` layer itself, the pull request on that base is the whole publish step.
 
 Give each layer to `gh stack link` as a pull request number, not as a branch name: a branch name also pushes the branch. A later push to a linked layer needs no new link. GitHub refuses each edit of the base of a linked pull request, also to the same base, so edit only its body. When a link fails and you cannot correct the cause, the layer is still published: return the words of the failure as a finding of severity `low`.
 
