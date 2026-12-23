@@ -1774,6 +1774,37 @@ describe("lifecycle", () => {
     }, 5_000);
     mgr = null;
   });
+
+  // The delay of each timer that a stop of "echo" arms. A stop sends SIGTERM
+  // and arms the SIGKILL for the end of the shutdown grace, so the grace shows
+  // here with no wait for it (#1910). "echo" exits on SIGTERM.
+  async function timerDelaysOfStop(): Promise<unknown[]> {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      await getManager().disable("echo");
+      return timers.mock.calls.map(([, delay]) => delay);
+    } finally {
+      timers.mockRestore();
+    }
+  }
+
+  it("arms the SIGKILL of a stop 5 s after the SIGTERM when initialize sets no grace", async () => {
+    sandbox = await makeSandbox({ bundled: ["echo"] });
+    mgr = await loadManager();
+    await mgr.initialize();
+
+    expect(await timerDelaysOfStop()).toContain(5000);
+  });
+
+  it("arms the SIGKILL of a stop at the end of the grace that initialize sets", async () => {
+    sandbox = await makeSandbox({ bundled: ["echo"] });
+    mgr = await loadManager();
+    await mgr.initialize({ shutdownGraceMs: 350 });
+
+    const delays = await timerDelaysOfStop();
+    expect(delays).toContain(350);
+    expect(delays).not.toContain(5000);
+  });
 });
 
 describe("invoke timeouts and errors (IP-TC-014, IP-TC-073, IP-TC-074)", () => {
