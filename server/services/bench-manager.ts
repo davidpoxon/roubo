@@ -4875,9 +4875,21 @@ export class BenchError extends Error {
 // `getBenches` without a server restart. `initialize()` on its own would
 // append duplicates if called twice with the same projectId+id, so this
 // helper clears first.
+//
+// A bench that the reload does not bring back has left memory with no Clear,
+// as each bench does at `POST /test/__reset`. Its number goes to the next
+// bench of the project, so what Roubo holds in memory for it is dropped, as
+// Clear and a forced unregister drop it. With its cached descriptors left in
+// place, the next bench with that number started the command of the bench
+// before it (#1864).
 export const __test = {
   reloadFromState(): void {
+    const before = Array.from(benches.values());
     benches.clear();
     initialize();
+    for (const bench of before) {
+      if (benches.has(benchKey(bench.projectId, bench.id))) continue;
+      clearBenchRuntimeState(bench.projectId, bench.id, Object.keys(bench.components));
+    }
   },
 };
