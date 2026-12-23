@@ -146,6 +146,43 @@ jobs:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: npm run make -- --arch=${{ matrix.arch }}
 
+      # #1898: check the app itself before an artifact is uploaded. The
+      # packager turns a failed code signature into a warning, and the config
+      # leaves the notarization out when a notarize value is empty. In both
+      # cases the step above can pass with an app that Gatekeeper refuses.
+      - name: Verify the signature and the notarization of the app
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ vars.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          # The same condition as electron/forge.config.ts: no signing without
+          # the certificate. A build of a fork has none, and that is legal.
+          if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" ]]; then
+            echo "::warning::CSC_LINK or CSC_KEY_PASSWORD not set. The app is not signed, and its signature is not checked."
+            exit 0
+          fi
+          # A signed app must be notarized too. The config skips the
+          # notarization with no message when one of these is empty.
+          missing=()
+          [[ -n "$APPLE_ID" ]] || missing+=("the variable APPLE_ID")
+          [[ -n "$APPLE_TEAM_ID" ]] || missing+=("the variable APPLE_TEAM_ID")
+          [[ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]] || missing+=("the secret APPLE_APP_SPECIFIC_PASSWORD")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            printf '::error::Not set: %s. The app was not notarized.\n' "${missing[@]}"
+            exit 1
+          fi
+          app="$(find electron/out -maxdepth 2 -name 'Roubo.app' -type d -print -quit 2>/dev/null || true)"
+          if [[ -z "$app" ]]; then
+            echo "::error::No Roubo.app under electron/out. The signature cannot be checked."
+            exit 1
+          fi
+          VERIFY_NOTARIZATION=1 scripts/verify-macos-signature.sh "$app"
+
       - name: Install squashfs-tools for AppImage packaging
         if: runner.os == 'Linux'
         run: sudo apt-get install -y squashfs-tools
