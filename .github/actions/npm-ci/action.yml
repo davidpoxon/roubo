@@ -1,0 +1,72 @@
+name: Install dependencies
+description: >-
+  Runs `npm ci` for a job of this repository. Each job that installs uses this
+  action, so the install is defined in one place. It needs the checkout and
+  `actions/setup-node` before it.
+inputs:
+  scripts:
+    description: >-
+      Set to 'false' to skip the install scripts of the dependencies, and so
+      each native build. For a job that loads no native module and does not
+      run the app.
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPTS: ${{ inputs.scripts }}
+      run: |
+        # Some dependencies have a native part that node-gyp compiles during
+        # the install: node-pty on Linux (it has a prebuilt binary for macOS
+        # and Windows only), and cpu-features, the crypto binding of ssh2,
+        # fs-xattr and macos-alias wherever they install. By default node-gyp
+        # first downloads the header files of Node, once in each job, and a bad
+        # download has failed a job (#1923). The Node installation of the
+        # runner already holds them, so point node-gyp at it. Not on Windows:
+        # a build there needs a node.lib that is not in the installation. The
+        # variable is set for this step only.
+        #
+        # A problem with the header files stops a Linux job, which each pull
+        # request runs. On macOS, which only a release runs, it is a warning,
+        # and node-gyp then does what it did before.
+        report() {
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            echo "::error::$1"
+            exit 1
+          fi
+          echo "::warning::$1"
+        }
+        # The folder where node-gyp keeps header files that it downloads.
+        gyp_cache=""
+        case "$RUNNER_OS" in
+          Linux) gyp_cache="${XDG_CACHE_HOME:-$HOME/.cache}/node-gyp" ;;
+          macOS) gyp_cache="$HOME/Library/Caches/node-gyp" ;;
+        esac
+        if [ -n "$gyp_cache" ]; then
+          node_dir="$(dirname "$(dirname "$(command -v node)")")"
+          if [ -f "$node_dir/include/node/common.gypi" ]; then
+            export npm_config_nodedir="$node_dir"
+          else
+            report "No header files of Node in $node_dir/include/node."
+          fi
+        fi
+        cache_before="absent"
+        if [ -n "$gyp_cache" ] && [ -e "$gyp_cache" ]; then
+          cache_before="present"
+        fi
+        # No audit and no funding note: they are a call to the registry and
+        # lines in the log that no job reads. Dependabot reports advisories.
+        args="--no-audit --no-fund"
+        if [ "$SCRIPTS" = "false" ]; then
+          args="$args --ignore-scripts"
+        fi
+        npm ci $args
+        if [ -n "${npm_config_nodedir:-}" ] && [ "$SCRIPTS" != "false" ] && [ "$cache_before" = "absent" ]; then
+          if [ -e "$gyp_cache" ]; then
+            report "node-gyp downloaded header files of Node to $gyp_cache."
+          else
+            echo "node-gyp read the header files of Node from $npm_config_nodedir and downloaded none."
+          fi
+        fi

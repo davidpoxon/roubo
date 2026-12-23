@@ -61,8 +61,10 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/npm-ci
+      # The suite runs headless, and headless Chromium is the headless shell.
+      # `--only-shell` leaves out the download of the full browser.
+      - run: npx playwright install --with-deps --only-shell chromium
       # The marketplace-registration e2e (CPHMTP-TC-002) POSTs a credential that
       # the server writes to the OS keyring via credential-store (secret-tool on
       # Linux). Headless ubuntu runners ship no Secret Service, so that write
@@ -70,9 +72,9 @@ jobs:
       # Service tools and run the suite under an unlocked gnome-keyring inside a
       # D-Bus session, per server/services/credential-store.README.md.
       - name: Install headless keyring (Secret Service) for credential-store
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsecret-tools gnome-keyring dbus-user-session
+        # No `apt-get update` here: the Playwright install above has just run
+        # it in this job.
+        run: sudo apt-get install -y libsecret-tools gnome-keyring dbus-user-session
       - run: npm run build
       - name: Run Playwright shard (timed)
         id: run-playwright

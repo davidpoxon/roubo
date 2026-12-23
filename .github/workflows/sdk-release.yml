@@ -53,7 +53,7 @@ jobs:
             echo "Tag and ${pkg}/package.json version match: ${actual}"
           done
 
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
 
       - name: Ensure npm CLI supports trusted publishing
         run: npm install -g npm@latest
