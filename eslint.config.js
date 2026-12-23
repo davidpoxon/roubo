@@ -7,6 +7,7 @@ import playwright from "eslint-plugin-playwright";
 import testingLibrary from "eslint-plugin-testing-library";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+import testCase from "./scripts/lib/test-case-rule.mjs";
 import testQuery from "./scripts/lib/test-query-rule.mjs";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
 import testWait from "./scripts/lib/test-wait-rule.mjs";
@@ -169,7 +170,29 @@ export default tseslint.config(
       "vitest/no-conditional-expect": "error",
       "no-restricted-syntax": ["error", ...vitestFileSyntax],
       "vitest/no-focused-tests": "error",
+      "vitest/no-identical-title": "error",
+      "vitest/no-standalone-expect": [
+        "error",
+        {
+          additionalTestBlockFunctions: [
+            "beforeAll",
+            "beforeEach",
+            "aroundAll",
+            "aroundEach",
+            "afterEach",
+            "afterAll",
+          ],
+        },
+      ],
     },
+  },
+
+  // A test checks more than a class name, and one that is disabled names an issue, at
+  // every level (#1935).
+  {
+    files: ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.spec.ts"],
+    plugins: { "test-case": testCase },
+    rules: { "test-case/not-class-alone": "error", "test-case/not-disabled": "error" },
   },
 
   // The import statements of a Vitest file. `vitestFileSyntax` has the rest.
