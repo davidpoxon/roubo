@@ -1,0 +1,35 @@
+name: Install Ubuntu packages
+description: >-
+  Installs packages from the Ubuntu mirror for a job of this repository, and
+  leaves out the packages that they only recommend. A slow mirror does not hold
+  the job: an attempt ends after a minute, and the next one goes on with the
+  part that it has. Each job that needs a package uses this action (#1961).
+inputs:
+  packages:
+    description: The names of the packages, with a space between them.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # `apt-get` keeps the part of a file that it has, so a new attempt goes
+        # on from there with a new connection. Only the download has a time
+        # limit: an install that stops halfway leaves a package half configured.
+        read -ra packages <<< "$PACKAGES"
+        fetch() {
+          sudo timeout 60 apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=15 &&
+            sudo timeout 60 apt-get install -y --no-install-recommends --download-only \
+              -o Acquire::Retries=2 -o Acquire::http::Timeout=15 "${packages[@]}"
+        }
+        for attempt in 1 2 3; do
+          if fetch; then
+            sudo apt-get install -y --no-install-recommends --no-download "${packages[@]}"
+            exit 0
+          fi
+          echo "::warning::The download of ${PACKAGES} did not end in time or failed (attempt ${attempt} of 3)."
+        done
+        echo "::error::No attempt could download ${PACKAGES} from the Ubuntu mirror."
+        exit 1
