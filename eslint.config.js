@@ -173,7 +173,16 @@ export default tseslint.config(
       "vitest/no-identical-title": "error",
       "vitest/no-standalone-expect": [
         "error",
-        { additionalTestBlockFunctions: ["beforeAll", "beforeEach", "afterEach", "afterAll"] },
+        {
+          additionalTestBlockFunctions: [
+            "beforeAll",
+            "beforeEach",
+            "aroundAll",
+            "aroundEach",
+            "afterEach",
+            "afterAll",
+          ],
+        },
       ],
     },
   },

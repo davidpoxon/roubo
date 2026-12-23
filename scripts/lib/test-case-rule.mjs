@@ -10,9 +10,10 @@
 // `observe...`).
 //
 // `not-disabled`: a disabled test names the open issue that will enable it, in its
-// title or its reason. `skipIf` and `runIf` are not disabled tests: such a test runs
-// where its condition holds. Playwright has no such form, so there a `skip` or a
-// `fixme` whose first argument is a condition is allowed.
+// title or its reason. The rule reads the text of the call, so the `#123` is written
+// there and not in a variable. `skipIf` and `runIf` are not disabled tests: such a
+// test runs where its condition holds. Playwright has no such form, so a call whose
+// first argument is a condition is allowed: `test.skip(condition, "reason")`.
 
 const TEST = /^(it|test)$/;
 const SUITE = /^(it|test|describe|suite)$/;
@@ -57,7 +58,7 @@ const notClassAlone = {
         }
         const isMatcher =
           node.callee.type === "MemberExpression" &&
-          node.callee.object.name === "expect" &&
+          /^expect(\.not)?$/.test(context.sourceCode.getText(node.callee.object)) &&
           !ASSERTS.test(method);
         if (node.parent.type !== "MemberExpression" && HELPER.test(root) && !isMatcher) {
           tests.at(-1)?.checks.push(CLASS_NAME.test(context.sourceCode.getText(node)));
@@ -91,9 +92,10 @@ const notDisabled = {
           (SUITE.test(root) && modifiers.some((name) => DISABLED.test(name)));
         // `it.skip.each(rows)` is a part of the call that has the title.
         if (!isDisabled || node.parent.callee === node) return;
+        const [first, ...others] = node.arguments;
+        const isCondition = first && !TEXT.test(first.type) && !others.some(isFunction);
+        if (isCondition && !modifiers.includes("todo")) return;
         const words = node.arguments.filter((argument) => !isFunction(argument));
-        const isCondition = words.length > 0 && !TEXT.test(words[0].type);
-        if (isCondition && words.length === node.arguments.length) return;
         if (words.some((word) => ISSUE.test(context.sourceCode.getText(word)))) return;
         context.report({ node: node.callee, messageId: "disabled" });
       },
