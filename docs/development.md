@@ -115,7 +115,7 @@ Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.confi
 
 So a client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX (the test of a hook, for instance), and a client test that needs none is a `.test.ts` file. Do not set an environment in the test file (`// @vitest-environment`).
 
-A client test that starts the real server imports files outside `client/src`, which the type check of the client does not allow. So `client/tsconfig.json` leaves out `*-live.test.tsx`, and `npm run typecheck` does not cover those files. Give no other client test that name.
+The `*-live.test.tsx` files import the sources of the server, which the type check of the client does not allow: its root is `client/src`. So `client/tsconfig.json` leaves them out, and `npm run typecheck` does not cover them. Give no new test that name. Load the server with a specifier that is built at run time, as the `spec-bench-*-journey.e2e.test.tsx` files do, and the type check covers the test.
 
 ```bash
 npm test                    # run everything once
