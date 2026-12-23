@@ -1,0 +1,597 @@
+{
+  "client/src/components/AgentLaunchFailurePanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/AgentLaunchMenu.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/AgentUnexpectedExitPanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/BenchCard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 6
+    }
+  },
+  "client/src/components/BenchDashboard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/BenchDetail.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/EnablePluginPromptModal.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 20
+    }
+  },
+  "client/src/components/ErrorBoundary.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/IssueAssignControl.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 11
+    }
+  },
+  "client/src/components/IssuePickerModal.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/IssueQueuePanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 13
+    }
+  },
+  "client/src/components/IssueSourceTile.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/IssueTransitionDropdown.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/LaunchOverridesDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/MissingPluginDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 18
+    }
+  },
+  "client/src/components/PluginConfigureDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 56
+    }
+  },
+  "client/src/components/ProjectSettingsTab.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/SourcePicker.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/StaleSnapshotBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/SwitchIntegrationDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/SystemStatusBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/Terminal.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/TerminalTabs.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/agent-launch-surfaces-tc-049.perf.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery-v3/ControlState.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery-v3/DecisionCard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 39
+    }
+  },
+  "client/src/components/delivery-v3/DeliveryTabSwitch.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/delivery-v3/DependencyMap.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 25
+    }
+  },
+  "client/src/components/delivery-v3/LedgerChange.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/delivery-v3/LifecycleBar.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 8
+    }
+  },
+  "client/src/components/delivery-v3/MergeOnForge.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery-v3/NeedsYouStrip.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery-v3/OpenCapPrompt.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 8
+    }
+  },
+  "client/src/components/delivery-v3/PermissionMode.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/delivery-v3/PlanConfirmation.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 19
+    }
+  },
+  "client/src/components/delivery-v3/RealFeed.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/delivery-v3/RelaunchDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 6
+    }
+  },
+  "client/src/components/delivery-v3/ScreenFixtureBench.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery-v3/SessionLine.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/delivery-v3/SpecBenchSurfaces-v3.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery-v3/StackBoard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 6
+    }
+  },
+  "client/src/components/delivery-v3/SteerSettings.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/delivery-v3/SteerView.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/delivery-v3/UnitView.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/delivery-v3/V3Rail.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 13
+    }
+  },
+  "client/src/components/delivery-v3/V3Talk.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/delivery/BoundaryPanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/delivery/DecisionPile.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 14
+    }
+  },
+  "client/src/components/delivery/DeliveryCrossCheck.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/delivery/DeliveryDigest.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 20
+    }
+  },
+  "client/src/components/delivery/DeliveryGraph.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/delivery/DeliveryHealth.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/delivery/DeliveryMap.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 42
+    }
+  },
+  "client/src/components/delivery/DeliverySummaryRail.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/delivery/DeliveryTabPanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 44
+    }
+  },
+  "client/src/components/delivery/ProvisionalGate.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 19
+    }
+  },
+  "client/src/components/delivery/ReviewPile.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/delivery/SpecBenchSurfaces.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/SpecBenchTestBench.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 14
+    }
+  },
+  "client/src/components/delivery/UnitDrillIn.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 6
+    }
+  },
+  "client/src/components/delivery/delivery-control-queue-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/delivery/delivery-crosscheck-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/delivery-lifecycle-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery/delivery-review-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/delivery-steering-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/components/delivery/delivery-thread-live.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 13
+    }
+  },
+  "client/src/components/delivery/spec-bench-attach.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/delivery/spec-bench-auto-mode.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/spec-bench-decision.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery/spec-bench-digest.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 10
+    }
+  },
+  "client/src/components/delivery/spec-bench-disagreement.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/spec-bench-gate-sitting.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery/spec-bench-health-cost.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/delivery/spec-bench-investigate.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery/spec-bench-lifecycle.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/delivery/spec-bench-progress.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 9
+    }
+  },
+  "client/src/components/delivery/spec-bench-published-contract.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 4
+    }
+  },
+  "client/src/components/delivery/spec-bench-review.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/delivery/spec-bench-setup.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/marketplace/Marketplace.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 116
+    }
+  },
+  "client/src/components/marketplace/MarketplaceDrawer.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/marketplace/MarketplaceSourceConsentModal.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 15
+    }
+  },
+  "client/src/components/marketplace/MarketplaceSourceRemoveDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/marketplace/ProjectDeclaredSourceOffer.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 34
+    }
+  },
+  "client/src/components/marketplace/marketplace-tc047-trust.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 16
+    }
+  },
+  "client/src/components/marketplace/marketplace-tc118-publish.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 9
+    }
+  },
+  "client/src/components/marketplace/marketplace.journey.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 20
+    }
+  },
+  "client/src/components/project-settings/AgentOverridesSection.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 24
+    }
+  },
+  "client/src/components/settings/agents/AgentConfigForm.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 16
+    }
+  },
+  "client/src/components/settings/agents/AgentPluginCard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/settings/agents/AgentsTab.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 8
+    }
+  },
+  "client/src/components/settings/plugins/ConsentReviewDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 9
+    }
+  },
+  "client/src/components/settings/plugins/ErroredBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 18
+    }
+  },
+  "client/src/components/settings/plugins/IncompatibleBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/settings/plugins/InstallPluginDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 28
+    }
+  },
+  "client/src/components/settings/plugins/InvalidBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/settings/plugins/IsolationNoticeBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 9
+    }
+  },
+  "client/src/components/settings/plugins/MarketplaceSourceRow.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/settings/plugins/MarketplacesTab.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/settings/plugins/MarketplacesTabPanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 37
+    }
+  },
+  "client/src/components/settings/plugins/PluginCard.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/settings/plugins/PluginsTab.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/settings/plugins/ViewLogsDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  },
+  "client/src/components/setup/SetupGuided.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 2
+    }
+  },
+  "client/src/components/testbench/ArchivedCases.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 12
+    }
+  },
+  "client/src/components/testbench/BatchView.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/testbench/CaseDetail.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 43
+    }
+  },
+  "client/src/components/testbench/CaseList.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 16
+    }
+  },
+  "client/src/components/testbench/FileFixIssuePanel.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 9
+    }
+  },
+  "client/src/components/testbench/GatesOverview.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 27
+    }
+  },
+  "client/src/components/testbench/ReconcileDialog.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 6
+    }
+  },
+  "client/src/components/testbench/ReplacementPicker.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 44
+    }
+  },
+  "client/src/components/testbench/ResultsRecoveryBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 10
+    }
+  },
+  "client/src/components/testbench/StalenessBanner.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 5
+    }
+  },
+  "client/src/components/testbench/TestBenchPanel-archived.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 14
+    }
+  },
+  "client/src/components/testbench/TestBenchPanel-collapse.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 3
+    }
+  },
+  "client/src/components/testbench/TestBenchPanel-readonly.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 16
+    }
+  },
+  "client/src/components/testbench/TestBenchPanel-reconcile.test.tsx": {
+    "test-query/role-before-test-id": {
+      "count": 7
+    }
+  },
+  "client/src/test/delivery-views.ts": {
+    "test-query/role-before-test-id": {
+      "count": 1
+    }
+  }
+}

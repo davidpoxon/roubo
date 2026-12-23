@@ -35,3 +35,5 @@ design-tokens/tokens.tailwind.css
 # refreshed by `gh skill update`. Reformatting it here would make every update a
 # diff against upstream.
 .claude/skills/gh-stack
+# Written by `eslint --prune-suppressions`, which has its own formatting.
+eslint-suppressions.json
