@@ -1,6 +1,6 @@
-// The Vitest reporter that writes the time of the tests to the summary of the CI
+// The Vitest reporter that writes the time of the tests for the summary of the CI
 // job (#1936, docs/testing.md). The `test` job runs it on the merged reports of the
-// shards.
+// shards, and then copies the file that it writes to the summary.
 //
 // It lists each test over the budget of its level, and it shows how the time of the
 // suite changed against `main`. One run of the same code can take 20% longer than
@@ -10,7 +10,7 @@
 // files hardly moves that mean. A change that slows every file does, and no
 // measurement in one run tells it from a slow runner, so the summary says so.
 
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { LIMIT_FACTOR, timesOf, timeText } from "./lib/test-times.mjs";
 
@@ -23,6 +23,7 @@ const MEASURABLE_MS = 50;
 // it stores a new one on `main` only.
 const MAIN_TIMES = ".vitest/times/main.json";
 const MAIN_RUNS = 10;
+const SUMMARY = ".vitest/times/summary.md";
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
@@ -87,13 +88,13 @@ export default class TestTimeReporter {
     const runs = readMainRuns();
 
     const text = [...budgetLines(overBudget), "", ...this.growthLines(files, runs), ""].join("\n");
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
-    else console.log(text);
+    mkdirSync(dirname(SUMMARY), { recursive: true });
+    writeFileSync(SUMMARY, text);
+    if (!process.env.GITHUB_ACTIONS) console.log(text);
 
     const run = Object.fromEntries(
       files.map(({ file, project, ms }) => [file, { project, ms: Math.round(ms) }]),
     );
-    mkdirSync(dirname(MAIN_TIMES), { recursive: true });
     writeFileSync(MAIN_TIMES, JSON.stringify([...runs, run].slice(-MAIN_RUNS)));
   }
 

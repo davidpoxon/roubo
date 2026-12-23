@@ -308,9 +308,10 @@ jobs:
       # the whole suite, and applies the coverage thresholds of
       # vitest.config.ts to the merged coverage. The `github-actions` reporter
       # writes the counts of the whole suite to the summary of the job, and the
-      # reporter of scripts/test-time-reporter.mjs writes the time of the tests
-      # to it, with the change against the last runs of `main`. A pull request
-      # reads the times of `main` from the cache, and only `main` stores them.
+      # reporter of scripts/test-time-reporter.mjs writes a file with the time of
+      # the tests, and the change against the last runs of `main`. The step after
+      # it adds that file to the summary. A pull request reads the times of
+      # `main` from the cache, and only `main` stores them.
       - name: Read the test times of the last runs of main
         uses: actions/cache/restore@v6
         with:
@@ -318,6 +319,10 @@ jobs:
           key: test-times-${{ github.run_id }}
           restore-keys: test-times-
       - run: npm run coverage:merge -- --reporter=github-actions
+      # Also when the coverage is under its threshold.
+      - name: Add the test times to the summary
+        if: ${{ !cancelled() && hashFiles('.vitest/times/summary.md') != '' }}
+        run: cat .vitest/times/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Store the test times of this run of main
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
