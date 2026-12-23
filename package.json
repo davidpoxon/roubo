@@ -62,6 +62,7 @@
     "lint:schema-agreement": "tsx scripts/schema-agreement-guard.ts",
     "lint:build-config": "tsx scripts/build-config-guard.ts",
     "lint:recorded-feed": "node scripts/recorded-feed-guard.mjs",
+    "lint:doc-links": "node scripts/doc-links-guard.mjs",
     "generate:schema": "tsx scripts/generate-schema.ts",
     "generate:routes": "tsx scripts/generate-route-inventory.ts",
     "format": "prettier --write .",

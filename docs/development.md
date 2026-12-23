@@ -89,6 +89,9 @@ npm run lint:build-config
 
 # The recorded feed of a delivery holds no private name
 npm run lint:recorded-feed
+
+# Each relative link of a document has its target
+npm run lint:doc-links
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, client, server, project build, plugin, and e2e fixture workspaces. The CI `typecheck` job only runs `client` and `server`, so the local command is the stricter gate: a green CI run does not mean the plugin and fixture workspaces type-check.
@@ -105,20 +108,9 @@ npm run lint:recorded-feed
 
 ## Testing
 
-Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.config.ts`. Test files live next to the code they test (`foo.ts` → `foo.test.ts`). The name of a test file says its level:
+**Read the [test charter](testing.md) before you write a test.** It says at which level a behaviour is tested, how a test file is named, and what is not tested. This section says how to run the suites and what their setup does.
 
-| Level                       | Name                                      | Project                           | Environment                                         |
-| --------------------------- | ----------------------------------------- | --------------------------------- | --------------------------------------------------- |
-| Unit                        | `*.test.ts`                               | `unit`                            | Node, with no DOM and no DOM matcher                |
-| DOM                         | `*.test.tsx`, only in `client/src`        | `dom`                             | jsdom, with the setup of `client/src/test/setup.ts` |
-| Integration                 | `*.int.test.ts`                           | `int`                             | Node                                                |
-| Journey in the test process | `*.journey.test.ts`, `*.journey.test.tsx` | `int`, or `dom` for a `.tsx` file | Node, or jsdom                                      |
-
-- A test that starts a process, runs git, watches files or opens a socket is an integration test. A route test that sends requests to an Express app opens a socket, so it is one too. When one test of a file does so, the whole file has the name.
-- A journey test walks the steps of a spec case of the type `e2e_flow`. A journey in a browser is a Playwright spec (`e2e/**/*.spec.ts`).
-- A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX (the test of a hook, for instance), and a client test that needs none is a `.test.ts` file. Do not set an environment in the test file (`// @vitest-environment`).
-- The base name has no other dot. When one subject has more than one test file, a hyphen separates the topic: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern: `cut-list-warm-paint-tc-011.perf.test.tsx`, or `terminal-agent-launch-tc-047.perf.int.test.ts` for one that starts a process.
-- The keyboard, focus and axe checks of a component are in the test file of the component.
+Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.config.ts`. Test files live next to the code they test (`foo.ts` → `foo.test.ts`). The config has three projects, `unit`, `dom` and `int`, which select files by name.
 
 The `*-live.test.tsx` files import the sources of the server, which the type check of the client does not allow: its root is `client/src`. So `client/tsconfig.json` leaves them out, and `npm run typecheck` does not cover them. Give no new test that name. Load the server with a specifier that is built at run time, as the `spec-bench-*.journey.test.tsx` files do, and the type check covers the test.
 
@@ -268,6 +260,7 @@ npm run lint:sdk-types
 npm run lint:schema-agreement
 npm run lint:build-config
 npm run lint:recorded-feed
+npm run lint:doc-links
 npm run typecheck
 npm test
 ```

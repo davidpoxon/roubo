@@ -94,6 +94,10 @@ jobs:
       # holds a home path, an e-mail address, a local host name or another
       # owner than `demo`.
       - run: npm run lint:recorded-feed
+      # #1934: fail the build if a relative link of a document names a file, a
+      # folder or a heading that the repository does not have. docs/testing.md
+      # links to test files as examples, so a rename of one fails here.
+      - run: npm run lint:doc-links
 
   format:
     runs-on: ubuntu-latest
