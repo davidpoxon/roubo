@@ -145,7 +145,7 @@ describe("SectionUsers", () => {
       );
       expect(screen.getByLabelText("Property key")).toBeDisabled();
       expect(screen.getByLabelText("Property value")).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Remove property" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Remove property 1" })).toBeDisabled();
     });
 
     it("shows all property rows when properties has entries", () => {
@@ -200,12 +200,15 @@ describe("SectionUsers", () => {
 
     it("dispatches SET_USERS with property removed when Remove property button is clicked", async () => {
       const dispatch = vi.fn();
-      const users: UserConfig[] = [{ name: "Alice", properties: { role: "admin" } }];
+      const users: UserConfig[] = [{ name: "Alice", properties: { role: "admin", team: "a" } }];
       render(
         <SectionUsers users={users} {...baseProps} currentSubStep="user-0" dispatch={dispatch} />,
       );
-      await userEvent.click(screen.getByRole("button", { name: "Remove property" }));
-      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "SET_USERS" }));
+      await userEvent.click(screen.getByRole("button", { name: "Remove property role" }));
+      expect(dispatch).toHaveBeenCalledWith({
+        type: "SET_USERS",
+        payload: [{ name: "Alice", properties: { team: "a" } }],
+      });
     });
   });
 });

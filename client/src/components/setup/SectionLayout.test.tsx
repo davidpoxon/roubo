@@ -78,16 +78,34 @@ describe("SectionLayout", () => {
     const dispatch = vi.fn();
     render(
       <SectionLayout
-        structure={{ type: "meta-repo", submodules: { backend: "backend/" } }}
+        structure={{ type: "meta-repo", submodules: { backend: "backend/", web: "web/" } }}
         dispatch={dispatch}
       />,
     );
-    // The icon-only buttons (no text) are [Info, X remove]; the last one is the X remove button
-    const iconButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    await userEvent.click(iconButtons[iconButtons.length - 1]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove submodule backend" }));
     expect(dispatch).toHaveBeenCalledWith({
       type: "UPDATE_STRUCTURE",
-      payload: { submodules: {} },
+      payload: { submodules: { web: "web/" } },
     });
+  });
+
+  it("names the button of a submodule that has no alias yet by its row", () => {
+    render(
+      <SectionLayout
+        structure={{ type: "meta-repo", submodules: { backend: "backend/", "": "" } }}
+        dispatch={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Remove submodule 2" })).toBeInTheDocument();
+  });
+
+  it("explains the alias from a named button", () => {
+    render(
+      <SectionLayout
+        structure={{ type: "meta-repo", submodules: { backend: "backend/" } }}
+        dispatch={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "About the alias" })).toBeInTheDocument();
   });
 });

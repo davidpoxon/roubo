@@ -419,6 +419,7 @@ export default function ComponentEditor({
                       </div>
                     </TextField>
                     <Button
+                      aria-label={`Remove argument ${i + 1}`}
                       onPress={() => {
                         const args = (component.migration?.args ?? [""]).filter((_, j) => j !== i);
                         update({
@@ -517,6 +518,7 @@ export default function ComponentEditor({
                     </div>
                   </TextField>
                   <Button
+                    aria-label={`Remove connection pair ${key || i + 1}`}
                     onPress={() => {
                       const remaining = connectionPairs.filter((_, j) => j !== i);
                       update({
@@ -721,6 +723,7 @@ export default function ComponentEditor({
                     </div>
                   </TextField>
                   <Button
+                    aria-label={`Remove variable ${key || i + 1}`}
                     onPress={() => {
                       const env = { ...currentEnv };
                       Reflect.deleteProperty(env, key);
@@ -800,6 +803,7 @@ export default function ComponentEditor({
                     </div>
                   </TextField>
                   <Button
+                    aria-label={`Remove environment variable ${key || i + 1}`}
                     onPress={() => {
                       const env = { ...component.env };
                       Reflect.deleteProperty(env, key);
@@ -876,6 +880,7 @@ export default function ComponentEditor({
                     </div>
                   </TextField>
                   <Button
+                    aria-label={`Remove build env var ${key || i + 1}`}
                     onPress={() => {
                       const envVars = { ...component.envVars };
                       Reflect.deleteProperty(envVars, key);

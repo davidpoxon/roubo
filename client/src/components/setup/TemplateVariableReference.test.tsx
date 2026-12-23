@@ -45,7 +45,7 @@ describe("TemplateVariableReference", () => {
   it("calls onOpenChange(false) when close button is pressed", async () => {
     const onOpenChange = vi.fn();
     render(<TemplateVariableReference ctx={baseCtx} isOpen onOpenChange={onOpenChange} />);
-    await userEvent.click(screen.getByRole("button", { name: "" })); // X button
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

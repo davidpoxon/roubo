@@ -251,6 +251,14 @@ describe("BenchDetail", () => {
     expect(screen.getByText(/bench not found/i)).toBeInTheDocument();
   });
 
+  it("copies the workspace path", async () => {
+    renderBench();
+    await userEvent.click(screen.getByRole("tab", { name: /info/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Copy workspace path" }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(baseBench.workspacePath);
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+  });
+
   it("renders branch name", () => {
     renderBench();
     expect(screen.getByText("feature/my-branch")).toBeInTheDocument();

@@ -1771,3 +1771,46 @@ describe("TerminalTabs: launch-failure surface", () => {
     expect(screen.queryByTestId("agent-launch-failure")).toBeNull();
   });
 });
+
+describe("TerminalTabs: controls of the tab bar", () => {
+  const session = (n: number) => ({
+    id: `session-${n}`,
+    benchKey: "proj:1",
+    label: `Terminal ${n} - zsh`,
+    createdAt: "2024-01-01",
+    command: "zsh",
+    status: "live",
+  });
+
+  function renderTabBar() {
+    setupMocks({ autoInject: false });
+    vi.mocked(useTerminalSessions).mockReturnValue({
+      data: [session(1), session(2)],
+    } as unknown as ReturnType<typeof useTerminalSessions>);
+    const destroy = vi.fn();
+    vi.mocked(useDestroyTerminal).mockReturnValue({
+      mutate: destroy,
+    } as unknown as ReturnType<typeof useDestroyTerminal>);
+    renderWithProviders(
+      <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />,
+    );
+    return { destroy };
+  }
+
+  it("closes the session that the button names", async () => {
+    const { destroy } = renderTabBar();
+    await userEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+    expect(destroy).toHaveBeenCalledExactlyOnceWith({
+      projectId: "proj",
+      benchId: 1,
+      sessionId: "session-2",
+    });
+  });
+
+  it("starts a new terminal", async () => {
+    renderTabBar();
+    await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    expect(mockCreateMutate).toHaveBeenCalledOnce();
+    expect(mockCreateMutate.mock.calls[0][0]).not.toHaveProperty("agentPluginId");
+  });
+});

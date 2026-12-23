@@ -33,6 +33,7 @@ export default function TemplateVariableReference({ ctx, isOpen, onOpenChange }:
                   Template Variables
                 </Heading>
                 <Button
+                  aria-label="Close"
                   onPress={close}
                   className="p-1 text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
