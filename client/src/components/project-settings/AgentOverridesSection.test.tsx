@@ -3,6 +3,8 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ProjectAgentState } from "@roubo/shared";
 import { ApiError } from "../../lib/api";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../../test/axe";
 
 vi.mock("../../hooks/useProjectAgents");
 
@@ -601,5 +603,102 @@ describe("AgentOverridesSection: choice-probe states (#1365)", () => {
     expect(screen.getByTestId("project-agent-inherits-cursor-cli-model")).toBeInTheDocument();
     await user.click(screen.getByTestId("project-agent-save-cursor-cli"));
     expect(mutate.mock.calls[0][0]).toEqual({});
+  });
+});
+
+// AP-NFR-004: zero serious axe violations on the project Agent overrides
+// section, across its three states (populated with a mix of overridden and
+// inherited fields, the orphaned-override notice, and the no-plugins empty
+// state).
+describe("AgentOverridesSection: axe-core", () => {
+  const AGENTS: ProjectAgentState[] = [
+    {
+      id: "claude-code",
+      name: "Claude Code",
+      version: "1.2.0",
+      description: "Terminal coding agent.",
+      configSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", title: "Model", enum: ["sonnet", "opus"] },
+          maxTurns: { type: "integer", title: "Max turns" },
+          verbose: { type: "boolean", title: "Verbose" },
+          note: { type: "string", title: "Note" },
+        },
+      },
+      appDefaults: { model: "opus", maxTurns: 20, verbose: false, note: "" },
+      overrides: { model: "sonnet", verbose: true },
+      effective: { model: "sonnet", maxTurns: 20, verbose: true, note: "" },
+      unavailable: null,
+      misconfigured: null,
+    },
+    {
+      id: "codex-cli",
+      name: "Codex CLI",
+      version: "0.9.0",
+      configSchema: {
+        type: "object",
+        properties: { sandbox: { type: "string", title: "Sandbox", enum: ["read-only", "write"] } },
+      },
+      appDefaults: {},
+      overrides: {},
+      effective: {},
+      unavailable: { reason: "not-consented", message: "Acknowledge its permissions first." },
+      misconfigured: null,
+    },
+  ];
+
+  beforeEach(() => {
+    mockedSave.mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<
+      typeof _useSave
+    >);
+  });
+
+  it("has no axe violations with overridden and inherited fields", async () => {
+    mockedList.mockReturnValue(listResult(AGENTS));
+    const { container } = render(<AgentOverridesSection projectId="demo" />);
+    expectNoAxeFindings(await axe(container));
+  });
+
+  it("has no axe violations with an orphaned override notice", async () => {
+    mockedList.mockReturnValue(
+      listResult(AGENTS, [{ pluginId: "ghost-agent", reason: "not-installed" }]),
+    );
+    const { container } = render(<AgentOverridesSection projectId="demo" />);
+    expectNoAxeFindings(await axe(container));
+  });
+
+  // #1365: an overridden probe-bound field renders the pending choice control
+  // and its status line, and an inherited one a locked toggle with its reason.
+  it("has no axe violations with loading and failed choice probes", async () => {
+    const probed: ProjectAgentState = {
+      id: "cursor-cli",
+      name: "Cursor CLI",
+      configSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", title: "Model" },
+          fallback: { type: "string", title: "Fallback model" },
+        },
+      },
+      appDefaults: {},
+      overrides: { model: "gpt-5" },
+      effective: { model: "gpt-5" },
+      unavailable: null,
+      misconfigured: null,
+      choiceProbes: {
+        model: { state: "failed", cause: "command-not-found", reason: "agent not on PATH" },
+        fallback: { state: "loading" },
+      },
+    };
+    mockedList.mockReturnValue(listResult([probed]));
+    const { container } = render(<AgentOverridesSection projectId="demo" />);
+    expectNoAxeFindings(await axe(container));
+  });
+
+  it("has no axe violations in the no-plugins empty state", async () => {
+    mockedList.mockReturnValue(listResult([]));
+    const { container } = render(<AgentOverridesSection projectId="demo" />);
+    expectNoAxeFindings(await axe(container));
   });
 });

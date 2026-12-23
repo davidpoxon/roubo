@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import EnablePluginPromptModal from "./EnablePluginPromptModal";
+import { axe } from "vitest-axe";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expectNoAxeFindings } from "../test/axe";
+import { enablePlugin } from "../lib/api";
 
 vi.mock("../lib/api");
 import * as api from "../lib/api";
@@ -177,5 +181,60 @@ describe("EnablePluginPromptModal", () => {
   it("stamps aria-modal on the dialog", () => {
     renderModal();
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+  });
+});
+
+// IP-TC-152 (WCAG 2.1 AA): the Enable-plugin prompt modal must pass an axe-core
+// scan. We render the idle state (initial focus on the Enable confirm button)
+// and the error state (after a failed enable attempt surfaces the inline
+// error banner), since these are the two visually distinct trees the user can
+// encounter. The pending state shares markup with idle except for a disabled
+// Enable button, so it's covered by the idle scan.
+describe("EnablePluginPromptModal: axe-core (IP-TC-152, WCAG 2.1 AA)", () => {
+  const mockedEnablePlugin = vi.mocked(enablePlugin);
+
+  function renderWithClient(ui: React.ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("has no axe violations in the idle state", async () => {
+    const { baseElement } = renderWithClient(
+      <EnablePluginPromptModal
+        pluginId="github-com"
+        pluginName="GitHub.com"
+        onCancel={() => {}}
+        onEnabled={() => {}}
+      />,
+    );
+    // React Aria's Modal portals outside the render container; scan the full
+    // document body so the dialog markup is included.
+    const results = await axe(baseElement);
+    expectNoAxeFindings(results);
+  });
+
+  it("has no axe violations in the inline-error state", async () => {
+    mockedEnablePlugin.mockRejectedValueOnce(new Error("plugin process refused to start"));
+    const user = userEvent.setup();
+    const { baseElement, getByTestId } = renderWithClient(
+      <EnablePluginPromptModal
+        pluginId="github-com"
+        pluginName="GitHub.com"
+        onCancel={() => {}}
+        onEnabled={() => {}}
+      />,
+    );
+
+    await user.click(getByTestId("enable-plugin-confirm"));
+    await waitFor(() => {
+      expect(getByTestId("enable-plugin-error")).toBeInTheDocument();
+    });
+
+    const results = await axe(baseElement);
+    expectNoAxeFindings(results);
   });
 });

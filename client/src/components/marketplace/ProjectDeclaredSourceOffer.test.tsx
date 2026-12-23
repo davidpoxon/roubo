@@ -15,6 +15,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceSourceSummary, RegisteredProject } from "@roubo/shared";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../../test/axe";
 
 vi.mock("../../hooks/useMarketplaceSources");
 vi.mock("../../hooks/useMarketplace");
@@ -355,5 +357,50 @@ describe("ProjectDeclaredSourceOffer: re-offer in a new session (CPHMTP-TC-087)"
     renderOffer(project);
     expect(screen.getByTestId("declared-source-offer")).toBeInTheDocument();
     expect(registerMutate).not.toHaveBeenCalled();
+  });
+});
+
+// CPHMTP-NFR-008 (WCAG 2.1 AA), #982: the project-open registration offer
+// is a warn banner a keyboard-only user must be able to read, act on, or decline.
+// We scan the banner (and the consent dialog it opens) for axe findings and assert
+// the banner exposes an accessible name and reachable actions.
+describe("ProjectDeclaredSourceOffer: accessibility", () => {
+  beforeEach(() => {
+    vi.mocked(_useSources).mockReturnValue({
+      data: { sources: [FIRST_PARTY_SUMMARY] },
+      isSuccess: true,
+    } as unknown as ReturnType<typeof _useSources>);
+    vi.mocked(_useRegister).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof _useRegister>);
+  });
+
+  describe("ProjectDeclaredSourceOffer: axe-core (CPHMTP-NFR-008)", () => {
+    it("has no axe violations in the offer banner", async () => {
+      const { baseElement } = renderOffer(makeProject([{ url: DECLARED_URL }]));
+      expectNoAxeFindings(await axe(baseElement));
+    });
+
+    it("has no axe violations with the consent dialog open", async () => {
+      const user = userEvent.setup();
+      const { baseElement } = renderOffer(makeProject([{ url: DECLARED_URL }]));
+      await user.click(screen.getByTestId("declared-source-offer-review"));
+      expectNoAxeFindings(await axe(baseElement));
+    });
+  });
+
+  describe("ProjectDeclaredSourceOffer: banner semantics (CPHMTP-NFR-008)", () => {
+    it("exposes the banner as a named status region with reachable actions", () => {
+      renderOffer(makeProject([{ url: DECLARED_URL }]));
+      const banner = screen.getByTestId("declared-source-offer");
+      expect(banner).toHaveAttribute("role", "status");
+      expect(banner).toHaveAttribute(
+        "aria-label",
+        expect.stringMatching(/register the marketplace/i),
+      );
+      expect(screen.getByTestId("declared-source-offer-review")).toBeInTheDocument();
+      expect(screen.getByTestId("declared-source-offer-decline")).toBeInTheDocument();
+    });
   });
 });

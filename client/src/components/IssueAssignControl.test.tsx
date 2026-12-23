@@ -6,6 +6,8 @@ import type { CapturedUserId } from "@roubo/shared";
 import IssueAssignControl from "./IssueAssignControl";
 import { ApiError } from "../lib/api";
 import * as api from "../lib/api";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../test/axe";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -279,5 +281,69 @@ describe("IssueAssignControl", () => {
       const button = screen.getByTestId("assign-control");
       expect(button).toBeDisabled();
     });
+  });
+});
+
+// WU-036 / TC-099: zero serious axe violations on IssueAssignControl in its
+// enabled, disabled-with-tooltip, and disabled-bare states. The disabled
+// variant is the WU-033 "alert-backed bench" affordance.
+describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("has no axe violations in the enabled state", async () => {
+    const { container } = renderWithClient(
+      <IssueAssignControl
+        projectId="p1"
+        externalId="ROUBO-1"
+        assignees={[]}
+        capturedUserId={jane}
+      />,
+    );
+    const results = await axe(container);
+    expectNoAxeFindings(results);
+  });
+
+  it("has no axe violations in the assigned state", async () => {
+    const { container } = renderWithClient(
+      <IssueAssignControl
+        projectId="p1"
+        externalId="ROUBO-1"
+        assignees={[{ externalId: "jane@acme.com", displayName: "Jane Doe" }]}
+        capturedUserId={jane}
+      />,
+    );
+    const results = await axe(container);
+    expectNoAxeFindings(results);
+  });
+
+  it("has no axe violations in the disabled state with a documented tooltip", async () => {
+    const { container } = renderWithClient(
+      <IssueAssignControl
+        projectId="p1"
+        externalId="ROUBO-1"
+        assignees={[]}
+        capturedUserId={jane}
+        isDisabled
+        disabledTooltip="Alert-backed benches cannot be assigned through Roubo."
+      />,
+    );
+    const results = await axe(container);
+    expectNoAxeFindings(results);
+  });
+
+  it("has no axe violations in the disabled state without a tooltip", async () => {
+    const { container } = renderWithClient(
+      <IssueAssignControl
+        projectId="p1"
+        externalId="ROUBO-1"
+        assignees={[]}
+        capturedUserId={jane}
+        isDisabled
+      />,
+    );
+    const results = await axe(container);
+    expectNoAxeFindings(results);
   });
 });

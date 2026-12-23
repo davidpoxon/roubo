@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ConnectionState } from "@roubo/shared";
 import ConnectionStatusPill from "./ConnectionStatusPill";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../../../test/axe";
 
 // Tuesday, 2026-05-19T09:07:00 local: yields "as of 09:07" regardless of timezone
 // because we format with the *local* hours/minutes of the Date instance.
@@ -160,5 +162,45 @@ describe("ConnectionStatusPill: tooltip surfaces detail (IP-TC-193)", () => {
       expect(pill.tagName.toLowerCase()).toBe("span");
       unmount();
     }
+  });
+});
+
+describe("ConnectionStatusPill: axe-core a11y (TC-134 intent: zero contrast violations)", () => {
+  const VARIANTS_WITH_DETAIL: { state: ConnectionState; detail?: string }[] = [
+    { state: "connected" },
+    { state: "disconnected" },
+    {
+      state: "auth-problem",
+      detail: "Token expired 2 hours ago. Click Configure to sign in again.",
+    },
+    { state: "errored", detail: "Rate-limited until 14:42 UTC. Cut list shows last-known data." },
+    { state: "disabled" },
+  ];
+
+  for (const variant of VARIANTS_WITH_DETAIL) {
+    it(`has no axe violations on the ${variant.state} variant`, async () => {
+      const { container } = render(
+        <ConnectionStatusPill
+          status={{
+            state: variant.state,
+            detail: variant.detail,
+            checkedAt: variant.state === "disabled" ? undefined : FIXED_CHECKED_AT,
+          }}
+        />,
+      );
+      const results = await axe(container);
+      expectNoAxeFindings(results);
+    });
+  }
+
+  it("has no axe violations in the rechecking state", async () => {
+    const { container } = render(
+      <ConnectionStatusPill
+        status={{ state: "connected", checkedAt: FIXED_CHECKED_AT }}
+        rechecking
+      />,
+    );
+    const results = await axe(container);
+    expectNoAxeFindings(results);
   });
 });

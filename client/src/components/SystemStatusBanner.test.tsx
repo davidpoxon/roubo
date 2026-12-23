@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LoginShellImportStatus } from "@roubo/shared";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../test/axe";
 
 vi.mock("../hooks/useSystemStatus");
 
@@ -66,5 +68,27 @@ describe("SystemStatusBanner", () => {
     render(<SystemStatusBanner />);
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("login-shell-import-banner")).not.toBeInTheDocument();
+  });
+});
+
+// The login-shell import banner (#1487) is an attention band a keyboard-only
+// user must be able to read and dismiss.
+describe("SystemStatusBanner a11y", () => {
+  it("has no axe findings and exposes a named status with a dismiss button", async () => {
+    vi.mocked(_useSystemStatus).mockReturnValue({
+      data: {
+        loginShellImport: {
+          state: "failed",
+          reason: "timeout",
+          shell: "/bin/zsh",
+          timeoutMs: 15_000,
+          detail: "spawnSync /bin/zsh ETIMEDOUT",
+        },
+      },
+    } as unknown as ReturnType<typeof _useSystemStatus>);
+    const { baseElement } = render(<SystemStatusBanner />);
+    expect(screen.getByRole("status", { name: "Shell environment not loaded" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expectNoAxeFindings(await axe(baseElement));
   });
 });
