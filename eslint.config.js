@@ -81,10 +81,23 @@ const supportCodeImport = [
   `CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?([uU]nm|[mM])ock$|^import(Actual|Mock)$/] > Literal${supportCodeSelector}`,
 ].map((selector) => ({ selector, message: supportCodeMessage }));
 
+// A retry hides the defect that a flaky test shows (docs/testing.md). The options
+// of a test, a hook or a group are an object beside its function, and `configure`
+// and `setConfig` take the options of a file.
+const RETRY_KEY = ":matches([key.name=/^retr(y|ies)$/], [key.value=/^retr(y|ies)$/])";
+const testRetry = [
+  "CallExpression:has(> :function)",
+  "CallExpression[callee.property.name=/^(configure|setConfig)$/]",
+].map((call) => ({
+  selector: `${call} > ObjectExpression > Property${RETRY_KEY}`,
+  message:
+    "A retry hides the defect that a flaky test shows. File an issue and correct the cause (docs/testing.md).",
+}));
+
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
-const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement];
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...testRetry];
 const vitestFileSyntax = [...testFileSyntax, ...supportCodeImport];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
@@ -103,7 +116,7 @@ const innerHtml = [
 ];
 
 export default tseslint.config(
-  { ignores: ["**/dist", "**/node_modules", "**/coverage"] },
+  { ignores: ["**/dist", "**/node_modules", "**/coverage", ".stryker"] },
 
   // Base TypeScript config for all .ts files
   {

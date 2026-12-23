@@ -39,6 +39,7 @@
     "coverage:shard": "vitest run --coverage --coverage.reporter=text-summary --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0 --coverage.thresholds.statements=0 --reporter=default --reporter=blob --reporter=./scripts/test-limit-reporter.mjs",
     "coverage:merge": "vitest run --merge-reports --coverage --reporter=dot --reporter=./scripts/test-time-reporter.mjs",
     "test:limit": "node scripts/check-test-limit.mjs",
+    "test:mutation": "npm ci --prefix scripts/mutation --ignore-scripts --no-audit --no-fund && node scripts/mutation/node_modules/@stryker-mutator/core/bin/stryker.js run scripts/mutation/stryker.config.mjs",
     "test:e2e": "playwright test",
     "electron:dev": "concurrently -k -n vite,server,electron -c cyan,magenta,yellow \"npm run dev:client\" \"npm run dev:server\" \"npm run start:dev --prefix electron\"",
     "electron:start": "npm run start --prefix electron",
