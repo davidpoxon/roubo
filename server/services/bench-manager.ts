@@ -4875,9 +4875,26 @@ export class BenchError extends Error {
 // `getBenches` without a server restart. `initialize()` on its own would
 // append duplicates if called twice with the same projectId+id, so this
 // helper clears first.
+//
+// A bench that the reload does not bring back has left memory with no Clear,
+// as each bench does at `POST /test/__reset`. Its number goes to the next
+// bench of the project, so the reload calls `clearBenchRuntimeState` for it,
+// as Clear and a forced unregister do. That drops its cached descriptors, its
+// audit log, its component status records, its component logs and its plugin
+// swap marks. With the cached descriptors left in place, the next bench with
+// that number started the command of the bench before it (#1864).
+//
+// The broker contexts of such a bench stay after a reset (#1886): they are
+// found through the config of the project, and the reset has removed the
+// project by then.
 export const __test = {
   reloadFromState(): void {
+    const before = Array.from(benches.values());
     benches.clear();
     initialize();
+    for (const bench of before) {
+      if (benches.has(benchKey(bench.projectId, bench.id))) continue;
+      clearBenchRuntimeState(bench.projectId, bench.id, Object.keys(bench.components));
+    }
   },
 };
