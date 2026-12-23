@@ -490,29 +490,40 @@ describe("Unit drill-in", () => {
     expect(api.fetchDeliveryEvents).toHaveBeenLastCalledWith("demo", 3, { after: 9, unit: "A" });
   });
 
-  it("SB-TC-032 shows a posted event within 2 seconds and keeps the most recent 1,000 of a burst with keys still working", async () => {
+  it("SB-TC-032 shows a posted event within 2 seconds", async () => {
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
     renderWithProviders(<Harness />);
     await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
 
-    // Step 1: one event for B reaches the timeline within 2 seconds.
     const posted = performance.now();
     post(unitEvent(9, "B", "note", { text: "Opened the worktree" }, at(41)));
     await waitFor(() => expect(screen.getByTestId("timeline-event-9")).toBeInTheDocument(), {
       timeout: 2_000,
     });
     expect(performance.now() - posted).toBeLessThan(2_000);
+  });
 
-    // Step 2: 1,000 more events in one minute, posted in ten batches. Between
-    // each post and its render, a key on the page still does its work: the
-    // arrow keys move the selection between the Diff and Verify tabs. The
-    // 100 ms bound itself is not measured here: jsdom dispatches a key
-    // synchronously, so no render can delay it and a timing would prove nothing.
-    for (let batch = 0; batch < 10; batch += 1) {
-      const events = Array.from({ length: 100 }, (_, index) => {
-        const seq = 10 + batch * 100 + index;
+  it("SB-TC-032 keeps the most recent 1,000 events of a burst with keys still working", async () => {
+    record = withStatus(fourUnitRecord(), { B: "running" });
+    log = [
+      unitEvent(8, "B", "unit.changed", { status: "running" }, at(40)),
+      unitEvent(9, "B", "note", { text: "Opened the worktree" }, at(41)),
+    ];
+    renderWithProviders(<Harness />);
+    await openUnit("B");
+    await waitFor(() => expect(timelineOrder()).toEqual(["event:9", "event:8"]));
+
+    // 1,000 more events in one minute, posted in two batches, because each
+    // render of the list is slow in jsdom. Between each post and its render, a
+    // key on the page still does its work: the arrow keys move the selection
+    // between the Diff and Verify tabs. The 100 ms bound itself is not measured
+    // here: jsdom dispatches a key synchronously, so no render can delay it and a
+    // timing would prove nothing.
+    for (let batch = 0; batch < 2; batch += 1) {
+      const events = Array.from({ length: 500 }, (_, index) => {
+        const seq = 10 + batch * 500 + index;
         return unitEvent(seq, "B", "note", { text: `Turn ${seq}` }, at(42 + batch, index % 60));
       });
       post(...events);
@@ -532,17 +543,17 @@ describe("Unit drill-in", () => {
     expect(screen.queryByTestId("timeline-event-9")).not.toBeInTheDocument();
     // The timeline keeps scrolling inside its own box.
     expect(screen.getByTestId("unit-timeline-list").className).toContain("overflow-y-auto");
-  }, 60_000);
+  });
 
-  it("SB-TC-033 reaches every panel by keyboard with its name and has no axe findings", async () => {
+  it("SB-TC-033 reaches every panel by keyboard with its name", async () => {
     const user = userEvent.setup();
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    const { container } = renderWithProviders(<Harness />);
+    renderWithProviders(<Harness />);
     const drillIn = await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
 
-    // Step 1: Tab from the timeline to the Diff and Verify tabs and their
+    // Tab from the timeline to the Diff and Verify tabs and their
     // panels; each announces its name.
     act(() => within(drillIn).getByRole("button", { name: "Close" }).focus());
     await user.tab();
@@ -560,8 +571,14 @@ describe("Unit drill-in", () => {
     expect(screen.getByRole("tab", { name: "Verify" })).toHaveAttribute("aria-selected", "true");
     await user.tab();
     expect(screen.getByRole("region", { name: "Verify results of unit B" })).toHaveFocus();
+  });
 
-    // Step 2: the accessibility suite over the drill-in.
+  it("SB-TC-033 has no axe findings", async () => {
+    record = withStatus(fourUnitRecord(), { B: "running" });
+    log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
+    const { container } = renderWithProviders(<Harness />);
+    await openUnit("B");
+    await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
     expectNoAxeFindings(await axe(container));
   });
 

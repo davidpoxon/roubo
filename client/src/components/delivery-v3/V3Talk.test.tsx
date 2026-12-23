@@ -12,6 +12,7 @@ import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Talk from "./V3Talk";
+import { pasteInto } from "../../test/paste";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -53,7 +54,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("test_dcb_tc_095_a_message_sends_thread_message_with_a_target_of_null_and_shows_that_it_arrives_at_the_next_yield", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     renderWithProviders(talk(record()));
-    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , c]) => c)).toEqual([
@@ -76,7 +77,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("test_dcb_tc_095_the_reply_of_the_record_shows_under_the_message", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const { rerender } = renderWithProviders(talk(record()));
-    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
     rerender(
@@ -124,7 +125,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     expect(screen.getByTestId("talk-target")).toHaveTextContent(
       "About D-1 · Where does the bench show the reason of a refused control?",
     );
-    await userEvent.type(field, "Why not in the talk?");
+    await pasteInto(userEvent, field, "Why not in the talk?");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , c]) => c)).toEqual([
@@ -172,7 +173,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     const { rerender } = renderWithProviders(
       <V3DeliveryTab view={viewOf(base)} projectId="demo" benchId={4} countOn={false} />,
     );
-    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
     await userEvent.click(screen.getByTestId("v3-open-decisions"));

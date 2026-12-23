@@ -240,6 +240,20 @@ describe("A provisional gate", () => {
     expect(screen.getByTestId("unit-node-C")).toHaveAccessibleName(/pull request draft · held/);
     expect(screen.queryByTestId("unit-pr-B")).not.toBeInTheDocument();
     expect(screen.queryByTestId("unit-pr-D")).not.toBeInTheDocument();
+  });
+
+  it("SB-TC-093 shows in the list view with the count still to confirm", async () => {
+    const record = autoRecord([X, Y, Z]);
+    const events = [
+      provisional(8, [
+        [X, "met"],
+        [Y, "not_met"],
+        [Z, "met"],
+      ]),
+    ];
+    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events }));
+    renderWithProviders(<Harness />);
+    await screen.findByRole("group", { name: "Delivery graph" });
 
     // Step 3: in the list view the gate badge reads the count still to confirm.
     await userEvent.click(screen.getByRole("button", { name: "List" }));
@@ -251,14 +265,7 @@ describe("A provisional gate", () => {
     );
 
     // One mark confirmed: the badge counts the two still to confirm.
-    post(record, [
-      provisional(8, [
-        [X, "met"],
-        [Y, "not_met"],
-        [Z, "met"],
-      ]),
-      confirmed(9, [X]),
-    ]);
+    post(record, [...events, confirmed(9, [X])]);
     await waitFor(() =>
       expect(screen.getByTestId(`gate-badge-${GATE}`)).toHaveTextContent(`${GATE} · 2 to confirm`),
     );
@@ -435,9 +442,9 @@ describe("A provisional gate", () => {
     expect(screen.getByTestId("review-card-decision-1")).toHaveAttribute("data-position", "lower");
   });
 
-  it("SB-TC-094 a provisional case in the sitting shows its neutral badge and evidence, Confirm writes the mark with the operator as author and reads confirmed, and the case's own mark controls change it and it reads changed", async () => {
-    const user = userEvent.setup();
-    const snapshot: DeliverySnapshotResponse = {
+  /** The sitting on the gate after B, with X marked met and Y marked not met. */
+  async function openProvisionalSitting(): Promise<HTMLElement> {
+    vi.mocked(api.fetchDelivery).mockResolvedValue({
       ...foldDelivery({
         record: autoRecord([X, Y]),
         events: [
@@ -448,10 +455,14 @@ describe("A provisional gate", () => {
         ],
       }),
       sitting: { gateId: GATE, state: "open" },
-    };
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
+    });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
-    const list = await screen.findByRole("list", { name: `Escalated cases of gate ${GATE}` });
+    return screen.findByRole("list", { name: `Escalated cases of gate ${GATE}` });
+  }
+
+  it("SB-TC-094 a provisional case in the sitting shows its neutral badge and evidence, and Confirm writes the mark with the operator as author and reads confirmed", async () => {
+    const user = userEvent.setup();
+    const list = await openProvisionalSitting();
     const caseX = await openCase(user, list, X);
 
     // Step 3: case X shows a neutral badge with the mark and the word
@@ -477,6 +488,11 @@ describe("A provisional gate", () => {
       ),
     );
     expect(within(caseX).queryByRole("button", { name: `Confirm ${X}` })).not.toBeInTheDocument();
+  });
+
+  it("SB-TC-094 the case's own mark controls change a provisional mark, and it reads changed", async () => {
+    const user = userEvent.setup();
+    const list = await openProvisionalSitting();
 
     // Step 5: case Y, marked not met by the agent, is marked met through the
     // case's own status control: the mark is written as met by the operator,

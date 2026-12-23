@@ -16,6 +16,7 @@ import { expectNoAxeFindings } from "../../test/axe";
 
 vi.mock("../../hooks/useGates");
 import { useFileFixIssue } from "../../hooks/useGates";
+import { pasteInto } from "../../test/paste";
 
 const mockUseFileFixIssue = vi.mocked(useFileFixIssue);
 
@@ -104,7 +105,11 @@ describe("FileFixIssuePanel (VG-TC-052: link_pending partial failure + link-only
     mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate }));
 
     renderPanel();
-    await user.type(screen.getByRole("textbox", { name: /notes/i }), "Broke on the second step");
+    await pasteInto(
+      user,
+      screen.getByRole("textbox", { name: /notes/i }),
+      "Broke on the second step",
+    );
     await user.click(screen.getByRole("button", { name: /File fix issue & block gate/ }));
 
     // The partial-failure warning is shown, distinct from a full success, with the

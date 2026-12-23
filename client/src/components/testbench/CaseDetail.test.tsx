@@ -47,6 +47,7 @@ vi.mock("../../hooks/useReplacementCandidates", () => ({
 }));
 import { useReplacementCandidates } from "../../hooks/useReplacementCandidates";
 import type { ReplacementCandidatesResponse } from "../../lib/api";
+import { pasteInto } from "../../test/paste";
 
 const mockMark = vi.mocked(useMarkObservation);
 const mockOverride = vi.mocked(useSetStatusOverride);
@@ -578,7 +579,7 @@ describe("CaseDetail lifecycle actions (#1167)", () => {
     render(<CaseDetail projectId="p1" benchId={4} testCase={CASE} result={undefined} />);
 
     await user.click(screen.getByTestId("case-retire-open"));
-    await user.type(screen.getByTestId("case-retire-reason"), "  covered by TC-009  ");
+    await pasteInto(user, screen.getByTestId("case-retire-reason"), "  covered by TC-009  ");
     await user.click(screen.getByTestId("case-retire-submit"));
 
     expect(mutate).toHaveBeenCalledWith(

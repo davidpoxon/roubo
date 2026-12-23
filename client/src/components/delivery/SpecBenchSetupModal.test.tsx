@@ -528,23 +528,26 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
     );
   });
 
-  it("dcb_tc_112 the lists show the values of the chosen agent, and an agent with neither shows no such field", async () => {
+  it.each([
+    {
+      agent: "Agent Both",
+      model: ["Project setting · model-a", "Model A", "Model B"],
+      effort: ["Roubo setting · medium", "low", "medium", "high"],
+    },
+    {
+      agent: "Agent Other",
+      model: ["Agent default", "model-x", "model-y"],
+      effort: ["Agent default", "minimal", "maximal"],
+    },
+  ])("dcb_tc_112 the lists show the values of $agent", async ({ agent, model, effort }) => {
     const dialog = await pick(/^launch/i);
-    await chooseAgent(dialog, "Agent Both");
-    expect(await optionsOf(dialog, "Model")).toEqual([
-      "Project setting · model-a",
-      "Model A",
-      "Model B",
-    ]);
-    expect(await optionsOf(dialog, "Effort")).toEqual([
-      "Roubo setting · medium",
-      "low",
-      "medium",
-      "high",
-    ]);
-    await chooseAgent(dialog, "Agent Other");
-    expect(await optionsOf(dialog, "Model")).toEqual(["Agent default", "model-x", "model-y"]);
-    expect(await optionsOf(dialog, "Effort")).toEqual(["Agent default", "minimal", "maximal"]);
+    await chooseAgent(dialog, agent);
+    expect(await optionsOf(dialog, "Model")).toEqual(model);
+    expect(await optionsOf(dialog, "Effort")).toEqual(effort);
+  });
+
+  it("dcb_tc_112 an agent with no model and no effort shows no such field", async () => {
+    const dialog = await pick(/^launch/i);
     await chooseAgent(dialog, "Agent Neither");
     expect(within(dialog).queryByRole("button", { name: /Model$/ })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /Effort$/ })).toBeNull();

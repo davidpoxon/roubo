@@ -30,6 +30,7 @@ vi.mock("../../hooks/useBenches", () => ({
 import { useProjects, useUnregisterProject } from "../../hooks/useProjects";
 import { useToast } from "../../hooks/useToast";
 import { useProjectBenches } from "../../hooks/useBenches";
+import { pasteInto } from "../../test/paste";
 
 function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
   return {
@@ -333,7 +334,8 @@ describe("DangerZoneTile", () => {
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
     expect(screen.getByText("Unregister /home/user/my-project?")).toBeInTheDocument();
-    await user.type(
+    await pasteInto(
+      user,
       within(screen.getByRole("dialog")).getByRole("textbox"),
       "/home/user/my-project",
     );

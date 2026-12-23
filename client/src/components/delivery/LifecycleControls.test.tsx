@@ -72,9 +72,9 @@ afterEach(() => {
 });
 
 describe("Controls view accessibility", () => {
-  it("SB-TC-055 every control is reachable by Tab and named, the wind-down dialog traps the focus and returns it, and axe finds nothing", async () => {
+  it("SB-TC-055 every control is reachable by Tab and named", async () => {
     const user = userEvent.setup();
-    const { container } = renderWithProviders(<ControlsView />);
+    renderWithProviders(<ControlsView />);
 
     // Every control has a name.
     const controls = [...screen.getAllByRole("combobox"), ...screen.getAllByRole("button")];
@@ -86,9 +86,8 @@ describe("Controls view accessibility", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toHaveAccessibleDescription(
       /gate-after-b/,
     );
-    expectNoAxeFindings(await axe(container));
 
-    // Step 1: Tab walks the enabled lifecycle buttons of the title row, then
+    // Tab walks the enabled lifecycle buttons of the title row, then
     // the matrix (#1623). A Save waits for a change and Approve for the gating
     // cases, so neither takes the focus yet.
     const order = [
@@ -115,8 +114,11 @@ describe("Controls view accessibility", () => {
     expect(
       screen.getByRole("button", { name: "Save the model and effort of unit-coder" }),
     ).toHaveFocus();
+  });
 
-    // The wind-down dialog opens from the keyboard and holds the focus.
+  it("SB-TC-055 the wind-down dialog opens from the keyboard, traps the focus and returns it, and axe finds nothing", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ControlsView />);
     const windDown = screen.getByRole("button", { name: "Wind down" });
     act(() => windDown.focus());
     await user.keyboard("{Enter}");
@@ -131,7 +133,6 @@ describe("Controls view accessibility", () => {
     await user.tab({ shift: true });
     expect([cancel, confirm]).toContain(document.activeElement);
 
-    // Step 2: axe over the open dialog.
     expectNoAxeFindings(await axe(document.body));
 
     // Escape closes it, and the focus returns to Wind down.

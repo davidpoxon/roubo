@@ -35,6 +35,7 @@ import {
   useInstallPluginCancel,
 } from "../hooks/usePlugins";
 import { useMarketplaceInstallPreview } from "../hooks/useMarketplace";
+import { pasteInto } from "../test/paste";
 
 const mockPreview = vi.mocked(useInstallPluginPreview);
 const mockConfirm = vi.mocked(useInstallPluginConfirm);
@@ -330,7 +331,8 @@ describe("MissingPluginDialog", () => {
       });
       renderDialog({ pluginSource: undefined });
 
-      await user.type(
+      await pasteInto(
+        user,
         screen.getByTestId("install-plugin-git-url"),
         "https://github.com/manual/plugin.git",
       );

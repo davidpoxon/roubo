@@ -48,7 +48,7 @@ function viewOf(record: DeliveryV3Record): DeliveryV3View {
 }
 
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
-  it("test_dcb_tc_002_each_stack_layer_state_wait_reason_decision_and_cost_equals_the_record", async () => {
+  it("test_dcb_tc_002_each_stack_layer_state_and_wait_reason_equals_the_record", () => {
     const record = feedRecord();
     renderWithProviders(
       <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
@@ -87,12 +87,18 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         expect(wait?.getAttribute("data-reason") ?? null).toBe(reason);
       }
     }
+  });
+
+  it("test_dcb_tc_002_the_cost_and_each_open_decision_of_the_rail_equals_the_record", () => {
+    const record = feedRecord();
+    renderWithProviders(
+      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+    );
 
     // The cost of the rail is the cost of the record.
     expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(usdText(record.cost.spent_usd));
 
-    // The rail lists each open decision; the decisions screen has each one
-    // with its status.
+    // The rail lists each open decision.
     const open = record.decisions.filter(isOpenDecision).map((decision) => decision.id);
     expect(
       screen
@@ -100,6 +106,13 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         .map((element) => element.getAttribute("data-decision"))
         .sort(),
     ).toEqual([...open].sort());
+  });
+
+  it("test_dcb_tc_002_each_decision_of_the_decisions_screen_equals_the_record", async () => {
+    const record = feedRecord();
+    renderWithProviders(
+      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+    );
     await userEvent.click(screen.getByTestId("v3-open-decisions"));
     const cards = screen.getAllByTestId("decision-card");
     expect(

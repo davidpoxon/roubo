@@ -20,6 +20,7 @@ import {
   useInstallPluginConfirm,
   useInstallPluginCancel,
 } from "../../../hooks/usePlugins";
+import { pasteInto } from "../../../test/paste";
 
 const mockPreview = vi.mocked(useInstallPluginPreview);
 const mockConfirm = vi.mocked(useInstallPluginConfirm);
@@ -174,7 +175,8 @@ describe("source step", () => {
     });
     renderDialog();
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/example/echo.git",
     );
@@ -225,7 +227,8 @@ describe("source step", () => {
     });
     renderDialog();
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/missing/missing.git",
     );
@@ -277,7 +280,8 @@ describe("permissions step", () => {
     const user = userEvent.setup();
     arrangePermissionsStep();
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/example/echo.git",
     );
@@ -335,7 +339,8 @@ describe("permissions step", () => {
       </ToastProvider>,
     );
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/example/echo.git",
     );
@@ -387,7 +392,8 @@ describe("permissions step", () => {
       </ToastProvider>,
     );
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/example/echo.git",
     );
@@ -405,7 +411,8 @@ describe("permissions step", () => {
     const user = userEvent.setup();
     const { cancelMutate, onClose } = arrangePermissionsStep();
 
-    await user.type(
+    await pasteInto(
+      user,
       screen.getByTestId("install-plugin-git-url"),
       "https://github.com/example/echo.git",
     );

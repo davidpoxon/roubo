@@ -19,6 +19,7 @@ import {
 } from "@roubo/shared/testbench-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { pasteInto } from "../../test/paste";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -142,26 +143,18 @@ afterEach(() => {
 });
 
 describe("Spec Bench test bench tab", () => {
-  it("SB-TC-063 lists the escalated cases on the TestBench case surface and marks one Met through its status control, and one Not met with a note, through the case status route", async () => {
-    const user = userEvent.setup();
+  /** The view with the sitting of the gate open, and its list of cases. */
+  async function openSitting(): Promise<HTMLElement> {
     vi.mocked(api.fetchDelivery).mockResolvedValue(
       snapshot({ gateId: "gate-after-b", state: "open" }),
     );
-    vi.mocked(api.setStatusOverride).mockImplementation(async (_p, _b, caseId, override) => ({
-      observationMarks: {},
-      derivedStatus: "not_started",
-      statusOverride: {
-        status: override as CaseStatus,
-        author: { name: "Ada Operator", email: "ada@example.test" },
-        timestamp: "2026-10-16T10:00:00Z",
-      },
-      notes: [],
-      ...(caseId === "FX-TC-002" && {
-        fixUnitError: { error: "The fix unit could not be filed." },
-      }),
-    }));
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
-    const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
+    return screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
+  }
+
+  it("SB-TC-063 lists the escalated cases and shows the chosen one on the TestBench case surface", async () => {
+    const user = userEvent.setup();
+    const list = await openSitting();
     const items = within(list).getAllByTestId("sitting-case");
     expect(items.map((item) => item.getAttribute("data-case-id"))).toEqual(CASES);
 
@@ -186,16 +179,33 @@ describe("Spec Bench test bench tab", () => {
       expect(within(detail).getByText(`${caseId} behaves`)).toBeInTheDocument();
       expect(within(detail).getByRole("button", { name: /Case status/ })).toBeInTheDocument();
     }
+  });
 
-    // Met: the case surface's status control sets the override to Passed.
+  it("SB-TC-063 marks a case Met through its status control and the case status route", async () => {
+    const user = userEvent.setup();
+    const list = await openSitting();
     const first = await openCase(user, list, "FX-TC-001");
     await user.click(within(first).getByRole("button", { name: /Case status/ }));
     await user.click(await screen.findByRole("option", { name: "Passed" }));
     await waitFor(() =>
       expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-001", "passed"),
     );
+  });
 
-    // Not met with evidence, through the same case status route.
+  it("SB-TC-063 marks a case Not met with a note through the case status route, and shows a fix unit that could not be filed on that case only", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.setStatusOverride).mockResolvedValue({
+      observationMarks: {},
+      derivedStatus: "not_started",
+      statusOverride: {
+        status: "failed",
+        author: { name: "Ada Operator", email: "ada@example.test" },
+        timestamp: "2026-10-16T10:00:00Z",
+      },
+      notes: [],
+      fixUnitError: { error: "The fix unit could not be filed." },
+    });
+    const list = await openSitting();
     const second = await openCase(user, list, "FX-TC-002");
     const evidenceToggle = within(second).getByRole("button", {
       name: "Mark FX-TC-002 Not met with evidence",
@@ -204,7 +214,7 @@ describe("Spec Bench test bench tab", () => {
     await user.click(evidenceToggle);
     expect(evidenceToggle).toHaveAttribute("aria-expanded", "true");
     const form = screen.getByRole("form", { name: "Not met evidence for FX-TC-002" });
-    await user.type(within(form).getByRole("textbox", { name: "Note" }), "Broken banner.");
+    await pasteInto(user, within(form).getByRole("textbox", { name: "Note" }), "Broken banner.");
     await user.click(within(form).getByRole("button", { name: "Mark Not met" }));
     await waitFor(() =>
       expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "failed", {
@@ -396,16 +406,9 @@ describe("Spec Bench test bench tab", () => {
     );
   });
 
-  it("SB-TC-067 the sitting banner, the case filter, the case list, the Case panel and the stage control are reachable and named, the stagger does not steal focus and collapses under reduced motion, and axe finds nothing", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    const { container, unmount } = renderWithProviders(<SpecBenchTestBench bench={bench} />);
-
-    // Step 1: the banner names the gate and its phase, as a heading and a
-    // status line, and every control is reached by Tab with a name.
-    const banner = await screen.findByRole("region", { name: "Gate gate-after-b sitting" });
+  it("SB-TC-067 the sitting banner names the gate and its phase, and the staggered entrance of the cases moves no focus", async () => {
+    const list = await openSitting();
+    const banner = screen.getByRole("region", { name: "Gate gate-after-b sitting" });
     expect(banner).toHaveAttribute("data-state", "open");
     expect(
       within(banner).getByRole("heading", { level: 2, name: "Gate gate-after-b" }),
@@ -413,8 +416,6 @@ describe("Spec Bench test bench tab", () => {
     expect(within(banner).getByRole("status")).toHaveTextContent(
       "Gate gate-after-b · sitting open",
     );
-    const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
-    // The staggered entrance moved no focus.
     expect(document.activeElement).toBe(document.body);
     const items = within(list).getAllByTestId("sitting-case");
     expect(items.map((item) => item.style.animationDelay)).toEqual([
@@ -422,6 +423,11 @@ describe("Spec Bench test bench tab", () => {
       `${GATE_CASES_STAGGER_MS}ms`,
     ]);
     items.forEach((item) => expect(item).toHaveClass("animate-rise-in"));
+  });
+
+  it("SB-TC-067 the case filter, the case list, the Case panel and the stage control are reached by Tab, each with a name", async () => {
+    const user = userEvent.setup();
+    const list = await openSitting();
 
     // Tab order: the selected Gate sitting view tab (#1653), the stage control,
     // the case filter, each row of the Cases
@@ -455,30 +461,31 @@ describe("Spec Bench test bench tab", () => {
       await user.tab();
       expect(document.activeElement).toBe(element);
     }
+  });
 
-    // Step 3: no WCAG 2.1 AA finding with the case surfaces rendered, and with
-    // the evidence form open too.
-    expectNoAxeFindings(await axe(container));
+  it("SB-TC-067 axe finds nothing with the case surface rendered, and with the evidence form open", async () => {
+    const user = userEvent.setup();
+    await openSitting();
+    const panel = screen.getByRole("region", { name: "Case FX-TC-001" });
+    expectNoAxeFindings(await axe(document.body));
     await user.click(
       within(panel).getByRole("button", { name: "Mark FX-TC-001 Not met with evidence" }),
     );
     const form = screen.getByRole("form", { name: "Not met evidence for FX-TC-001" });
     expect(within(form).getByRole("textbox", { name: "Note" })).toBeInTheDocument();
     expect(within(form).getByLabelText("Screenshot")).toBeInTheDocument();
-    expectNoAxeFindings(await axe(container));
-    unmount();
+    expectNoAxeFindings(await axe(document.body));
+  });
 
-    // Step 2: under reduced motion the cases appear at once, with no stagger.
+  it("SB-TC-067 under reduced motion the cases appear at once, with no stagger", async () => {
     setReducedMotion(true);
-    renderWithProviders(<SpecBenchTestBench bench={bench} />);
-    const reducedList = await screen.findByRole("list", {
-      name: "Escalated cases of gate gate-after-b",
-    });
-    for (const item of within(reducedList).getAllByTestId("sitting-case")) {
+    const list = await openSitting();
+    for (const item of within(list).getAllByTestId("sitting-case")) {
       expect(item).not.toHaveClass("animate-rise-in");
       expect(item.style.animationDelay).toBe("");
     }
   });
+
   it("labels the chosen case Stale when its result was judged against an earlier version of the case (#1696)", async () => {
     const user = userEvent.setup();
     const failed = { observationMarks: {}, derivedStatus: "failed" as const, notes: [] };

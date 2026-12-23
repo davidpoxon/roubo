@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { PermissionsRulesTable } from "./PermissionsRulesTable";
 import type { PermissionRule, SelectionState } from "./permissionsTable";
+import { pasteInto } from "../../test/paste";
 
 function renderTable(
   rules: PermissionRule[] = [],
@@ -92,7 +93,7 @@ describe("PermissionsRulesTable", () => {
     await user.click(screen.getByRole("button", { name: /^edit$/i }));
     const input = screen.getByRole("textbox");
     await user.clear(input);
-    await user.type(input, "Bash(npm run lint:*)");
+    await pasteInto(user, input, "Bash(npm run lint:*)");
     await user.click(screen.getByRole("button", { name: /save/i }));
     expect(onEdit).toHaveBeenCalledWith(0, {
       type: "allow",

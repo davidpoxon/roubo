@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "node:events";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -150,6 +150,12 @@ afterEach(() => {
 async function loadModule() {
   return await import("./terminal.js");
 }
+
+// The first import compiles the module and all that it imports, which is not the time
+// of one test.
+beforeAll(async () => {
+  await loadModule();
+});
 
 describe("createSession", () => {
   it("creates a shell session and returns metadata", async () => {

@@ -200,17 +200,19 @@ describe("DeliveryGraph layout", () => {
     }
   });
 
-  it("leaves no two nodes on top of each other around a unit with many dependents, at any shape", () => {
-    for (const record of [fanOutRecord(40, 5), fanOutRecord(30, 1, true)]) {
-      for (const aspect of [0.42, 1, 1.68, 2.83, 4]) {
+  it.each([0.42, 1, 1.68, 2.83, 4])(
+    "leaves no two nodes on top of each other around a unit with many dependents, at the shape %s",
+    (aspect) => {
+      for (const record of [fanOutRecord(40, 5), fanOutRecord(30, 1, true)]) {
         expect(overlaps(layoutOf(record, { aspect }))).toEqual([]);
       }
-    }
-  });
+    },
+  );
 
-  it("settles around each of several drops without growing or leaving an overlap", () => {
-    const record = fanOutRecord(40, 3, true);
-    for (const aspect of [0.42, 1, 4]) {
+  it.each([0.42, 1, 4])(
+    "settles around each of several drops without growing or leaving an overlap, at the shape %s",
+    (aspect) => {
+      const record = fanOutRecord(40, 3, true);
       const fresh = layoutOf(record, { aspect });
       let positions = positionsOf(record, { aspect });
       let kept: KeptGraphLayout | undefined;
@@ -229,8 +231,8 @@ describe("DeliveryGraph layout", () => {
         expect(layout.width).toBeLessThanOrEqual(fresh.width * 1.5);
         expect(layout.height).toBeLessThanOrEqual(fresh.height * 1.5);
       }
-    }
-  });
+    },
+  );
 
   it("moves the node pinned later off a node pinned earlier", () => {
     const record = fourUnitRecord();
@@ -576,7 +578,7 @@ describe("DeliveryGraph view", () => {
 
   it("pans a node that takes the focus into view", () => {
     viewportSize(400, 300);
-    const layout = layoutOf(fiftyUnitRecord());
+    const layout = layoutOf(chainRecord(24));
     renderGraph(layout);
     // The node furthest from the first view's middle.
     const far = [...layout.items].sort((a, b) => {

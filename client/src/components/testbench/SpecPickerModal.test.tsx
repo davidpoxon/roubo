@@ -74,6 +74,7 @@ vi.mock("../../hooks/useTestbenchSpecs", async (importOriginal) => {
 });
 
 import SpecPickerModal from "./SpecPickerModal";
+import { pasteInto } from "../../test/paste";
 
 const SPECS: DiscoveredSpec[] = [
   // Needs-attention: some passed, some in-progress -> "1 of 3 passed".
@@ -260,7 +261,8 @@ describe("SpecPickerModal", () => {
     const onCreate = vi.fn();
     renderModal({ onCreate });
     // Type into the manual field so the manual selection takes precedence.
-    await userEvent.type(
+    await pasteInto(
+      userEvent,
       screen.getByLabelText("Or enter a path"),
       "/repo/.specifications/manual/test-cases.json",
     );
@@ -634,7 +636,8 @@ describe("SpecPickerModal", () => {
       renderModal({ onCreate });
       // The empty state does not disable the manual escape hatch.
       expect(screen.getByText(/Valid: manual \(2 cases\)/)).toBeInTheDocument();
-      await userEvent.type(
+      await pasteInto(
+        userEvent,
         screen.getByLabelText("Or enter a path"),
         "/repo/.specifications/manual/test-cases.json",
       );
