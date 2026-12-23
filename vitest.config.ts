@@ -50,7 +50,10 @@ export default defineConfig({
         // behaviour and server/routes/test.test.ts tests it for each route.
         // What a handler does in an e2e run is test support, so no test has it
         // as its subject, and the module stays out of the coverage figures.
+        // The same holds for the check that the reset handler makes of the
+        // state directory before it wipes it.
         "server/routes/test.ts",
+        "server/lib/e2e-state-dir.ts",
       ],
       thresholds: {
         lines: 80,
