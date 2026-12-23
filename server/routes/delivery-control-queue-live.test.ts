@@ -68,6 +68,10 @@ import * as stateService from "../services/state.js";
 import { getSession } from "../services/terminal.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
+import {
+  forgetDeliveryCrossCheck,
+  whenDeliveryCrossCheckIdle,
+} from "../services/delivery-cross-check-loader.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
@@ -78,6 +82,8 @@ import notificationsRouter from "./notifications.js";
 import { useNotificationStream } from "../../client/src/hooks/useNotificationStream";
 import DeliveryTabPanel from "../../client/src/components/delivery/DeliveryTabPanel";
 import { openDecisionsView } from "../../client/src/test/delivery-views";
+import { expectCrossCheckWithoutGit } from "../../client/src/test/cross-check-log";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 
 const FIXTURE_RECORD = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -334,8 +340,15 @@ afterEach(async () => {
   _resetClientsForTest();
   forgetDeliveryEventLog();
   forgetDeliveryControlMemory();
+  // The folder goes next, and no refresh of the cross-check may run git in a
+  // folder that is gone: wait for each refresh, then disarm.
+  await whenDeliveryCrossCheckIdle(PROJECT_ID, BENCH_ID);
+  forgetDeliveryCrossCheck();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
+expectCrossCheckWithoutGit();
 
 describe("The durable control queue on the bench record over the live path", () => {
   it("SB-TC-090 queued review actions survive a server restart and arrive in order at resume", async () => {

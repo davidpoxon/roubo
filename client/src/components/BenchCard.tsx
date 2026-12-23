@@ -23,6 +23,8 @@ import { TooltipTrigger } from "react-aria-components";
 import StaleBenchMarker, {
   RESTART_WITH_CONFIG_LABEL,
   RESTART_WITH_CONFIG_TOOLTIP,
+  STALE_BENCH_REASON,
+  SWAP_STALE_BENCH_REASON,
 } from "./StaleBenchMarker";
 import Tooltip from "./ui/Tooltip";
 import { useToast } from "../hooks/useToast";
@@ -85,6 +87,9 @@ export default function BenchCard({
   const isRunning = bench.status === "active";
   const isBusy = bench.status === "preparing" || bench.status === "clearing";
   const isProvisioning = bench.status === "preparing";
+  // Why a stale bench is stale. The marker carries it as its description, and
+  // the action of the card shows it in its tooltip (#1854).
+  const staleReason = bench.staleFromSwap === true ? SWAP_STALE_BENCH_REASON : STALE_BENCH_REASON;
   const canTeardown = bench.status !== "clearing";
   const isPrimaryStartCTA =
     !isRunning &&
@@ -243,20 +248,25 @@ export default function BenchCard({
 
             {bench.error && (
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
-                <Button
-                  isDisabled={cleanupAndRetry.isPending}
-                  onPress={() => {
-                    if (warnsOfRecordLoss) setRetryConfirmOpen(true);
-                    else runCleanupAndRetry();
-                  }}
-                  className="w-full outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <RotateCcw
-                    size={12}
-                    className={cleanupAndRetry.isPending ? "animate-spin" : ""}
-                  />
-                  {cleanupAndRetry.isPending ? "Cleaning up..." : "Cleanup & Retry"}
-                </Button>
+                {/* A stale bench with an error has no "Restart with new config",
+                    so its one action carries the reason for the stale marker. */}
+                <TooltipTrigger delay={500} isDisabled={bench.stale !== true}>
+                  <Button
+                    isDisabled={cleanupAndRetry.isPending}
+                    onPress={() => {
+                      if (warnsOfRecordLoss) setRetryConfirmOpen(true);
+                      else runCleanupAndRetry();
+                    }}
+                    className="w-full outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <RotateCcw
+                      size={12}
+                      className={cleanupAndRetry.isPending ? "animate-spin" : ""}
+                    />
+                    {cleanupAndRetry.isPending ? "Cleaning up..." : "Cleanup & Retry"}
+                  </Button>
+                  <Tooltip data-testid="bench-card-cleanup-retry-tooltip">{staleReason}</Tooltip>
+                </TooltipTrigger>
               </div>
             )}
 
@@ -286,7 +296,8 @@ export default function BenchCard({
                     {restartWithConfig.isPending ? "Restarting..." : RESTART_WITH_CONFIG_LABEL}
                   </Button>
                   <Tooltip data-testid="bench-card-restart-with-config-tooltip">
-                    {RESTART_WITH_CONFIG_TOOLTIP}
+                    <span className="block">{staleReason}</span>{" "}
+                    <span className="block mt-1">{RESTART_WITH_CONFIG_TOOLTIP}</span>
                   </Tooltip>
                 </TooltipTrigger>
               </div>

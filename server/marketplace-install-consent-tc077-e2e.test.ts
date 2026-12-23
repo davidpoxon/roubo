@@ -153,9 +153,16 @@ describe("Marketplace install-from-source consent journey (CPHMTP-TC-077, #991)"
     vi.mocked(pluginInstaller.commit).mockResolvedValue(record);
     vi.mocked(pluginManager.listInstalled).mockReturnValue([record]);
 
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const confirm = await request(app).post(`/api/plugins/install/${TOKEN}/confirm`);
     expect(confirm.status).toBe(201);
     expect(confirm.body.plugin.id).toBe(PLUGIN_ID);
+    // The install is in the apply log.
+    expect(info).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^\[input-watcher\] surface=plugin path=\/p\/google-clasp outcome=applied .* action=register$/,
+      ),
+    );
 
     // The install acknowledged the full declared set (network + processes), persisted
     // to the isolated plugins-consent.json, so the consent gate now passes with no

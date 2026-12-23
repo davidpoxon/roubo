@@ -139,6 +139,7 @@ import BenchDashboard from "../BenchDashboard";
 import BenchesTab from "../BenchesTab";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -740,6 +741,8 @@ async function openBenchAndExpectDelivery(
   expect(chip).toHaveAttribute("data-health", "fresh");
   expect(chip).toHaveTextContent("fresh");
 }
+
+declareIntegrationTest();
 
 describe("Spec Bench setup journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-006: Operator sets up a Spec Bench from a specification and sees the delivery appear", async () => {

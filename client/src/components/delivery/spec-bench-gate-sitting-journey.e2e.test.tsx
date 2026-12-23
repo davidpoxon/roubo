@@ -131,6 +131,7 @@ import {
 } from "@roubo/shared/testbench-contracts";
 import { WORK_UNITS_SCHEMA_ID, WORK_UNITS_SCHEMA_VERSION } from "@roubo/shared/work-units-contract";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // The fetch of the test process, kept before the client's fetch is stubbed: the
 // smoke check, the recipe's http step and the test itself reach the build
@@ -1382,6 +1383,8 @@ afterEach(async () => {
   serverModules.controlOutbox.forgetDeliveryControlMemory();
   rmSync(scratch, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Spec Bench gate sitting journey", () => {
   it("SB-TC-068: Operator sits an escalated gate from call to close", async () => {

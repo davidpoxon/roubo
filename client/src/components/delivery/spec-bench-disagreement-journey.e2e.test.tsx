@@ -262,6 +262,7 @@ import { useNotificationStream } from "../../hooks/useNotificationStream";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
 import { openCostView, openDecisionsView, returnToMap } from "../../test/delivery-views";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -1005,6 +1006,8 @@ afterEach(() => {
   serverModules.controlOutbox.forgetDeliveryControlMemory();
   rmSync(scratch, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Spec Bench disagreement journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-077: Operator sees a disagreement and is blocked from the risky action only", async () => {

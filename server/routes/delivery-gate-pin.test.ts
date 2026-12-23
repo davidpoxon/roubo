@@ -1118,7 +1118,13 @@ describe("the call to a gate sitting after gate.reached", () => {
     gitHead.B = recordHead.B;
     writeSpec();
     vi.mocked(broadcastDeliveryFrame).mockClear();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await reachGate();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `[gate-pin] Could not prepare the sitting of gate gate-after-b on bench ${bench.id}: The gate commit ${recordHead.B} of gate gate-after-b is unknown to git`,
+      ),
+    );
     expect(bench.deliverySitting).toBeUndefined();
     expect(bench.gatePin).toBeUndefined();
     expect(fs.existsSync(pin)).toBe(false);
@@ -1223,7 +1229,11 @@ describe("the call to a gate sitting after gate.reached", () => {
       vi.mocked(benchManager.startComponentsAndWait).mockImplementationOnce(async () => {
         throw unreadable;
       });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       await reachGate();
+      expect(warnSpy).toHaveBeenCalledWith(
+        `[gate-pin] Could not prepare the sitting of gate gate-after-b on bench ${bench.id}: the restart error cannot be read`,
+      );
 
       // The pin stands, so the gate waits for its build, not yet checked.
       expect(bench.gatePin).toMatchObject({ gateId: "gate-after-b", commit: commits[1] });

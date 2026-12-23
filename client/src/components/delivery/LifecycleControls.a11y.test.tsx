@@ -6,7 +6,7 @@
 // dialog traps the focus and returns it to Wind down on close, and axe finds
 // no WCAG 2.1 AA violation in either theme.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import type { Bench } from "@roubo/shared";
@@ -112,7 +112,7 @@ describe("Controls view accessibility", () => {
     // A changed model makes its Save reachable, right after the row's two menus.
     const coder = screen.getByRole("combobox", { name: "Model of unit-coder" });
     await user.selectOptions(coder, "large");
-    coder.focus();
+    act(() => coder.focus());
     await user.tab();
     expect(screen.getByRole("combobox", { name: "Effort of unit-coder" })).toHaveFocus();
     await user.tab();
@@ -122,7 +122,7 @@ describe("Controls view accessibility", () => {
 
     // The wind-down dialog opens from the keyboard and holds the focus.
     const windDown = screen.getByRole("button", { name: "Wind down" });
-    windDown.focus();
+    act(() => windDown.focus());
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("alertdialog", { name: "Wind down the delivery?" });
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));

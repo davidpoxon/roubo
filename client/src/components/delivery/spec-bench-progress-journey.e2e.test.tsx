@@ -138,6 +138,7 @@ import BenchDashboard from "../BenchDashboard";
 import BenchesTab from "../BenchesTab";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -801,6 +802,8 @@ async function openBenchAfterGateAfterB(
     { timeout: 3000 },
   );
 }
+
+declareIntegrationTest();
 
 describe("Spec Bench progress journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-026: Operator reads where the delivery stands from the map and progress", async () => {

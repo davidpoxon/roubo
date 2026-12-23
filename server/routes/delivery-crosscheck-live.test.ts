@@ -31,6 +31,7 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { declareIntegrationTest } from "../../client/src/test/integration-test";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
@@ -269,6 +270,8 @@ afterEach(async () => {
   forgetDeliveryEventLog();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("A GitHub failure in the cross-check over the live path", () => {
   it("SB-TC-075 a GitHub failure returns the last cross-check with a source error", async () => {

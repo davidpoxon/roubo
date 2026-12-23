@@ -139,6 +139,7 @@ import BenchDashboard from "../BenchDashboard";
 import BenchesTab from "../BenchesTab";
 import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -748,6 +749,8 @@ function newDriftRow(): HTMLElement {
 function col(row: HTMLElement, name: string): string {
   return row.querySelector(`[data-col="${name}"]`)?.textContent ?? "";
 }
+
+declareIntegrationTest();
 
 describe("Spec Bench health and cost journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-056: Operator checks health and cost and reads the drift ledger", async () => {

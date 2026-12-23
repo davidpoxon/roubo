@@ -1891,8 +1891,14 @@ router.get("/__inspect-bench-git", (req: Request, res: Response) => {
     return res.status(resolved.status).json({ error: resolved.error });
   }
   try {
+    // stderr is piped, so that a failure of git reaches the caller in the
+    // message of the error and not on the stderr of the server.
     const git = (args: string[]): string =>
-      execFileSync("git", args, { cwd: resolved.rootPath, encoding: "utf-8" });
+      execFileSync("git", args, {
+        cwd: resolved.rootPath,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     // --porcelain=v1 is the stable machine format: two status columns (index,
     // worktree), a space, then the path. Renames would arrive as "old -> new";
     // a lifecycle edit never produces one, and reporting the raw remainder keeps

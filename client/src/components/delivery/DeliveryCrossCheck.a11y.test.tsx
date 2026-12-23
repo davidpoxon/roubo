@@ -6,7 +6,7 @@
 // focuses its unit or gate on the map; and a blocking class holds Approve
 // back with the class named in place.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryCrossCheckDisagreement } from "@roubo/shared/delivery-bench";
@@ -184,12 +184,12 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     expect(entries[2]).toHaveAccessibleName("record-stale, shown only, B");
 
     // Step 2: Enter on the gate entry focuses the gate on the map.
-    entries[1].focus();
+    act(() => entries[1].focus());
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("gate-marker-gate-after-b")).toHaveFocus();
 
     // And on a unit entry, the unit.
-    entries[0].focus();
+    act(() => entries[0].focus());
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("unit-node-A")).toHaveFocus();
     expect(screen.getByTestId("unit-node-A")).toHaveAttribute("aria-current", "true");
@@ -204,7 +204,7 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     const entry = within(region).getByRole("button", {
       name: "gate-state-differs, blocking, gate-after-b",
     });
-    entry.focus();
+    act(() => entry.focus());
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("unit-row-B")).toHaveFocus();
   });

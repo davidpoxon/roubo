@@ -318,6 +318,7 @@ import { useProjects } from "../../hooks/useProjects";
 import { useNotificationStream } from "../../hooks/useNotificationStream";
 import BenchDetail from "../BenchDetail";
 import { openCostView, openDecisionsView, returnToMap } from "../../test/delivery-views";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
 //
@@ -1291,6 +1292,8 @@ afterEach(() => {
   serverModules.controlOutbox.forgetDeliveryControlMemory();
   rmSync(scratch, { recursive: true, force: true });
 });
+
+declareIntegrationTest();
 
 describe("Spec Bench review journey", () => {
   it("SB-TC-105: Operator reviews the agent's decisions from the bench and approves the delivery", async () => {

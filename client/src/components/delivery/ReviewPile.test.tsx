@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   DELIVERY_CONTROL_SCHEMA_ID,
@@ -217,7 +217,7 @@ describe("ReviewPile", () => {
     expect(pile.querySelectorAll('[data-position="lower"]')).toHaveLength(99);
 
     const user = userEvent.setup();
-    card("D-100").focus();
+    act(() => card("D-100").focus());
     await user.keyboard("{Enter}");
     expect(card("D-100")).toHaveAttribute("data-position", "top");
     expect(within(card("D-100")).getByTestId("review-rationale")).toHaveTextContent(

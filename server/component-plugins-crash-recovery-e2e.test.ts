@@ -485,9 +485,16 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
           setupComplete: true,
         });
 
+        const info = vi.spyOn(console, "info").mockImplementation(() => {});
         await benchManager.handleComponentPluginPreRestart(DB_PLUGIN_ID);
 
         expect(dockerService.composeDownByProject).toHaveBeenCalledWith(COMPOSE_PROJECT);
+        // The cleanup is in the server log.
+        expect(info).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `[bench-manager] pre-restart cleanup: composeDown(${COMPOSE_PROJECT}) succeeded for plugin '${DB_PLUGIN_ID}'`,
+          ),
+        );
       },
     );
 

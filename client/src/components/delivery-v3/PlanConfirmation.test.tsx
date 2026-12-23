@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
@@ -602,7 +602,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
       confirmButton(),
     ];
     for (const control of controls) {
-      control.focus();
+      act(() => control.focus());
       expect(document.activeElement).toBe(control);
       expect(control.className).toMatch(/focus(-visible)?:ring-2/);
     }
