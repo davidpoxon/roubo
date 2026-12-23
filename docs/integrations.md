@@ -78,7 +78,7 @@ or in the environment before starting the server (`export GITHUB_CLIENT_ID=<your
 
 ### The flow in a browser test
 
-A Playwright journey signs in with no request to GitHub. A server that the test harness owns (`ROUBO_E2E=1`) sends the three GitHub requests of the flow to the origin in `ROUBO_E2E_GITHUB_ORIGIN`, which must be an http address on the loopback interface. The journey serves a fake of GitHub there (`e2e/e2e-flow/_support/fake-github.ts`). Without `ROUBO_E2E=1` the setting does nothing, and a server with `ROUBO_E2E=1` refuses to start on production state.
+A Playwright journey signs in with no request to GitHub. A server that the test harness owns (`ROUBO_E2E=1`) sends the three GitHub requests of the flow to the origin in `ROUBO_E2E_GITHUB_ORIGIN`, which must be one of four fixed addresses on the loopback interface (`http://127.0.0.1:23817` to `23820`). The journey serves a fake of GitHub on the first of those ports that is free (`e2e/e2e-flow/_support/fake-github.ts`). Without `ROUBO_E2E=1` the setting does nothing, and a server with `ROUBO_E2E=1` refuses to start on production state.
 
 ### Troubleshooting
 

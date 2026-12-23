@@ -34,7 +34,17 @@ const GITHUB_API_ORIGIN = "https://api.github.com";
 const DEVICE_CODE_PATH = "/login/device/code";
 const ACCESS_TOKEN_PATH = "/login/oauth/access_token";
 const E2E_ORIGIN_ENV = "ROUBO_E2E_GITHUB_ORIGIN";
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
+/**
+ * The only addresses where an e2e harness can serve its fake of GitHub. The
+ * fake (e2e/e2e-flow/_support/fake-github.ts) listens on the first of these
+ * ports that is free.
+ */
+const E2E_FAKE_ORIGINS = [
+  "http://127.0.0.1:23817",
+  "http://127.0.0.1:23818",
+  "http://127.0.0.1:23819",
+  "http://127.0.0.1:23820",
+] as const;
 
 /**
  * The origins that this module sends its GitHub requests to.
@@ -43,17 +53,18 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
  * production state: see server/index.ts) can name a local fake of GitHub in
  * ROUBO_E2E_GITHUB_ORIGIN. A browser journey then runs the whole device flow
  * through this module with no request to GitHub. The setting is read under
- * ROUBO_E2E=1 only, and only an http address on the loopback interface is
- * accepted: the last request of a sign-in carries the token.
+ * ROUBO_E2E=1 only, and it only picks one of E2E_FAKE_ORIGINS: the last
+ * request of a sign-in carries the token, so no part of a request address
+ * comes from the environment.
  */
 function githubOrigins(): { web: string; api: string } {
-  const fake = process.env.ROUBO_E2E === "1" ? process.env[E2E_ORIGIN_ENV] : undefined;
-  if (!fake) return { web: GITHUB_WEB_ORIGIN, api: GITHUB_API_ORIGIN };
-  const url = URL.canParse(fake) ? new URL(fake) : null;
-  if (!url || url.protocol !== "http:" || !LOOPBACK_HOSTS.has(url.hostname)) {
-    throw new Error(`${E2E_ORIGIN_ENV} must be an http address on the loopback interface`);
+  const named = process.env.ROUBO_E2E === "1" ? process.env[E2E_ORIGIN_ENV] : undefined;
+  if (!named) return { web: GITHUB_WEB_ORIGIN, api: GITHUB_API_ORIGIN };
+  const origin = E2E_FAKE_ORIGINS.find((candidate) => candidate === named);
+  if (!origin) {
+    throw new Error(`${E2E_ORIGIN_ENV} must be one of: ${E2E_FAKE_ORIGINS.join(", ")}`);
   }
-  return { web: url.origin, api: url.origin };
+  return { web: origin, api: origin };
 }
 
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";

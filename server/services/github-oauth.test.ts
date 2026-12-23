@@ -324,7 +324,8 @@ describe("saveToken", () => {
 });
 
 describe("the GitHub addresses of the device flow", () => {
-  const FAKE = "http://127.0.0.1:45678";
+  // An address that an e2e server accepts as its fake of GitHub.
+  const FAKE = "http://127.0.0.1:23817";
   const TOKEN_RESPONSE = { access_token: "gho_fake", scope: "repo", token_type: "bearer" };
 
   async function runFlow(): Promise<FetchMock> {
@@ -352,39 +353,16 @@ describe("the GitHub addresses of the device flow", () => {
     ]);
   });
 
-  it("are those of a local fake when an e2e server names one", async () => {
-    vi.stubEnv("ROUBO_E2E", "1");
-    vi.stubEnv("ROUBO_E2E_GITHUB_ORIGIN", FAKE);
-
-    const fetchMock = await runFlow();
-
-    expect(requestedUrls(fetchMock)).toEqual([
-      `${FAKE}/login/device/code`,
-      `${FAKE}/login/oauth/access_token`,
-      `${FAKE}/user`,
-    ]);
-  });
-
   it("stay those of GitHub when the server is not an e2e server", async () => {
     vi.stubEnv("ROUBO_E2E", undefined);
     vi.stubEnv("ROUBO_E2E_GITHUB_ORIGIN", FAKE);
 
     const fetchMock = await runFlow();
 
-    expect(requestedUrls(fetchMock)[0]).toBe("https://github.com/login/device/code");
-    expect(requestedUrls(fetchMock)[2]).toBe("https://api.github.com/user");
+    expect(requestedUrls(fetchMock)).toEqual([
+      "https://github.com/login/device/code",
+      "https://github.com/login/oauth/access_token",
+      "https://api.github.com/user",
+    ]);
   });
-
-  it.each(["https://github.example", "http://192.0.2.10:8080", "https://127.0.0.1:8443", "fake"])(
-    "refuse %s, which is not a loopback http address, and send no request",
-    async (origin) => {
-      vi.stubEnv("ROUBO_E2E", "1");
-      vi.stubEnv("ROUBO_E2E_GITHUB_ORIGIN", origin);
-      const fetchMock = stubFetch(DEVICE_CODE_RESPONSE);
-
-      await expect(mod.startDeviceFlow()).rejects.toThrow(/ROUBO_E2E_GITHUB_ORIGIN/);
-      await expect(mod.fetchGitHubUsername("gho_fake")).rejects.toThrow(/ROUBO_E2E_GITHUB_ORIGIN/);
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
 });

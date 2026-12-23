@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 // A local fake of the three GitHub addresses of the OAuth device flow, for a
 // journey that signs in through the app (IP-TC-156). A server under ROUBO_E2E=1
 // sends its GitHub requests here when ROUBO_E2E_GITHUB_ORIGIN names this origin
-// (server/services/github-oauth.ts).
+// (server/services/github-oauth.ts). The server accepts only the ports of
+// FAKE_PORTS, so the fake listens on the first of them that is free.
 //
 //   POST /login/device/code         a device code and a user code
 //   GET  /login/device              the page where the user enters the code
@@ -17,6 +18,8 @@ export const FAKE_LOGIN = "octo-e2e";
 const DEVICE_CODE = "fake-device-code";
 const TOKEN = "gho_fake_e2e_token";
 const GRANTED_SCOPES = "repo,read:org,read:project,security_events";
+// Keep in step with E2E_FAKE_ORIGINS in server/services/github-oauth.ts.
+const FAKE_PORTS = [23817, 23818, 23819, 23820];
 
 export interface FakeGitHub {
   origin: string;
@@ -56,6 +59,21 @@ const DEVICE_PAGE = `
     <label>Code <input name="user_code" autocomplete="off" /></label>
     <button type="submit">Authorize</button>
   </form>`;
+
+/** Listen on `port` of the loopback interface. False when the port is in use. */
+function listenOn(server: http.Server, port: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const onError = (err: NodeJS.ErrnoException): void => {
+      if (err.code === "EADDRINUSE") resolve(false);
+      else reject(err);
+    };
+    server.once("error", onError);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", onError);
+      resolve(true);
+    });
+  });
+}
 
 export async function startFakeGitHub(): Promise<FakeGitHub> {
   let origin = "";
@@ -104,7 +122,14 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
     })().catch((err: unknown) => sendJson(res, 500, { message: String(err) }));
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let listening = false;
+  for (const port of FAKE_PORTS) {
+    listening = await listenOn(server, port);
+    if (listening) break;
+  }
+  if (!listening) {
+    throw new Error(`The fake of GitHub found no free port among ${FAKE_PORTS.join(", ")}`);
+  }
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   return {
