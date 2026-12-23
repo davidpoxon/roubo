@@ -215,7 +215,7 @@ export default tseslint.config(
   },
   {
     files: ["**/*.test.{ts,tsx}"],
-    ignores: ["**/*.{int,journey}.test.{ts,tsx}", "**/*-live.test.tsx"],
+    ignores: ["e2e/**", "**/*.{int,journey}.test.{ts,tsx}", "**/*-live.test.tsx"],
     rules: { "test-reach/level": "error" },
   },
 

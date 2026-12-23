@@ -5,11 +5,13 @@
 //   test or a journey, and its name says so. The rule reads what the file
 //   imports, and lets a function through that `vi.mock` replaces. With
 //   `{ spy: true }`, or with a factory that spreads the original module, the
-//   other functions stay real, so the rule judges them.
+//   other functions stay real, so the rule judges them. It takes a module as
+//   replaced when it cannot read what the factory returns.
 // - `writes`: no test writes to the repository, or to a path that is spelled out.
 //   The rule reads the path that the file gives to a write function of `node:fs`,
-//   through the constants that the path is made of. It lets a path through whose
-//   start it cannot read, such as the parameter of a function.
+//   through the names that the path is made of. It lets a path through whose
+//   start it cannot read, such as the parameter of a function, or a name that is
+//   set more than once.
 //
 // Both read the test file only. A call that the code under test makes is not
 // seen, so the review asks about it.
@@ -32,8 +34,8 @@ const REACHES_OUT = new Set([
   "ws",
 ]);
 
-// A test may import these to compare them with what the code uses. Only a call
-// opens a socket.
+// A test may import a function of these to compare it with what the code uses.
+// A socket opens only when the test calls it, or makes a client with `new`.
 const REACHES_OUT_WHEN_CALLED = new Set(["undici"]);
 
 const FS_MODULES = new Set(["fs", "fs/promises"]);
@@ -79,17 +81,36 @@ const importedName = (specifier) =>
       ? "default"
       : "*";
 
+/** The expression without a type cast around it. */
+function withoutCast(node) {
+  return /^TS(As|NonNull|Satisfies)Expression$/.test(node?.type ?? "")
+    ? withoutCast(node.expression)
+    : node;
+}
+
+const isViCall = (node, names) =>
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  node.callee.object.name === "vi" &&
+  names.includes(node.callee.property.name);
+
+/** The module that an `import()` or a `vi.importActual()` loads, or undefined. */
+function loadedModule(node) {
+  let source;
+  if (node?.type === "ImportExpression") source = node.source;
+  else if (node && isViCall(node, ["importActual"])) source = node.arguments[0];
+  return source?.type === "Literal" ? bare(source.value) : undefined;
+}
+
 /** The module of `await import("...")`, or undefined for any other expression. */
 function dynamicModule(node) {
-  if (node?.type !== "AwaitExpression" || node.argument.type !== "ImportExpression")
-    return undefined;
-  const { source } = node.argument;
-  return source.type === "Literal" ? bare(source.value) : undefined;
+  const value = withoutCast(node);
+  return value?.type === "AwaitExpression" ? loadedModule(withoutCast(value.argument)) : undefined;
 }
 
 /**
- * The names of a file that come from some modules, by `import` or by
- * `await import()`. `nameOf` gives the function that a call calls.
+ * The names of a file that come from some modules, by `import`, `await import()`
+ * or `await vi.importActual()`. `nameOf` gives the function that a call calls.
  */
 function makeImports(modules) {
   const named = new Map();
@@ -122,19 +143,29 @@ function makeImports(modules) {
       ) {
         owner = owner.object;
       }
-      return whole.has(owner.name) ? callee.property.name : undefined;
+      return whole.has(owner.name) || modules.has(dynamicModule(owner))
+        ? callee.property.name
+        : undefined;
     },
   };
 }
 
-/** The names that the factory of a `vi.mock` gives, without what it spreads. */
-function factoryNames(factory) {
-  let { body } = factory;
-  if (body.type === "BlockStatement") {
-    body = body.body.find((statement) => statement.type === "ReturnStatement")?.argument;
-  }
-  if (body?.type !== "ObjectExpression") return [];
-  return body.properties.flatMap(({ key }) => (key ? [key.name ?? key.value] : []));
+/** The object that a function returns, through one name, or undefined. */
+function returnedObject({ body }) {
+  if (body.type !== "BlockStatement") return objectOf(body, []);
+  const result = body.body.find(({ type }) => type === "ReturnStatement")?.argument;
+  return objectOf(result, body.body);
+}
+
+function objectOf(expression, statements) {
+  const value = withoutCast(expression);
+  if (value?.type === "ObjectExpression") return value;
+  if (value?.type !== "Identifier") return undefined;
+  const [definition] = statements
+    .flatMap(({ declarations = [] }) => declarations)
+    .filter(({ id }) => id.name === value.name);
+  const init = withoutCast(definition?.init);
+  return init?.type === "ObjectExpression" ? init : undefined;
 }
 
 const level = {
@@ -153,19 +184,54 @@ const level = {
     const files = makeImports(FS_MODULES);
     const clients = makeImports(REACHES_OUT_WHEN_CALLED);
 
-    function readMock({ callee, arguments: [module, second] }) {
-      const isMock =
-        callee.type === "MemberExpression" &&
-        callee.object.name === "vi" &&
-        ["mock", "doMock"].includes(callee.property.name);
-      if (!isMock || module?.type !== "Literal") return;
-      const isFactory = /Function/.test(second?.type ?? "");
-      const keepsOriginal =
-        second?.type === "ObjectExpression" ||
-        (isFactory &&
-          (second.params.length > 0 || /\bimportActual\b/.test(sourceCode.getText(second))));
-      const names = keepsOriginal ? new Set(isFactory ? factoryNames(second) : []) : "all";
-      replaced.set(bare(module.value), names);
+    /** The names that the factory replaces, or "all" when it is not readable. */
+    function namesOf(factory) {
+      const text = sourceCode.getText(factory);
+      if (factory.params.length === 0 && !/\bimportActual\b/.test(text)) return "all";
+      const object = returnedObject(factory);
+      if (object === undefined) return "all";
+      const names = object.properties.flatMap(({ key, value }) => {
+        const name = key && (key.name ?? key.value);
+        // `spawn: actual.spawn` and `spawn: vi.fn(actual.spawn)` stay real.
+        const isReal = key && new RegExp(`\\.${name}\\b`).test(sourceCode.getText(value));
+        return key && !isReal ? [name] : [];
+      });
+      return new Set(names);
+    }
+
+    function readMock(node) {
+      if (!isViCall(node, ["mock", "doMock"])) return;
+      const [module, second] = node.arguments;
+      if (module?.type !== "Literal") return;
+      if (second?.type === "ObjectExpression") replaced.set(bare(module.value), new Set());
+      else if (/Function/.test(second?.type ?? ""))
+        replaced.set(bare(module.value), namesOf(second));
+      else replaced.set(bare(module.value), "all");
+    }
+
+    /** The names that a file takes from a module that it loads, or "*". */
+    function takenNames(node) {
+      let { parent } = node;
+      while (/^(Await|TS\w+)Expression$/.test(parent.type)) parent = parent.parent;
+      if (parent.type === "MemberExpression") return [parent.property.name];
+      if (parent.type !== "VariableDeclarator" || parent.id.type !== "ObjectPattern") return ["*"];
+      return parent.id.properties.map(({ key }) => key?.name ?? "*");
+    }
+
+    function readLoad(node) {
+      const module = loadedModule(node);
+      if (!REACHES_OUT.has(module)) return;
+      const isActual = node.type === "CallExpression";
+      const isInMock = sourceCode
+        .getAncestors(node)
+        .some((parent) => isViCall(parent, ["mock", "doMock"]));
+      if (isInMock) return;
+      uses.push({ node, module, names: takenNames(node), label: module, isActual });
+    }
+
+    function readClient(node) {
+      const call = clients.nameOf(node);
+      if (call) uses.push({ node, module: "undici", names: [call], label: `undici.${call}` });
     }
 
     return {
@@ -178,10 +244,8 @@ const level = {
         if (node.specifiers.length > 0 && values.length === 0) return;
         uses.push({ node, module, names: values.map(importedName), label: module });
       },
-      ImportExpression(node) {
-        const module = node.source.type === "Literal" ? bare(node.source.value) : "";
-        if (REACHES_OUT.has(module)) uses.push({ node, module, names: ["*"], label: module });
-      },
+      ImportExpression: readLoad,
+      NewExpression: readClient,
       VariableDeclarator(node) {
         files.readVariable(node);
         clients.readVariable(node);
@@ -196,16 +260,15 @@ const level = {
         if (WATCHES.has(watch)) {
           uses.push({ node, module: "fs", names: [watch], label: `fs.${watch}` });
         }
-        const call = clients.nameOf(node);
-        if (call) uses.push({ node, module: "undici", names: [call], label: `undici.${call}` });
+        readLoad(node);
+        readClient(node);
       },
       "Program:exit"() {
-        for (const { node, module, names, label } of uses) {
-          const mocked = replaced.get(module) ?? new Set();
-          if (mocked === "all" || (names.length > 0 && names.every((name) => mocked.has(name)))) {
-            continue;
-          }
-          context.report({ node, messageId: "reach", data: { name: label } });
+        for (const { node, module, names, label, isActual } of uses) {
+          const mocked = (!isActual && replaced.get(module)) || new Set();
+          const isReplaced =
+            mocked === "all" || (names.length > 0 && names.every((name) => mocked.has(name)));
+          if (!isReplaced) context.report({ node, messageId: "reach", data: { name: label } });
         }
       },
     };
@@ -234,14 +297,15 @@ const writes = {
         if (variable === undefined) continue;
         const [definition] = variable.defs;
         const isPlain = definition?.type === "Variable" && definition.node.id.type === "Identifier";
-        const isSetOnce = variable.references.filter((use) => use.isWrite()).length === 1;
-        return isPlain && isSetOnce ? definition.node.init : undefined;
+        const values = variable.references.filter((use) => use.isWrite());
+        return isPlain && values.length === 1 ? values[0].writeExpr : undefined;
       }
       return undefined;
     }
 
     /** Whether the path starts in the repository, or with text that spells it out. */
-    function startsOutsideTemp(node, seen = new Set()) {
+    function startsOutsideTemp(expression, seen = new Set()) {
+      const node = withoutCast(expression);
       if (node === null || node === undefined || seen.has(node)) return false;
       seen.add(node);
       const next = (child) => startsOutsideTemp(child, seen);
@@ -254,9 +318,6 @@ const writes = {
           return ["__dirname", "__filename"].includes(node.name) || next(valueOf(node));
         case "AwaitExpression":
           return next(node.argument);
-        case "TSAsExpression":
-        case "TSNonNullExpression":
-          return next(node.expression);
         case "BinaryExpression":
           return next(node.left);
         case "MemberExpression":
@@ -267,7 +328,7 @@ const writes = {
         case "NewExpression":
           return node.callee.name === "URL" && next(node.arguments[1] ?? node.arguments[0]);
         case "CallExpression": {
-          if (node.callee.property?.name === "cwd") return true;
+          if ((node.callee.property?.name ?? node.callee.name) === "cwd") return true;
           const keepsStart =
             KEEPS_START.path.has(paths.nameOf(node)) ||
             KEEPS_START.url.has(urls.nameOf(node)) ||
