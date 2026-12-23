@@ -241,6 +241,7 @@ export default tseslint.config(
     files: ["client/src/**/*.test.{ts,tsx}", "client/src/test/**/*.{ts,tsx}"],
     plugins: { "test-query": testQuery, "testing-library": testingLibrary },
     rules: {
+      "test-query/no-container-in-helper": "error",
       "test-query/role-before-test-id": "error",
       "testing-library/await-async-events": "error",
       "testing-library/await-async-queries": "error",

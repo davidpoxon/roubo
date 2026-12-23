@@ -99,7 +99,7 @@ function card(
 /** The cards that the screen opens on. */
 function openedCards(): HTMLElement[] {
   return screen
-    .getAllByTestId("decision-card")
+    .getAllByRole("article")
     .filter((each) => each.closest('[data-opened="true"]') !== null);
 }
 
@@ -924,7 +924,7 @@ describe("the decisions screen and the ways to it", () => {
     );
     assert(withDefault !== undefined);
     const other = screen
-      .getAllByTestId("decision-card")
+      .getAllByRole("article")
       .find((card) => card.dataset.decision === withDefault.id);
     assert(other !== undefined);
     expect(within(other).queryAllByRole("button").filter(isPrimary)).toHaveLength(0);

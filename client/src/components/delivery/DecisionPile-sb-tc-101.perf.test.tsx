@@ -87,12 +87,14 @@ function hundredCardRecord(): DeliveryRecord {
   };
 }
 
-function paintedCards(root: HTMLElement): number {
-  return root.querySelectorAll('[data-testid^="review-card-"]').length;
-}
-
-function topCardId(root: HTMLElement): string | null | undefined {
-  return root.querySelector('[data-position="top"]')?.getAttribute("data-testid");
+/**
+ * The cards of the pile: the top one is an article, and each other one a button
+ * that raises it. `hidden` skips the slow check that each one is visible.
+ */
+function paintedCards(): HTMLElement[] {
+  return ["article", "button"]
+    .flatMap((role) => screen.getAllByRole(role, { hidden: true }))
+    .filter((each) => each.dataset.position !== undefined);
 }
 
 function pile(snapshot: DeliverySnapshot) {
@@ -111,7 +113,7 @@ function expectPileWithinBudget() {
     const t0 = performance.now();
     const view = renderWithProviders(pile(snapshot));
     samples.push(performance.now() - t0);
-    expect(paintedCards(view.container)).toBe(CARD_COUNT);
+    expect(paintedCards()).toHaveLength(CARD_COUNT);
     view.unmount();
   }
 
@@ -145,12 +147,11 @@ it(
 describe("decision pile with 100 unreviewed agent decisions", () => {
   it("paints every card, with the oldest on top and the rest as title bars", () => {
     const snapshot = foldDelivery({ record: hundredCardRecord(), events: [] });
-    const view = renderWithProviders(pile(snapshot));
-    expect(paintedCards(view.container)).toBe(CARD_COUNT);
-    expect(topCardId(view.container)).toBe(`review-card-${decisionId(0)}`);
-    const lower = screen
-      .getAllByTestId(/^review-card-/)
-      .filter((each) => each.dataset.position === "lower");
-    expect(lower).toHaveLength(CARD_COUNT - 1);
+    renderWithProviders(pile(snapshot));
+    const cards = paintedCards();
+    expect(cards).toHaveLength(CARD_COUNT);
+    const at = (position: string) => cards.filter((card) => card.dataset.position === position);
+    expect(at("top").map((card) => card.dataset.testid)).toEqual([`review-card-${decisionId(0)}`]);
+    expect(at("lower")).toHaveLength(CARD_COUNT - 1);
   });
 });

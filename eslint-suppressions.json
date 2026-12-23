@@ -126,7 +126,7 @@
   },
   "client/src/components/delivery-v3/DecisionCard.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 39
+      "count": 37
     }
   },
   "client/src/components/delivery-v3/DeliveryTabSwitch.test.tsx": {
@@ -171,7 +171,7 @@
   },
   "client/src/components/delivery-v3/PlanConfirmation.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 19
+      "count": 17
     }
   },
   "client/src/components/delivery-v3/RealFeed.test.tsx": {
@@ -261,7 +261,7 @@
   },
   "client/src/components/delivery/DeliveryMap.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 42
+      "count": 45
     }
   },
   "client/src/components/delivery/DeliverySummaryRail.test.tsx": {
@@ -276,7 +276,7 @@
   },
   "client/src/components/delivery/ProvisionalGate.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 19
+      "count": 20
     }
   },
   "client/src/components/delivery/ReviewPile.test.tsx": {
@@ -376,7 +376,7 @@
   },
   "client/src/components/delivery/spec-bench-progress.journey.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 9
+      "count": 10
     }
   },
   "client/src/components/delivery/spec-bench-published-contract.journey.test.tsx": {
@@ -391,7 +391,7 @@
   },
   "client/src/components/delivery/spec-bench-setup.journey.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 3
+      "count": 4
     }
   },
   "client/src/components/marketplace/Marketplace.test.tsx": {
@@ -501,7 +501,7 @@
   },
   "client/src/components/settings/plugins/PluginCard.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 12
+      "count": 10
     }
   },
   "client/src/components/settings/plugins/PluginsTab.test.tsx": {

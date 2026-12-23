@@ -76,8 +76,8 @@ A fixed sleep is too long on a fast machine and too short on a loaded one. `npm 
 
 A client test finds an element by its role and name, its label or its text. A test that finds a button by its name also fails when the button has no name, and then a screen reader cannot use it either (#1954).
 
-- A test id is for an element that has none of these. `npm run lint` looks up the element of the id in the code of the app, and refuses the id when the element is a control or a heading, or has a `role`, an `aria-label` or an `aria-labelledby`.
-- `npm run lint` also refuses a query on the `container` of a render. A test reads a part of the page that has no role, label or text through a helper of `client/src/test/`, such as `region()` for the regions of a delivery screen.
+- A test id is for an element that has none of these. `npm run lint` looks up the element of the id in the code of the app, and refuses the id when the element is a control, a heading or an image with a text, or has a `role`, an `aria-label` or an `aria-labelledby`.
+- `npm run lint` also refuses a query on the `container` of a render, and a helper that takes the `container`. A test reads a part of the page that has no role, label or text through a helper of `client/src/test/`, such as `region()` for the regions of a delivery screen.
 - Many tests are older than the first rule. `eslint-suppressions.json` holds how many such queries each file still has. The lint fails when a file goes over its number, and a new file starts at zero. It also fails when a file has fewer: run `npx eslint . --prune-suppressions` to lower the number. A change never raises one: when it gives an element of the app a role or a name, its tests then find the element by that.
 
 ## Act as a user does

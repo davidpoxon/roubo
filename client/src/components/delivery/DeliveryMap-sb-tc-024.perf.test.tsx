@@ -47,8 +47,10 @@ function percentile(values: number[], fraction: number): number {
   return sorted[index] ?? 0;
 }
 
-function paintedNodes(root: HTMLElement): number {
-  return root.querySelectorAll('[data-testid^="unit-node-"]').length;
+/** The unit nodes. `hidden` skips the slow check that each button is visible. */
+function paintedNodes(): number {
+  const buttons = screen.getAllByRole("button", { hidden: true });
+  return buttons.filter((button) => button.dataset.status !== undefined).length;
 }
 
 function statusOf(unit: string): string | undefined {
@@ -77,7 +79,7 @@ function expectMapWithinBudget() {
     const t0 = performance.now();
     const view = render(map(first));
     samples.push(performance.now() - t0);
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+    expect(paintedNodes()).toBe(UNIT_COUNT);
     view.unmount();
   }
 
@@ -99,7 +101,7 @@ function expectMapWithinBudget() {
     view.rerender(map(next));
     rerenders.push(performance.now() - t0);
   }
-  expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+  expect(paintedNodes()).toBe(UNIT_COUNT);
   const lastId = ids[((EVENT_COUNT - 1) * 7) % ids.length];
   expect(statusOf(lastId)).toBe(STATUSES[(EVENT_COUNT - 1) % STATUSES.length]);
 
@@ -140,12 +142,12 @@ describe("delivery map on the 50-unit record", () => {
     const view = render(
       <DeliveryMap projectId="demo" benchId={3} snapshot={reducer.fold({ record, events: [] })} />,
     );
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+    expect(paintedNodes()).toBe(UNIT_COUNT);
 
     const done = unitChanged(record.last_event_seq + 1, id, "done");
     const next = reducer.fold({ record, events: [done] });
     view.rerender(<DeliveryMap projectId="demo" benchId={3} snapshot={next} />);
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+    expect(paintedNodes()).toBe(UNIT_COUNT);
     expect(statusOf(id)).toBe("done");
   });
 });
