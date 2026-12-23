@@ -4878,10 +4878,15 @@ export class BenchError extends Error {
 //
 // A bench that the reload does not bring back has left memory with no Clear,
 // as each bench does at `POST /test/__reset`. Its number goes to the next
-// bench of the project, so what Roubo holds in memory for it is dropped, as
-// Clear and a forced unregister drop it. With its cached descriptors left in
-// place, the next bench with that number started the command of the bench
-// before it (#1864).
+// bench of the project, so the reload calls `clearBenchRuntimeState` for it,
+// as Clear and a forced unregister do. That drops its cached descriptors, its
+// audit log, its component status records, its component logs and its plugin
+// swap marks. With the cached descriptors left in place, the next bench with
+// that number started the command of the bench before it (#1864).
+//
+// The broker contexts of such a bench stay after a reset (#1886): they are
+// found through the config of the project, and the reset has removed the
+// project by then.
 export const __test = {
   reloadFromState(): void {
     const before = Array.from(benches.values());
