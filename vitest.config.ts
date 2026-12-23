@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // The name of a test file says its level, and sets its project and so its
-// environment (docs/development.md): `.test.ts`, `.test.tsx`, `.int.test.ts` or
+// environment (docs/testing.md): `.test.ts`, `.test.tsx`, `.int.test.ts` or
 // `.journey.test.ts(x)`. A `.tsx` file runs in jsdom, and a `.ts` file in Node.
 const ROOTS = "{server,client/src,scripts,shared,electron,plugin-sdk/src}";
 
