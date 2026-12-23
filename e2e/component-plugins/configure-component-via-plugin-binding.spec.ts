@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { formatDivergence, makeObserve, type JourneyStep } from "./_support/step-runner.js";
+import { makeObserve, type JourneyStep } from "./_support/step-runner.js";
 import { loadAppShell, registerFixtureProject } from "../e2e-flow/_support/scenario.js";
 
 // CPHM-TC-081 / CPHM-TC-082 (#875) - E2E: configure a component via a plugin
@@ -22,26 +22,8 @@ import { loadAppShell, registerFixtureProject } from "../e2e-flow/_support/scena
 // mirrors the sibling component-deploy-journey.spec.ts (#662), which is likewise
 // request-driven.
 //
-// Wiring status at authoring time (both slices are closed as landed on this
-// branch, but each shipped only part of its own test case's expected surface):
-//   - #871 removed the Role toggle and made a new component carry no
-//     component.type (ComponentsList.newComponentDefaults returns {}), but it
-//     did NOT add the "Component plugin" selector or schema-driven config fields
-//     to the editor: ComponentRowEditor still renders only name/port/env, and
-//     the plugin binding is "set elsewhere" (ComponentsList's own comment). So
-//     the persistence contract is asserted HARD here, while the editor UI
-//     journey (TC-081 S001/S002/S004/S005) is not drivable and is marked pending
-//     against #871.
-//   - #872 made the banner render the plugin's real lastError (code + message)
-//     and suppress the issue-snapshot line for non-integration (component)
-//     plugins, dropping the hardcoded "3 restart attempts" copy. Those facts are
-//     asserted HARD.
-//   - #945 then shipped TC-082's marketplace-recovery affordances: the
-//     host-produced missing-entry message is kind-aware ("reinstall it from the
-//     marketplace" for a component plugin, not "check its build output exists"),
-//     and the banner exposes a Reinstall action that stages the marketplace
-//     update/reinstall flow (distinct from Restart). Those facts are now driven
-//     at the browser level (see the marketplace-recovery test below).
+// The editor journey (#882) and the marketplace recovery of the banner (#945)
+// run in the browser, below the checks of the persisted record.
 
 const OWNER_301 = {
   title: "Remove the vestigial Role toggle from the Components editor",
@@ -79,26 +61,8 @@ const ENTRY_PATH_FRAGMENT = "dist/index.js";
 // marketplace. #945 made the host-produced missing-entry copy kind-aware, so a
 // component plugin's message now carries this phrase (integration/other kinds
 // keep the build-output guidance). The browser journey below asserts the phrase
-// on the rendered banner; if the affordance is un-wired, the gated block reports
-// its live presence/absence in the divergence detail.
+// on the rendered banner.
 const MARKETPLACE_RECOVERY_COPY = "reinstall it from the marketplace";
-
-// #882 shipped the editor's plugin-binding UI (the "Component plugin" selector
-// and schema-driven config fields) as a follow-on to #871's toggle removal, so
-// the editor journey below is now drivable end to end. The flag stays as the
-// drift-guard toggle: if the selector regresses, flip it back to false to
-// re-mark the journey pending rather than let it fail opaquely.
-const COMPONENTS_EDITOR_BINDING_UI_WIRED = true;
-
-// #945 shipped TC-082's marketplace-recovery affordances (S003/S004): the banner
-// exposes a Reinstall action that stages the marketplace update/reinstall flow
-// (distinct from Restart, useRestartPlugin). The affordance is a client concern,
-// so it is driven at the browser level below (render the banner, assert the
-// Reinstall action, click it, observe the initiating marketplace-update request).
-// The flag stays as the drift-guard toggle: if the Reinstall affordance regresses,
-// flip it back to false to re-mark the journey pending rather than let it fail
-// opaquely.
-const MARKETPLACE_REINSTALL_AFFORDANCE_WIRED = true;
 
 interface PluginListEntry {
   id: string;
@@ -254,13 +218,7 @@ test("CPHM-TC-081: the Components editor add, bind, configure, save journey (S00
   // This test drives the REAL editor journey #882 shipped (open editor -> Add
   // component -> pick a plugin from the 'Component plugin' selector -> the
   // schema-driven config fields render -> Save) and proves it persists the same
-  // shape (plugin:{ id }, no component.type). If the selector regresses, flip
-  // COMPONENTS_EDITOR_BINDING_UI_WIRED back to false to re-mark this pending.
-  test.skip(
-    !COMPONENTS_EDITOR_BINDING_UI_WIRED,
-    "Components editor plugin-binding UI not wired (see #882)",
-  );
-
+  // shape (plugin:{ id }, no component.type).
   // A fresh fixture project: its only pre-existing component is the default
   // `app`. The fixture is torn down by the next /test/__reset (beforeEach).
   const { projectId } = await registerFixtureProject(request, {
@@ -382,27 +340,6 @@ test("CPHM-TC-082: the errored banner guides marketplace recovery (S002 copy, S0
   page,
   request,
 }) => {
-  // #945 shipped the marketplace-recovery affordances, so this block drives the
-  // real browser journey. If the affordance regresses, flip
-  // MARKETPLACE_REINSTALL_AFFORDANCE_WIRED back to false to re-mark this pending
-  // via the deterministic gate below rather than let it fail opaquely.
-  if (!MARKETPLACE_REINSTALL_AFFORDANCE_WIRED) {
-    const errored = await seedErroredComponentPlugin(request);
-    const marketplaceRecoveryCopyShipped = (errored.lastError?.message ?? "").includes(
-      MARKETPLACE_RECOVERY_COPY,
-    );
-    const detail = formatDivergence(
-      "CPHM-TC-082",
-      STEPS_082.S003,
-      "S003-O01",
-      `the banner guides marketplace recovery: message includes "${MARKETPLACE_RECOVERY_COPY}" and a Reinstall action initiates a reinstall`,
-      `recovery copy ${marketplaceRecoveryCopyShipped ? "present" : "absent"}; the banner exposes a Reinstall action`,
-    );
-    test.info().annotations.push({ type: "blocked-by", description: detail });
-    test.fixme(true, detail);
-    return;
-  }
-
   // Drive the errored fixture into its `errored` / missing-entry state via the
   // real enable -> spawn -> #760 host-check path, then render the app and open
   // the Plugins settings so PluginCard shows the ErroredBanner for it.

@@ -91,6 +91,15 @@ A client test clicks, types and presses keys with `userEvent`, and awaits each c
 | Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                                                                                           |
 | A fake clock                         | `useFakeClock()` of `client/src/test/fake-clock.ts`, then `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`. On a clock that stands still, a call of `userEvent` never ends |
 
+## Assert on what a user gets
+
+`npm run lint` checks these in every Vitest file, and the first two in every browser journey as well. The rules on a missing, a conditional and a focused assertion are in [development.md](development.md#testing).
+
+- A test does not check class names only. A class says how an element is painted, and it stays right when the element is empty or in the wrong place. A test can check a class that carries a state, together with the text, the role, an attribute or a call. The rule reads the text of the assertion only, so an `expect...` helper, or a class name in a variable, counts as something else.
+- A test is not disabled without a reason that someone can follow. Correct it or delete it. While it waits for a fix, its title or its reason names the open issue: `it.skip("... (#123)")`. `it.skipIf` and `it.runIf` are for a platform or a run that a test does not apply to.
+- Two tests of one `describe` do not have the same title, because a failure report then does not say which one failed.
+- An `expect` is inside a test, a hook or a helper. One that runs while the file loads belongs to no test.
+
 ## Where a helper or a guard goes
 
 - A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).

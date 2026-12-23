@@ -7,6 +7,7 @@ import playwright from "eslint-plugin-playwright";
 import testingLibrary from "eslint-plugin-testing-library";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+import testClass from "./scripts/lib/test-class-rule.mjs";
 import testQuery from "./scripts/lib/test-query-rule.mjs";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
 import testWait from "./scripts/lib/test-wait-rule.mjs";
@@ -61,6 +62,20 @@ const matcherAsStatement = [
   },
 ];
 
+// A disabled test names the open issue that will enable it (#1935). `skipIf` and
+// `runIf` are not on the list: such a test runs where its condition holds.
+const DISABLED =
+  "[property.name=/^(skip|todo|fixme|fails?)$/]:matches([object.name=/^(it|test|describe|suite)$/], [object.object.name=/^(it|test|describe|suite)$/])";
+const disabledTest = [
+  `CallExpression:not(:has(> Literal.arguments[value=/#[0-9]/])) > MemberExpression.callee${DISABLED}`,
+  `MemberExpression > MemberExpression.object${DISABLED}`,
+  "CallExpression[callee.name=/^x(it|test|describe)$/]",
+].map((selector) => ({
+  selector,
+  message:
+    "This test is disabled. Correct it or delete it. While it waits for a fix, name the open issue in its title or its reason (docs/testing.md).",
+}));
+
 // A Vitest file tests production code (#1935, docs/testing.md), so it imports
 // no script that only CI or a maintainer runs, no build configuration and
 // nothing of the browser suite. The two scripts that it may import do not
@@ -83,7 +98,7 @@ const supportCodeImport = [
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
-const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement];
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...disabledTest];
 const vitestFileSyntax = [...testFileSyntax, ...supportCodeImport];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
@@ -169,7 +184,16 @@ export default tseslint.config(
       "vitest/no-conditional-expect": "error",
       "no-restricted-syntax": ["error", ...vitestFileSyntax],
       "vitest/no-focused-tests": "error",
+      "vitest/no-identical-title": "error",
+      "vitest/no-standalone-expect": "error",
     },
+  },
+
+  // A test checks more than a class name, at every level (#1935).
+  {
+    files: ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.spec.ts"],
+    plugins: { "test-class": testClass },
+    rules: { "test-class/not-class-alone": "error" },
   },
 
   // The import statements of a Vitest file. `vitestFileSyntax` has the rest.
