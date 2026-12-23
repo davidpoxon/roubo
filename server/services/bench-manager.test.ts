@@ -307,6 +307,10 @@ beforeEach(async () => {
     stderr: "",
   });
 
+  // No record means a declarative plugin. `clearAllMocks` keeps a return value,
+  // so an imperative record of one test would otherwise reach the next.
+  vi.mocked(pluginManager.getRecord).mockReturnValue(undefined);
+
   // Default translate: synthesize a ProvisionDescriptor from the component's
   // legacy shim fields on the registered project config, so the real
   // LifecycleEngine drives the mocked process-manager / docker. Tests that need
@@ -5164,6 +5168,47 @@ describe("startComponent", () => {
         context: expect.objectContaining({ componentName: "backend", benchId: 1 }),
       }),
     );
+  });
+
+  it("drives the component to error when translate throws after it reported a status (#1922)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.invoke).mockImplementation(async () => {
+      benchManager.buildReportStatus(
+        "test-project",
+        1,
+      )({ name: "backend", status: "starting" } as ComponentStatus);
+      throw new Error("no such command");
+    });
+
+    await benchManager.startComponent("test-project", 1, "backend");
+
+    expect(vi.mocked(pluginManager.invoke).mock.calls.map((call) => call[1])).toEqual([
+      "translate",
+    ]);
+    const bench = benchManager.getBench("test-project", 1);
+    expect(bench?.components.backend).toMatchObject({ status: "error", error: "no such command" });
+    expect(bench?.components.backend.startedAt).toBeUndefined();
+    expect(bench?.status).toBe("error");
+  });
+
+  it("stops a declarative component whose plugin reports a status during the stop (#1922)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    await benchManager.startComponent("test-project", 1, "backend");
+    vi.mocked(processManager.stopProcess).mockImplementation(async () => {
+      benchManager.buildReportStatus(
+        "test-project",
+        1,
+      )({ name: "backend", status: "stopping", error: "exited" } as ComponentStatus);
+    });
+
+    await benchManager.stopComponent("test-project", 1, "backend");
+
+    expect(processManager.stopProcess).toHaveBeenCalled();
+    const component = benchManager.getBench("test-project", 1)?.components.backend;
+    expect(component?.status).toBe("stopped");
+    expect(component?.error).toBeUndefined();
   });
 
   it("surfaces a clear error when a component has no plugin binding (#663)", async () => {
@@ -10529,6 +10574,46 @@ describe("imperative component dispatch (#887)", () => {
     ]);
   });
 
+  it("stops the component when the stop hook throws after it reported a status (#1922)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockImplementation((async (_p: string, method: string) => {
+      if (method !== "stop") return undefined;
+      benchManager.buildReportStatus(
+        "test-project",
+        1,
+      )({ name: "backend", status: "stopping", error: "stop failed" } as ComponentStatus);
+      throw new Error("stop failed");
+    }) as typeof pluginManager.invoke);
+
+    await benchManager.startComponent("test-project", 1, "backend");
+    await benchManager.stopComponent("test-project", 1, "backend");
+
+    const component = benchManager.getBench("test-project", 1)?.components.backend;
+    expect(component?.status).toBe("stopped");
+    expect(component?.error).toBeUndefined();
+  });
+
+  it("takes the status that the health hook returns after it reported another one (#1922)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockImplementation((async (_p: string, method: string) => {
+      if (method !== "health") return undefined;
+      benchManager.buildReportStatus(
+        "test-project",
+        1,
+      )({ name: "backend", status: "running" } as ComponentStatus);
+      return { status: "completed" };
+    }) as typeof pluginManager.invoke);
+
+    await benchManager.startComponent("test-project", 1, "backend");
+    await benchManager.refreshComponentStatuses();
+
+    expect(benchManager.getBench("test-project", 1)?.components.backend.status).toBe("completed");
+  });
+
   it("preserves an imperative plugin's error statusDetail rather than clearing it (#898, CP-TC-068 S004-O01)", async () => {
     setupExistingBench();
     setupProcessMocks();
@@ -10776,10 +10861,6 @@ let serializeBench: typeof import("./bench-serializer.js").serializeBench;
 
 async function resetSnapshotTestState() {
   serializeBench = (await import("./bench-serializer.js")).serializeBench;
-  // An earlier describe leaves getRecord answering an imperative plugin record,
-  // and clearAllMocks keeps implementations: these benches run declarative
-  // process components.
-  vi.mocked(pluginManager.getRecord).mockReturnValue(undefined);
 }
 
 describe("component snapshot (HR-FR-003, HR-FR-004)", () => {

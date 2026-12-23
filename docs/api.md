@@ -684,7 +684,10 @@ BENCH=$(curl -s -X POST $BASE/api/projects/my-app/benches \
 ID=$(echo "$BENCH" | jq -r .id)
 echo "Bench $ID created at $(echo "$BENCH" | jq -r .workspacePath)"
 
-# 3. Start all components and wait until status is "active"
+# 3. Wait for the workspace, then start all components and wait until status is "active"
+while [ "$(curl -s $BASE/api/projects/my-app/benches/$ID | jq -r .status)" = "preparing" ]; do
+  sleep 1
+done
 curl -s -X POST $BASE/api/projects/my-app/benches/$ID/start > /dev/null
 while [ "$(curl -s $BASE/api/projects/my-app/benches/$ID | jq -r .status)" != "active" ]; do
   sleep 1
