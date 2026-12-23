@@ -15,8 +15,8 @@
 //   - electron/forge.config.ts and electron/build/entitlements.mac.plist: the
 //     packaging settings that have no branch on the environment. The signing
 //     and notarize settings depend on secrets of the release job, and this
-//     guard does not check them. A failed signature or an absent secret does
-//     not stop the release build, and no check catches that yet (#1898).
+//     guard does not check them. What a release then builds is the subject of
+//     #1898.
 //
 // These checks were test files until #1892. Their subject is a configuration,
 // and not what the app does, so they run in the `lint` job.
