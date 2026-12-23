@@ -292,7 +292,7 @@ jobs:
           count=$(find .vitest/blob -name 'blob-*.json' | wc -l)
           echo "Blob reports: ${count}"
           if [ "$count" -ne 3 ]; then
-            echo "::error::Expected 3 blob reports, found ${count}. A test failed in a shard that gave none (the shards: ${{ needs.test-shard.result }}), or this is a re-run of an old run whose reports have expired: then re-run all jobs."
+            echo "::error::Expected 3 blob reports, found ${count}. A shard ended before it gave its report (the shards: ${{ needs.test-shard.result }}), see its log. If this is a re-run of an old run, its reports have expired: re-run all jobs."
             exit 1
           fi
       - uses: actions/setup-node@v7.1.0
