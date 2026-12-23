@@ -12,7 +12,35 @@ import AgentUnexpectedExitPanel from "./AgentUnexpectedExitPanel";
 import { describeExitCause } from "../lib/unexpected-exit";
 import { parseOsc52 } from "../lib/osc52";
 import { writeClipboard } from "../lib/clipboard";
-import { TERMINAL_THEME_ROLES } from "../lib/terminal-theme-roles";
+
+// Every colour is a DESIGN.md terminal role. design-tokens/semantic-dark.css
+// switches each variable under `.dark`, but xterm parses its theme colours
+// itself and cannot take a `var(...)` string the way CodeMirror can, so the
+// roles are resolved to values here and re-resolved when the theme changes.
+// The well in TerminalTabs paints the same `terminal-ground`, so the host
+// padding shows no rim.
+const TERMINAL_THEME_ROLES = {
+  background: "terminal-ground",
+  foreground: "terminal-text",
+  cursor: "terminal-cursor",
+  selectionBackground: "terminal-selection",
+  black: "terminal-ansi-black",
+  red: "terminal-ansi-red",
+  green: "terminal-ansi-green",
+  yellow: "terminal-ansi-yellow",
+  blue: "terminal-ansi-blue",
+  magenta: "terminal-ansi-magenta",
+  cyan: "terminal-ansi-cyan",
+  white: "terminal-ansi-white",
+  brightBlack: "terminal-ansi-bright-black",
+  brightRed: "terminal-ansi-bright-red",
+  brightGreen: "terminal-ansi-bright-green",
+  brightYellow: "terminal-ansi-bright-yellow",
+  brightBlue: "terminal-ansi-bright-blue",
+  brightMagenta: "terminal-ansi-bright-magenta",
+  brightCyan: "terminal-ansi-bright-cyan",
+  brightWhite: "terminal-ansi-bright-white",
+} as const satisfies Partial<Record<keyof ITheme, string>>;
 
 function terminalTheme(): ITheme {
   const style = getComputedStyle(document.documentElement);
@@ -159,9 +187,8 @@ export default function Terminal({
       theme: terminalTheme(),
       // The roles above only reach the sixteen ANSI colours. An agent left on
       // its own dark theme paints near-white truecolor on the light ground, so
-      // xterm moves text under the 4.5:1 floor the roles are held to
-      // (client/src/terminal-contrast.test.ts) toward it, against whatever theme
-      // is current.
+      // xterm moves text under the 4.5:1 floor toward it, against whatever
+      // theme is current.
       minimumContrastRatio: 4.5,
       scrollback: 5000,
       allowProposedApi: true,
