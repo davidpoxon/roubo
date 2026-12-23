@@ -4,6 +4,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-compone
 import { stampAriaModal } from "../lib/aria-modal";
 import { AlertTriangle, Power } from "lucide-react";
 import { ApiError } from "../lib/api";
+import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import { useEnablePlugin } from "../hooks/usePlugins";
 
 const STRINGS = {
@@ -55,7 +56,9 @@ export default function EnablePluginPromptModal({
     setError(null);
     enableMutation.mutate(pluginId, {
       onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: ["project-integration", projectId] });
+        // The prompt goes away with the fresh integration, and the cut list
+        // loads with the plugin that is now enabled (#1869).
+        invalidateIssueSourceQueries(queryClient, projectId);
         onEnabled();
       },
       onError: (err) => {
