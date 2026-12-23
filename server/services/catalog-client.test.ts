@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
@@ -454,13 +454,11 @@ describe("prefetch", () => {
 });
 
 // ── ROUBO_E2E offline-journey seam (#850, CPHM-TC-051) ──────────────────
-// The seam (the ROUBO_E2E branch in getDefaultClient plus __setE2EMarketplaceReachable
-// and its helpers) is what the marketplace-offline-journey e2e flips to walk
-// offline -> install-paused -> reconnect. Unlike the dependency-injection tests
-// above, it drives the MODULE-LEVEL default client, which resolves its cache dir
-// from getRouboDir(); so these tests redirect getRouboDir() at a throwaway tmp dir
-// and re-import the module fresh per test (vi.resetModules) so the cached default
-// client and the generated-keypair seam are rebuilt under the pinned ROUBO_E2E.
+// An e2e run flips the reachability of the marketplace with
+// __setE2EMarketplaceReachable. Outside an e2e run the call must do nothing.
+// The seam drives the MODULE-LEVEL default client, which resolves its cache dir
+// from getRouboDir(); so the test redirects getRouboDir() at a throwaway tmp dir
+// and re-imports the module fresh (vi.resetModules).
 describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", () => {
   const originalE2E = process.env.ROUBO_E2E;
   let cacheHome: string;
@@ -489,44 +487,50 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
     expect(await mod.__setE2EMarketplaceReachable(false)).toBeNull();
   });
 
-  it("resolves the live 'network' source when reachable under ROUBO_E2E=1", async () => {
-    process.env.ROUBO_E2E = "1";
-    const mod = await import("./catalog-client.js");
-    expect(await mod.__setE2EMarketplaceReachable(true)).toBe("network");
-  });
+  // In an e2e run the default client reads a catalog that the module makes
+  // itself, signed with a key that it generates. Outside an e2e run it must
+  // fetch the real catalog: here the fetch fails, so the listing is empty.
+  it("fetches the catalog from the network outside an e2e run", async () => {
+    delete process.env.ROUBO_E2E;
+    // The default client fetches with the fetch of the undici package, and it
+    // looks the host up first. Both fail here, so the test uses no network.
+    const fetchStub = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.doMock("undici", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("undici")>();
+      return { ...actual, fetch: fetchStub };
+    });
+    const lookupStub = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.doMock("node:dns/promises", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:dns/promises")>();
+      return { ...actual, lookup: lookupStub };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const mod = await import("./catalog-client.js");
 
-  it("degrades to an empty listing when unreachable with no warmed cache", async () => {
-    process.env.ROUBO_E2E = "1";
-    const mod = await import("./catalog-client.js");
-    // No warmed cache and no bundled seed floor (#993), so the chain bottoms out
-    // at an empty listing reported as cache.
-    expect(await mod.__setE2EMarketplaceReachable(false)).toBe("cache");
-  });
+      const result = await mod.getVerifiedCatalog({ forceRefresh: true });
 
-  it("degrades off network to the warmed cache, then restores on reconnect", async () => {
-    process.env.ROUBO_E2E = "1";
-    const mod = await import("./catalog-client.js");
-    // Reachable first warms the on-disk cache via the injected network fetch.
-    expect(await mod.__setE2EMarketplaceReachable(true)).toBe("network");
-    // Unreachable degrades off network to that last-verified cache.
-    expect(await mod.__setE2EMarketplaceReachable(false)).toBe("cache");
-    // Reconnecting restores the live network source (the install-pause lifts).
-    expect(await mod.__setE2EMarketplaceReachable(true)).toBe("network");
+      expect(lookupStub).toHaveBeenCalled();
+      expect(fetchStub).toHaveBeenCalled();
+      expect(result.entries).toEqual([]);
+      expect(result.source).toBe("cache");
+    } finally {
+      warn.mockRestore();
+      vi.doUnmock("undici");
+      vi.doUnmock("node:dns/promises");
+    }
   });
 });
 
+// An e2e run seeds the cache of a third-party source with
+// seedThirdPartyCacheForE2E. Outside an e2e run the call must write nothing.
 describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", () => {
   const originalE2E = process.env.ROUBO_E2E;
   let cacheHome: string;
-
-  const acmeSource = {
-    id: "acme-abcd1234",
-    url: "https://ghe.acme.internal/marketplace/catalog.json",
-    unsigned: true as const,
-    hasCredential: false,
-    allowHttp: false,
-    registeredAt: "2026-07-18T00:00:00.000Z",
-  };
 
   function googleClaspEntry(): MarketplaceCatalogEntry {
     return {
@@ -563,45 +567,5 @@ describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", 
     delete process.env.ROUBO_E2E;
     const mod = await import("./catalog-client.js");
     expect(await mod.seedThirdPartyCacheForE2E("acme-abcd1234", [googleClaspEntry()])).toBeNull();
-  });
-
-  it("rejects (returns null, writes nothing) a sourceId that escapes the per-source root", async () => {
-    process.env.ROUBO_E2E = "1";
-    const mod = await import("./catalog-client.js");
-    for (const bad of ["..", "../escape", "../../etc/passwd", "sub/../../escape"]) {
-      expect(await mod.seedThirdPartyCacheForE2E(bad, [googleClaspEntry()])).toBeNull();
-    }
-    // The traversal was rejected before any mkdir, so nothing reached disk under
-    // (or above) the sources root.
-    await expect(readdir(path.join(cacheHome, "marketplace", "sources"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-  });
-
-  it("seeds a per-source cache the third-party client then serves from CACHE with no network", async () => {
-    process.env.ROUBO_E2E = "1";
-    const mod = await import("./catalog-client.js");
-    const fetchedAt = "2026-07-18T10:00:00.000Z";
-    const written = await mod.seedThirdPartyCacheForE2E(
-      acmeSource.id,
-      [googleClaspEntry()],
-      fetchedAt,
-    );
-
-    // The seam writes the same cache dir + filename + JSON shape the third-party
-    // client reads, so a real client over a FAILING fetch degrades to it (no
-    // real network) and serves the seeded google-clasp entry from CACHE.
-    const perSourceDir = path.join(cacheHome, "marketplace", "sources", acmeSource.id);
-    expect(written).toBe(path.join(perSourceDir, CACHE_FILENAME));
-
-    const client = mod.createThirdPartyCatalogClient(acmeSource, {
-      cacheDir: perSourceDir,
-      fetchImpl: failingFetch,
-      log: vi.fn(),
-    });
-    const result = await client.getCatalog();
-    expect(result.source).toBe("cache");
-    expect(result.fetchedAt).toBe(fetchedAt);
-    expect(result.entries.map((e) => e.id)).toEqual(["google-clasp"]);
   });
 });

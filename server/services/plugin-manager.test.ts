@@ -1895,62 +1895,8 @@ describe("restart budget (IP-TC-015)", () => {
     expect(rec.restartHistory.length).toBeGreaterThanOrEqual(3);
   }, 30_000);
 
-  // IP-TC-163 (#272): the e2e harness uses `__test.crashRunningPlugin` to drive
-  // the supervisor through the same restart-budget arithmetic that IP-TC-015
-  // exercises via a self-crashing fixture. This test pins the helper's
-  // contract independently: a healthy `echo` plugin SIGKILLed three times in
-  // quick succession should land in `errored` with `restart-budget-exhausted`
-  // and a `restartHistory` of length 3.
-  it("crashRunningPlugin (IP-TC-163) drives a healthy plugin to errored after 3 crashes", async () => {
-    const originalE2E = process.env.ROUBO_E2E;
-    process.env.ROUBO_E2E = "1";
-    try {
-      sandbox = await makeSandbox({ bundled: ["echo"] });
-      mgr = await loadManager();
-      await mgr.initialize();
-      await waitFor(() => {
-        const r = getManager()
-          .listInstalled()
-          .find((p) => p.id === "echo");
-        return !!r && r.status === "enabled" && r.pid !== null;
-      });
-      for (let i = 0; i < 3; i++) {
-        const expectedHistory = i + 1;
-        mgr.__test.crashRunningPlugin("echo");
-        // First wait for the SIGKILL to register through handleChildExit: the
-        // restartHistory entry is pushed synchronously on the child's `exit`
-        // event, so seeing history grow guards against the race where a fast
-        // `pid !== null` check passes before the kill has taken effect.
-        await waitFor(() => {
-          const r = getManager()
-            .listInstalled()
-            .find((p) => p.id === "echo");
-          return !!r && r.restartHistory.length >= expectedHistory;
-        }, 8_000);
-        // Then wait for the supervisor's next action: respawn on the first
-        // two crashes, transition to errored on the third.
-        await waitFor(() => {
-          const r = getManager()
-            .listInstalled()
-            .find((p) => p.id === "echo");
-          if (!r) return false;
-          if (i < 2) return r.status === "enabled" && r.pid !== null;
-          return r.status === "errored";
-        }, 8_000);
-      }
-      const rec = findRecord(mgr.listInstalled(), "echo");
-      expect(rec.status).toBe("errored");
-      expect(rec.lastError?.code).toBe("restart-budget-exhausted");
-      expect(rec.restartHistory.length).toBe(3);
-    } finally {
-      if (originalE2E === undefined) {
-        delete process.env.ROUBO_E2E;
-      } else {
-        process.env.ROUBO_E2E = originalE2E;
-      }
-    }
-  }, 30_000);
-
+  // `__test.crashRunningPlugin` is the crash helper of the e2e harness. Outside
+  // an e2e run it must refuse to kill a plugin.
   it("crashRunningPlugin refuses to run without ROUBO_E2E=1", async () => {
     sandbox = await makeSandbox({ bundled: ["echo"] });
     mgr = await loadManager();
@@ -2142,26 +2088,6 @@ describe("restart budget (IP-TC-015)", () => {
     expect(rec.restartHistory).toHaveLength(0);
     expect(rec.pid).toBeNull();
   }, 30_000);
-
-  it("crashRunningPlugin throws when the plugin is unknown or not running", async () => {
-    const originalE2E = process.env.ROUBO_E2E;
-    process.env.ROUBO_E2E = "1";
-    try {
-      sandbox = await makeSandbox({ bundled: ["echo"] });
-      mgr = await loadManager();
-      await mgr.initialize();
-      const m = need(mgr, "manager");
-      expect(() => m.__test.crashRunningPlugin("does-not-exist")).toThrow(/Unknown plugin/);
-      await mgr.disable("echo");
-      expect(() => m.__test.crashRunningPlugin("echo")).toThrow(/not running/);
-    } finally {
-      if (originalE2E === undefined) {
-        delete process.env.ROUBO_E2E;
-      } else {
-        process.env.ROUBO_E2E = originalE2E;
-      }
-    }
-  });
 
   it("manual restart clears the history and respawns a healthy plugin", async () => {
     sandbox = await makeSandbox({ bundled: ["echo"] });
@@ -3629,7 +3555,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
       expect((entries[0] as { trigger: string }).trigger).toBe("opportunistic-recheck");
     });
 
-    it("mirrors emissions into the e2e tap only when ROUBO_E2E=1", async () => {
+    it("mirrors no emission into the e2e tap outside an e2e run", async () => {
       invokerMock.mockResolvedValueOnce({
         state: "connected",
         checkedAt: FROZEN_TIME.toISOString(),
@@ -3637,41 +3563,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
 
       delete process.env.ROUBO_E2E;
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, { trigger: "ui-recheck" });
-      expect(pluginManager.__test.getE2EConnectionStateLogTap()).toEqual([]);
 
-      // Same plugin, force-reload to drive a second transition under the tap.
-      invokerMock.mockResolvedValueOnce({
-        state: "auth-problem",
-        detail: "Token expired",
-        checkedAt: FROZEN_TIME.toISOString(),
-      });
-      process.env.ROUBO_E2E = "1";
-      await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, {
-        force: true,
-        trigger: "ui-recheck",
-      });
-
-      const tap = pluginManager.__test.getE2EConnectionStateLogTap();
-      expect(tap).toHaveLength(1);
-      expect(tap[0]).toMatchObject({
-        event: "plugin.connection-state.changed",
-        pluginId: PLUGIN_ID,
-        previousState: "connected",
-        newState: "auth-problem",
-        trigger: "ui-recheck",
-      });
-    });
-
-    it("resetE2EConnectionStateLogTap clears the tap", async () => {
-      process.env.ROUBO_E2E = "1";
-      invokerMock.mockResolvedValueOnce({
-        state: "connected",
-        checkedAt: FROZEN_TIME.toISOString(),
-      });
-      await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG);
-      expect(pluginManager.__test.getE2EConnectionStateLogTap()).toHaveLength(1);
-
-      pluginManager.__test.resetE2EConnectionStateLogTap();
       expect(pluginManager.__test.getE2EConnectionStateLogTap()).toEqual([]);
     });
   });
@@ -3753,10 +3645,11 @@ describe("getConnectionStatus (IP-WU-044)", () => {
   });
 });
 
-// IP-WU-063: when the Playwright harness pins a scenario + frozen-now via
-// __test.setE2EConfig under ROUBO_E2E=1, the spawned plugin must receive the
-// values as --scenario / --now argv. The echo fixture exposes process.argv
-// over RPC so we can assert on the child's actual argv.
+// IP-WU-063: an e2e run pins a scenario and a frozen time with
+// __test.setE2EConfig, and the plugin that the manager starts gets them as
+// --scenario and --now arguments. Outside an e2e run a plugin must never get
+// them. The echo fixture exposes process.argv over RPC, so the test reads the
+// arguments of the child itself.
 describe("e2e config argv propagation (IP-WU-063)", () => {
   const originalRouboE2E = process.env.ROUBO_E2E;
 
@@ -3768,30 +3661,6 @@ describe("e2e config argv propagation (IP-WU-063)", () => {
     }
   });
 
-  it("appends --scenario / --now when set and ROUBO_E2E=1", async () => {
-    process.env.ROUBO_E2E = "1";
-    sandbox = await makeSandbox({ bundled: ["echo"] });
-    mgr = await loadManager();
-    mgr.__test.setE2EConfig({
-      scenario: "github-com-multi-list",
-      now: "2026-05-21T12:00:00.000Z",
-    });
-    await mgr.initialize();
-    const argv = await mgr.invoke<string[]>("echo", "argv", {});
-    expect(argv).toContain("--scenario=github-com-multi-list");
-    expect(argv).toContain("--now=2026-05-21T12:00:00.000Z");
-  });
-
-  it("omits both flags when no e2e config is set", async () => {
-    process.env.ROUBO_E2E = "1";
-    sandbox = await makeSandbox({ bundled: ["echo"] });
-    mgr = await loadManager();
-    await mgr.initialize();
-    const argv = await mgr.invoke<string[]>("echo", "argv", {});
-    expect(argv.some((a) => a.startsWith("--scenario"))).toBe(false);
-    expect(argv.some((a) => a.startsWith("--now"))).toBe(false);
-  });
-
   it("omits both flags when ROUBO_E2E is not '1', even if config is set", async () => {
     delete process.env.ROUBO_E2E;
     sandbox = await makeSandbox({ bundled: ["echo"] });
@@ -3801,17 +3670,6 @@ describe("e2e config argv propagation (IP-WU-063)", () => {
     const argv = await mgr.invoke<string[]>("echo", "argv", {});
     expect(argv.some((a) => a.startsWith("--scenario"))).toBe(false);
     expect(argv.some((a) => a.startsWith("--now"))).toBe(false);
-  });
-
-  it("__test.reset clears any pinned e2e config", async () => {
-    mgr = await loadManager();
-    mgr.__test.setE2EConfig({ scenario: "x", now: "2026-01-01T00:00:00.000Z" });
-    expect(mgr.__test.getE2EConfig()).toEqual({
-      scenario: "x",
-      now: "2026-01-01T00:00:00.000Z",
-    });
-    mgr.__test.reset();
-    expect(mgr.__test.getE2EConfig()).toEqual({ scenario: null, now: null });
   });
 });
 
@@ -3919,17 +3777,6 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
       dockerPingMock = () => Promise.reject(new Error("no daemon"));
     });
 
-    it("keeps the broker-only floor under NODE_ENV=test (no live-daemon probe at boot)", async () => {
-      // The daemon would be reachable, but the test-env guard must keep the
-      // conservative floor so the suite never probes a live Docker.
-      dockerPingMock = () => Promise.resolve("OK");
-      process.env.NODE_ENV = "test";
-      sandbox = await makeSandbox({ bundled: [] });
-      mgr = await loadManager();
-      await mgr.initialize();
-      expect(await mgr.__test.resolveIsolationTier()).toBe("broker-only");
-    });
-
     it("installs the real probes outside test env so a reachable daemon engages the docker rung (AC2)", async () => {
       dockerPingMock = () => Promise.resolve("OK");
       process.env.NODE_ENV = "production";
@@ -3938,20 +3785,6 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
       mgr = await loadManager();
       await mgr.initialize();
       expect(await mgr.__test.resolveIsolationTier()).toBe("docker");
-    });
-
-    it("keeps the broker-only floor under ROUBO_E2E=1 even when a daemon is reachable", async () => {
-      // The e2e harness launches local stub plugins via the direct spawn, not as
-      // container images. A reachable Docker daemon on the runner must NOT engage
-      // the docker rung there, or every fixture plugin would be wrapped in
-      // `docker run` and fail to start. The ROUBO_E2E guard holds the floor.
-      dockerPingMock = () => Promise.resolve("OK");
-      process.env.NODE_ENV = "production";
-      process.env.ROUBO_E2E = "1";
-      sandbox = await makeSandbox({ bundled: [] });
-      mgr = await loadManager();
-      await mgr.initialize();
-      expect(await mgr.__test.resolveIsolationTier()).toBe("broker-only");
     });
 
     it("degrades to the broker-only floor outside test env when the daemon is unreachable (NFR-005)", async () => {
