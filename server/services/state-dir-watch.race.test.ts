@@ -14,6 +14,7 @@ import request from "supertest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { makeWaitFor, quiet } from "../test/watch-waits.js";
 import type {
   InputChangedEvent,
   PersistedBench,
@@ -107,21 +108,13 @@ let watch: typeof import("./state-dir-watch.js");
 let pluginManager: typeof import("./plugin-manager.js");
 let benchManager: typeof import("./bench-manager.js");
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+// The settle window of the watch under test. A quiet follows it (see
+// ../test/watch-waits.ts).
+const SETTLE = { settleMs: 50 };
 
-async function waitFor(pred: () => boolean, timeoutMs = 5_000) {
-  const end = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > end) {
-      throw new Error(
-        `timed out; log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
-      );
-    }
-    await sleep(20);
-  }
-}
+const waitFor = makeWaitFor(
+  () => `log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
+);
 
 function bench(id: number, branch: string, port: number): PersistedBench {
   return {
@@ -202,7 +195,7 @@ beforeEach(async () => {
   // What the app holds at boot: its read of each file.
   state.rememberState(state.loadState());
   hoisted.cache = enableState.loadEnableState();
-  await watch.startStateDirWatch({ dir });
+  await watch.startStateDirWatch({ dir, ...SETTLE });
 });
 
 afterEach(async () => {
@@ -250,7 +243,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     const known = state.getKnownState() as PersistedState;
     expect(recordOf(known, 2)?.ports).toEqual({ web: 3000 });
     // The write-back that undoes the edit sends no applied event over the notice.
-    await sleep(400);
+    await quiet(SETTLE);
     expect(hoisted.events).toHaveLength(1);
   });
 
@@ -262,7 +255,8 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     await waitFor(() => hoisted.events.length === 1);
 
     expect(hoisted.events[0]).toMatchObject({ outcome: "refused", benchIds: [2] });
-    await sleep(300);
+    // The write-back of the refusal has landed by the end of the quiet.
+    await quiet(SETTLE);
     const onDisk = readJson<PersistedState>("state.json");
     expect(recordOf(onDisk, 2)?.ports).toEqual({ web: 3000 });
     expect(recordOf(onDisk, 2)?.baseBranch).toBe("main");
@@ -285,7 +279,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     state.updateBench({ ...bench(2, "bench-2", 3000), baseBranch: "main" } as PersistedBench);
 
     await waitFor(() => lines.some((l) => l.includes("/state.json outcome=self-write ")));
-    await sleep(400);
+    await quiet(SETTLE);
 
     expect(benchManager.applyStateFileEdit).not.toHaveBeenCalled();
     expect(hoisted.events).toEqual([]);
@@ -307,7 +301,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     // App write B: the run consumes A and B, and neither carries a hand edit now.
     state.saveSettings({ ...state.loadSettings(), theme: "dark" });
     await waitFor(() => selfWrites() === 2);
-    await sleep(400);
+    await quiet(SETTLE);
 
     expect(hoisted.events).toHaveLength(1);
     expect(lines.filter((l) => l.includes("/settings.json outcome=applied "))).toHaveLength(1);
@@ -333,7 +327,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
 
     hoisted.cache = enableState.setPluginEnabled("database", false);
     await waitFor(() => selfWrites() >= 1);
-    await sleep(400);
+    await quiet(SETTLE);
 
     expect(pluginManager.reloadEnableState).toHaveBeenCalledTimes(1);
     expect(hoisted.events).toHaveLength(1);
@@ -361,7 +355,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     await waitFor(
       () => lines.filter((l) => l.includes("/settings.json outcome=self-write ")).length === 2,
     );
-    await sleep(300);
+    await quiet(SETTLE);
     expect(hoisted.events).toHaveLength(2);
   });
 
@@ -377,7 +371,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
     const res = await request(app).put("/api/settings").send({ theme: "light" });
     expect(res.status).toBe(200);
     await waitFor(() => lines.some((l) => l.includes("/settings.json outcome=self-write ")));
-    await sleep(300);
+    await quiet(SETTLE);
 
     // The route's notice names the setting and clears the rejection, so the
     // self-write of the save sends no second, generic one.

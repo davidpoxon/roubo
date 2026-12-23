@@ -95,35 +95,26 @@ import {
   startStateDirWatch,
   stopStateDirWatch,
 } from "./state-dir-watch.js";
+import { makeWaitFor, quiet } from "../test/watch-waits.js";
 
 let base: string;
 let dir: string;
 let lines: string[];
 
-// macOS can drop the event of a save, and the lifecycle poll then finds the
-// change. A short poll keeps a case with several saves inside its time limit.
-const REARM_POLL_MS = 100;
+// The timings of the watch under test. macOS can drop the event of a save, and
+// the lifecycle poll then finds the change, so the poll is short. A quiet
+// follows both (see ../test/watch-waits.ts).
+const WATCH = { settleMs: 50, rearmPollMs: 100 };
+const QUIET = { settleMs: WATCH.settleMs, pollMs: WATCH.rearmPollMs };
 
 /** The text the client's notice list shows for one sent event. */
 function noticeOf(event: Omit<InputChangedEvent, "type">): string {
   return inputNoticeText({ type: "input-changed", ...event });
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitFor(pred: () => boolean, timeoutMs = 5_000) {
-  const end = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > end) {
-      throw new Error(
-        `timed out; log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
-      );
-    }
-    await sleep(20);
-  }
-}
+const waitFor = makeWaitFor(
+  () => `log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
+);
 
 /** The apply lines of one state file. */
 function fileLines(file: string, outcome?: string): string[] {
@@ -184,7 +175,7 @@ beforeEach(async () => {
       plugins: { database: "enabled" },
     }),
   );
-  await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+  await startStateDirWatch({ dir, ...WATCH });
 });
 
 afterEach(async () => {
@@ -193,6 +184,34 @@ afterEach(async () => {
 });
 
 describe("state dir watch", () => {
+  // A save arms one timer for the length of the settle window, so the window
+  // shows here with no wait for it (#1911).
+  async function timerDelaysOfSave(): Promise<unknown[]> {
+    vi.mocked(state.loadSettings).mockClear();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ theme: "dark" }, null, 4));
+      await waitFor(() => vi.mocked(state.loadSettings).mock.calls.length === 1);
+      return timers.mock.calls.map(([, delay]) => delay);
+    } finally {
+      timers.mockRestore();
+    }
+  }
+
+  it("settles a save for 150 ms when the watch is started with no settle time", async () => {
+    await stopStateDirWatch();
+    await startStateDirWatch({ dir, rearmPollMs: WATCH.rearmPollMs });
+
+    expect(await timerDelaysOfSave()).toContain(150);
+  });
+
+  it("settles a save for the settle time that the watch is started with", async () => {
+    const delays = await timerDelaysOfSave();
+
+    expect(delays).toContain(WATCH.settleMs);
+    expect(delays).not.toContain(150);
+  });
+
   it("watches the five state files, settings.json and .env, and nothing else in the state dir", async () => {
     expect([...STATE_FILES].sort()).toEqual(
       [
@@ -209,7 +228,7 @@ describe("state dir watch", () => {
     // The tmp sibling atomicWrite renames from, and any other file, run nothing.
     fs.writeFileSync(path.join(dir, "state.json.tmp"), benchFile("other"));
     fs.writeFileSync(path.join(dir, "notes.json"), "{}");
-    await sleep(400);
+    await quiet(QUIET);
 
     expect(lines.filter((l) => l.includes(" outcome="))).toEqual([]);
     expect(hoisted.events).toEqual([]);
@@ -237,7 +256,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("database"));
     fs.writeFileSync(file, consentFile("database"));
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
     expect(hasConsent("database")).toBe(true);
 
     fs.rmSync(file);
@@ -271,7 +290,7 @@ describe("state dir watch", () => {
     // The app moves a file that does not parse aside when it next reads it.
     fs.renameSync(file, path.join(dir, "plugins-consent.json.corrupt"));
     await waitFor(() => hoisted.events.length === 2);
-    await sleep(300);
+    await quiet(QUIET);
 
     // One applied event, with the target of the rejected notice, clears it.
     expect(hoisted.events.slice(1)).toEqual([
@@ -290,7 +309,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("process"));
     fs.writeFileSync(path.join(dir, "plugins-consent.json"), consentFile("process"));
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
     // "process" runs already, so its start is a no-op that starts nothing.
     // The file lists "process" first, then "database".
     vi.mocked(pluginManager.startAfterConsent)
@@ -313,7 +332,7 @@ describe("state dir watch", () => {
     await stopStateDirWatch();
     hoisted.consent = JSON.parse(consentFile("database"));
     fs.writeFileSync(file, consentFile("database"));
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
 
     // The app removes the record, as an uninstall does: a self-write, which
     // runs no handler.
@@ -438,7 +457,7 @@ describe("state dir watch", () => {
     fs.writeFileSync(file, benchFile("refused-by-hand"));
 
     await waitFor(() => fileLines("state.json", "self-write").length === 1);
-    await sleep(400);
+    await quiet(QUIET);
 
     expect(benchManager.applyStateFileEdit).toHaveBeenCalledTimes(1);
     expect(fileLines("state.json", "refused")).toHaveLength(1);
@@ -491,7 +510,7 @@ describe("state dir watch", () => {
     fs.writeFileSync(file, benchFile("bench-3-moved"));
 
     await waitFor(() => fileLines("state.json", "self-write").length === 1);
-    await sleep(400);
+    await quiet(QUIET);
 
     expect(fileLines("state.json", "rejected")).toHaveLength(1);
     expect(hoisted.events).toHaveLength(1);
@@ -500,7 +519,7 @@ describe("state dir watch", () => {
     // A later routine app write leaves the rejected notice in place too.
     atomicWrite(file, benchFile("bench-3"));
     await waitFor(() => fileLines("state.json", "self-write").length === 2);
-    await sleep(400);
+    await quiet(QUIET);
     expect(hoisted.events).toHaveLength(1);
   });
 
@@ -516,7 +535,7 @@ describe("state dir watch", () => {
     fs.writeFileSync(file, benchFile("bench-3-added"));
 
     await waitFor(() => fileLines("state.json", "self-write").length === 1);
-    await sleep(400);
+    await quiet(QUIET);
 
     // The untargeted invalid JSON notice is cleared before the record's notice.
     expect(hoisted.events).toHaveLength(3);
@@ -607,7 +626,7 @@ describe("state dir watch", () => {
     );
 
     await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
-    await sleep(400);
+    await quiet(QUIET);
 
     expect(hoisted.events).toEqual([]);
     expect(fileLines("state.json")).toEqual([]);
@@ -617,7 +636,7 @@ describe("state dir watch", () => {
     atomicWrite(path.join(dir, "state.json"), benchFile("set-up-by-roubo"));
 
     await waitFor(() => fileLines("state.json", "self-write").length === 1);
-    await sleep(400);
+    await quiet(QUIET);
 
     expect(fileLines("state.json")).toHaveLength(1);
     expect(fileLines("state.json")[0]).toContain("surface=bench ");
@@ -632,7 +651,7 @@ describe("state dir watch", () => {
     atomicWrite(file, benchFile("three"));
 
     await waitFor(() => fileLines("state.json", "self-write").length === 3);
-    await sleep(400);
+    await quiet(QUIET);
     expect(fileLines("state.json", "self-write")).toHaveLength(3);
     expect(fileLines("state.json", "applied")).toHaveLength(0);
     expect(benchManager.applyStateFileEdit).not.toHaveBeenCalled();
@@ -745,7 +764,7 @@ describe("state dir watch", () => {
       input: "settings.json",
       summary: "Settings applied.",
     });
-    await sleep(400);
+    await quiet(QUIET);
     expect(hoisted.events).toHaveLength(2);
   });
 
@@ -753,7 +772,7 @@ describe("state dir watch", () => {
     vi.mocked(state.loadSettings).mockClear();
     fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ theme: "dark" }, null, 4));
     await waitFor(() => vi.mocked(state.loadSettings).mock.calls.length === 1);
-    await sleep(300);
+    await quiet(QUIET);
 
     expect(hoisted.events).toEqual([]);
     expect(hoisted.events.map((e) => e.summary)).not.toContain("Settings applied.");
@@ -872,7 +891,7 @@ describe("state dir watch", () => {
     });
     fs.writeFileSync(file, benchFile("feature/again"));
     await waitFor(() => hoisted.events.length === 4);
-    await sleep(300);
+    await quiet(QUIET);
     expect(hoisted.events).toHaveLength(4);
   });
 
@@ -1014,7 +1033,7 @@ describe("state dir watch of .env", () => {
     process.env.KEY_A = "from-launch";
     fs.writeFileSync(path.join(dir, ".env"), "KEY_A=1\n");
 
-    await sleep(600);
+    await quiet(QUIET);
 
     expect(process.env.KEY_A).toBe("from-launch");
     expect(envEvents()).toEqual([]);
@@ -1091,7 +1110,7 @@ describe("state dir watch of .env", () => {
 
     // A comment-only save changes no key and sends no notice.
     fs.writeFileSync(path.join(dir, ".env"), "ROUBO_APP_LOG_DIR=/x/logs\nKEY_A=1\n# a note\n");
-    await sleep(600);
+    await quiet(QUIET);
     expect(envEvents()).toHaveLength(2);
     expect(fileLines(".env", "applied")).toHaveLength(2);
   });
@@ -1113,7 +1132,7 @@ describe("state dir watch of .env", () => {
     fs.writeFileSync(path.join(dir, ".env"), "ROUBO_USER_PLUGINS_DIR=/boot/user\n");
     boot();
     // The watch's own run of that write finds nothing changed since boot.
-    await sleep(600);
+    await quiet(QUIET);
     expect(envEvents()).toEqual([]);
 
     fs.writeFileSync(path.join(dir, ".env"), "KEY_B=b\n");
@@ -1130,7 +1149,7 @@ describe("state dir watch of .env", () => {
     boot();
     fs.writeFileSync(path.join(dir, ".env"), "ROUBO_APP_LOG_DIR=/x/logs\n");
 
-    await sleep(600);
+    await quiet(QUIET);
 
     expect(envEvents()).toEqual([]);
     expect(process.env.ROUBO_APP_LOG_DIR).toBe("/from-launch");
@@ -1141,7 +1160,7 @@ describe("state dir watch of .env", () => {
     boot();
     fs.writeFileSync(path.join(dir, ".env"), "KEY_A=1\n");
 
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
 
     expect(process.env.KEY_A).toBe("1");
     expect(envEvents()).toEqual([
@@ -1153,7 +1172,7 @@ describe("state dir watch of .env", () => {
       },
     ]);
     // The watch sends no second notice for the same save.
-    await sleep(600);
+    await quiet(QUIET);
     expect(envEvents()).toHaveLength(1);
   });
 
@@ -1162,7 +1181,7 @@ describe("state dir watch of .env", () => {
     boot();
     fs.writeFileSync(path.join(dir, ".env"), "ROUBO_APP_LOG_DIR=/x/logs\n");
 
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
 
     // The boot-only key keeps its boot value.
     expect(process.env.ROUBO_APP_LOG_DIR).toBeUndefined();
@@ -1192,8 +1211,8 @@ describe("state dir watch of .env", () => {
     // A save in the window that changes no key, a comment only.
     fs.writeFileSync(path.join(dir, ".env"), "# a note\nKEY_A=1\nROUBO_APP_LOG_DIR=/boot/logs\n");
 
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
-    await sleep(600);
+    await startStateDirWatch({ dir, ...WATCH });
+    await quiet(QUIET);
 
     expect(envEvents()).toEqual([]);
     expect(process.env.KEY_A).toBe("1");
@@ -1208,7 +1227,7 @@ describe("state dir watch of .env", () => {
       throw new Error("no client stream");
     });
 
-    await startStateDirWatch({ dir, rearmPollMs: REARM_POLL_MS });
+    await startStateDirWatch({ dir, ...WATCH });
 
     expect(process.env.KEY_A).toBe("1");
     expect(lines.join("\n")).toContain("no client stream");

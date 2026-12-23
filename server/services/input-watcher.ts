@@ -235,7 +235,7 @@ export class WatchRootError extends Error {
 }
 
 const LOG_PREFIX = "[input-watcher]";
-const DEFAULT_REARM_POLL_MS = 1_000;
+export const DEFAULT_REARM_POLL_MS = 1_000;
 
 /** Serialise one ApplyLogLine as key=value pairs on one line. Not JSON. */
 export function formatApplyLogLine(line: ApplyLogLine): string {

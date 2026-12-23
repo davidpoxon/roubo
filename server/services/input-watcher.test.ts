@@ -33,6 +33,7 @@ import {
   DEFAULT_OUTCOME_REASONS,
   WatchRootError,
   formatApplyLogLine,
+  DEFAULT_REARM_POLL_MS,
   logApply,
   watchInput,
   __test as inputWatcherTest,
@@ -50,6 +51,7 @@ import {
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
 import { addClient, _resetClientsForTest } from "./sse.js";
+import { makeWaitFor, quiet, waitUntil } from "../test/watch-waits.js";
 import type { Response } from "express";
 import type { InputChangedEvent } from "@roubo/shared";
 
@@ -63,17 +65,12 @@ let outsideDir: string;
 let lines: string[];
 let watches: Disposable[];
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 
-async function waitFor(pred: () => boolean, timeoutMs = 4_000) {
-  const end = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > end) throw new Error(`timed out; log so far:\n${lines.join("\n")}`);
-    await sleep(20);
-  }
-}
+// The timings that the tests below give their watch. A quiet follows them
+// (see ../test/watch-waits.ts).
+const SETTLE = { settleMs: 50 };
+const SETTLE_AND_POLL = { settleMs: 50, pollMs: 100 };
 
 /**
  * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
@@ -84,10 +81,10 @@ async function renameAwayAndBackUntilRearmed(dir: string, away: string): Promise
   const rearmed = () => lines.some((l) => l.startsWith("[input-watcher] re-armed "));
   for (let attempt = 0; attempt < 5 && !rearmed(); attempt++) {
     fs.renameSync(dir, away);
-    await sleep(150);
+    // No poll in the quiet: the directory is back before the watch polls.
+    await quiet(SETTLE);
     fs.renameSync(away, dir);
-    const end = Date.now() + 3_000;
-    while (!rearmed() && Date.now() < end) await sleep(20);
+    await waitUntil(rearmed, 3_000);
   }
   expect(rearmed()).toBe(true);
 }
@@ -174,7 +171,7 @@ describe("watchInput allowlist", () => {
     fs.symlinkSync(outsideDir, plugins);
     await waitFor(() => lines.some((l) => l.includes("arm refused")));
     fs.writeFileSync(path.join(outsideDir, "a.txt"), "changed");
-    await sleep(500);
+    await quiet(SETTLE_AND_POLL);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toEqual([]);
@@ -198,7 +195,7 @@ describe("watchInput allowlist", () => {
     const link = path.join(plugins, "linked");
     fs.symlinkSync(outsideDir, link);
     await waitFor(() => outcomeCount("refused") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).not.toHaveBeenCalled();
     expect(settled).not.toHaveBeenCalled();
@@ -220,7 +217,7 @@ describe("watchInput dedupe and self-write", () => {
     await waitFor(() => outcomeCount("applied") === 1);
     fs.writeFileSync(file, "name: two\n");
     await waitFor(() => outcomeCount("deduped") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
@@ -237,7 +234,7 @@ describe("watchInput dedupe and self-write", () => {
 
     atomicWrite(file, '{"theme":"dark"}');
     await waitFor(() => outcomeCount("self-write") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toHaveLength(1);
@@ -295,10 +292,10 @@ describe("watchInput dedupe and self-write", () => {
     fs.writeFileSync(file, "name: bad\n");
     await waitFor(() => outcomeCount("rejected") === 1);
     fs.renameSync(dir, away);
-    await sleep(300);
+    await quiet(SETTLE_AND_POLL);
     fs.renameSync(away, dir);
     await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")), 3_000);
-    await sleep(300);
+    await quiet(SETTLE_AND_POLL);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(outcomeCount("rejected")).toBe(1);
@@ -416,7 +413,7 @@ describe("watchInput lifecycle", () => {
     await w.ready;
 
     fs.renameSync(plugins, away);
-    await sleep(500);
+    await quiet(SETTLE_AND_POLL);
     fs.renameSync(away, plugins);
     await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")));
 
@@ -456,7 +453,7 @@ describe("watchInput lifecycle", () => {
     fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
     await waitFor(() => seen.some((c) => c.path === added), 2_000);
     // Two more polls: a re-arm must not repeat once the watch is healthy.
-    await sleep(2_100);
+    await quiet({ ...SETTLE, pollMs: 2 * DEFAULT_REARM_POLL_MS });
 
     expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
       `[input-watcher] re-armed path=${plugins}`,
@@ -492,7 +489,7 @@ describe("watchInput lifecycle", () => {
 
     fs.writeFileSync(file, '{"theme":"dark"}');
     await waitFor(() => outcomeCount("applied") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent('{"theme":"dark"}') });
@@ -508,8 +505,11 @@ describe("watchInput lifecycle", () => {
     const w = watchInput(dir, { surface: "plugin", settleMs: 50 }, handler);
     await w.dispose();
 
-    const settled = await Promise.race([w.ready.then(() => true), sleep(1_000).then(() => false)]);
-    expect(settled).toBe(true);
+    let settled = false;
+    void w.ready.then(() => {
+      settled = true;
+    });
+    expect(await waitUntil(() => settled, 1_000)).toBe(true);
     expect(handler).not.toHaveBeenCalled();
   });
 });
@@ -534,6 +534,7 @@ function silentChokidar(dir: string): (event: string, file: string) => void {
 
 describe("watchInput when the system drops, repeats or delays events", () => {
   const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };
+  const QUIET = { settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs };
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");
@@ -551,7 +552,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     expect(handler).toHaveBeenLastCalledWith({ path: file, hash: null });
     fs.writeFileSync(file, "name: three\n");
     await waitFor(() => outcomeCount("applied") === 3);
-    await sleep(200);
+    await quiet(QUIET);
 
     expect(handler).toHaveBeenCalledTimes(3);
     expect(applyLines()).toHaveLength(3);
@@ -567,7 +568,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
 
     atomicWrite(file, '{"theme":"dark"}');
     await waitFor(() => outcomeCount("self-write") === 1);
-    await sleep(200);
+    await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toHaveLength(1);
@@ -589,16 +590,16 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     fs.writeFileSync(entry, "one");
     fs.writeFileSync(path.join(p1, "roubo-plugin.yaml"), "id: p1\n");
     await waitFor(() => outcomeCount("applied") >= 1);
-    await sleep(200);
+    await quiet(QUIET);
     const afterAdd = handler.mock.calls.length;
 
     fs.writeFileSync(entry, "two");
     await waitFor(() => handler.mock.calls.length === afterAdd + 1);
-    await sleep(200);
+    await quiet(QUIET);
     const looks = settled.mock.calls.length;
     fs.mkdirSync(path.join(p1, "logs"));
     fs.writeFileSync(path.join(p1, "logs", "out.log"), "line");
-    await sleep(200);
+    await quiet(QUIET);
     expect(settled).toHaveBeenCalledTimes(looks);
 
     fs.rmSync(p1, { recursive: true });
@@ -615,7 +616,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     await w.ready;
 
     send("change", file);
-    await sleep(200);
+    await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toEqual([]);
@@ -633,7 +634,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     send("change", file);
     await waitFor(() => outcomeCount("rejected") === 1);
     send("change", file);
-    await sleep(200);
+    await quiet(QUIET);
     expect(handler).toHaveBeenCalledTimes(1);
 
     fs.writeFileSync(file, "name: bad\n");
@@ -654,7 +655,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     fs.symlinkSync(outsideDir, link);
     await waitFor(() => outcomeCount("refused") === 1);
     send("add", link);
-    await sleep(200);
+    await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toHaveLength(1);
@@ -677,7 +678,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     send("addDir", p1);
     await waitFor(() => outcomeCount("rejected") === 1);
     send("change", readme);
-    await sleep(200);
+    await quiet(QUIET);
     expect(handler).toHaveBeenCalledTimes(1);
 
     fs.writeFileSync(readme, "two");
@@ -757,7 +758,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
 
     fs.mkdirSync(path.join(plugins, "p1"));
     await waitFor(() => outcomeCount("rejected") === 1);
-    await sleep(300);
+    await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toHaveLength(1);
@@ -797,7 +798,7 @@ describe("watchInput logging", () => {
     await waitFor(() => outcomeCount("refused") === 1);
     atomicWrite(path.join(dir, "self.json"), '{"d":1}');
     await waitFor(() => outcomeCount("self-write") === 1);
-    await sleep(200);
+    await quiet(SETTLE_AND_POLL);
 
     const outcomeLines = applyLines();
     expect(outcomeLines).toHaveLength(5);
@@ -827,7 +828,7 @@ describe("watchInput logging", () => {
     await w.dispose();
     release("applied");
     await waitFor(() => applyLines().length === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(applyLines()).toHaveLength(1);
     expect(applyLines()[0]).toMatch(LINE_RE);
@@ -917,7 +918,7 @@ describe("watchInput logging", () => {
     await waitFor(() => events.some((e) => e.path === settings));
     fs.writeFileSync(auth, '{"apiKey":"SECRET-MARKER-AUTH"}');
     await waitFor(() => events.some((e) => e.path === auth));
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(lines.some((l) => l.includes("SECRET-MARKER"))).toBe(false);
     expect(events.some((e) => JSON.stringify(e).includes("SECRET-MARKER"))).toBe(false);
@@ -977,7 +978,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "name: two\n");
     await waitFor(() => outcomeCount("applied") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     const events = inputEvents();
     expect(events).toHaveLength(1);
@@ -1007,7 +1008,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "benches: {max: many}\n");
     await waitFor(() => outcomeCount("rejected") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     const events = inputEvents();
     expect(events).toHaveLength(1);
@@ -1037,7 +1038,7 @@ describe("watchInput input-changed events", () => {
     await waitFor(() => outcomeCount("deduped") === 1);
     atomicWrite(file, "name: three\n");
     await waitFor(() => outcomeCount("self-write") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(inputEvents()).toHaveLength(1);
   });
@@ -1052,7 +1053,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "name: two\n");
     await waitFor(() => outcomeCount("applied") === 1);
-    await sleep(100);
+    await quiet(SETTLE);
 
     expect(inputEvents()).toHaveLength(0);
   });
@@ -1074,7 +1075,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "benches: [SECRET-MARKER\n");
     await waitFor(() => outcomeCount("rejected") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     const events = inputEvents();
     expect(events).toHaveLength(1);
@@ -1105,7 +1106,7 @@ describe("watchInput input-changed events", () => {
 
     fs.symlinkSync(outsideDir, path.join(plugins, "linked"));
     await waitFor(() => outcomeCount("refused") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).not.toHaveBeenCalled();
     const events = inputEvents();
@@ -1140,7 +1141,7 @@ describe("watchInput input-changed events", () => {
     fs.mkdirSync(path.join(plugins, "p1"));
     fs.writeFileSync(path.join(plugins, "p1", "partial.txt"), "x");
     await waitFor(() => outcomeCount("rejected") >= 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(handler).not.toHaveBeenCalled();
     const events = inputEvents();
@@ -1173,7 +1174,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "benches: {max: many}\n");
     await waitFor(() => outcomeCount("rejected") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(inputEvents()).toHaveLength(1);
     expect(inputEvents()[0]).toMatchObject({
@@ -1196,7 +1197,7 @@ describe("watchInput input-changed events", () => {
 
     fs.writeFileSync(file, "name: two\n");
     await waitFor(() => outcomeCount("rejected") === 1);
-    await sleep(200);
+    await quiet(SETTLE);
 
     expect(inputEvents()).toHaveLength(1);
     expect(inputEvents()[0]).toMatchObject({

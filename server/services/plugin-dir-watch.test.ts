@@ -118,6 +118,7 @@ import {
   updatedNotice,
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
+import { makeWaitFor, quiet } from "../test/watch-waits.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -143,9 +144,11 @@ let lines: string[];
 let setChanges: PluginSetChange[];
 let stopSetListener: () => void;
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+// The timings of the watch under test. A run of the watch is one settle
+// window and then the completeness gate, which looks twice, one poll apart. A
+// quiet follows both (see ../test/watch-waits.ts).
+const WATCH = { settleMs: 100, pollMs: 150, rearmPollMs: 200 };
+const QUIET = { settleMs: WATCH.settleMs, pollMs: WATCH.pollMs };
 
 /** Edit `pluginId`'s value in the in-memory plugins-state.json by hand. */
 function handEditEnableValue(pluginId: string, value: PluginEnableStateValue): void {
@@ -154,17 +157,10 @@ function handEditEnableValue(pluginId: string, value: PluginEnableStateValue): v
   hoisted.enableState = { ...state, plugins: { ...state.plugins, [pluginId]: value } };
 }
 
-async function waitFor(pred: () => boolean, timeoutMs = 8_000) {
-  const end = Date.now() + timeoutMs;
-  while (!pred()) {
-    if (Date.now() > end) {
-      throw new Error(
-        `timed out; log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
-      );
-    }
-    await sleep(25);
-  }
-}
+const waitFor = makeWaitFor(
+  () => `log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
+  8_000,
+);
 
 function applyLines(dirName: string): string[] {
   return lines.filter(
@@ -263,7 +259,7 @@ function record(id: string) {
 }
 
 async function startWatch(): Promise<void> {
-  await startPluginDirWatch({ root, settleMs: 100, pollMs: 150, rearmPollMs: 200 });
+  await startPluginDirWatch({ root, ...WATCH });
 }
 
 /**
@@ -451,7 +447,7 @@ describe("a plugin directory added by hand", () => {
     dropPlugin("marker-plugin", { kind: "agent", marker });
 
     await waitFor(() => outcomeLines("marker-plugin", "applied").length === 1);
-    await sleep(1_500);
+    await quiet(QUIET);
 
     expect(fs.existsSync(marker)).toBe(false);
     expect(record("marker-plugin")?.pid).toBeNull();
@@ -471,8 +467,8 @@ describe("a plugin directory added by hand", () => {
     // Relaunch: the next initialize discovers the directory from disk.
     await stopPluginDirWatch();
     await pluginManager.shutdown();
+    // initialize waits for each start that it makes, so a start shows now.
     await pluginManager.initialize();
-    await sleep(500);
 
     expect(record("held-plugin")?.status).toBe("disabled");
     expect(record("held-plugin")?.pid).toBeNull();
@@ -510,8 +506,8 @@ describe("a plugin directory added by hand", () => {
     await stopPluginDirWatch();
     await pluginManager.shutdown();
     pluginManager.__test.reset();
+    // initialize waits for each start that it makes, so a start shows now.
     await pluginManager.initialize();
-    await sleep(500);
     expect(record("held-plugin")?.pid).toBeNull();
     expect(hoisted.enableState?.plugins["held-plugin"]).toBe("disabled-awaiting-consent");
     await expect(pluginManager.enable("held-plugin")).rejects.toThrow(/no consent yet/);
@@ -521,7 +517,6 @@ describe("a plugin directory added by hand", () => {
     // A grant of consent leaves the disabled plugin as it is.
     hoisted.consented.add("held-plugin");
     await pluginManager.startAfterConsent("held-plugin");
-    await sleep(500);
     expect(record("held-plugin")?.status).toBe("disabled");
     expect(record("held-plugin")?.pid).toBeNull();
     expect(hoisted.enableState?.plugins["held-plugin"]).toBe("disabled");
@@ -639,17 +634,32 @@ describe("a plugin directory added by hand", () => {
     fs.mkdirSync(target);
     fs.writeFileSync(path.join(target, "roubo-plugin.yaml"), manifestYaml("slow-copy"));
     fs.writeFileSync(path.join(target, "index.cjs"), entrySource());
-    // The rest of the copy lands in node_modules, which the watch does not
-    // see, file by file, for longer than the settle window.
     const modules = path.join(target, "node_modules", "dep");
     fs.mkdirSync(modules, { recursive: true });
-    for (let i = 0; i < 16; i++) {
+    // Each look of the completeness gate lists the whole directory. Count the
+    // listings that have ended: a file written after one is not in that look.
+    let looks = 0;
+    const readdir = fs.promises.readdir.bind(fs.promises) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(fs.promises, "readdir").mockImplementation((async (...args: unknown[]) => {
+      const listed = await readdir(...args);
+      const options = args[1] as { recursive?: boolean } | undefined;
+      if (args[0] === target && options?.recursive === true) looks += 1;
+      return listed;
+    }) as unknown as typeof fs.promises.readdir);
+
+    // The rest of the copy lands in node_modules, which the watch does not
+    // see: one file after each of the first four looks, so each of those
+    // looks sees another tree than the look before it.
+    for (let i = 0; i < 4; i++) {
+      await waitFor(() => looks > i);
       fs.writeFileSync(path.join(modules, `file-${i}.js`), `module.exports = ${i};\n`);
-      await sleep(70);
     }
+    // The gate has not seen the same tree twice, so nothing is registered.
+    expect(applyLines("slow-copy")).toEqual([]);
+    expect(record("slow-copy")).toBeUndefined();
 
     await waitFor(() => outcomeLines("slow-copy", "applied").length === 1);
-    await sleep(1_000);
+    await quiet(QUIET);
     expect(outcomeLines("slow-copy", "applied")).toHaveLength(1);
     expect(applyLines("slow-copy").filter((l) => !l.includes(" outcome=deduped "))).toHaveLength(1);
     expect(hoisted.events.filter((e) => e.outcome === "applied")).toHaveLength(1);
@@ -781,7 +791,7 @@ describe("a plugin directory removed", () => {
 
   /** Give the watch time to run, then drop a plugin and wait for it, so later runs are seen. */
   async function settleAfter(): Promise<void> {
-    await sleep(1_200);
+    await quiet(QUIET);
     dropPlugin("sentinel");
     await waitFor(() => outcomeLines("sentinel", "applied").length === 1);
   }
@@ -793,7 +803,7 @@ describe("a plugin directory removed", () => {
     fs.writeFileSync(path.join(logs, "plugin.log"), "started\n");
     await settleAfter();
     fs.rmSync(path.join(root, "github-com"), { recursive: true, force: true });
-    await sleep(1_200);
+    await quiet(QUIET);
 
     expect(applyLines("github-com")).toEqual([]);
     expect(summaries()).toEqual(["Plugin sentinel installed."]);
@@ -805,7 +815,7 @@ describe("a plugin directory removed", () => {
     fs.mkdirSync(path.join(root, "foo"));
     await settleAfter();
     fs.rmdirSync(path.join(root, "foo"));
-    await sleep(1_200);
+    await quiet(QUIET);
 
     expect(applyLines("foo")).toEqual([]);
     expect(summaries()).toEqual(["Plugin sentinel installed."]);
@@ -830,7 +840,7 @@ describe("the marketplace path and the watch", () => {
     expect(installed.id).toBe("database");
 
     await waitFor(() => outcomeLines("database", "deduped").length === 1);
-    await sleep(800);
+    await quiet(QUIET);
     expect(pluginManager.listInstalled().filter((r) => r.id === "database")).toHaveLength(1);
     expect(summaries()).toEqual(["Plugin database installed."]);
     expect(outcomeLines("database", "applied")).toHaveLength(1);
