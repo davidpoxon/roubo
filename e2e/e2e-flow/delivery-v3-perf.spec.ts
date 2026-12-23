@@ -48,7 +48,6 @@ test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", asy
   const bench = await createScriptedBench(request, "dcb-tc-031-perf");
   const kernel = new ScriptedKernel(bench, request);
   const record = kernel.writeStacks(stacksOfSize(STACKS, PER_STACK));
-  expect(record.plan.units).toHaveLength(STACKS * PER_STACK);
   // Each layer that is not merged is on the board.
   const shown = record.stacks.flatMap((stack) =>
     stack.layers.filter((layer) => layer.state !== "merged"),

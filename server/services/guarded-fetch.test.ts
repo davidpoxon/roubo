@@ -7,8 +7,7 @@
 //      is un-overridable even when consented, SOFT is reachable only as the
 //      consented origin, and the scheme policy (https always, http opt-in).
 //   2. Live redirect chains over loopback node:http servers on distinct ports
-//      (distinct origins per the URL spec, mirroring
-//      undici-authorization-redirect.test.ts) that exercise the credential rule
+//      (distinct origins per the URL spec) that exercise the credential rule
 //      (hybrid header formation, exact-origin attach, same-origin retention,
 //      cross-origin strip + never-re-attach, Authorization-header-only) and the
 //      SSRF / redirect guard (per-hop re-validation, later-hop metadata block

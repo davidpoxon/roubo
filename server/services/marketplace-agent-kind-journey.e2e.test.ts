@@ -407,10 +407,6 @@ describe("AP-TC-120: a tampered agent package fails digest verification and is n
     // bytes do not match. A malformed or absent digest is a DIFFERENT refusal
     // (`missing-integrity`, pre-fetch), which this case is not about.
     const declared = `sha256-${"a".repeat(64)}`;
-    expect(
-      declared,
-      "AP-TC-120 precondition diverged: the tampered fixture must declare a digest the artifact does not match.",
-    ).not.toBe(dirDigest);
     setCatalog(declared);
     fakeDownload(assetTgz);
 

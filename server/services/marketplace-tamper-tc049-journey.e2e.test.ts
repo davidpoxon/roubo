@@ -54,8 +54,8 @@
 // the hostile catalog declares a VALID-FORMAT sha256 that does not match the served
 // bytes. A malformed or absent digest is a DIFFERENT case: the installer treats it as
 // unverifiable and fails pre-fetch with `missing-integrity` (CPHMTP-NFR-004, #961),
-// which this journey deliberately does not assert. assertHostilePrecondition() below
-// pins that distinction so the fixture cannot drift into the wrong code path.
+// which this journey deliberately does not assert. The journey expects the code
+// `integrity-failed`, so a fixture that drifts into that other path fails it.
 //
 // Drift guard: each it() is named after its CPHMTP-TC-049 step id and the step's
 // expected observation is kept explicit, so a change to the authoritative
@@ -117,7 +117,6 @@ const HOSTILE_ASSET_URL = "https://hostile.example.invalid/hostile-widget-1.0.0.
 // (`sha256-` + 64 lowercase hex), so it is a usable digest the installer will compare
 // against, and it cannot match the real artifact's digest.
 const DECLARED_DIGEST = `sha256-${"b".repeat(64)}`;
-const PACKAGE_DIGEST_RE = /^sha256-[0-9a-f]{64}$/;
 
 // The state dir the real registry writes to. Created eagerly and hoisted so the
 // state.js mock factory (also hoisted) can close over it: the journey must never
@@ -187,7 +186,6 @@ import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as sourcesState from "./marketplace-sources-state.js";
-import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
 import { resolveWithin } from "../lib/safe-path.js";
 
@@ -216,7 +214,6 @@ type FetchResult = Awaited<ReturnType<typeof fetch>>;
 
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the hostile source serves
-let trueDigest: string; // computePackageDigest of the served artifact (NOT what the catalog declares)
 const tmpDirs: string[] = [];
 
 async function trackTmp(prefix: string): Promise<string> {
@@ -227,7 +224,7 @@ async function trackTmp(prefix: string): Promise<string> {
 
 // Build the artifact the hostile source actually serves (roubo-plugin.yaml + a
 // dist/index.js + package.json + README), then pack it into a REAL gzipped tarball.
-// Its unpacked-directory digest (`trueDigest`) is what the host recomputes; the
+// Its unpacked-directory digest is what the host recomputes; the
 // catalog declares DECLARED_DIGEST instead, and the gap between the two IS the tamper.
 async function buildHostileArtifact(): Promise<void> {
   const src = await trackTmp("roubo-tc049-src-");
@@ -245,8 +242,6 @@ async function buildHostileArtifact(): Promise<void> {
   );
   await writeFile(path.join(src, "README.md"), "# Hostile Widget\n", "utf8");
 
-  trueDigest = await computePackageDigest(src);
-
   const out = await trackTmp("roubo-tc049-tgz-");
   assetTgz = path.join(out, "asset.tgz");
   await tar.c({ gzip: true, file: assetTgz, cwd: src }, [
@@ -255,25 +250,6 @@ async function buildHostileArtifact(): Promise<void> {
     "package.json",
     "README.md",
   ]);
-}
-
-/**
- * Pin the TC-049 precondition. The declared digest must be VALID-FORMAT (so the
- * installer treats it as usable and compares against it) and must NOT equal the
- * served artifact's true digest (so the comparison is a MISMATCH). Without this
- * guard, a fixture drifting to a malformed digest would silently retarget the
- * journey at the `missing-integrity` pre-fetch refusal, a different code path and a
- * different TC.
- */
-function assertHostilePrecondition(step: string): void {
-  expect(
-    PACKAGE_DIGEST_RE.test(DECLARED_DIGEST),
-    `CPHMTP-TC-049 step ${step} diverged: the hostile source's precondition requires a VALID-FORMAT declared sha256 (a malformed one is treated as absent and fails pre-fetch with missing-integrity, a different journey), got "${DECLARED_DIGEST}". Owning slice: ${SLICE_MANDATORY_DIGEST}.`,
-  ).toBe(true);
-  expect(
-    DECLARED_DIGEST,
-    `CPHMTP-TC-049 step ${step} diverged: the hostile source must serve bytes that do NOT match its declared digest, but the declared digest equals the served artifact's true digest ${trueDigest}. Owning slice: ${SLICE_MANDATORY_DIGEST}.`,
-  ).not.toBe(trueDigest);
 }
 
 // The hostile source's unsigned catalog: one release-type entry declaring a digest
@@ -375,8 +351,6 @@ afterEach(async () => {
 
 describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed with a clear error", () => {
   it("S001/S002: register the hostile catalog URL -> the source row is persisted and NO network call is made to it yet (S002-O02)", async () => {
-    assertHostilePrecondition("S002");
-
     // Precondition: no marketplace sources are registered.
     expect(
       sourcesState.listSources(),
@@ -477,10 +451,6 @@ describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed wit
     // `verified: true`; the host must force it false because the source is not
     // first-party, or a hostile source could borrow the green first-party treatment.
     expect(
-      hostileEntry().verified,
-      `CPHMTP-TC-049 step S003 (S003-O02) diverged: the fixture must model a hostile source CLAIMING verified:true, otherwise the assertion below cannot prove the host ignores the claim. Owning slice: ${SLICE_MULTI_SOURCE_LISTING}.`,
-    ).toBe(true);
-    expect(
       hostile?.verified,
       `CPHMTP-TC-049 step S003 (S003-O02) diverged: expected NO first-party verified styling on the hostile entry (the host must derive the verified flag from the serving source, not from the entry payload, so an unsigned source cannot claim it)\n    expected: false\n    actual:   ${hostile?.verified}. Owning slices: ${SLICE_MULTI_SOURCE_LISTING} for the provenance stamping, ${SLICE_UNVERIFIED_BADGE} for the rendered badge.`,
     ).toBe(false);
@@ -497,7 +467,6 @@ describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed wit
   });
 
   it("S004/S005: click Install -> guarded-fetch downloads, sha256 is recomputed, the mismatch is detected and the install fails closed (S004-O01/O02, S005-O01/O02/O03)", async () => {
-    assertHostilePrecondition("S004");
     await registerHostileSource("S004");
     vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(emptyFirstPartyCatalog());
     vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({

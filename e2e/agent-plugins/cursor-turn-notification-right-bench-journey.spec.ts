@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join } from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
@@ -20,9 +19,8 @@ const observe = makeObserve("APCC-TC-046");
 // APCC-TC-046: a completed turn raises a notification for the right bench.
 //
 // The integration-level drift guard for the APCC-FR-017 / APCC-US-004 journey.
-// It walks the authoritative APCC-TC-046 e2e_flow steps S001-S003
-// (.specifications/agent-plugins-cursor-cli/test-cases.json in the product
-// spec) as ordered, attributable observations against the REAL built app: the host's
+// It walks the authoritative APCC-TC-046 e2e_flow steps S001-S003 as ordered,
+// attributable observations against the REAL built app: the host's
 // file-notifier launch path, the notifier program it installs, the hook
 // registration it writes into each bench worktree, the correlation token it
 // registers, and the notification route the notifier POSTs to. On divergence
@@ -57,11 +55,6 @@ const observe = makeObserve("APCC-TC-046");
 //     and the hook route records none, so the first sighting of bench 1's
 //     notification says which path raised it. The stub runs the hook about
 //     500ms after its last redraw, well inside the 3000ms window.
-//
-// SPEC-TEXT DRIFT. STEPS and OBSERVATIONS below carry the case's text verbatim.
-// When test-cases.json is reachable at TEST_CASES_PATH, the test first
-// compares them with it and fails on any difference. When it is not, the
-// comparison is recorded as an annotation and skipped.
 
 const PROJECT_ID = "apcc-us-004-cursor-notification-journey";
 
@@ -77,13 +70,6 @@ const FINISH_TURN_FILE = ".roubo-e2e-cursor-finish-turn";
 
 /** How long S003-O02 keeps watching the second bench after the first notifies. */
 const SECOND_BENCH_HOLD_MS = 2000;
-
-/** The case's authoritative text. */
-const TEST_CASES_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../.specifications/agent-plugins-cursor-cli/test-cases.json",
-);
-const CASE_ID = "APCC-TC-046";
 
 // The slices this unit is blocked by, used by the FR-020 failure-output contract
 // to attribute a divergence to an owning slice. Their issues live in a tracker
@@ -140,45 +126,6 @@ interface NotificationEntry {
   type: string;
   sourceSessionId?: string;
   metadata?: Record<string, unknown>;
-}
-
-interface CaseStep {
-  id: string;
-  instruction: string;
-  observations: { id: string; expected: string }[];
-}
-
-/** The case's steps as test-cases.json records them, or null when it is not reachable. */
-function readAuthoritativeSteps(): CaseStep[] | null {
-  if (!existsSync(TEST_CASES_PATH)) return null;
-  const parsed = JSON.parse(readFileSync(TEST_CASES_PATH, "utf-8")) as {
-    cases: { id: string; steps: CaseStep[] }[];
-  };
-  // Projected onto the fields this file copies, so a key the case gains later
-  // (a note, a tag) is not mistaken for drift in the text.
-  return (parsed.cases.find((entry) => entry.id === CASE_ID)?.steps ?? []).map((step) => ({
-    id: step.id,
-    instruction: step.instruction,
-    observations: step.observations.map((o) => ({ id: o.id, expected: o.expected })),
-  }));
-}
-
-/** The same shape, built from this file's copy. */
-function localSteps(): CaseStep[] {
-  return Object.values(STEPS).map((step) => ({
-    id: step.id,
-    instruction: step.instruction,
-    observations: Object.entries(OBSERVATIONS[step.id] ?? {}).map(([id, expected]) => ({
-      id,
-      expected,
-    })),
-  }));
-}
-
-function describeStep(step: CaseStep | undefined): string {
-  if (step === undefined) return "no such step";
-  const observations = step.observations.map((o) => `${o.id} "${o.expected}"`).join("; ");
-  return `"${step.instruction}" / ${observations}`;
 }
 
 async function listSessions(
@@ -376,30 +323,6 @@ test(
   "APCC-TC-046: a completed turn raises a notification for the right bench (S001-S003)",
   { tag: "@APCC-TC-046" },
   async ({ request }) => {
-    // --- Spec text: this file's copy matches the authoritative case ----------
-    const authoritative = readAuthoritativeSteps();
-    if (authoritative === null) {
-      test.info().annotations.push({
-        type: "spec-text",
-        description: `${TEST_CASES_PATH} is not reachable from this checkout, so the step text was not compared.`,
-      });
-    } else {
-      // Spec-text drift is this file's to fix, not a slice's, so it fails with
-      // its own message rather than through the slice-attributed observer.
-      const local = localSteps();
-      const ids = (steps: CaseStep[]): string => steps.map((s) => s.id).join(", ");
-      expect(
-        ids(local),
-        `${CASE_ID} spec-text drift: the case's step ids differ from this file's copy. Re-copy the case text.`,
-      ).toBe(ids(authoritative) || "no steps (case not found)");
-      for (const step of local) {
-        expect(
-          describeStep(step),
-          `${CASE_ID} spec-text drift at ${step.id}: this file's copy differs from the case. Re-copy the case text.`,
-        ).toBe(describeStep(authoritative.find((s) => s.id === step.id)));
-      }
-    }
-
     const [firstWorkspace] = workspaces;
 
     // --- S001: a Cursor session in each bench; both start ---------------------

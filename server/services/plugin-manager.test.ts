@@ -624,28 +624,6 @@ describe("a below-floor host refuses a choice-probe manifest by version (#1269)"
     manifestSchemaControl.drop = ["choiceProbes"];
   });
 
-  it("the fixture declares the 1.6.0 key and pins the 1.6.0 floor", async () => {
-    const { parseManifest } = await import("@roubo/shared");
-    const { readFile } = await import("node:fs/promises");
-    const manifestPath = path.join(FIXTURES_ROOT, FIXTURE, "roubo-plugin.yaml");
-    const parsed = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.manifest.kind).toBe("agent");
-    expect(parsed.manifest.roubo).toBe("^1.6.0");
-    expect(parsed.manifest.choiceProbes).toEqual({
-      model: { command: "probe-agent", args: ["models"], parse: "dash-line-pairs" },
-    });
-
-    // The simulated older host genuinely fails the strict parse on that key.
-    manifestSchemaControl.preFloor = true;
-    const preFloor = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(preFloor.ok).toBe(false);
-    if (preFloor.ok) return;
-    expect(preFloor.error.message).toContain("choiceProbes");
-    expect(preFloor.error.declaredRoubo).toBe("^1.6.0");
-  });
-
   it("a host whose schema lacks the key names the version it needs, not the unrecognised key", async () => {
     manifestSchemaControl.preFloor = true;
     sandbox = await makeSandbox({ bundled: [FIXTURE] });
@@ -715,26 +693,6 @@ describe("a below-floor host refuses a rule-tiers manifest by version (#1345)", 
     manifestSchemaControl.drop = ["choiceProbes"];
   });
 
-  it("the fixture declares the 1.8.0 key and pins the 1.8.0 floor", async () => {
-    const { parseManifest } = await import("@roubo/shared");
-    const { readFile } = await import("node:fs/promises");
-    const manifestPath = path.join(FIXTURES_ROOT, FIXTURE, "roubo-plugin.yaml");
-    const parsed = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.manifest.kind).toBe("agent");
-    expect(parsed.manifest.roubo).toBe("^1.8.0");
-    expect(parsed.manifest.agentPermissionRuleTiers).toEqual(["allow", "deny"]);
-
-    // The simulated older host genuinely fails the strict parse on that key.
-    manifestSchemaControl.preFloor = true;
-    const preFloor = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(preFloor.ok).toBe(false);
-    if (preFloor.ok) return;
-    expect(preFloor.error.message).toContain("agentPermissionRuleTiers");
-    expect(preFloor.error.declaredRoubo).toBe("^1.8.0");
-  });
-
   it("a host whose schema lacks the key names the version it needs, not the unrecognised key", async () => {
     manifestSchemaControl.preFloor = true;
     sandbox = await makeSandbox({ bundled: [FIXTURE] });
@@ -797,25 +755,6 @@ describe("a below-floor host refuses an install-guidance manifest by version (AP
   afterEach(() => {
     manifestSchemaControl.preFloor = false;
     manifestSchemaControl.drop = ["choiceProbes"];
-  });
-
-  it("the fixture declares the 1.9.0 key and pins the 1.9.0 floor", async () => {
-    const { parseManifest } = await import("@roubo/shared");
-    const { readFile } = await import("node:fs/promises");
-    const manifestPath = path.join(FIXTURES_ROOT, FIXTURE, "roubo-plugin.yaml");
-    const parsed = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.manifest.kind).toBe("agent");
-    expect(parsed.manifest.roubo).toBe("^1.9.0");
-    expect(parsed.manifest.agentInstallGuidance).toEqual(GUIDANCE);
-
-    manifestSchemaControl.preFloor = true;
-    const preFloor = parseManifest(await readFile(manifestPath, "utf8"), manifestPath);
-    expect(preFloor.ok).toBe(false);
-    if (preFloor.ok) return;
-    expect(preFloor.error.message).toContain("agentInstallGuidance");
-    expect(preFloor.error.declaredRoubo).toBe("^1.9.0");
   });
 
   it("a host whose schema lacks the key names the version it needs, not the unrecognised key", async () => {

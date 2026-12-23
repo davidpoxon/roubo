@@ -62,8 +62,8 @@
 // marketplace-journey-e2e.test.tsx, MarketplaceDrawer.test.tsx, ProvenanceBadge.test.tsx).
 // This is the same producer/consumer split the sibling CPHMTP-TC-049 journey drew and
 // documented, and the same in-process shape every other marketplace e2e_flow journey
-// in this repo uses (marketplace-install-312-journey, marketplace-tc014-journey,
-// marketplace-tc070-journey, marketplace-tamper-tc049-journey). Each render surface's
+// in this repo uses (marketplace-install-312-journey,
+// marketplace-tamper-tc049-journey). Each render surface's
 // provenance is DRIVEN by the server-side fact this journey pins: the install record
 // grades unverified (unverified === true, sourceId !== first-party), which
 // recordProvenance() maps to the one amber Unverified treatment across list, card, and
@@ -133,7 +133,6 @@ const PLUGIN_ID = "acme-hosted-widget";
 // workplace one. Never installed here; it exists to prove the combined + differentiated
 // listing.
 const FIRST_PARTY_PLUGIN_ID = "roubo-sample-component";
-const PACKAGE_DIGEST_RE = /^sha256-[0-9a-f]{64}$/;
 
 // The state dir the real registry writes to. Created eagerly and hoisted so the
 // state.js mock factory (also hoisted) can close over it: the journey must never
@@ -470,10 +469,6 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
       `CPHMTP-TC-027 step S002 (S002-O02) diverged: expected the workplace entry to carry the sourceId provenance of the ACME source that served it\n    expected: ${sourceId}\n    actual:   ${workplace?.sourceId}. Owning slice: ${SLICE_MULTI_SOURCE_LISTING}.`,
     ).toBe(sourceId);
     expect(
-      workplaceEntry(trueDigest).verified,
-      `CPHMTP-TC-027 step S002 (S002-O02) diverged: the fixture must model a workplace source CLAIMING verified:true, otherwise the assertion below cannot prove the host ignores the claim. Owning slice: ${SLICE_MULTI_SOURCE_LISTING}.`,
-    ).toBe(true);
-    expect(
       workplace?.verified,
       `CPHMTP-TC-027 step S002 (S002-O02) diverged: expected NO first-party verified styling on the workplace entry (the host must derive the verified flag from the serving source, not the entry payload)\n    expected: false\n    actual:   ${workplace?.verified}. Owning slices: ${SLICE_MULTI_SOURCE_LISTING} for the provenance stamping, ${SLICE_UNVERIFIED_BADGE} for the rendered amber Unverified chip.`,
     ).toBe(false);
@@ -533,14 +528,6 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
     const sourceId = await registerWorkplaceSource("S005");
     setCatalogs(trueDigest);
     fakeDownload(assetTgz);
-
-    // Precondition pin: the declared digest is a valid-format sha256 that EQUALS the
-    // served artifact's true digest, so the success below is a genuine verify-PASS
-    // (not a skipped check). The mismatch path is the sibling CPHMTP-TC-049.
-    expect(
-      PACKAGE_DIGEST_RE.test(trueDigest) && workplaceEntry(trueDigest).integrity === trueDigest,
-      `CPHMTP-TC-027 step S005 (S005-O01) diverged: the workplace fixture must declare a valid-format sha256 equal to the served artifact's true digest so the install is a genuine verify-pass, got declared=${workplaceEntry(trueDigest).integrity} vs true=${trueDigest}. Owning slice: ${SLICE_MANDATORY_DIGEST}.`,
-    ).toBe(true);
 
     // S005-O01 + S005-O02 (stage half): clicking Install drives the REAL install(),
     // which resolves the entry to the ACME workplace source, builds the

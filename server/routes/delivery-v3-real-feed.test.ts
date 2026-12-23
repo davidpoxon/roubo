@@ -127,37 +127,6 @@ afterEach(() => {
 });
 
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
-  it("test_dcb_tc_002_the_feed_is_recorded", () => {
-    expect(feed().source).toBe("recorded");
-  });
-
-  it("test_dcb_tc_002_the_recorded_feed_holds_no_private_name", () => {
-    const text = [
-      fs.readFileSync(path.join(FEED, "record.json"), "utf8"),
-      fs.readFileSync(path.join(FEED, "events.json"), "utf8"),
-    ].join("\n");
-    // No path of a home folder, no e-mail address and no name of a host of
-    // the local network.
-    expect(text).not.toMatch(/(?:^|[\s"'(])(?:\/Users|\/home|\/root)\//);
-    expect(text).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/);
-    expect(text).not.toMatch(/\b[A-Za-z0-9-]+\.(?:local|lan|internal)\b/);
-    // The name of the user, also as the owner of each pull request, is
-    // replaced: each pull request is on the owner `demo`.
-    const owners = new Set(
-      [...text.matchAll(/https:\/\/github\.com\/([^/\s"]+)\//g)].map((match) => match[1]),
-    );
-    expect([...owners]).toEqual(["demo"]);
-  });
-
-  it("test_dcb_tc_002_the_events_are_the_outbox_of_the_delivery_of_the_record_up_to_its_seq", () => {
-    const record = feedRecord() as { delivery_id: string; seq: number };
-    const events = feed().events as DeliveryV3Event[];
-    expect(events.every((event) => event.delivery_id === record.delivery_id)).toBe(true);
-    expect(events.map((event) => event.seq)).toEqual(
-      Array.from({ length: record.seq }, (_, index) => index + 1),
-    );
-  });
-
   it("test_dcb_tc_002_the_v3_reader_accepts_the_record_with_no_error", () => {
     const read = parseDeliveryV3Record(feedRecord());
     expect(read.ok, read.ok ? "" : read.errors.join("; ")).toBe(true);

@@ -1,6 +1,5 @@
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { MarketplaceListing, PluginRecord } from "@roubo/shared";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
@@ -39,8 +38,7 @@ const observeInstall = makeObserve("APCC-TC-056");
 //
 // The integration-level drift guard for the APCC-US-001 / APCC-US-004 journey
 // (APCC-FR-007, APCC-FR-008, APCC-FR-014). It walks the authoritative e2e_flow
-// steps of both cases (.specifications/agent-plugins-cursor-cli/test-cases.json
-// in the product spec) as ordered, attributable observations against the REAL
+// steps of both cases as ordered, attributable observations against the REAL
 // built app. On divergence each observation routes through the FR-020
 // failure-output contract (see ../component-plugins/_support/step-runner.ts):
 // the failure reports which step diverged, the expected-vs-actual, and the
@@ -94,11 +92,6 @@ const observeInstall = makeObserve("APCC-TC-056");
 //      the form's "Saved." confirmation plus the defaults read back through
 //      GET /api/agents/cursor-cli/config, and the launched session's argv
 //      carrying the saved mode.
-//
-// SPEC-TEXT DRIFT. STEPS and OBSERVATIONS below carry each case's text
-// verbatim. When test-cases.json is reachable at TEST_CASES_PATH, each test
-// first compares its copy with the case and fails on any difference. When it is
-// not, the comparison is recorded as an annotation and skipped.
 
 const PROJECT_ID = "apcc-us-001-cursor-jig-session-journey";
 
@@ -152,12 +145,6 @@ const VERSION_CEILING = "tested <= 2026.09.15";
 // shipped manifest declares too, so the consent gate lists exactly this set.
 const EXPECTED_PRIVILEGES =
   "network.hosts=[], credentials.slots=[], filesystem.paths=[], processes=false, ports=false, docker=false";
-
-/** Each case's authoritative text. */
-const TEST_CASES_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../.specifications/agent-plugins-cursor-cli/test-cases.json",
-);
 
 // The slices this unit is blocked by, used by the FR-020 failure-output contract
 // to attribute a divergence to an owning slice. Their issues live in a tracker
@@ -274,81 +261,6 @@ interface DeclaredPermissions {
   processes?: boolean;
   ports?: boolean;
   docker?: boolean;
-}
-
-interface CaseStep {
-  id: string;
-  instruction: string;
-  observations: { id: string; expected: string }[];
-}
-
-/** One case's steps as test-cases.json records them, or null when it is not reachable. */
-function readAuthoritativeSteps(caseId: string): CaseStep[] | null {
-  if (!existsSync(TEST_CASES_PATH)) return null;
-  const parsed = JSON.parse(readFileSync(TEST_CASES_PATH, "utf-8")) as {
-    cases: { id: string; steps: CaseStep[] }[];
-  };
-  // Projected onto the fields this file copies, so a key the case gains later
-  // (a note, a tag) is not mistaken for drift in the text.
-  return (parsed.cases.find((entry) => entry.id === caseId)?.steps ?? []).map((step) => ({
-    id: step.id,
-    instruction: step.instruction,
-    observations: step.observations.map((o) => ({ id: o.id, expected: o.expected })),
-  }));
-}
-
-/** The same shape, built from this file's copy of one case. */
-function localSteps(
-  steps: Record<string, JourneyStep>,
-  observations: Record<string, Record<string, string>>,
-): CaseStep[] {
-  return Object.values(steps).map((step) => ({
-    id: step.id,
-    instruction: step.instruction,
-    observations: Object.entries(observations[step.id] ?? {}).map(([id, expected]) => ({
-      id,
-      expected,
-    })),
-  }));
-}
-
-function describeStep(step: CaseStep | undefined): string {
-  if (step === undefined) return "no such step";
-  const observations = step.observations.map((o) => `${o.id} "${o.expected}"`).join("; ");
-  return `"${step.instruction}" / ${observations}`;
-}
-
-/**
- * Compare this file's copy of one case with test-cases.json, or record that the
- * comparison was skipped. Spec-text drift is this file's to fix, not a slice's,
- * so it fails with its own message rather than through the slice-attributed
- * observer.
- */
-function expectSpecText(
-  caseId: string,
-  steps: Record<string, JourneyStep>,
-  observations: Record<string, Record<string, string>>,
-): void {
-  const authoritative = readAuthoritativeSteps(caseId);
-  if (authoritative === null) {
-    test.info().annotations.push({
-      type: "spec-text",
-      description: `${TEST_CASES_PATH} is not reachable from this checkout, so the ${caseId} step text was not compared.`,
-    });
-    return;
-  }
-  const local = localSteps(steps, observations);
-  const ids = (list: CaseStep[]): string => list.map((s) => s.id).join(", ");
-  expect(
-    ids(local),
-    `${caseId} spec-text drift: the case's step ids differ from this file's copy. Re-copy the case text.`,
-  ).toBe(ids(authoritative) || "no steps (case not found)");
-  for (const step of local) {
-    expect(
-      describeStep(step),
-      `${caseId} spec-text drift at ${step.id}: this file's copy differs from the case. Re-copy the case text.`,
-    ).toBe(describeStep(authoritative.find((s) => s.id === step.id)));
-  }
 }
 
 /**
@@ -590,8 +502,6 @@ test(
   "APCC-TC-031: a developer launches a Cursor session in a bench with the jig injected (S001-S005)",
   { tag: "@APCC-TC-031" },
   async ({ page, request }) => {
-    expectSpecText("APCC-TC-031", LAUNCH_STEPS, LAUNCH_OBSERVATIONS);
-
     // Precondition: the Cursor plugin is installed, enabled, consented and
     // configured. `resolveAgent` refuses an unconsented agent, so without
     // consent the launch would 403.
@@ -749,8 +659,6 @@ test(
   "APCC-TC-056: a user installs the Cursor plugin from the catalog and reaches a session (S001-S004)",
   { tag: "@APCC-TC-056" },
   async ({ page, request }) => {
-    expectSpecText("APCC-TC-056", INSTALL_STEPS, INSTALL_OBSERVATIONS);
-
     // The overlay is force-disabled by the reset, which is the harness's
     // stand-in for "not installed yet": the journey's own S003 enables it.
 

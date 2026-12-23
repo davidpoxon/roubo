@@ -1,12 +1,11 @@
 // CPHMTP-TC-090 (e2e_flow, level 2): an operator publishes a plugin to the workplace
 // marketplace repo, the workplace pipeline builds it and regenerates the catalog, and
-// the Roubo app lists and installs it. This is the integrated operator-publish journey:
-// the publish half (build + sha256 + catalog regeneration + per-plugin release, with NO
-// signing/keyring step) produces the artifact and catalog entry the consume half
-// (list -> unverified badge -> guarded install with the source credential -> provenance)
-// then flows end to end. Its consume half is the same real pipeline the sibling
-// happy-path CPHMTP-TC-027 journey drives; its publish half is what CPHMTP-TC-027 takes
-// as given.
+// the Roubo app lists and installs it. This file covers the consume half of that
+// journey (S005 and S006: list -> unverified badge -> guarded install with the source
+// credential -> provenance), the same real pipeline the sibling happy-path CPHMTP-TC-027
+// journey drives. The publish half (S001 to S004) has no test here: the workplace
+// pipeline lives in a separate package, so its outputs are a fixture of this file, and a
+// test of them would have the material of the test as its subject.
 //
 // Real vs stood in.
 //
@@ -31,19 +30,12 @@
 //     primitives (node:crypto sha256) before any staging entry is recorded, atomically
 //     moves the artifact into the plugins dir on commit, and stamps the provenance ledger.
 //
-// Publish half (S001-S004) is REPRODUCED in process, standing in for the workplace CI:
-// the pipeline lives in a separate package (roubo-plugins scripts/release/pack.mjs +
-// the catalog regeneration), so this journey reproduces its OUTPUTS rather than importing
-// it, exactly as CPHMTP-TC-027 stands in the same boundary. What is real on this half is
-// the thing the journey actually guarantees: the sha256 is computed with the SAME
-// node:crypto primitive the installer recomputes with (marketplace-integrity's
-// computePackageDigest), so the published integrity digest and the digest the installer
-// recomputes over the fetched bytes are reproducible across publish and consume. The
-// guarantee is that digest reproducibility, NOT that a real GHE Actions run produced the
-// bytes: a per-plugin gzipped tarball is built on disk as the tsup artifact, its digest
-// is computed, and a bare catalog entry (id + version + source + integrity, no signature
-// envelope and no key ring) is assembled, which is precisely the shape the workplace
-// pipeline emits.
+// The publish outputs are a fixture: a per-plugin gzipped tarball built on disk, and a
+// bare catalog entry (id + version + source + integrity, no signature envelope and no
+// key ring), which is the shape the workplace pipeline emits. The integrity of the entry
+// is computed with the SAME primitive the installer recomputes with
+// (marketplace-integrity's computePackageDigest), so the install in S006 is a real
+// verify-pass over the fetched bytes.
 //
 // Stood in, at the process boundaries only: the catalog fetch (catalog-client is mocked
 // so the workplace catalog serves its regenerated entry without a network round-trip),
@@ -66,12 +58,10 @@
 // precedent exactly.
 //
 // Why this is a service-altitude journey, not a Playwright DOM spec. The authoritative
-// CPHMTP-TC-090 observations split into two kinds. The INTEGRATED behaviour (the built
-// artifact + its sha256, the regenerated catalog entry with no signing, the retrievable
-// release asset, the merged listing's provenance stamp + forced-unverified derivation,
-// the mandatory-digest guarded install with the credential attached, and the
-// install-record provenance) is asserted here against the real consume pipeline and the
-// reproduced publish outputs. The pure RENDER observations (S005-O02 "the entry renders
+// CPHMTP-TC-090 observations split into two kinds. The INTEGRATED behaviour (the merged
+// listing's provenance stamp + forced-unverified derivation, the mandatory-digest guarded
+// install with the credential attached, and the install-record provenance) is asserted
+// here against the real consume pipeline. The pure RENDER observations (S005-O02 "the entry renders
 // the non-dismissible 'unverified' badge" and the badge half of S006-O04 "the unverified
 // badge shown in every enumerated surface") are web-client facts asserted by the React
 // unit + a11y tests: ProvenanceBadge.test.tsx pins the Unverified pill for a third-party
@@ -85,7 +75,7 @@
 // record grades unverified (unverified === true, sourceId !== first-party), which
 // recordProvenance()/listingProvenance() map to the one amber Unverified treatment across
 // list, card, and drawer. A distinct, non-bundled, non-first-party plugin id keeps the
-// journey the clean publish -> list -> unverified -> install -> provenance path
+// journey the clean list -> unverified -> install -> provenance path
 // CPHMTP-TC-090 specifies (in the e2e harness `ghe` is a bundled, force-enabled plugin
 // AND a first-party seed entry, so a workplace `ghe` entry would collide cross-source and
 // read as already-installed).
@@ -110,21 +100,14 @@ import { createReadStream, mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Readable } from "node:stream";
 import * as tar from "tar";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
 import type { ThirdPartyCatalogResult, VerifiedCatalog } from "./catalog-client.js";
 
 // ── Owning slices ──
-// The work unit's blocked-by set is the two publish-half slices. Per the issue's
-// Technical Notes, the journey-to-slice mapping is a conservative FR/US superset: it also
-// crosses the consume-half slices it depends on, so those are named too. Each step
+// The consume-half slices that the steps below cross. Each step
 // localizes a divergence to the slice that actually OWNS the diverging behaviour, so a red
 // run points at one attributable issue rather than the whole journey.
-const SLICE_WORKPLACE_PIPELINE =
-  "workplace marketplace repo + publish pipeline: tsup build, sha256, catalog regeneration, per-plugin release";
-const SLICE_EXTRACTION =
-  "extract GHE/Jira from the first-party catalog + pipeline into the workplace-published source";
 const SLICE_GUARDED_FETCH =
   "guarded-fetch transport: SSRF/redirect guard, origin-scoped credential attached as Authorization";
 const SLICE_MULTI_SOURCE_LISTING =
@@ -153,11 +136,9 @@ const WORKPLACE_ASSET_URL =
 const WORKPLACE_CREDENTIAL = "acme-workplace-pat";
 // A distinct, non-bundled, non-first-party id (see the header note on why not `ghe`).
 const PLUGIN_ID = "acme-workplace-widget";
-// The exact shape computePackageDigest emits ("sha256-" + 64 lowercase hex).
-const PACKAGE_DIGEST_RE = /^sha256-[0-9a-f]{64}$/;
 // The per-plugin release artifact's consumable file set (the ReleaseAsset shape:
 // dist/index.js + roubo-plugin.yaml + package.json + README, with no src/ and no
-// node_modules), the "existing consumable format" S002-O01 asserts.
+// node_modules).
 const CONSUMABLE_FILE_SET = ["README.md", "dist/index.js", "package.json", "roubo-plugin.yaml"];
 
 // The state dir the real registry writes to. Created eagerly and hoisted so the state.js
@@ -268,7 +249,7 @@ async function trackTmp(prefix: string): Promise<string> {
   return dir;
 }
 
-// S001/S002 publish output: build the plugin the operator publishes (roubo-plugin.yaml +
+// The publish output: build the plugin the operator publishes (roubo-plugin.yaml +
 // a runnable dist/index.js + package.json + README), then pack it into a REAL gzipped
 // tarball, the per-plugin release artifact in the existing consumable format. Its digest
 // (`trueDigest`), computed with the SAME primitive the installer recomputes with, is what
@@ -290,8 +271,8 @@ async function buildWorkplaceArtifact(): Promise<void> {
   );
   await writeFile(path.join(src, "README.md"), "# ACME Workplace Widget\n", "utf8");
 
-  // S002-O02: the sha256 is computed over the built artifact bytes, with the exact
-  // primitive the installer recomputes with.
+  // The sha256 is computed over the built artifact bytes, with the exact primitive the
+  // installer recomputes with.
   trueDigest = await computePackageDigest(src);
 
   const out = await trackTmp("roubo-tc090-tgz-");
@@ -299,34 +280,7 @@ async function buildWorkplaceArtifact(): Promise<void> {
   await tar.c({ gzip: true, file: assetTgz, cwd: src }, CONSUMABLE_FILE_SET);
 }
 
-// Extract a gzipped tarball (from a file path or a fetched stream) into a fresh tmpdir and
-// return that dir, so a step can inspect the unpacked file set or recompute its digest.
-async function extractTgzFile(tgzPath: string): Promise<string> {
-  const dir = await trackTmp("roubo-tc090-x-");
-  await tar.x({ file: tgzPath, cwd: dir });
-  return dir;
-}
-async function extractTgzStream(stream: Readable): Promise<string> {
-  const dir = await trackTmp("roubo-tc090-served-");
-  await tar.x({ input: stream, cwd: dir });
-  return dir;
-}
-
-// The unpacked file set (relative, sorted), so S002-O01 can assert the consumable shape.
-async function relFiles(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  async function walk(current: string): Promise<void> {
-    for (const entry of await readdir(current, { withFileTypes: true })) {
-      const abs = path.join(current, entry.name);
-      if (entry.isDirectory()) await walk(abs);
-      else out.push(path.relative(dir, abs).split(path.sep).join("/"));
-    }
-  }
-  await walk(dir);
-  return out.sort();
-}
-
-// S003 publish output: the regenerated catalog entry for the newly published plugin. It
+// The regenerated catalog entry for the newly published plugin. It
 // carries id + version + source + the computed integrity digest, and (deliberately) NO
 // signature field: the workplace pipeline emits a BARE entry, unlike the first-party
 // signed chain. `verified: true` in the payload is deliberate: an unsigned source can
@@ -346,21 +300,11 @@ function regeneratedEntry(integrity: string): MarketplaceCatalogEntry {
   };
 }
 
-// The whole regenerated catalog.json the workplace pipeline emits: the entries, and NO
-// signing artifacts. Modeled as a bare object so S003-O02 can assert the absence of any
-// signature envelope or key ring at the catalog AND entry level.
-function regeneratedCatalog(integrity: string): Record<string, unknown> {
-  return {
-    source: WORKPLACE_CATALOG_URL,
-    entries: [regeneratedEntry(integrity)],
-  };
-}
-
 // The first-party signed catalog serves nothing on this journey: the operator publishes to
 // the workplace source, so the listing surfaces exactly the newly published plugin. The
 // first-party chain is where signing/verify-keyring lives (see marketplace-integrity's
 // verifyKeyRing / verifyCatalogSignature / resolveActiveKey); the workplace pipeline uses
-// none of it, which is the whole of S003-O02.
+// none of it.
 function emptyFirstPartyCatalog(): VerifiedCatalog {
   return { entries: [], source: "network", fetchedAt: "2026-07-01T00:00:00.000Z" };
 }
@@ -454,106 +398,6 @@ afterEach(async () => {
 });
 
 describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog regenerates, and the app lists and installs it", () => {
-  it("S001/S002: the workplace CI builds the plugin with tsup and computes the artifact sha256 -> a per-plugin release artifact in the consumable format and a sha256 over its bytes", async () => {
-    // S001 (add the plugin sources + roubo-plugin.yaml and push to the pipeline branch)
-    // and S002 (the CI build) land on the reproduced publish output built once in
-    // beforeAll: `assetTgz` is the per-plugin release artifact, `trueDigest` its sha256.
-
-    // S002-O01: the build produces a per-plugin release artifact in the existing consumable
-    // format. It is a real gzipped tarball on disk...
-    const artifact = await stat(assetTgz);
-    expect(
-      artifact.isFile() && artifact.size > 0,
-      `CPHMTP-TC-090 step S002 (S002-O01) diverged: expected the workplace CI to build a per-plugin release artifact (a non-empty gzipped tarball) at ${assetTgz}, got isFile=${artifact.isFile()} size=${artifact.size}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(true);
-    // ...whose unpacked contents are exactly the consumable ReleaseAsset file set
-    // (dist/index.js + roubo-plugin.yaml + package.json + README), with no `src/` and no
-    // `node_modules`.
-    const unpacked = await relFiles(await extractTgzFile(assetTgz));
-    expect(
-      unpacked,
-      `CPHMTP-TC-090 step S002 (S002-O01) diverged: expected the built artifact to unpack to the existing consumable file set\n    expected: ${JSON.stringify(CONSUMABLE_FILE_SET)}\n    actual:   ${JSON.stringify(unpacked)}. Owning slices: ${SLICE_WORKPLACE_PIPELINE} for the build, ${SLICE_EXTRACTION} for the extracted-plugin shape.`,
-    ).toEqual(CONSUMABLE_FILE_SET);
-
-    // S002-O02: a sha256 digest is computed over the built artifact bytes, in the exact
-    // `sha256-<hex>` shape the catalog integrity field and the installer's recompute agree
-    // on, and recomputing it over the unpacked artifact reproduces the same value (so it
-    // really is a digest OVER those bytes, not a placeholder).
-    expect(
-      PACKAGE_DIGEST_RE.test(trueDigest),
-      `CPHMTP-TC-090 step S002 (S002-O02) diverged: expected the computed sha256 to be in the "sha256-<64 hex>" form the catalog and installer share, got ${JSON.stringify(trueDigest)}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(true);
-    const recomputed = await computePackageDigest(await extractTgzFile(assetTgz));
-    expect(
-      recomputed,
-      `CPHMTP-TC-090 step S002 (S002-O02) diverged: expected the sha256 to be computed OVER the built artifact bytes (recomputing over the unpacked artifact must reproduce it)\n    expected: ${trueDigest}\n    actual:   ${recomputed}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(trueDigest);
-  });
-
-  it("S003: the pipeline regenerates catalog.json -> the entry gains id/version/source/integrity and NO signing/verify-keyring step runs (no signature envelope or key ring)", async () => {
-    const catalog = regeneratedCatalog(trueDigest);
-    const entries = catalog.entries as MarketplaceCatalogEntry[];
-    const entry = entries[0];
-
-    // S003-O01: catalog.json gains an entry for the new plugin with id, version, source,
-    // and the computed integrity digest.
-    expect(
-      { id: entry.id, version: entry.version, hasSource: entry.source !== undefined },
-      `CPHMTP-TC-090 step S003 (S003-O01) diverged: expected the regenerated catalog to gain an entry carrying id + version + source for the new plugin, got ${JSON.stringify({ id: entry.id, version: entry.version, source: entry.source })}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toEqual({ id: PLUGIN_ID, version: "1.0.0", hasSource: true });
-    expect(
-      entry.integrity,
-      `CPHMTP-TC-090 step S003 (S003-O01) diverged: expected the regenerated catalog entry to carry the integrity digest computed over the built artifact\n    expected: ${trueDigest}\n    actual:   ${entry.integrity}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(trueDigest);
-
-    // S003-O02: NO signing / verify-keyring step runs, and no signature envelope or key
-    // ring is emitted. The workplace pipeline produces a BARE catalog (unlike the
-    // first-party signed chain, whose envelope carries `signature` + a `keyRing` of
-    // `keys`). Assert neither the catalog nor the entry carries any of those fields.
-    for (const banned of ["signature", "keyRing", "keys", "keyId"]) {
-      expect(
-        banned in catalog,
-        `CPHMTP-TC-090 step S003 (S003-O02) diverged: expected the regenerated workplace catalog to emit NO "${banned}" (no signature envelope / key ring: the workplace pipeline runs no signing step), but the catalog carried it. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-      ).toBe(false);
-      expect(
-        banned in entry,
-        `CPHMTP-TC-090 step S003 (S003-O02) diverged: expected the regenerated catalog entry to carry NO "${banned}" signing field, but it did. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-      ).toBe(false);
-    }
-  });
-
-  it("S004: the pipeline publishes the built artifact as the per-plugin release asset -> it is retrievable at the URL the catalog entry references, and those bytes are the published artifact", async () => {
-    fakeDownload(assetTgz);
-    const entry = regeneratedEntry(trueDigest);
-
-    // The URL the catalog entry references is the per-plugin release asset URL.
-    const assetUrl = entry.source.type === "release" ? entry.source.assetUrl : undefined;
-    expect(
-      assetUrl,
-      `CPHMTP-TC-090 step S004 (S004-O01) diverged: expected the catalog entry to reference the published per-plugin release asset URL, got ${JSON.stringify(entry.source)}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(WORKPLACE_ASSET_URL);
-
-    // S004-O01: the artifact is retrievable at that URL (the release host, stood in by the
-    // mocked transport, serves a 200 with the artifact body)...
-    const res = (await fetch(assetUrl as string)) as unknown as {
-      ok: boolean;
-      status: number;
-      body: Readable;
-    };
-    expect(
-      res.ok && res.status === 200,
-      `CPHMTP-TC-090 step S004 (S004-O01) diverged: expected the published artifact to be retrievable at the catalog's asset URL ${WORKPLACE_ASSET_URL} (a 200 response), got ok=${res.ok} status=${res.status}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(true);
-    // ...and the retrievable bytes ARE the published artifact: they unpack to a file set
-    // whose digest equals the integrity the regenerated catalog declared. This ties the
-    // published release asset to the published digest.
-    const servedDigest = await computePackageDigest(await extractTgzStream(res.body));
-    expect(
-      servedDigest,
-      `CPHMTP-TC-090 step S004 (S004-O01) diverged: expected the bytes retrievable at the catalog's asset URL to be the published artifact whose digest the catalog declares\n    expected: ${entry.integrity}\n    actual:   ${servedDigest}. Owning slice: ${SLICE_WORKPLACE_PIPELINE}.`,
-    ).toBe(entry.integrity);
-  });
-
   it("S005: open the Marketplace with the workplace source registered -> the published plugin lists with workplace-source provenance and grades unverified (the data the non-dismissible badge renders from)", async () => {
     const sourceId = await registerWorkplaceSource("S005");
     setCatalogs(trueDigest);
@@ -589,10 +433,6 @@ describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog r
     // first-party. `verified === false` plus the workplace sourceId is the single fact the
     // persistent Unverified pill renders from.
     expect(
-      regeneratedEntry(trueDigest).verified,
-      `CPHMTP-TC-090 step S005 (S005-O02) diverged: the fixture must model a workplace source CLAIMING verified:true, otherwise the assertion below cannot prove the host ignores the claim. Owning slice: ${SLICE_MULTI_SOURCE_LISTING}.`,
-    ).toBe(true);
-    expect(
       workplace?.verified,
       `CPHMTP-TC-090 step S005 (S005-O02) diverged: expected the published workplace entry to grade unverified (verified=false, the data the persistent non-dismissible Unverified badge renders from; the host derives the flag from the serving source, not the payload)\n    expected: false\n    actual:   ${workplace?.verified}. Owning slices: ${SLICE_MULTI_SOURCE_LISTING} for the derivation, ${SLICE_UNVERIFIED_BADGE} for the rendered non-dismissible badge.`,
     ).toBe(false);
@@ -616,14 +456,6 @@ describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog r
     const sourceId = await registerWorkplaceSource("S006");
     setCatalogs(trueDigest);
     fakeDownload(assetTgz);
-
-    // Precondition pin: the declared digest is a valid-format sha256 that EQUALS the served
-    // artifact's true digest, so the success below is a genuine verify-PASS (not a skipped
-    // check). The mismatch path is the sibling CPHMTP-TC-049.
-    expect(
-      PACKAGE_DIGEST_RE.test(trueDigest) && regeneratedEntry(trueDigest).integrity === trueDigest,
-      `CPHMTP-TC-090 step S006 (S006-O02) diverged: the workplace fixture must declare a valid-format sha256 equal to the served artifact's true digest so the install is a genuine verify-pass, got declared=${regeneratedEntry(trueDigest).integrity} vs true=${trueDigest}. Owning slice: ${SLICE_MANDATORY_DIGEST}.`,
-    ).toBe(true);
 
     // Clicking Install drives the REAL install(), which resolves the entry to the ACME
     // workplace source, builds the ThirdPartyInstallContext (making the digest mandatory +

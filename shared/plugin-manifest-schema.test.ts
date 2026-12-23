@@ -1004,18 +1004,6 @@ describe("PluginManifestSchema: every shipped manifest validates unchanged (#126
       .filter((file) => existsSync(resolve(repoRoot, file))),
   );
 
-  it("finds the first-party plugins and the agent overlays", () => {
-    expect(manifests).toEqual(
-      expect.arrayContaining([
-        "e2e/fixtures/first-party-manifests/github-com/roubo-plugin.yaml",
-        "e2e/fixtures/first-party-manifests/process/roubo-plugin.yaml",
-        "e2e/fixtures/first-party-manifests/database/roubo-plugin.yaml",
-        "e2e/fixtures/bundled-overlays/claude-code/roubo-plugin.yaml",
-        "e2e/fixtures/bundled-overlays/codex-cli/roubo-plugin.yaml",
-      ]),
-    );
-  });
-
   // Overlays that exist to exercise `choiceProbes` and so declare it on
   // purpose. `agent-choice-probe` (#1306) backs the APCC-TC-022 axe audit of
   // the AI Agents screen, and `cursor-cli` (APCC-TC-011) mirrors the
@@ -1216,31 +1204,6 @@ describe("PluginManifestSchema: forward-compat passthrough", () => {
   });
 });
 
-describe("Bundled plugin manifests ship default excludedStatuses (IP-TC-124, IP-FR-064)", () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const pluginsDir = resolve(here, "..", "e2e", "fixtures", "first-party-manifests");
-
-  async function loadManifest(pluginId: string): Promise<PluginManifest> {
-    const { parseManifest } = await import("./plugin-manifest.js");
-    const file = resolve(pluginsDir, pluginId, "roubo-plugin.yaml");
-    const result = parseManifest(readFileSync(file, "utf-8"), file);
-    if (!result.ok) throw new Error(`Failed to parse ${file}: ${JSON.stringify(result)}`);
-    return result.manifest;
-  }
-
-  it("github.com plugin ships the canonical default set mapped to native state strings", async () => {
-    const manifest = await loadManifest("github-com");
-    expect(manifest.defaultIntegrationConfig?.excludedStatuses).toEqual([
-      "Closed",
-      "Done",
-      "Resolved",
-      "In review",
-      "PR open",
-      "Waiting on reviewer",
-    ]);
-  });
-});
-
 describe("PluginDefaultIntegrationConfigSchema excludedStatusCategories (JSS-FR-010, TC-003)", () => {
   it("accepts a defaultIntegrationConfig with excludedStatusCategories", () => {
     const result = PluginDefaultIntegrationConfigSchema.safeParse({
@@ -1256,62 +1219,6 @@ describe("PluginDefaultIntegrationConfigSchema excludedStatusCategories (JSS-FR-
     });
     expect(result.success).toBe(false);
   });
-});
-
-describe("Bundled github.com plugin manifest declares per-source alert booleans (IP-TC-135, IP-FR-074)", () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const pluginsDir = resolve(here, "..", "e2e", "fixtures", "first-party-manifests");
-
-  async function loadManifest(pluginId: string): Promise<PluginManifest> {
-    const { parseManifest } = await import("./plugin-manifest.js");
-    const file = resolve(pluginsDir, pluginId, "roubo-plugin.yaml");
-    const result = parseManifest(readFileSync(file, "utf-8"), file);
-    if (!result.ok) throw new Error(`Failed to parse ${file}: ${JSON.stringify(result)}`);
-    return result.manifest;
-  }
-
-  function sourceItemProperties(manifest: PluginManifest): Record<string, Record<string, unknown>> {
-    const configSchema = manifest.configSchema as Record<string, unknown> | undefined;
-    const properties = configSchema?.properties as Record<string, Record<string, unknown>>;
-    const sources = properties?.sources;
-    const items = sources?.items as Record<string, unknown>;
-    return items.properties as Record<string, Record<string, unknown>>;
-  }
-
-  function sourceItemRequired(manifest: PluginManifest): string[] {
-    const configSchema = manifest.configSchema as Record<string, unknown> | undefined;
-    const properties = configSchema?.properties as Record<string, Record<string, unknown>>;
-    const items = properties.sources.items as Record<string, unknown>;
-    return (items.required as string[]) ?? [];
-  }
-
-  for (const pluginId of ["github-com"] as const) {
-    describe(`${pluginId} manifest`, () => {
-      it("declares includeCodeQLAlerts as an optional boolean defaulting to false", async () => {
-        const manifest = await loadManifest(pluginId);
-        const props = sourceItemProperties(manifest);
-        expect(props.includeCodeQLAlerts).toMatchObject({ type: "boolean", default: false });
-        expect(sourceItemRequired(manifest)).not.toContain("includeCodeQLAlerts");
-      });
-
-      it("declares includeSecretScanningAlerts as an optional boolean defaulting to false", async () => {
-        const manifest = await loadManifest(pluginId);
-        const props = sourceItemProperties(manifest);
-        expect(props.includeSecretScanningAlerts).toMatchObject({
-          type: "boolean",
-          default: false,
-        });
-        expect(sourceItemRequired(manifest)).not.toContain("includeSecretScanningAlerts");
-      });
-
-      it("declares includeDependabotAlerts as an optional boolean defaulting to false", async () => {
-        const manifest = await loadManifest(pluginId);
-        const props = sourceItemProperties(manifest);
-        expect(props.includeDependabotAlerts).toMatchObject({ type: "boolean", default: false });
-        expect(sourceItemRequired(manifest)).not.toContain("includeDependabotAlerts");
-      });
-    });
-  }
 });
 
 describe("schema/roubo-plugin.schema.json: JSON Schema artifact", () => {

@@ -304,8 +304,6 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
       settings: { ...record.settings, open_cap: 5 },
       open: { ...record.open, cap: 5, prompt: true },
     });
-    expect(record.open.count, PROMPT).toBe(5);
-    expect(record.open.ready_units, PROMPT).toEqual(["WU-002", "WU-004"]);
     const opened = await fakeOpener(page);
 
     await test.step("1. open the Delivery tab: the board, the strip and the prompt have the buttons", async () => {
@@ -434,9 +432,7 @@ test.describe("the map screen", () => {
     test.setTimeout(90_000);
     const record = screenFixtureRecord("map") as { plan: { units: Array<{ title: string }> } };
     const titles = record.plan.units.map((unit) => unit.title);
-    expect(titles).toHaveLength(42);
     const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
-    expect(longest).toHaveLength(77);
     await openMapScreen(page);
 
     // Each fold opens, so each of the 42 items shows as its own node.

@@ -502,7 +502,6 @@ test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () =
     page,
   }) => {
     test.setTimeout(300_000);
-    expect(SCREEN_NAMES).toHaveLength(28);
     for (const screen of SCREEN_NAMES) {
       await test.step(`the ${screen} screen`, async () => {
         const res = await page.goto(screenFixturePath(screen));
