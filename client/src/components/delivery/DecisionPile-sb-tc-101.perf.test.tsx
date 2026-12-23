@@ -27,7 +27,7 @@
  * real-browser paint times.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import {
   AGENT_AUTHOR,
   type DeliveryDecision,
@@ -148,6 +148,9 @@ describe("decision pile with 100 unreviewed agent decisions", () => {
     const view = renderWithProviders(pile(snapshot));
     expect(paintedCards(view.container)).toBe(CARD_COUNT);
     expect(topCardId(view.container)).toBe(`review-card-${decisionId(0)}`);
-    expect(view.container.querySelectorAll('[data-position="lower"]')).toHaveLength(CARD_COUNT - 1);
+    const lower = screen
+      .getAllByTestId(/^review-card-/)
+      .filter((each) => each.dataset.position === "lower");
+    expect(lower).toHaveLength(CARD_COUNT - 1);
   });
 });

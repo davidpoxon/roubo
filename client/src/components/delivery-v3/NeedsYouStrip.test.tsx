@@ -24,6 +24,7 @@ import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import NeedsYouStrip from "./NeedsYouStrip";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -453,19 +454,19 @@ describe("DCB-TC-021 each state has a text that names it, with each color set to
 
   /** The tab with each class gone, so no color is left to tell a state by. */
   function grayTab(record = everyStateRecord()): HTMLElement {
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} />,
-    );
-    for (const element of container.querySelectorAll("[class]")) element.removeAttribute("class");
-    return container;
+    renderWithProviders(<V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} />);
+    for (const element of document.querySelectorAll("[class]")) element.removeAttribute("class");
+    return document.body;
   }
 
   it("dcb_tc_021_names_each_layer_state_each_wait_reason_each_strip_item_and_the_state_of_the_line_in_text", () => {
     const tab = grayTab();
     // Each layer state reads as text on its layer.
     for (const state of V3_LAYER_STATES.filter((each) => each !== "merged")) {
-      const layer = tab.querySelector(`[data-testid="stack-layer"][data-state="${state}"]`);
-      expect(layer, state).not.toBeNull();
+      const layer = within(tab)
+        .getAllByTestId("stack-layer")
+        .find((each) => each.dataset.state === state);
+      expect(layer, state).toBeDefined();
       expect(within(layer as HTMLElement).getByTestId("layer-state"), state).toHaveTextContent(
         state,
       );
@@ -476,7 +477,9 @@ describe("DCB-TC-021 each state has a text that names it, with each color set to
     // Each wait reason reads as text on its layer.
     const line = within(tab).getByRole("region", { name: "Main session" });
     for (const reason of V3_WAIT_REASONS) {
-      const wait = tab.querySelector(`[data-testid="layer-wait"][data-reason="${reason}"]`);
+      const wait = within(tab)
+        .getAllByTestId("layer-wait")
+        .find((each) => each.dataset.reason === reason);
       expect(wait, reason).toHaveTextContent(WAIT_REASON_TEXT[reason]);
     }
     // The stopped host reads as text on the line and in the strip.
@@ -521,12 +524,8 @@ describe("the nothing screen", () => {
   }
 
   it("says that nothing needs the operator, with the regions of the delivery screen", () => {
-    const { container } = openNothing();
-    expect(
-      [...container.querySelectorAll("[data-region]")].map((element) =>
-        element.getAttribute("data-region"),
-      ),
-    ).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    openNothing();
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("needs-you-nothing")).toHaveTextContent(/^Nothing needs you$/);
     expect(screen.getByTestId("needs-you-nothing-note")).toHaveTextContent(
       "2 agents work, 2 layers wait for checks",

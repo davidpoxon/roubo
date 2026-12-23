@@ -581,7 +581,7 @@ describe("Agent decisions and the review call over the live path", () => {
       decided("D-2", 2),
       event("review.opened", { trigger: "boundary", unreviewed: ["D-1", "D-2"] }),
     ]);
-    const view = renderTab();
+    renderTab();
     await snapshotShown();
     await openDecisionsView();
 
@@ -589,7 +589,7 @@ describe("Agent decisions and the review call over the live path", () => {
     await waitFor(() => expect(reviewCard("D-1")).toBeInTheDocument(), { timeout: 3000 });
     const card = reviewCard("D-1") as HTMLElement;
     expect(within(card).getByTestId("review-rationale").textContent).toBe(rationale);
-    expect(view.container.querySelector("script, img, iframe")).toBeNull();
+    expect(document.body.querySelector("script, img, iframe")).toBeNull();
 
     // Step 2: the thread shows a reply with a script URL and Markdown link
     // syntax as literal characters, with no link.
@@ -608,7 +608,7 @@ describe("Agent decisions and the review call over the live path", () => {
     await post([event("review.outcome", { decision_id: "D-1", status: "accepted", summary })]);
     const shown = await screen.findByTestId("review-summary-D-1", {}, { timeout: 3000 });
     expect(shown.textContent).toBe(summary);
-    expect(view.container.querySelector("script, img, a")).toBeNull();
+    expect(document.body.querySelector("script, img, a")).toBeNull();
     expect(pwned.__sbPwned).toBeUndefined();
     // No image request reached the server or any other host.
     expect(

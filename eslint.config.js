@@ -7,6 +7,7 @@ import playwright from "eslint-plugin-playwright";
 import testingLibrary from "eslint-plugin-testing-library";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+import testQuery from "./scripts/lib/test-query-rule.mjs";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
 import testWait from "./scripts/lib/test-wait-rule.mjs";
 
@@ -238,13 +239,15 @@ export default tseslint.config(
   // `fireEvent` stays for what it has no equal for, such as a wheel.
   {
     files: ["client/src/**/*.test.{ts,tsx}", "client/src/test/**/*.{ts,tsx}"],
-    plugins: { "testing-library": testingLibrary },
+    plugins: { "test-query": testQuery, "testing-library": testingLibrary },
     rules: {
+      "test-query/role-before-test-id": "error",
       "testing-library/await-async-events": "error",
       "testing-library/await-async-queries": "error",
       "testing-library/await-async-utils": "error",
       "testing-library/no-await-sync-events": "error",
       "testing-library/no-await-sync-queries": "error",
+      "testing-library/no-container": "error",
       "testing-library/no-debugging-utils": "error",
       "testing-library/no-promise-in-fire-event": "error",
       "testing-library/no-wait-for-side-effects": "error",

@@ -178,7 +178,7 @@ describe("ReviewPile", () => {
       other(10, "review.opened", { unreviewed: ["D-1", "D-2"] }),
       other(11, "review.reply", { decision_id: "D-1", text: reply, in_reply_to: "1" }),
     ];
-    const { container, rerender } = renderWithProviders(pileOf(events));
+    const { rerender } = renderWithProviders(pileOf(events));
     expect(within(card("D-1")).getByTestId("review-rationale").textContent).toBe(rationale);
 
     const user = userEvent.setup();
@@ -200,7 +200,7 @@ describe("ReviewPile", () => {
     const row = screen.getByTestId("review-reviewed-D-1");
     expect(row.firstElementChild).toHaveClass("opacity-40");
     expect(screen.getByTestId("review-summary-D-1").closest(".opacity-40")).toBeNull();
-    expect(container.querySelector("script, img, a, iframe")).toBeNull();
+    expect(document.body.querySelector("script, img, a, iframe")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(pwned.__sbPwned).toBeUndefined();
   });

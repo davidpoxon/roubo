@@ -6,16 +6,17 @@ import IssueChip from "./IssueChip";
 import { axe } from "vitest-axe";
 import type { SecurityCategory, StatusTone } from "../lib/chip-mapping";
 import { expectNoAxeFindings } from "../test/axe";
+import { chipOf } from "../test/chips";
 
 describe("IssueChip", () => {
   it("renders status variant as a 4px chip in the issue-open tone", () => {
-    const { container } = render(
+    render(
       <IssueChip variant="status" tone="open">
         Open
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
-    expect(chip).not.toBeNull();
+    const chip = chipOf("Open");
+    expect(chip).toHaveAttribute("data-chip-category", "status");
     expect(chip.className).toContain("rounded-chip");
     expect(chip.className).toContain("bg-issue-open");
     expect(chip.className).toContain("text-issue-open-text");
@@ -23,24 +24,26 @@ describe("IssueChip", () => {
   });
 
   it("uses the danger pair for blocked tone and renders the provided icon", () => {
-    const { container } = render(
+    render(
       <IssueChip variant="status" tone="blocked" icon={Tag}>
         Blocked
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
+    const chip = chipOf("Blocked");
+    expect(chip).toHaveAttribute("data-chip-category", "status");
     expect(chip.className).toContain("bg-danger-surface");
     expect(chip.className).toContain("text-danger-text");
     expect(chip.querySelector("svg")).not.toBeNull();
   });
 
   it("renders label variant as an outlined chip in the issue-label tone, no icon", () => {
-    const { container } = render(
+    render(
       <IssueChip variant="label" icon={Tag}>
         bug
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="label"]') as HTMLElement;
+    const chip = chipOf("bug");
+    expect(chip).toHaveAttribute("data-chip-category", "label");
     expect(chip.className).toContain("rounded-chip");
     expect(chip.className).toContain("border-issue-label-border");
     expect(chip.className).toContain("text-issue-label-text");
@@ -48,76 +51,79 @@ describe("IssueChip", () => {
   });
 
   it("renders issue-type variant in the issue-type tone with required icon", () => {
-    const { container } = render(
+    render(
       <IssueChip variant="issue-type" icon={Bug}>
         Bug
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="issue-type"]') as HTMLElement;
+    const chip = chipOf("Bug");
+    expect(chip).toHaveAttribute("data-chip-category", "issue-type");
     expect(chip.className).toContain("rounded-chip");
     expect(chip.className).toContain("bg-issue-type");
     expect(chip.querySelector("svg")).not.toBeNull();
   });
 
   it("renders metadata variant as a neutral chip with optional icon", () => {
-    const { container } = render(
+    render(
       <IssueChip variant="metadata" icon={KeyRound}>
         Critical
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="metadata"]') as HTMLElement;
+    const chip = chipOf("Critical");
+    expect(chip).toHaveAttribute("data-chip-category", "metadata");
     expect(chip.className).toContain("rounded-chip");
     expect(chip.className).toContain("bg-bg-pressed");
     expect(chip.querySelector("svg")).not.toBeNull();
   });
 
   it("renders metadata variant without an icon (e.g. +N more overflow)", () => {
-    const { container } = render(<IssueChip variant="metadata">+3 more</IssueChip>);
-    const chip = container.querySelector('[data-chip-category="metadata"]') as HTMLElement;
+    render(<IssueChip variant="metadata">+3 more</IssueChip>);
+    const chip = chipOf("+3 more");
+    expect(chip).toHaveAttribute("data-chip-category", "metadata");
     expect(chip.querySelector("svg")).toBeNull();
     expect(chip.textContent).toBe("+3 more");
   });
 
   it("attaches an aria-described description for the blocked chip's blocker list", () => {
-    const { container, getByText } = render(
+    render(
       <IssueChip variant="status" tone="blocked" ariaDescription="Blocked by org/repo#10">
         Blocked
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
+    const chip = chipOf("Blocked");
+    expect(chip).toHaveAttribute("data-chip-category", "status");
     const describedBy = chip.getAttribute("aria-describedby");
     expect(describedBy).not.toBeNull();
-    const desc = getByText("Blocked by org/repo#10");
+    const desc = screen.getByText("Blocked by org/repo#10");
     expect(desc.id).toBe(describedBy);
     expect(desc.className).toContain("sr-only");
   });
 
   it("bounds a long-label chip to its container and truncates the text span", () => {
     const longLabel = "Adaptive flow scoping: Phase 2 (per-stage mode/depth contract)";
-    const { container } = render(
+    render(
       <IssueChip variant="milestone" tooltip={longLabel}>
         {longLabel}
       </IssueChip>,
     );
-    const chip = container.querySelector('[data-chip-category="milestone"]') as HTMLElement;
-    expect(chip).not.toBeNull();
+    const chip = chipOf(longLabel);
+    expect(chip).toHaveAttribute("data-chip-category", "milestone");
     expect(chip.className).toContain("max-w-full");
     expect(chip.className).toContain("min-w-0");
-    const textSpan = chip.querySelector("span.truncate") as HTMLElement;
-    expect(textSpan).not.toBeNull();
+    const textSpan = screen.getByText(longLabel);
     expect(textSpan.className).toContain("truncate");
     expect(textSpan.className).toContain("min-w-0");
-    expect(textSpan.textContent).toBe(longLabel);
   });
 
   describe("interactive mode (IP-WU-031)", () => {
     it("renders as a non-interactive span when onPress is omitted", () => {
-      const { container } = render(
+      render(
         <IssueChip variant="status" tone="warning">
           Unavailable
         </IssueChip>,
       );
-      const chip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
+      const chip = chipOf("Unavailable");
+      expect(chip).toHaveAttribute("data-chip-category", "status");
       expect(chip.tagName).toBe("SPAN");
       expect(chip.getAttribute("role")).toBeNull();
     });
@@ -189,22 +195,20 @@ describe("IssueChip", () => {
 
   describe("security-category variant (IP-WU-033)", () => {
     it("uses the neutral tone for codeql", () => {
-      const { container } = render(
+      render(
         <IssueChip variant="security-category" securityCategory="codeql" icon={Shield}>
           CodeQL
         </IssueChip>,
       );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
-      expect(chip).not.toBeNull();
+      const chip = chipOf("CodeQL");
+      expect(chip).toHaveAttribute("data-chip-category", "security-category");
       expect(chip.className).toContain("rounded-chip");
       expect(chip.className).toContain("bg-bg-pressed");
       expect(chip.querySelector("svg")).not.toBeNull();
     });
 
     it("wraps in a focusable Button when tooltip is provided", () => {
-      const { container } = render(
+      render(
         <IssueChip
           variant="security-category"
           securityCategory="codeql"
@@ -214,34 +218,34 @@ describe("IssueChip", () => {
           CodeQL
         </IssueChip>,
       );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
+      const chip = chipOf("CodeQL");
+      expect(chip).toHaveAttribute("data-chip-category", "security-category");
       expect(chip.tagName).toBe("BUTTON");
     });
   });
 
   describe("tooltip mode (IP-WU-042)", () => {
     it("renders a keyboard-focusable Button when a tooltip is provided", () => {
-      const { container } = render(
+      render(
         <IssueChip variant="issue-type" icon={Bug} tooltip="Severity: High">
           CodeQL
         </IssueChip>,
       );
-      const chip = container.querySelector('[data-chip-category="issue-type"]') as HTMLElement;
-      expect(chip).not.toBeNull();
+      const chip = chipOf("CodeQL");
+      expect(chip).toHaveAttribute("data-chip-category", "issue-type");
       expect(chip.tagName).toBe("BUTTON");
       expect(chip.className).toContain("focus-visible:ring-focus-ring");
       expect(chip.textContent).toContain("CodeQL");
     });
 
     it("renders a plain span when no tooltip is provided", () => {
-      const { container } = render(
+      render(
         <IssueChip variant="issue-type" icon={Bug}>
           Bug
         </IssueChip>,
       );
-      const chip = container.querySelector('[data-chip-category="issue-type"]') as HTMLElement;
+      const chip = chipOf("Bug");
+      expect(chip).toHaveAttribute("data-chip-category", "issue-type");
       expect(chip.tagName).toBe("SPAN");
     });
   });

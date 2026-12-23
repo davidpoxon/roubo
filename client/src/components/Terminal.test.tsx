@@ -870,7 +870,7 @@ describe("Terminal: clickable links", () => {
       const { container } = render(<Terminal sessionId="sess-1" active />);
       // A descendant of the div that xterm opens in, as xterm's own elements are.
       const host = mockTerminalInstance.open.mock.calls[0]?.[0] as HTMLElement;
-      expect(container.contains(host)).toBe(true);
+      expect(container).toContainElement(host);
       const screenEl = host.appendChild(document.createElement("div"));
       const click = async (release: MouseEventInit, press: MouseEventInit = release) => {
         const key = ["MouseLeft", "MouseMiddle", "MouseRight"][release.button ?? 0];

@@ -85,8 +85,9 @@ describe("ProjectTile", () => {
   });
 
   it("renders progress bar when max > 0", () => {
-    const { container } = renderTile(makeProject(), [makeBench()]);
-    expect(container.querySelector('[style*="width"]')).not.toBeNull();
+    renderTile(makeProject(), [makeBench()]);
+    const track = screen.getByText("33%").previousElementSibling;
+    expect(track?.firstElementChild).toHaveStyle({ width: "33%" });
   });
 
   it("navigates to project page on press", async () => {

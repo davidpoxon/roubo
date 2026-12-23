@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ComponentLogLine } from "@roubo/shared";
 import LogStream from "./LogStream";
 
@@ -41,22 +42,18 @@ describe("LogStream", () => {
 
   it("renders the copy and clear buttons", async () => {
     mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("log")] });
-    const { container } = render(<LogStream projectId="p1" benchId={1} component="backend" />);
+    render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("log")).toBeInTheDocument());
-    const buttons = container.querySelectorAll("button");
-    expect(buttons).toHaveLength(2);
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 
   it("clears logs when the clear button is pressed", async () => {
     mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("some log")] });
-    const { container } = render(<LogStream projectId="p1" benchId={1} component="backend" />);
+    render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("some log")).toBeInTheDocument());
 
-    const buttons = container.querySelectorAll("button");
-    const clearBtn = buttons[1]; // second button is the Eraser (clear)
-    act(() => {
-      clearBtn.click();
-    });
+    // The buttons have no name to find them by (#1954): the second one clears.
+    await userEvent.click(screen.getAllByRole("button")[1]);
     await waitFor(() => expect(screen.getByText(/waiting for output/i)).toBeInTheDocument());
   });
 
@@ -70,12 +67,9 @@ describe("LogStream", () => {
 
   it("calls clipboard.writeText when copy button is pressed", async () => {
     mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("a"), line("b")] });
-    const { container } = render(<LogStream projectId="p1" benchId={1} component="backend" />);
+    render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("a")).toBeInTheDocument());
-    const buttons = container.querySelectorAll("button");
-    act(() => {
-      buttons[0].click();
-    });
+    await userEvent.click(screen.getAllByRole("button")[0]);
     // Copy flattens to text only, preserving the existing plain-text clipboard shape.
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("a\nb");
   });

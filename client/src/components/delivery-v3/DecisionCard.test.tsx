@@ -27,6 +27,7 @@ import { screenFixtureBench } from "./screen-fixture-bench";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
+import { region, shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -94,6 +95,15 @@ function card(
     />
   );
 }
+
+/** The cards that the screen opens on. */
+function openedCards(): HTMLElement[] {
+  return screen
+    .getAllByTestId("decision-card")
+    .filter((each) => each.closest('[data-opened="true"]') !== null);
+}
+
+const isPrimary = (button: HTMLElement) => button.classList.contains("bg-accent");
 
 function sent(): Array<{ kind: string; target: string | null; data: Record<string, unknown> }> {
   return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , control]) => control);
@@ -837,7 +847,7 @@ describe("the decisions screen and the ways to it", () => {
     const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, "decisions.json"), "utf8"));
     const parsed = parseScreenFixture(raw);
     if (!parsed.ok) throw new Error(parsed.error);
-    const { container } = renderWithProviders(
+    renderWithProviders(
       <DeliveryViewTab
         view={view}
         bench={screenFixtureBench(parsed.fixture)}
@@ -845,13 +855,10 @@ describe("the decisions screen and the ways to it", () => {
         countOn={false}
       />,
     );
-    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    );
+    const regions = shownRegions();
     expect(regions).toEqual(["header", "main-session", "decisions"]);
     // The card the screen opens on holds the primary action.
-    const opened = container.querySelector('[data-opened="true"]');
-    expect(opened?.querySelector("[data-decision]")).toHaveAttribute("data-decision", "D-2");
+    expect(openedCards().map((card) => card.dataset.decision)).toEqual(["D-2"]);
   });
 
   it("shows the refusal of an answer after the operator goes back to the board and opens the card again", async () => {
@@ -902,27 +909,25 @@ describe("the decisions screen and the ways to it", () => {
     const oldest = selectDecisionCards(view.record).open[0];
     if (oldest === undefined) throw new Error("no open decision");
     expect(selectDecisionCards(view.record).open.length).toBeGreaterThan(1);
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);
     await userEvent.click(screen.getByTestId("v3-open-decisions"));
-    const opened = container.querySelectorAll('[data-opened="true"]');
-    expect(opened).toHaveLength(1);
-    expect(opened[0]?.querySelector("[data-decision]")).toHaveAttribute("data-decision", oldest.id);
+    const opened = openedCards();
+    expect(opened.map((card) => card.dataset.decision)).toEqual([oldest.id]);
     // Only the action of the opened card is a primary button (its recorded
     // default, "Send the answer" or "Accept the review"), so the card of
     // another decision with a default holds none.
-    const primaries = [...container.querySelectorAll('[data-region="decisions"] button')].filter(
-      (button) => button.className.split(/\s+/).includes("bg-accent"),
-    );
+    const primaries = within(region("decisions")).getAllByRole("button").filter(isPrimary);
     expect(primaries).toHaveLength(1);
     expect(primaries.every((button) => opened[0]?.contains(button))).toBe(true);
     const withDefault = selectDecisionCards(view.record).open.find(
       (card) => card.defaultOption !== null && card.id !== oldest.id,
     );
     assert(withDefault !== undefined);
-    const other = container.querySelector(`[data-decision="${withDefault.id}"]`);
-    expect(other?.querySelector("button.bg-accent")).toBeNull();
+    const other = screen
+      .getAllByTestId("decision-card")
+      .find((card) => card.dataset.decision === withDefault.id);
+    assert(other !== undefined);
+    expect(within(other).queryAllByRole("button").filter(isPrimary)).toHaveLength(0);
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the board", async () => {

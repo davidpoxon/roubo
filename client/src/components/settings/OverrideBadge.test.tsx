@@ -14,9 +14,9 @@ describe("OverrideBadge", () => {
   });
 
   it("includes an accent dot indicator", () => {
-    const { container } = render(<OverrideBadge />);
-    const dot = container.querySelector('[aria-hidden="true"]');
-    expect(dot).toBeInTheDocument();
+    render(<OverrideBadge />);
+    const dot = screen.getByText("Override").previousElementSibling;
+    expect(dot).toHaveAttribute("aria-hidden", "true");
     expect(dot?.className).toContain("bg-accent");
     expect(dot?.className).toContain("rounded-full");
   });

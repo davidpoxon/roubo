@@ -1,0 +1,106 @@
+// The lint rule on a test id where a role would do (docs/testing.md, #1935).
+//
+// A client test finds an element as a user does: by its role and name, its label
+// or its text. A test id is for an element that has none of these. The rule looks
+// up the element that carries the id in the code of the app, and reports a
+// `...ByTestId` query when each such element is a control or a heading, or has a
+// `role` or an accessible name.
+//
+// It does not see an id that a variable holds, an id that only a mock of a test
+// renders, or the element inside a component that takes the id as a prop, unless
+// the name of the component says what it is (`Button`, `SetupDialog`).
+//
+// The queries from before the rule are in `eslint-suppressions.json`, as a count for
+// each file. ESLint fails when a count rises, and also when one falls and the file
+// still has the old number, so a count only goes down.
+
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import tseslint from "typescript-eslint";
+
+const APP = "client/src";
+const NOT_APP = /\.test\.tsx?$|\/test\//;
+const TEST_ID = /^(data-?)?test-?id$/i;
+const ACCESSIBLE = new Set(["role", "aria-label", "aria-labelledby"]);
+const CONTROL =
+  /^(a|button|h[1-6]|img|input|nav|select|table|textarea)$|(Button|Checkbox|CheckboxField|CheckboxGroup|Dialog|Input|Link|MenuItem|Modal|Radio|RadioGroup|Select|Switch|TextField)$/;
+
+/** The text of an id, with `*` for each part that is only known at run time. */
+function textOf(node) {
+  if (node?.type === "JSXExpressionContainer") return textOf(node.expression);
+  if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node?.type !== "TemplateLiteral") return undefined;
+  return node.quasis.map((quasi) => quasi.value.cooked).join("*");
+}
+
+/** Whether an id of a test can be an id of the app. */
+function matches(id, known) {
+  if (id === known) return true;
+  if (!known.includes("*") || known.startsWith("*") || id.includes("*")) return false;
+  const parts = known.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${parts.join(".+")}$`).test(id);
+}
+
+/** The opening tag of each JSX element in a file. */
+function openingTags(path) {
+  const { ast, visitorKeys } = tseslint.parser.parseForESLint(readFileSync(path, "utf8"), {
+    ecmaFeatures: { jsx: true },
+  });
+  const tags = [];
+  const nodes = [ast];
+  while (nodes.length > 0) {
+    const node = nodes.pop();
+    if (!node) continue;
+    if (node.type === "JSXOpeningElement") tags.push(node);
+    for (const key of visitorKeys[node.type] ?? []) nodes.push(...[node[key]].flat());
+  }
+  return tags;
+}
+
+/** The id of an element of the app, and whether the element has a role or a name. */
+function readTag({ name, attributes }) {
+  const values = new Map(attributes.map((item) => [item.name?.name, item.value]));
+  const names = [...values.keys()].filter((key) => typeof key === "string");
+  return {
+    id: textOf(values.get(names.find((key) => TEST_ID.test(key)))),
+    hasRole: CONTROL.test((name.property ?? name).name) || names.some((key) => ACCESSIBLE.has(key)),
+  };
+}
+
+/** Each element of the app that has a test id. */
+function readApp(root) {
+  return readdirSync(join(root, APP), { recursive: true })
+    .map((file) => join(root, APP, file))
+    .filter((path) => path.endsWith(".tsx") && !NOT_APP.test(path))
+    .flatMap(openingTags)
+    .map(readTag)
+    .filter(({ id }) => id !== undefined);
+}
+
+let app;
+
+const roleBeforeTestId = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      role: "The element of `{{id}}` has a role or a label. Find it with `getByRole` and its name, or with `getByLabelText` (docs/testing.md).",
+    },
+  },
+  create(context) {
+    return {
+      CallExpression({ callee, arguments: [argument] }) {
+        const query = callee.type === "MemberExpression" ? callee.property : callee;
+        if (!/ByTestId$/.test(query.name ?? "")) return;
+        const id = textOf(argument);
+        if (id === undefined) return;
+        app ??= readApp(context.cwd);
+        const elements = app.filter((element) => matches(id, element.id));
+        if (elements.length === 0 || elements.some(({ hasRole }) => !hasRole)) return;
+        context.report({ node: argument, messageId: "role", data: { id } });
+      },
+    };
+  },
+};
+
+export default { rules: { "role-before-test-id": roleBeforeTestId } };

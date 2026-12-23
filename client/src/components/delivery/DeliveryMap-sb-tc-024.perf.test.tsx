@@ -21,7 +21,7 @@
  * not real-browser paint times.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createDeliveryReducer, type DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import {
@@ -49,6 +49,11 @@ function percentile(values: number[], fraction: number): number {
 
 function paintedNodes(root: HTMLElement): number {
   return root.querySelectorAll('[data-testid^="unit-node-"]').length;
+}
+
+function statusOf(unit: string): string | undefined {
+  const name = new RegExp(`^${unit}\\b`);
+  return screen.getByRole("button", { name }).dataset.status;
 }
 
 beforeEach(() => localStorage.clear());
@@ -96,11 +101,7 @@ function expectMapWithinBudget() {
   }
   expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
   const lastId = ids[((EVENT_COUNT - 1) * 7) % ids.length];
-  expect(
-    view.container
-      .querySelector(`[data-testid="unit-node-${lastId}"]`)
-      ?.getAttribute("data-status"),
-  ).toBe(STATUSES[(EVENT_COUNT - 1) % STATUSES.length]);
+  expect(statusOf(lastId)).toBe(STATUSES[(EVENT_COUNT - 1) % STATUSES.length]);
 
   const medianMs = percentile(samples, 0.5);
   const p95Ms = percentile(samples, 0.95);
@@ -145,8 +146,6 @@ describe("delivery map on the 50-unit record", () => {
     const next = reducer.fold({ record, events: [done] });
     view.rerender(<DeliveryMap projectId="demo" benchId={3} snapshot={next} />);
     expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
-    expect(
-      view.container.querySelector(`[data-testid="unit-node-${id}"]`)?.getAttribute("data-status"),
-    ).toBe("done");
+    expect(statusOf(id)).toBe("done");
   });
 });

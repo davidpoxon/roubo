@@ -23,9 +23,10 @@ describe("DCB-TC-132: the settings read-only", () => {
   });
 
   it("test_dcb_tc_132_has_no_input_for_a_setting", () => {
-    const { container } = render(<PlanSettings settings={SETTINGS} />);
-    expect(container.querySelectorAll("input, select, textarea, button")).toHaveLength(0);
-    expect(screen.queryByRole("textbox")).toBeNull();
+    render(<PlanSettings settings={SETTINGS} />);
+    for (const role of ["textbox", "spinbutton", "combobox", "listbox", "checkbox", "button"]) {
+      expect(screen.queryByRole(role), role).toBeNull();
+    }
   });
 
   it("dcb_wu_009_names_no_cap_an_allowed_api_key_and_a_tracker_by_its_id", () => {

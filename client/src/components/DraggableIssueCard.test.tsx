@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import DraggableIssueCard from "./DraggableIssueCard";
 import type { NormalizedIssue } from "@roubo/shared";
+import { chipKinds, chipOf } from "../test/chips";
 
 const mockUseDraggable = vi.fn((_args?: unknown) => ({
   attributes: {},
@@ -94,85 +95,66 @@ describe("DraggableIssueCard", () => {
   });
 
   it("collapses to a danger-toned Status chip labelled 'Blocked' when blocked", () => {
-    const { container } = render(
-      <DraggableIssueCard issue={makeIssue({ blockedBy: ["org/repo#10"] })} />,
-    );
-    const statusChip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
-    expect(statusChip).not.toBeNull();
-    expect(statusChip.textContent).toContain("Blocked");
+    render(<DraggableIssueCard issue={makeIssue({ blockedBy: ["org/repo#10"] })} />);
+    const statusChip = chipOf("Blocked");
+    expect(statusChip).toHaveAttribute("data-chip-category", "status");
     expect(statusChip.className).toContain("text-danger-text");
     expect(statusChip.className).toContain("rounded-chip");
   });
 
   it("renders the issue-type chip in the issue-type tone with leading icon", () => {
-    const { container } = render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
-    const typeChip = container.querySelector('[data-chip-category="issue-type"]') as HTMLElement;
-    expect(typeChip).not.toBeNull();
+    render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
+    const typeChip = chipOf("bug");
+    expect(typeChip).toHaveAttribute("data-chip-category", "issue-type");
     expect(typeChip.className).toContain("bg-issue-type");
     expect(typeChip.querySelector("svg")).not.toBeNull();
   });
 
-  it("renders CodeQL, Secret scanning, and Dependabot alert rows as security-category chips (IP-WU-033, IP-FR-075)", () => {
-    const { container: codeqlContainer, getByText: getCodeQLText } = render(
-      <DraggableIssueCard
-        issue={makeIssue({
-          externalId: "org/repo#code-scanning-7",
-          issueType: "security-code-scanning",
-          raw: { rule: { security_severity_level: "high" } },
-        })}
-      />,
-    );
-    const codeqlChip = codeqlContainer.querySelector(
-      '[data-chip-category="security-category"]',
-    ) as HTMLElement;
-    expect(codeqlChip).not.toBeNull();
-    expect(codeqlChip.querySelector("svg")).not.toBeNull();
-    expect(codeqlChip.className).toContain("bg-bg-pressed");
-    expect(getCodeQLText("CodeQL")).toBeInTheDocument();
-    // Tooltip provided => keyboard-focusable Button wrapper.
-    expect(codeqlChip.tagName).toBe("BUTTON");
-    // Duplicate row-level issue-type chip is suppressed for security rows.
-    expect(codeqlContainer.querySelector('[data-chip-category="issue-type"]')).toBeNull();
-
-    const { container: depContainer, getByText: getDepText } = render(
-      <DraggableIssueCard
-        issue={makeIssue({
-          externalId: "org/repo#dependabot-3",
-          issueType: "security-dependabot",
-          raw: { security_advisory: { severity: "critical" } },
-        })}
-      />,
-    );
-    const depChip = depContainer.querySelector(
-      '[data-chip-category="security-category"]',
-    ) as HTMLElement;
-    expect(depChip.querySelector("svg")).not.toBeNull();
-    expect(depChip.className).toContain("bg-bg-pressed");
-    expect(getDepText("Dependabot")).toBeInTheDocument();
-    expect(depChip.tagName).toBe("BUTTON");
-    expect(depContainer.querySelector('[data-chip-category="issue-type"]')).toBeNull();
-
-    const { container: secretContainer, getByText: getSecretText } = render(
-      <DraggableIssueCard
-        issue={makeIssue({
-          externalId: "org/repo#secret-scanning-9",
-          issueType: "security-secret-scanning",
-          raw: { secret_type_display_name: "AWS access key" },
-        })}
-      />,
-    );
-    const secretChip = secretContainer.querySelector(
-      '[data-chip-category="security-category"]',
-    ) as HTMLElement;
-    expect(secretChip.querySelector("svg")).not.toBeNull();
-    expect(secretChip.className).toContain("bg-accent-muted");
-    expect(getSecretText("Secret scanning")).toBeInTheDocument();
-    expect(secretChip.tagName).toBe("BUTTON");
-    expect(secretContainer.querySelector('[data-chip-category="issue-type"]')).toBeNull();
-  });
+  it.each([
+    {
+      name: "CodeQL",
+      issue: {
+        externalId: "org/repo#code-scanning-7",
+        issueType: "security-code-scanning",
+        raw: { rule: { security_severity_level: "high" } },
+      },
+      tone: "bg-bg-pressed",
+    },
+    {
+      name: "Dependabot",
+      issue: {
+        externalId: "org/repo#dependabot-3",
+        issueType: "security-dependabot",
+        raw: { security_advisory: { severity: "critical" } },
+      },
+      tone: "bg-bg-pressed",
+    },
+    {
+      name: "Secret scanning",
+      issue: {
+        externalId: "org/repo#secret-scanning-9",
+        issueType: "security-secret-scanning",
+        raw: { secret_type_display_name: "AWS access key" },
+      },
+      tone: "bg-accent-muted",
+    },
+  ])(
+    "renders a $name alert row as a security-category chip (IP-WU-033, IP-FR-075)",
+    ({ name, issue, tone }) => {
+      render(<DraggableIssueCard issue={makeIssue(issue)} />);
+      const chip = chipOf(name);
+      expect(chip).toHaveAttribute("data-chip-category", "security-category");
+      expect(chip.querySelector("svg")).not.toBeNull();
+      expect(chip.className).toContain(tone);
+      // Tooltip provided => keyboard-focusable Button wrapper.
+      expect(chip.tagName).toBe("BUTTON");
+      // Duplicate row-level issue-type chip is suppressed for security rows.
+      expect(chipKinds()).not.toContain("issue-type");
+    },
+  );
 
   it("renders the security-category chip in the chips row, leading the status chip (IP-WU-033)", () => {
-    const { container } = render(
+    render(
       <DraggableIssueCard
         issue={makeIssue({
           externalId: "org/repo#code-scanning-7",
@@ -182,18 +164,13 @@ describe("DraggableIssueCard", () => {
         })}
       />,
     );
-    const chip = container.querySelector('[data-chip-category="security-category"]') as HTMLElement;
-    const statusChip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
-    const titleSpan = Array.from(container.querySelectorAll("span")).find(
-      (n) => n.textContent === "SQL injection in handler",
-    );
-    expect(chip).not.toBeNull();
-    expect(statusChip).not.toBeNull();
-    expect(titleSpan).toBeDefined();
+    const chip = chipOf("CodeQL");
+    const statusChip = chipOf("open");
+    const titleSpan = screen.getByText("SQL injection in handler");
     // The chip lives in the chips row (alongside the status chip), not on the
     // title line, so it no longer overlaps the open-in-browser button.
     expect(chip.parentElement).toBe(statusChip.parentElement);
-    expect(chip.parentElement).not.toBe(titleSpan?.parentElement);
+    expect(chip.parentElement).not.toBe(titleSpan.parentElement);
     // It leads the chips row, before the status chip.
     expect(chip.compareDocumentPosition(statusChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -201,22 +178,18 @@ describe("DraggableIssueCard", () => {
   });
 
   it("does not render a security-category chip for regular issueTypes (IP-WU-033)", () => {
-    const { container } = render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
-    expect(container.querySelector('[data-chip-category="security-category"]')).toBeNull();
+    render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
+    expect(chipKinds()).toContain("issue-type");
+    expect(chipKinds()).not.toContain("security-category");
   });
 
   it("renders a milestone-toned chip right after status when facetValues.milestone is set", () => {
-    const { container, getByText } = render(
-      <DraggableIssueCard issue={makeIssue({ facetValues: { milestone: "v1.2" } })} />,
-    );
-    const milestoneChip = container.querySelector(
-      '[data-chip-category="milestone"]',
-    ) as HTMLElement;
-    const statusChip = container.querySelector('[data-chip-category="status"]') as HTMLElement;
-    expect(milestoneChip).not.toBeNull();
+    render(<DraggableIssueCard issue={makeIssue({ facetValues: { milestone: "v1.2" } })} />);
+    const milestoneChip = chipOf("v1.2");
+    const statusChip = chipOf("open");
+    expect(milestoneChip).toHaveAttribute("data-chip-category", "milestone");
     expect(milestoneChip.className).toContain("bg-issue-milestone");
     expect(milestoneChip.querySelector("svg")).not.toBeNull();
-    expect(getByText("v1.2")).toBeInTheDocument();
     // It sits in the chips row immediately after the status chip.
     expect(milestoneChip.parentElement).toBe(statusChip.parentElement);
     expect(
@@ -225,12 +198,13 @@ describe("DraggableIssueCard", () => {
   });
 
   it("does not render a milestone chip when there is no milestone facet", () => {
-    const { container } = render(<DraggableIssueCard issue={makeIssue()} />);
-    expect(container.querySelector('[data-chip-category="milestone"]')).toBeNull();
+    render(<DraggableIssueCard issue={makeIssue()} />);
+    expect(chipKinds()).toContain("status");
+    expect(chipKinds()).not.toContain("milestone");
   });
 
   it("renders alert rows with no transition or assign affordance (IP-FR-075)", () => {
-    const { container, queryByRole } = render(
+    render(
       <DraggableIssueCard
         issue={makeIssue({
           issueType: "security-code-scanning",
@@ -239,12 +213,12 @@ describe("DraggableIssueCard", () => {
         })}
       />,
     );
-    const buttons = container.querySelectorAll("button");
-    const labels = Array.from(buttons).map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(queryByRole("combobox")).toBeNull();
-    expect(queryByRole("listbox")).toBeNull();
-    expect(labels.some((l) => /assign/i.test(l ?? ""))).toBe(false);
-    expect(labels.some((l) => /transition|state|status change/i.test(l ?? ""))).toBe(false);
+    expect(screen.getByRole("button", { name: "CodeQL" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /assign|transition|state|status change/i }),
+    ).toBeNull();
   });
 
   it("keeps the drag handle enabled for alert rows so bench creation still works", () => {
@@ -261,15 +235,15 @@ describe("DraggableIssueCard", () => {
   });
 
   it("renders labels as issue-label border-only chips at the chip radius", () => {
-    const { container } = render(<DraggableIssueCard issue={makeIssue({ labels: ["bug"] })} />);
-    const labelChip = container.querySelector('[data-chip-category="label"]') as HTMLElement;
-    expect(labelChip).not.toBeNull();
+    render(<DraggableIssueCard issue={makeIssue({ labels: ["bug"] })} />);
+    const labelChip = chipOf("bug");
+    expect(labelChip).toHaveAttribute("data-chip-category", "label");
     expect(labelChip.className).toContain("rounded-chip");
     expect(labelChip.className).toContain("border-issue-label-border");
   });
 
   it("truncates to <=6 chips and renders a +N more chip when row overflows", () => {
-    const { container, getByText } = render(
+    render(
       <DraggableIssueCard
         issue={makeIssue({
           issueType: "bug",
@@ -277,9 +251,8 @@ describe("DraggableIssueCard", () => {
         })}
       />,
     );
-    const chips = container.querySelectorAll("[data-chip-category]");
-    expect(chips.length).toBeLessThanOrEqual(6);
-    expect(getByText(/^\+\d+ more$/)).toBeInTheDocument();
+    expect(chipKinds().length).toBeLessThanOrEqual(6);
+    expect(screen.getByText(/^\+\d+ more$/)).toBeInTheDocument();
   });
 
   it("marks the card as disabled when the issue is blocked", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import NotificationIndicator from "./NotificationIndicator";
 import type { BenchNotification } from "@roubo/shared";
 
@@ -10,34 +10,19 @@ function makeNotification(
   return { id: crypto.randomUUID(), type, priority, createdAt: new Date().toISOString() };
 }
 
-function renderIndicator(notifications: BenchNotification[]) {
-  const { container } = render(<NotificationIndicator notifications={notifications} />);
-  return container.querySelector("span");
-}
-
-function getSpan(notifications: BenchNotification[]): HTMLSpanElement {
-  const el = renderIndicator(notifications);
-  if (!el) throw new Error("expected <span> element");
-  return el;
-}
-
 describe("NotificationIndicator", () => {
   it("renders nothing when notifications array is empty", () => {
-    expect(renderIndicator([])).toBeNull();
+    const { container } = render(<NotificationIndicator notifications={[]} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it('has role="img" for screen reader accessibility', () => {
-    const el = getSpan([makeNotification("action-needed")]);
-    expect(el.getAttribute("role")).toBe("img");
+  it('is an image named "Action needed" for action-needed priority', () => {
+    render(<NotificationIndicator notifications={[makeNotification("action-needed")]} />);
+    expect(screen.getByRole("img", { name: "Action needed" })).toBeInTheDocument();
   });
 
-  it('has aria-label "Action needed" for action-needed priority', () => {
-    const el = getSpan([makeNotification("action-needed")]);
-    expect(el.getAttribute("aria-label")).toBe("Action needed");
-  });
-
-  it('has aria-label "Notification" for info priority', () => {
-    const el = getSpan([makeNotification("info", "bench-ready")]);
-    expect(el.getAttribute("aria-label")).toBe("Notification");
+  it('is an image named "Notification" for info priority', () => {
+    render(<NotificationIndicator notifications={[makeNotification("info", "bench-ready")]} />);
+    expect(screen.getByRole("img", { name: "Notification" })).toBeInTheDocument();
   });
 });

@@ -17,6 +17,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import DependencyMap from "./DependencyMap";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import { screenFixtureBench } from "./screen-fixture-bench";
+import { shownRegions } from "../../test/regions";
 
 const NOW = "2026-12-15T09:40:00Z";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -165,16 +166,12 @@ afterEach(() => {
 
 describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the forge", () => {
   it("test_dcb_tc_033_the_link_of_the_header_opens_the_map_with_a_lane_for_each_stack", async () => {
-    const { container } = renderTab(viewOf(tc033Record()));
+    renderTab(viewOf(tc033Record()));
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const map = screen.getByRole("region", { name: "Dependencies" });
     expect(map).toHaveAttribute("data-region", "map");
     // The map takes the place of the strip, the board and the rail.
-    expect(
-      [...container.querySelectorAll("[data-region]")].map((element) =>
-        element.getAttribute("data-region"),
-      ),
-    ).toEqual(["header", "main-session", "map"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "map"]);
     expect(
       within(map)
         .getAllByTestId("map-lane")
