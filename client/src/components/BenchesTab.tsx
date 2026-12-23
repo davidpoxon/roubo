@@ -21,7 +21,7 @@ export default function BenchesTab() {
     pickIssueForBench,
     testBenchEnabled,
     onCreateTestBench,
-    hasGitHub,
+    hasIssueSource,
     benches,
     projectConfig,
     pendingIssueExternalIds,
@@ -43,7 +43,7 @@ export default function BenchesTab() {
 
   return (
     <div className="flex h-full">
-      {hasGitHub && !issueQueueCollapsed && (
+      {hasIssueSource && !issueQueueCollapsed && (
         <aside className="w-[340px] shrink-0 border-r border-border overflow-hidden">
           <IssueQueuePanel
             key={projectId}

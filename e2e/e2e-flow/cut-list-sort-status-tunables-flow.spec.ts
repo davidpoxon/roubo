@@ -141,10 +141,6 @@ test("TC-062: per-project sort and status tunables persist and are plugin-scoped
   await registerTestProject(request, {
     projectId: PROJECT_A,
     plugin: "e2e-stub",
-    // `projectRepo` writes `project.repo` into the fixture roubo.yaml so the
-    // BenchesTab `hasGitHub` gate is satisfied and the cut-list panel renders
-    // (the stub ignores `sources`, so the value is only the render gate).
-    projectRepo: "acme/widgets",
     integrationConfig: { instance: INSTANCE, sortBy: "updated", sortDir: "desc" },
   });
 

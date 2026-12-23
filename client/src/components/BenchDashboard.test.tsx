@@ -1297,10 +1297,61 @@ describe("BenchDashboard", () => {
       expect(screen.queryByText("Set up bench")).not.toBeInTheDocument();
     });
 
-    it("shows IssueQueuePanel on Benches tab when hasGitHub", () => {
+    it("shows IssueQueuePanel on Benches tab when hasIssueSource", () => {
       stubDefaults({ projects: [makeProjectWithGitHub()], benches: [] });
       renderDashboard("/projects/proj-1");
       expect(screen.getByTestId("issue-queue-panel")).toBeInTheDocument();
+    });
+
+    // #1867: the cut list follows the issue source of the project. The project
+    // of makeProject() has no project.repo and no project.github.project.
+    function sourcePlugin(
+      plugin: Partial<NonNullable<ProjectIntegrationState["plugin"]>>,
+    ): ProjectIntegrationState {
+      return {
+        effective: { plugin: "acme-custom" },
+        committed: null,
+        override: { plugin: "acme-custom" },
+        plugin: {
+          id: "acme-custom",
+          installed: true,
+          status: "enabled",
+          manifest: { name: "Acme Tracker" },
+          ...plugin,
+        },
+        captionKey: "override-only",
+      };
+    }
+
+    it.each([
+      ["enabled", sourcePlugin({})],
+      ["has an error", sourcePlugin({ status: "errored" })],
+    ])(
+      "shows the cut list for a project with no repository whose plugin is installed and %s",
+      (_label, integration) => {
+        stubDefaults({ projects: [makeProject()], benches: [], integration });
+        renderDashboard("/projects/proj-1");
+        expect(screen.getByTestId("issue-queue-panel")).toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      ["has no plugin", undefined],
+      ["names a plugin that is not installed", sourcePlugin({ installed: false, status: null })],
+      ["has a disabled plugin", sourcePlugin({ status: "disabled" })],
+    ])("hides the cut list for a project with no repository that %s", (_label, integration) => {
+      stubDefaults({ projects: [makeProject()], benches: [], integration });
+      renderDashboard("/projects/proj-1");
+      expect(screen.queryByTestId("issue-queue-panel")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Show cut list")).not.toBeInTheDocument();
+    });
+
+    it("offers the collapsed cut list of a project with no repository whose plugin is enabled", async () => {
+      stubDefaults({ projects: [makeProject()], benches: [], integration: sourcePlugin({}) });
+      renderDashboard("/projects/proj-1");
+      await userEvent.click(screen.getByTestId("collapse-queue"));
+      expect(screen.getByLabelText("Show cut list")).toBeInTheDocument();
+      expect(screen.queryByTestId("issue-queue-panel")).not.toBeInTheDocument();
     });
 
     it("hides IssueQueuePanel on Settings tab", () => {
