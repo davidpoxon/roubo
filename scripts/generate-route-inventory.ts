@@ -286,8 +286,7 @@ export function collectRoutes(): RouteEntry[] {
 }
 
 /**
- * Render the inventory to markdown. Kept pure (no IO) so the unit tests can
- * assert byte-stability against the committed file without writing it.
+ * Render the inventory to markdown. Pure (no IO): the caller writes the file.
  */
 export function renderMarkdown(routes: RouteEntry[]): string {
   const lines = [

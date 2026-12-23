@@ -457,3 +457,16 @@ describe("AgentPermissionsModel", () => {
     expect(AgentPermissionsModelSchema.safeParse({ posture: "guarded" }).success).toBe(false);
   });
 });
+
+// #1269 (APCC-NFR-006, APCC-TC-008): a notification wiring variant names a
+// carrier, never an agent. Read the kinds off the live schema, so a later
+// literal that names an agent fails here.
+describe("NotificationWiringSchema names no agent (APCC-TC-008)", () => {
+  it("every notification wiring variant names a carrier, not an agent", () => {
+    const kinds = NotificationWiringSchema.options.map((variant) => variant.shape.kind.value);
+    expect(kinds).toContain("file-notifier");
+    for (const kind of kinds) {
+      expect(kind).not.toMatch(/claude|codex|cursor|gemini/i);
+    }
+  });
+});

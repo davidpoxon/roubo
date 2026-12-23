@@ -27,13 +27,12 @@
  * so those tests read the same argv whichever spawn ran.
  *
  * Gated behind RUN_PERF_HARNESS=1 (the cut-list-cache-overhead.perf.tc-012
- * shape), with a sentinel so the file always contributes a passing assertion
- * under the default coverage run, plus non-gated structural tests pinning the
- * ordering the budget rests on.
+ * shape), plus non-gated structural tests pinning the ordering the budget
+ * rests on.
  *
  * Only the gated budget test carries the bare `AP-TC-047`, and it asserts both
- * of S001's observations. A second id-tagged entry (a skipped sentinel, or an
- * enclosing `describe` whose children inherit the id through `classname`) would
+ * of S001's observations. A second id-tagged entry (an enclosing
+ * `describe` whose children inherit the id through `classname`) would
  * leave verify's suite mapper with a skipped or ambiguous winner and corroborate
  * nothing, so neither describe below may name the case (#1097, #1096).
  */
@@ -399,14 +398,6 @@ it.runIf(RUN)(
   },
   180_000,
 );
-
-describe("launch perf harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
 
 describe("the launch path does exactly one round trip before spawning", () => {
   it("asks the plugin once, writes the workspace once, and spawns once", async () => {

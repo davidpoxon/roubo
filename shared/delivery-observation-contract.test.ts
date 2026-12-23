@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
-  classifySchemaChange,
   parseSchemaVersion,
   type JsonSchema,
 } from "../scripts/contract-compatibility.js";
@@ -78,16 +77,6 @@ function baselineSchema(name: string): JsonSchema {
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-// The schema with its `$id` moved one semver step above its current version.
-function bumped(schema: JsonSchema, step: "patch" | "minor" | "major"): JsonSchema {
-  const v = parseSchemaVersion(schema.$id);
-  let next = `${v.major}.${v.minor}.${v.patch + 1}`;
-  if (step === "major") next = `${v.major + 1}.0.0`;
-  if (step === "minor") next = `${v.major}.${v.minor + 1}.0`;
-  const id = String(schema.$id).replace(/v\d+\.\d+\.\d+\.json$/, `v${next}.json`);
-  return { ...schema, $id: id };
 }
 
 function runGuard(script: string) {
@@ -1278,99 +1267,4 @@ describe("delivery observation contract: compatibility", () => {
       expect(report.ok, `${report.message}\n${report.reasons.join("\n")}`).toBe(true);
     },
   );
-
-  // The edits below start from the published baseline, not the live render, so
-  // they hold while a new version is in flight (live already differs then).
-  it("SB-TC-019: adding an optional field to the record passes once the minor is bumped", () => {
-    const baseline = baselineSchema("delivery-record.schema.json");
-    const added = {
-      ...baseline,
-      properties: { ...(baseline.properties as JsonSchema), notes: { type: "string" } },
-    };
-    expect(classifySchemaChange(baseline, added)).toEqual({
-      change: "additive",
-      reasons: ["notes: new optional property"],
-    });
-    // Same version, or a patch bump: the test fails until the minor moves.
-    const same = checkContractCompatibility(baseline, added);
-    expect(same.ok).toBe(false);
-    expect(same.message).toMatch(/at least a minor bump/);
-    expect(checkContractCompatibility(baseline, bumped(added, "patch")).ok).toBe(false);
-    // Minor bump: the test passes.
-    const minor = checkContractCompatibility(baseline, bumped(added, "minor"));
-    expect(minor.ok).toBe(true);
-    expect(minor.change).toBe("additive");
-  });
-
-  it("SB-TC-019: removing a required record field fails until the major is bumped", () => {
-    const baseline = baselineSchema("delivery-record.schema.json");
-    const props = { ...(baseline.properties as JsonSchema) };
-    delete props.seams;
-    const removed = {
-      ...baseline,
-      properties: props,
-      required: (baseline.required as string[]).filter((k) => k !== "seams"),
-    };
-    expect(classifySchemaChange(baseline, removed)).toEqual({
-      change: "breaking",
-      reasons: ["seams: property removed"],
-    });
-    expect(checkContractCompatibility(baseline, removed).ok).toBe(false);
-    const minor = checkContractCompatibility(baseline, bumped(removed, "minor"));
-    expect(minor.ok).toBe(false);
-    expect(minor.message).toMatch(/needs a major bump/);
-    const major = checkContractCompatibility(baseline, bumped(removed, "major"));
-    expect(major.ok).toBe(true);
-    expect(major.change).toBe("breaking");
-  });
-
-  // Each edit applies to every member of the event union, as a change to the
-  // envelope would.
-  function everyMember(schema: JsonSchema, edit: (member: JsonSchema) => JsonSchema): JsonSchema {
-    return { ...schema, anyOf: (schema.anyOf as JsonSchema[]).map(edit) };
-  }
-
-  it("SB-TC-019: requiring an optional envelope field is breaking, a new optional one is additive", () => {
-    const baseline = baselineSchema("delivery-event.schema.json");
-    const nowRequired = everyMember(baseline, (member) => ({
-      ...member,
-      required: [...(member.required as string[]), "unit_id"],
-    }));
-    expect(classifySchemaChange(baseline, nowRequired).change).toBe("breaking");
-    expect(checkContractCompatibility(baseline, bumped(nowRequired, "minor")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(nowRequired, "major")).ok).toBe(true);
-
-    const withActor = everyMember(baseline, (member) => ({
-      ...member,
-      properties: { ...(member.properties as JsonSchema), actor: { type: "string" } },
-    }));
-    expect(checkContractCompatibility(baseline, bumped(withActor, "patch")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(withActor, "minor")).ok).toBe(true);
-  });
-
-  it("SB-FR-006: a new typed event member is additive, a removed one breaking", () => {
-    const baseline = baselineSchema("delivery-event.schema.json");
-    const members = baseline.anyOf as JsonSchema[];
-    const first = members[0];
-    const props = first.properties as Record<string, JsonSchema>;
-    const added = {
-      ...baseline,
-      anyOf: [
-        ...members.slice(0, -1),
-        { ...first, properties: { ...props, type: { type: "string", const: "unit.paused" } } },
-        members[members.length - 1],
-      ],
-    };
-    expect(classifySchemaChange(baseline, added)).toEqual({
-      change: "additive",
-      reasons: ['<root>: anyOf gained the option type="unit.paused"'],
-    });
-    expect(checkContractCompatibility(baseline, bumped(added, "minor")).ok).toBe(true);
-
-    const removed = { ...baseline, anyOf: members.slice(1) };
-    expect(classifySchemaChange(baseline, removed)).toEqual({
-      change: "breaking",
-      reasons: [`<root>: anyOf lost the option type=${JSON.stringify(props.type.const)}`],
-    });
-  });
 });

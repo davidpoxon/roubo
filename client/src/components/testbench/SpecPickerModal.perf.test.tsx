@@ -20,8 +20,7 @@
  * WARMUP_ITERATIONS unmeasured renders, then measured iterations, inline p95, a
  * structured perf-evidence log. One warmup render is not enough here: the render
  * takes about seven passes to reach its steady state, and with 20 samples p95 is
- * the second-slowest, so a single warmup made p95 report a cold render. A sentinel keeps the file contributing a passing assertion
- * under the default coverage run, and a non-gated structural test pins that the
+ * the second-slowest, so a single warmup made p95 report a cold render. A non-gated structural test pins that the
  * partitioned view actually paints from the payload (so the measured render is the
  * real work, not a stub).
  *
@@ -396,11 +395,3 @@ it.runIf(RUN)(
   },
   120_000,
 );
-
-describe("TSPF-TC-016 harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});

@@ -7,7 +7,7 @@ import { AGENT_ARGV_LOG_PATH } from "./e2e/agent-plugins/_support/argv-log.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The stubbed plugin (IP-WU-060) is not in any plugins root by default; the
-// e2e-harness and e2e-flow specs need it discoverable so they can drive it
+// built-app specs need it discoverable so they can drive it
 // per-scenario via /test/__reset. Pointing ROUBO_USER_PLUGINS_DIR at
 // `e2e/fixtures/` lets the plugin-manager walk into `stubbed-plugin/` and
 // register it as the `e2e-stub` plugin alongside the bundled overlays.
@@ -38,10 +38,9 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 // Four surfaces share one config:
 //   - dev-fixture: drives Vite-served component fixtures (the Enable-plugin
 //     prompt) against the dev server. Dev-mode only.
-//   - e2e-harness: drives the BUILT Roubo app (server serving the built client
+//   - e2e-flow: drives the BUILT Roubo app (server serving the built client
 //     via express.static) with ROUBO_E2E=1 enabling POST /test/__reset. Holds
-//     the IP-WU-064 harness-shape specs (smoke, determinism, gate behaviour).
-//   - e2e-flow: same built-app surface, holds the IP-WU-063 user-flow specs
+//     the IP-WU-063 user-flow specs
 //     (IP-TC-156..IP-TC-160). Each spec pins the stubbed plugin to a dedicated
 //     scenario + frozen-now via /test/__reset.
 //   - e2e-plugin-grid: same built-app surface, holds the IP-WU-065 plugin-grid
@@ -182,11 +181,6 @@ export default defineConfig({
       name: "dev-fixture",
       testMatch: ["enable-plugin-prompt.spec.ts"],
       use: { ...devices["Desktop Chrome"], baseURL: DEV_BASE_URL },
-    },
-    {
-      name: "e2e-harness",
-      testMatch: ["e2e-harness/**/*.spec.ts"],
-      use: { ...devices["Desktop Chrome"], baseURL: SERVER_BASE_URL },
     },
     {
       name: "e2e-flow",

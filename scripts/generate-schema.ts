@@ -107,8 +107,8 @@ export const artifacts = [
 ] as const;
 
 // Render one zod schema to the exact bytes we commit. Kept pure (no IO) so the
-// drift guard and the unit tests can both assert byte-stability against the
-// committed files without re-running the file-writing side effects.
+// contract tests in shared/ can compare a render with the committed files
+// without re-running the file-writing side effects.
 export async function renderSchema(schema: z.ZodType, outPath: string): Promise<string> {
   // `target: "draft-2020-12"` is zod's default; stated explicitly so the
   // dialect is pinned and a zod default change cannot silently move it.

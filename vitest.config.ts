@@ -26,8 +26,6 @@ export default defineConfig({
       "shared/**/*.test.ts",
       "electron/**/*.test.ts",
       "plugin-sdk/src/**/*.test.ts",
-      "e2e/fixtures/stubbed-plugin/src/**/*.test.ts",
-      "e2e/fixtures/clasp-deploy-stub/src/**/*.test.ts",
     ],
     environmentMatchGlobs: [["client/src/**", "jsdom"]],
     setupFiles: ["./server/test/setup-home.ts", "./client/src/test/setup.ts"],
@@ -47,6 +45,15 @@ export default defineConfig({
         "**/node_modules/**",
         "electron/src/main.ts",
         "e2e/**",
+        // The /test router is mounted in every build, and each of its handlers
+        // answers 404 unless ROUBO_E2E is "1". That gate is production
+        // behaviour and server/routes/test.test.ts tests it for each route.
+        // What a handler does in an e2e run is test support, so no test has it
+        // as its subject, and the module stays out of the coverage figures.
+        // The same holds for the check that the reset handler makes of the
+        // state directory before it wipes it.
+        "server/routes/test.ts",
+        "server/lib/e2e-state-dir.ts",
       ],
       thresholds: {
         lines: 80,

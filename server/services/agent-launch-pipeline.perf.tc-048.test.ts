@@ -5,8 +5,7 @@
  * The budget assertion is gated behind RUN_PERF_HARNESS=1 (the
  * cut-list-cache-overhead.perf.tc-012 shape): it seeds real stored layers on
  * disk, warms up, resolves 1000 times, and emits a structured perf-evidence
- * line. A sentinel keeps the file contributing a passing assertion under the
- * default coverage run.
+ * line.
  *
  * The non-gated structural test pins the architectural property the budget rests
  * on: resolution is four shallow overlays over two small reads, so a future
@@ -108,14 +107,6 @@ it.runIf(RUN)(
   },
   120_000,
 );
-
-describe("AP-TC-048 harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
 
 describe("AP-TC-048: resolution stays cheap by construction", () => {
   it("resolves the whole chain from two small reads and four shallow overlays", () => {

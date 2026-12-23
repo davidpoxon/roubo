@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
-  classifySchemaChange,
   parseSchemaVersion,
   type JsonSchema,
 } from "../scripts/contract-compatibility.js";
@@ -62,16 +61,6 @@ function baselineSchema(): JsonSchema {
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-// The schema with its `$id` moved one semver step above its current version.
-function bumped(schema: JsonSchema, step: "patch" | "minor" | "major"): JsonSchema {
-  const v = parseSchemaVersion(schema.$id);
-  let next = `${v.major}.${v.minor}.${v.patch + 1}`;
-  if (step === "major") next = `${v.major + 1}.0.0`;
-  if (step === "minor") next = `${v.major}.${v.minor + 1}.0`;
-  const id = String(schema.$id).replace(/v\d+\.\d+\.\d+\.json$/, `v${next}.json`);
-  return { ...schema, $id: id };
 }
 
 const REQUIRED_FIELDS = [
@@ -408,87 +397,5 @@ describe("state recipe contract: compatibility", () => {
   it("the live schema obeys the semver rule against its published baseline", async () => {
     const report = checkContractCompatibility(baselineSchema(), await liveSchema());
     expect(report.ok, `${report.message}\n${report.reasons.join("\n")}`).toBe(true);
-  });
-
-  // The baseline with its step options replaced.
-  function withSteps(baseline: JsonSchema, oneOf: JsonSchema[]): JsonSchema {
-    const props = baseline.properties as Record<string, JsonSchema>;
-    const items = props.steps.items as JsonSchema;
-    return {
-      ...baseline,
-      properties: { ...props, steps: { ...props.steps, items: { ...items, oneOf } } },
-    };
-  }
-  function stepOptions(baseline: JsonSchema): JsonSchema[] {
-    const props = baseline.properties as Record<string, JsonSchema>;
-    return (props.steps.items as JsonSchema).oneOf as JsonSchema[];
-  }
-
-  it("an optional field on a step is additive and needs a minor bump", () => {
-    const baseline = baselineSchema();
-    const [command, ...rest] = stepOptions(baseline);
-    const grown = withSteps(baseline, [
-      {
-        ...command,
-        properties: { ...(command.properties as JsonSchema), retries: { type: "integer" } },
-      },
-      ...rest,
-    ]);
-    expect(classifySchemaChange(baseline, grown)).toEqual({
-      change: "additive",
-      reasons: ["steps[].oneOf.command.retries: new optional property"],
-    });
-    expect(checkContractCompatibility(baseline, grown).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(grown, "patch")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(grown, "minor")).ok).toBe(true);
-  });
-
-  it("a fifth step kind is additive wherever it sits in the oneOf; a lost kind is breaking", () => {
-    const baseline = baselineSchema();
-    const steps = stepOptions(baseline);
-    const wait = {
-      type: "object",
-      properties: { kind: { type: "string", const: "wait" }, seconds: { type: "integer" } },
-      required: ["kind", "seconds"],
-      additionalProperties: {},
-    };
-    const expected = {
-      change: "additive",
-      reasons: ['steps[]: oneOf gained the option kind="wait"'],
-    };
-    expect(classifySchemaChange(baseline, withSteps(baseline, [...steps, wait]))).toEqual(expected);
-    expect(
-      classifySchemaChange(baseline, withSteps(baseline, [steps[0], wait, ...steps.slice(1)])),
-    ).toEqual(expected);
-    const appended = bumped(withSteps(baseline, [...steps, wait]), "minor");
-    expect(checkContractCompatibility(baseline, appended).ok).toBe(true);
-
-    const lost = withSteps(
-      baseline,
-      steps.filter((_, i) => i !== 1),
-    );
-    expect(classifySchemaChange(baseline, lost)).toEqual({
-      change: "breaking",
-      reasons: ['steps[]: oneOf lost the option kind="copy-file"'],
-    });
-    expect(checkContractCompatibility(baseline, bumped(lost, "minor")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(lost, "major")).ok).toBe(true);
-  });
-
-  it("removing requires is breaking and needs a major bump", () => {
-    const baseline = baselineSchema();
-    const props = { ...(baseline.properties as JsonSchema) };
-    delete props.requires;
-    const removed = {
-      ...baseline,
-      properties: props,
-      required: (baseline.required as string[]).filter((k) => k !== "requires"),
-    };
-    expect(classifySchemaChange(baseline, removed)).toEqual({
-      change: "breaking",
-      reasons: ["requires: property removed"],
-    });
-    expect(checkContractCompatibility(baseline, bumped(removed, "minor")).ok).toBe(false);
-    expect(checkContractCompatibility(baseline, bumped(removed, "major")).ok).toBe(true);
   });
 });

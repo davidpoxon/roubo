@@ -14,9 +14,7 @@
  *
  * Pattern mirrors IP-TC-098 in roubo-plugins plugins/github-com/src/__tests__/list-issues.perf.ip-tc-098.test.ts:
  * RUN_PERF_HARNESS=1 gating for the latency assertion, inline p95 helper,
- * warmup + measured iterations, structured perf-evidence JSON log, and a
- * sentinel test so the file always contributes one passing assertion under
- * the default coverage run.
+ * warmup + measured iterations, and a structured perf-evidence JSON log.
  *
  * The fetch-invariant test is NOT gated; it is a fast structural check that
  * runs in every CI build. It pins the architectural property that toggling
@@ -206,14 +204,6 @@ test.runIf(RUN)(
   },
   120_000,
 );
-
-describe("IP-TC-151 harness (smoke)", () => {
-  // Sentinel so the file always contributes one passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  test.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
 
 describe("IP-TC-151: filter toggles do not trigger additional server fetches", () => {
   test("fetchIssuesPage call count is stable across 50 facet toggles", async () => {

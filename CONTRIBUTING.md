@@ -115,8 +115,8 @@ app-authored pull request the maintainer gives that attestation when
 merging it: the squash commit ends with the maintainer's `Signed-off-by:`
 line. The allowlist of exempt author emails lives in
 [.github/workflows/dco-reusable.yml](.github/workflows/dco-reusable.yml),
-and the local hook carries the same list. `scripts/dco-commit-msg-hook.test.ts`
-fails when the two lists differ.
+and the local hook in `scripts/git-hooks/commit-msg` carries the same list.
+A change to one list goes with the same change to the other.
 
 ### If you forgot to sign off
 

@@ -1617,3 +1617,15 @@ describe("RouboConfigSchema non-regression", () => {
     expect(result.success).toBe(true);
   });
 });
+
+// #1269 (APCC-NFR-006, APCC-TC-008): a parse mode names an output shape, never
+// an agent. Read the modes off the live schema, so a later literal that names
+// an agent fails here.
+describe("ChoiceProbeParseModeSchema names no agent (APCC-TC-008)", () => {
+  it("every choice-probe parse mode names an output shape, not an agent", () => {
+    expect(ChoiceProbeParseModeSchema.options).toContain("dash-line-pairs");
+    for (const mode of ChoiceProbeParseModeSchema.options) {
+      expect(mode).not.toMatch(/claude|codex|cursor|gemini/i);
+    }
+  });
+});

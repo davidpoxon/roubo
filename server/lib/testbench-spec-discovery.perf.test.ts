@@ -11,8 +11,7 @@
  * over the whole fixture is what discovery does per call. The budget assertion is
  * gated behind RUN_PERF_HARNESS=1 (the repo's perf convention, mirroring
  * CLI-TC-011 / TC-012): warmup + measured iterations, inline p95, a structured
- * perf-evidence log. A sentinel keeps the file contributing a passing assertion
- * under the default coverage run, and a non-gated structural test pins that the
+ * perf-evidence log. A non-gated structural test pins that the
  * real discoverSpecs aggregates the fixture correctly (so the measured delta is
  * the real work, not a stub).
  *
@@ -411,11 +410,3 @@ it.runIf(RUN)(
   },
   120_000,
 );
-
-describe("TSPF-TC-009 harness (smoke)", () => {
-  // Sentinel so the file always contributes a passing assertion under the
-  // default coverage run (vitest fails files with zero discovered tests).
-  it.runIf(!RUN)("perf assertion is skipped unless RUN_PERF_HARNESS=1", () => {
-    expect(RUN).toBe(false);
-  });
-});
