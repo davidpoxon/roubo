@@ -4,8 +4,7 @@
 // it end to end, asserting the authoritative e2e_flow case CP-TC-027 step by
 // step (#661).
 //
-// This is the journey's drift guard, mirroring shared/testbench.journey.test.ts (the
-// TC-056 / #455 drift guard): it exercises the integrated journey through the
+// This is the journey's drift guard: it exercises the integrated journey through the
 // already-pure, importable seams of the slices it spans, rather than re-testing
 // any single slice. The slices owned by this work unit are #646 (the `component`
 // plugin kind + `ports`/`docker` permission categories), #645 (the typed
@@ -17,8 +16,8 @@
 // #658 (the plugin-backed component status/logs parity surface). A failing step
 // is localised back to the owning slice(s) via OWNING_SLICES below (FR-020).
 //
-// Hermetic by construction (matching the lifecycle-engine.test.ts and
-// testbench.journey precedents): no real server, no real Docker daemon, no real SSE
+// Hermetic by construction (matching the lifecycle-engine.test.ts
+// precedent): no real server, no real Docker daemon, no real SSE
 // EventSource, and no spawned plugin child process. The journey's host-side
 // effects are driven through their pure seams:
 //   - "restart the server to trigger discovery"  -> plugin-manager.initialize()
@@ -156,8 +155,7 @@ function restoreEnv(key: string, value: string | undefined): void {
 //
 // The labels are both what each step runs under and the expected order the
 // terminal drift guard asserts against: drop or reorder a step and the recorded
-// run no longer equals TC027_SEQUENCE, so the test fails (mirrors TC056_SEQUENCE
-// in the testbench.journey precedent).
+// run no longer equals TC027_SEQUENCE, so the test fails.
 const TC027_STEPS = {
   authorManifest:
     "S001 Author: scaffold my-redis-plugin/ with a roubo-plugin.yaml (kind: component, contractVersion 1, network/docker/ports permissions)",

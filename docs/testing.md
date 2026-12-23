@@ -16,7 +16,8 @@ The name of a test file says its level, and the projects of `vitest.config.ts` s
 
 The times are aims. No check enforces them yet (#1936).
 
-- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name.
+- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name. `npm run lint` refuses a unit test and a DOM test that imports a module for one of them and does not replace what it uses with `vi.mock`. It does not see a call that the code under test makes, so the review asks about that.
+- No test writes outside the temp directory. `npm run lint` refuses a Vitest file that gives a write function of `node:fs` a path in the repository, or a path that is spelled out. The setup of the suite gives each test file its own home directory, so what the code writes there is in the temp directory too.
 - A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older: give no new test that name.
 - A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX. One that needs none is a `.test.ts` file. Do not set an environment in the file.
 - The base name has no other dot. A hyphen separates the topic when one subject has more than one file: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern.
@@ -30,7 +31,7 @@ A new test does not repeat the cases of a lower level. When a unit test covers e
 
 ## What not to test
 
-A test is about production code: what a user gets. That is the server, the client, the Electron shell, the shared code, the SDK packages, and a script that runs on the machine of a user at install. There is no exception for a test that is the only test of a spec case: retire the case, or give it a test of production code.
+A test is about production code: what a user gets. That is the server, the client, the Electron shell, the shared code, the SDK packages, and a script that npm runs at install, because the build of the app runs it too. There is no exception for a test that is the only test of a spec case: retire the case, or give it a test of production code.
 
 | Do not test                                                                      | Example that was removed                                                            | Do this                                                                                                   |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -41,6 +42,8 @@ A test is about production code: what a user gets. That is the server, the clien
 | The behaviour of a dependency                                                    | What `undici` does with a header on a redirect (#1896)                              | Test what our code does with the result                                                                   |
 | The stylesheet, or contrast that is computed from the colour tokens              | 109 contrast tests (#1896)                                                          | Check the contrast of a rendered surface in a browser, with `axe-contrast.ts` of `e2e/e2e-flow/_support/` |
 | Code that only an e2e run reaches                                                | What the `/test` routes do (#1852)                                                  | Test only that the code does nothing outside an e2e run                                                   |
+
+`npm run lint` refuses a Vitest file that imports a script, a build configuration or a file of `e2e/`, also with `import()` or `vi.mock`, and one that is in `e2e/` or in a `scripts/` or `test/` folder. The exceptions, with the reason of each, are in `eslint.config.js`.
 
 A test may use a helper or a fixture, but each of its assertions is about production code. It may read a file of the repository only as input for production code, or as the output that production code must give.
 
