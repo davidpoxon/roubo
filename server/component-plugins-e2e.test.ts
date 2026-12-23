@@ -462,12 +462,6 @@ describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and
             plugins: { [PLUGIN_ID]: "disabled" },
           }),
         );
-        // Idempotent across a vitest retry: tear any prior discovery down first.
-        try {
-          await pluginManager.shutdown();
-        } catch {
-          // not initialized yet
-        }
         await pluginManager.initialize();
         const record = pluginManager.listInstalled().find((r) => r.id === PLUGIN_ID);
         if (!record) throw new Error("plugin was not discovered");
