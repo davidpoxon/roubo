@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
 
@@ -74,10 +75,6 @@ const STEPS: Record<string, JourneyStep> = {
     owners: [SLICE.benchSnapshot],
   },
 };
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** The 'web' command: log its tag to the run log, then stay up. */
 function webCommand(tag: string, runLog: string): string {
@@ -171,7 +168,7 @@ async function waitForBench(
   while (Date.now() < deadline) {
     bench = await getBench(request, benchId);
     if (bench !== undefined && done(bench)) return bench;
-    await sleep(250);
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return bench;
 }
@@ -197,13 +194,12 @@ async function sendTerminalInput(page: Page, sessionId: string, data: string): P
       await new Promise<void>((resolve, reject) => {
         const socket = new WebSocket(`ws://${location.host}/ws/terminal/${id}`);
         socket.onopen = () => {
+          // The close follows the frame on the wire, so the server has read the
+          // frame when the socket is closed.
           socket.send(JSON.stringify({ type: "input", data: input }));
-          // Give the frame a moment on the wire before the close drops it.
-          setTimeout(() => {
-            socket.close();
-            resolve();
-          }, 500);
+          socket.close();
         };
+        socket.onclose = () => resolve();
         socket.onerror = () => reject(new Error("the terminal socket could not be opened"));
       });
     },
@@ -241,7 +237,7 @@ async function waitForScrollback(page: Page, sessionId: string, text: string): P
   while (Date.now() < deadline) {
     scrollback = await readScrollback(page, sessionId);
     if (scrollback.includes(text)) return scrollback;
-    await sleep(250);
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return scrollback;
 }
@@ -354,7 +350,7 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
       const body = (await res.json()) as { config?: { components?: Record<string, unknown> } };
       configHasWeb = body.config?.components?.web !== undefined;
     }
-    if (!configHasWeb) await sleep(200);
+    if (!configHasWeb) await new Promise((resolve) => setTimeout(resolve, 200));
   }
   expect(configHasWeb, "precondition: the project config lists the 'web' component").toBe(true);
 
@@ -453,8 +449,8 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
       noticeShown ? "shown" : `after 10000 ms: ${await noticeTexts(page)}`,
     );
 
-    // Long enough for a wrongly applied definition to restart the component.
-    await sleep(2_000);
+    // Watch for the start of a wrongly applied definition.
+    await waitUntil(async () => readRunLog(runLog).length > 1, 2_000);
     const after = (await getBench(request, benchId))?.components.web;
     const runs = readRunLog(runLog);
     observe(

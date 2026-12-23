@@ -1,5 +1,9 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { CHOICE_PROBE_TIMEOUT_MS, type PluginRecord } from "@roubo/shared";
+import {
+  CHOICE_PROBE_TIMEOUT_MS,
+  type AgentPluginsResponse,
+  type PluginRecord,
+} from "@roubo/shared";
 import { consentAgent, disablePlugin, enablePlugin } from "./_support/agent-env.js";
 import { clearProbeMode, setProbeMode } from "./_support/probe-mode.js";
 
@@ -14,7 +18,7 @@ import { clearProbeMode, setProbeMode } from "./_support/probe-mode.js";
 //
 // HOW THE PROBE HANGS. The `agent-choice-probe` bundled overlay points its
 // `probedModel` choice probe at `roubo-e2e-probe-stub`, whose `hang` mode prints
-// nothing and never exits, so only the host's kill ends the run.
+// nothing and does not exit, so only the host's kill ends the run.
 //
 // WHY THE PAGE MUST START THE PROBE. Every read of the agent inventory warms the
 // probe, so waiting for the agent on that route (`waitForAvailableAgents`)
@@ -28,12 +32,6 @@ const SETTINGS_PATH = "/settings#ai-agents";
 
 /** APCC-NFR-002: the probe resolves or reports a failure within 5 s. */
 const FIELD_BOUND_MS = 5_000;
-
-/**
- * Longer than any host probe kill, so a probe the last read started has been
- * killed and has written its outcome before the next test's reset.
- */
-const PROBE_DRAIN_MS = 6_000;
 
 /** Block until the overlay's plugin process is running, without warming its probe. */
 async function waitForPluginRunning(request: APIRequestContext): Promise<void> {
@@ -57,13 +55,23 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ page, request }) => {
-  // Stop the screen's reads, and disable the agent so no later read warms it,
-  // then let any probe already running reach its kill. Otherwise it would write
-  // its failure into the outcome map after the next test's reset had cleared it.
+  // Stop the screen's reads, and end any probe that still runs. Otherwise it
+  // would write its failure into the outcome map after the next test's reset had
+  // cleared it. The host runs one probe of a field at a time and keeps a success,
+  // so once the field reads as resolved, no probe runs and no read starts one.
   await page.close();
-  await disablePlugin(request, PLUGIN_ID);
-  await new Promise((resolve) => setTimeout(resolve, PROBE_DRAIN_MS));
   clearProbeMode();
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get("/api/agents");
+        const body = (await res.json()) as AgentPluginsResponse;
+        return body.agents.find((agent) => agent.id === PLUGIN_ID)?.choiceProbes?.[FIELD]?.state;
+      },
+      { message: "the hanging probe has ended, and a probe after it resolved", timeout: 15_000 },
+    )
+    .toBe("resolved");
+  await disablePlugin(request, PLUGIN_ID);
 });
 
 test(

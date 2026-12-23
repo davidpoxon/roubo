@@ -1,7 +1,10 @@
-// The two waits of the file-watcher tests (#1911). A test of a watch does not
-// sleep for a time that its author picked. It waits for a condition, or it
-// waits for quiet, and the length of the quiet follows the timings that the
-// test gave its watch.
+import { vi } from "vitest";
+
+// The waits of the server tests (#1911, #1935). A test does not sleep for a time
+// that its author picked. It waits for a condition. When the assertion is that
+// nothing happened, it waits for quiet, and the length of the quiet follows the
+// timings that the test gave the code. Only the `waits.ts` of a package may wait
+// on a timer outside a loop (`eslint.config.js`).
 
 const POLL_MS = 10;
 
@@ -37,7 +40,10 @@ export function makeWaitFor(
 
 /** The timings of the watch under test, as the test set them. */
 export interface WatchTimings {
-  /** The trailing settle window of the watch. */
+  /**
+   * The trailing settle window of the watch, or the first restart backoff of a
+   * plugin supervisor.
+   */
   settleMs: number;
   /**
    * A poll of the watch that stands between the last step of the test and
@@ -56,13 +62,34 @@ export interface WatchTimings {
 const QUIET_MARGIN_MS = 150;
 
 /**
- * Wait for quiet: until a watch with these timings has done all that it is
- * going to do about what the test did last. That is one poll, when the test
- * names one, then one settle window, then a margin. Use it before an assertion
- * that the watch did nothing, or nothing more, and before a step that needs
- * the watch to have seen the step before it.
+ * Wait for quiet: until a watch or a supervisor with these timings has done all
+ * that it is going to do about what the test did last. That is one poll, when
+ * the test names one, then one settle window, then a margin. Use it before an
+ * assertion that the watch did nothing, or nothing more, and before a step that
+ * needs the watch to have seen the step before it.
  */
 export function quiet(timings: WatchTimings): Promise<void> {
   const ms = (timings.pollMs ?? 0) + timings.settleMs + QUIET_MARGIN_MS;
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * One turn of the event loop: each promise that is ready goes on, with all that
+ * follows from it. Use it when everything that the code waits for is a mock that
+ * has its answer. It is too short for a process, a file or a timer.
+ */
+export function oneTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * The time that a fake takes to answer. It runs on the fake clock of the test
+ * only, so that a slow answer costs the suite nothing and a loaded machine
+ * cannot change the order.
+ */
+export function answerAfter(ms: number): Promise<void> {
+  if (ms > 0 && !vi.isFakeTimers()) {
+    throw new Error("A fake answers late on a fake clock only: call vi.useFakeTimers first.");
+  }
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }

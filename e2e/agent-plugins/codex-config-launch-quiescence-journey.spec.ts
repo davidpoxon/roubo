@@ -18,6 +18,7 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 
 // AP-TC-056 + AP-TC-105 (#1128, AP-WU-031) - E2E: a Codex session launches with
 // the configured settings, injects the jig through the plugin's declared
@@ -769,12 +770,12 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
       : `agent-waiting raised ${delayMs}ms after the session was created`,
   );
 
-  // Re-read past two further windows: a second notification, had one been raised,
-  // would have landed inside that span.
-  await new Promise((resolve) => setTimeout(resolve, QUIESCENCE_DEBOUNCE_MS * 2));
-  const settled = (await notificationsForSession(request, sessionId)).filter(
-    (n) => n.type === "agent-waiting",
-  );
+  // Watch for a second notification through two further windows: had one been
+  // raised, it would have landed inside that span.
+  const readWaiting = async () =>
+    (await notificationsForSession(request, sessionId)).filter((n) => n.type === "agent-waiting");
+  await waitUntil(async () => (await readWaiting()).length > 1, QUIESCENCE_DEBOUNCE_MS * 2);
+  const settled = await readWaiting();
   observe(
     STEPS_056.S003,
     "S003-O02",

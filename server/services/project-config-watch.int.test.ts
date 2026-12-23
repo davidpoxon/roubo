@@ -40,7 +40,7 @@ import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
 import { addClient, _resetClientsForTest } from "./sse.js";
-import { makeWaitFor, quiet } from "../test/watch-waits.js";
+import { makeWaitFor, quiet } from "../test/waits.js";
 
 let base: string;
 let lanternDir: string;
@@ -51,7 +51,7 @@ let streamed: unknown[];
 // The timings of the watches under test. The poll backs up a file event that
 // the system dropped, so with the poll of one second that a user gets, a test
 // that lost an event waited that second. A quiet follows the settle window
-// (see ../test/watch-waits.ts).
+// (see ../test/waits.ts).
 const WATCH = { settleMs: 50, rearmPollMs: 100 };
 const QUIET = { settleMs: WATCH.settleMs };
 

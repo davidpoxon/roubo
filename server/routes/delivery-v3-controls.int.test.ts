@@ -56,6 +56,7 @@ import { resolveGitIdentity } from "../services/git-helpers.js";
 import { launchDeliverySession } from "../services/delivery-session-launcher.js";
 import {
   forgetDeliveryControlMemory,
+  hasDeliveryControlWaiter,
   issueDeliveryControl,
 } from "../services/delivery-control-outbox.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
@@ -393,7 +394,7 @@ describe("the control read of the delivery hooks", () => {
     writeRecord(v3Record());
     const held = kernelRead(0, 5_000).then((res) => res);
     // Let the read reach its hold first.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(hasDeliveryControlWaiter(bench)).toBe(true));
     await postControl({ kind: "pause", target: null, data: {} });
     const res = await held;
     expect(res.status).toBe(200);

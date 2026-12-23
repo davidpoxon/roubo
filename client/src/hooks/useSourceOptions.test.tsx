@@ -95,12 +95,16 @@ describe("useSourceOptions", () => {
   it("does not query while disabled (scoped-category cascade gate)", async () => {
     mockedFetch.mockResolvedValue({ items: [], nextCursor: null } as SourceOptionsResult);
 
-    renderHookWithProviders(() =>
-      useSourceOptions({ projectId: "p1", category: "board", enabled: false }),
+    const { rerender } = renderHookWithProviders(
+      (props: { enabled: boolean }) =>
+        useSourceOptions({ projectId: "p1", category: "board", enabled: props.enabled }),
+      { initialProps: { enabled: false } },
     );
-
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mockedFetch).not.toHaveBeenCalled();
+
+    // The gate opens: the one query is the one that the open gate sends.
+    rerender({ enabled: true });
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
   });
 
   it("exposes null durationMs before any page resolves", () => {

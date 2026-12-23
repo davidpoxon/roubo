@@ -19,7 +19,8 @@ export { PROBE_MODE_PATH };
  * - `resolved`: prints a `<value> - <label>` listing and exits 0 at once.
  * - `slow`: the same listing, after a 3 s sleep (under the host's 4 s kill).
  * - `fail`: prints a reason on stderr and exits non-zero.
- * - `hang`: prints nothing and never exits, until the host kills it.
+ * - `hang`: prints nothing and does not exit, until the host kills it or the
+ *   mode changes.
  */
 export type ProbeMode = "resolved" | "slow" | "fail" | "hang";
 

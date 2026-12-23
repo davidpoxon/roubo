@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PassThrough } from "node:stream";
 import {
   createMessageConnection,
@@ -209,14 +209,14 @@ describe("definePlugin (TC-035)", () => {
     );
 
     await hostConnection.sendRequest("validateConfig", { config: {} });
-    // Notifications race the response; give the reader a tick.
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(lines.map((l) => l.method)).toEqual([
-      "host.logger.info",
-      "host.logger.warn",
-      "host.logger.error",
-    ]);
+    // Notifications race the response.
+    await vi.waitFor(() =>
+      expect(lines.map((l) => l.method)).toEqual([
+        "host.logger.info",
+        "host.logger.warn",
+        "host.logger.error",
+      ]),
+    );
     expect(lines[0].payload).toEqual({ message: "starting validate" });
     expect(lines[1].payload).toEqual({ message: "soft issue", data: { field: "x" } });
     expect(lines[2].payload).toEqual({ message: "boom" });

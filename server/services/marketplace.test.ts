@@ -7,6 +7,7 @@ import type {
   PluginPermissions,
   PluginRecord,
 } from "@roubo/shared";
+import { answerAfter } from "../test/waits.js";
 import type { CatalogSource, ThirdPartyCatalogResult, VerifiedCatalog } from "./catalog-client.js";
 
 // HOST_API_VERSION is pinned in the mock rather than re-exported from the real
@@ -838,11 +839,11 @@ describe("multi-source listing (#962)", () => {
     row: MarketplaceSource;
     /** What this source's client resolves to; the client itself never throws. */
     result: ThirdPartyCatalogResult;
-    /** Simulated fetch duration, so concurrency is observable. */
+    /** The time the fetch takes on the fake clock, so concurrency is observable. */
     delayMs?: number;
   }
 
-  /** The per-source fetch windows a fan-out produced, in wall-clock ms. */
+  /** The per-source fetch windows a fan-out produced, in ms of the test's clock. */
   const windows: { id: string; start: number; end: number }[] = [];
   let concurrentPeak = 0;
 
@@ -862,13 +863,28 @@ describe("multi-source listing (#962)", () => {
           const start = Date.now();
           inFlight += 1;
           concurrentPeak = Math.max(concurrentPeak, inFlight);
-          if (fake.delayMs) await new Promise((r) => setTimeout(r, fake.delayMs));
+          await answerAfter(fake.delayMs ?? 0);
           inFlight -= 1;
           windows.push({ id: fake.row.id, start, end: Date.now() });
           return fake.result;
         },
       };
     });
+  }
+
+  /** List the catalog on a fake clock, and say how long it took on that clock. */
+  async function listCatalogOnFakeClock() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const startedAt = Date.now();
+      const listing = marketplace
+        .listCatalog()
+        .then((catalog) => ({ ...catalog, elapsed: Date.now() - startedAt }));
+      await vi.runAllTimersAsync();
+      return await listing;
+    } finally {
+      vi.useRealTimers();
+    }
   }
 
   function served(
@@ -1035,19 +1051,15 @@ describe("multi-source listing (#962)", () => {
     }));
     registerSources(fakes);
 
-    const startedAt = Date.now();
-    const { listings } = await marketplace.listCatalog();
-    const elapsed = Date.now() - startedAt;
+    const { listings, elapsed } = await listCatalogOnFakeClock();
 
     // S001-O01: all five sources were in flight at once, so the windows overlap.
     expect(concurrentPeak).toBe(5);
     const lastStart = Math.max(...windows.map((w) => w.start));
     const firstEnd = Math.min(...windows.map((w) => w.end));
     expect(lastStart).toBeLessThanOrEqual(firstEnd);
-    // S001-O02: total approximates the slowest single source (~50ms), not the sum
-    // of all five (~250ms). The bound is deliberately loose: it only has to
-    // separate "parallel" from "serial", not measure the runtime precisely.
-    expect(elapsed).toBeLessThan(200);
+    // S001-O02: the list costs the slowest single source, not the sum of all five.
+    expect(elapsed).toBe(50);
     // Five healthy sources plus first-party all contributed.
     expect(listings.filter((l) => l.id.startsWith("plugin-"))).toHaveLength(5);
   });
@@ -1069,19 +1081,13 @@ describe("multi-source listing (#962)", () => {
       })),
     ]);
 
-    const startedAt = Date.now();
-    const { listings, sources } = await marketplace.listCatalog();
-    const elapsed = Date.now() - startedAt;
+    const { listings, sources, elapsed } = await listCatalogOnFakeClock();
 
-    // S002-O01: the dead source contributes at most its own wait; no healthy
-    // source is delayed beyond its own fetch time (they all finish inside the
-    // dead source's window rather than queueing after it).
-    expect(elapsed).toBeLessThan(160);
-    const dead = windows.find((w) => w.id === "dead");
-    if (!dead) throw new Error("expected the dead source to have been fetched");
-    for (const healthy of windows.filter((w) => w.id !== "dead")) {
-      expect(healthy.end).toBeLessThanOrEqual(dead.end);
-    }
+    // S002-O01: the dead source contributes its own wait and no more, and each
+    // healthy source takes its own fetch time rather than queueing after it.
+    expect(elapsed).toBe(80);
+    const healthy = windows.filter((w) => w.id !== "dead");
+    expect(healthy.map((w) => w.end - w.start)).toEqual([10, 10, 10, 10]);
     // S001-O01: 100% of the healthy sources' entries are listed regardless.
     expect(listings.filter((l) => l.id.startsWith("healthy-plugin-"))).toHaveLength(4);
     expect(listings.some((l) => l.id === "database")).toBe(true);

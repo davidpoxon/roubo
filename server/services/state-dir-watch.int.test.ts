@@ -95,7 +95,7 @@ import {
   startStateDirWatch,
   stopStateDirWatch,
 } from "./state-dir-watch.js";
-import { makeWaitFor, quiet } from "../test/watch-waits.js";
+import { makeWaitFor, quiet } from "../test/waits.js";
 
 let base: string;
 let dir: string;
@@ -103,7 +103,7 @@ let lines: string[];
 
 // The timings of the watch under test. macOS can drop the event of a save, and
 // the lifecycle poll then finds the change, so the poll is short. A quiet
-// follows both (see ../test/watch-waits.ts).
+// follows both (see ../test/waits.ts).
 const WATCH = { settleMs: 50, rearmPollMs: 100 };
 const QUIET = { settleMs: WATCH.settleMs, pollMs: WATCH.rearmPollMs };
 

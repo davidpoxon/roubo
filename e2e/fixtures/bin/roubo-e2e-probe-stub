@@ -21,8 +21,10 @@
 //              reads `loading` for that long and then resolves.
 //   fail       print a reason on stderr and exit 1, which the host reports as a
 //              `probe-error` quoting that line.
-//   hang       print nothing and never exit, the unresponsive CLI of
-//              APCC-TC-019, so the host's kill is the only way the run ends.
+//   hang       print nothing and do not exit, the unresponsive CLI of
+//              APCC-TC-019, so the host's kill is the only way the run ends
+//              while the mode is `hang`. A run ends by itself once the spec
+//              sets another mode, so that no spec waits for the kill.
 //
 // An absent or unreadable file reads as `resolved`. `--version` prints a version
 // and exits 0, although the overlay declares no version probe today.
@@ -70,9 +72,10 @@ if (mode === "fail") {
 }
 
 if (mode === "hang") {
-  // A pending timer keeps the event loop, and so the process, alive until the
-  // host kills it.
-  setInterval(() => {}, 60_000);
+  // The timer keeps the event loop, and so the process, alive.
+  setInterval(() => {
+    if (readMode() !== "hang") process.exit(1);
+  }, 50);
 } else if (mode === "slow") {
   setTimeout(() => {
     process.stdout.write(LISTING);

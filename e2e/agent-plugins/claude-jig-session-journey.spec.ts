@@ -452,15 +452,13 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
     async ({ id, frames }) => {
       await new Promise<void>((resolve, reject) => {
         const socket = new WebSocket(`ws://${location.host}/ws/terminal/${id}`);
+        // The close follows the frames on the wire, so the server has read them
+        // when the socket is closed.
         socket.onopen = () => {
           for (const frame of frames) socket.send(JSON.stringify(frame));
-          // Give the frames a moment on the wire before the close, which would
-          // otherwise drop them.
-          setTimeout(() => {
-            socket.close();
-            resolve();
-          }, 500);
+          socket.close();
         };
+        socket.onclose = () => resolve();
         socket.onerror = () => reject(new Error("the terminal socket could not be opened"));
       });
     },

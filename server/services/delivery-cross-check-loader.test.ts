@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
+import { answerAfter } from "../test/waits.js";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
@@ -149,9 +150,7 @@ function respond(status: number, body: unknown, headers: Record<string, string> 
 async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
   const headers = new Headers(init?.headers);
-  if (githubDelayMs > 0) {
-    await new Promise((resolve) => setTimeout(resolve, githubDelayMs));
-  }
+  await answerAfter(githubDelayMs);
   if (githubDown) {
     requests.push({ path: url.pathname, status: 0, headers });
     throw new TypeError("fetch failed");

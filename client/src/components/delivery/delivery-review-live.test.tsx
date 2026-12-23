@@ -264,14 +264,13 @@ class StreamEventSource {
   }
 }
 
-interface NotificationsFrame {
-  type: string;
-  notifications: BenchNotification[];
-}
+type StreamFrame =
+  { type: "notifications"; notifications: BenchNotification[] } | { type: "delivery"; seq: number };
 
-// The notification stream as any client reads it: each `notifications` frame.
-async function openNotificationFrames(): Promise<NotificationsFrame[]> {
-  const frames: NotificationsFrame[] = [];
+// The notification stream as any client reads it: each `notifications` and each
+// `delivery` frame, in the order that the server sent them.
+async function openStreamFrames(): Promise<StreamFrame[]> {
+  const frames: StreamFrame[] = [];
   const before = getClientCount();
   rawStream = new AbortController();
   const res = await nodeFetch(`${origin}/api/notifications/stream`, {
@@ -294,8 +293,8 @@ async function openNotificationFrames(): Promise<NotificationsFrame[]> {
           buffer = buffer.slice(end + 2);
           for (const line of block.split("\n")) {
             if (!line.startsWith("data:")) continue;
-            const frame = JSON.parse(line.slice(5).trimStart()) as NotificationsFrame;
-            if (frame.type === "notifications") frames.push(frame);
+            const frame = JSON.parse(line.slice(5).trimStart()) as StreamFrame;
+            if (frame.type === "notifications" || frame.type === "delivery") frames.push(frame);
           }
           end = buffer.indexOf("\n\n");
         }
@@ -482,7 +481,8 @@ describe("Agent decisions and the review call over the live path", () => {
 
   it("SB-TC-081 a review call raises one notification with a count and presents the cards oldest first", async () => {
     await post([decided("D-2", 2), decided("D-1", 1), decided("D-3", 3)]);
-    const frames = await openNotificationFrames();
+    const frames = await openStreamFrames();
+    const notificationFrames = () => frames.filter((frame) => frame.type === "notifications");
     renderTab();
     await snapshotShown();
     // The review pile is in the decisions view (#1620).
@@ -505,7 +505,9 @@ describe("Agent decisions and the review call over the live path", () => {
     await vi.waitFor(
       () =>
         expect(
-          frames.at(-1)?.notifications.filter((n) => n.type === "delivery-decision"),
+          notificationFrames()
+            .at(-1)
+            ?.notifications.filter((n) => n.type === "delivery-decision"),
         ).toHaveLength(1),
       { timeout: 2000 },
     );
@@ -517,12 +519,19 @@ describe("Agent decisions and the review call over the live path", () => {
       { timeout: 3000 },
     );
 
-    // Step 2: the same review call again raises no second notification.
-    const framesBefore = frames.length;
-    await post([event("review.opened", opened)]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Step 2: the same review call again raises no second notification. The server
+    // sends the notifications of a post before its delivery frame, so once that
+    // frame is here, no notification of the post is still to come.
+    const framesBefore = notificationFrames().length;
+    const repeated = event("review.opened", opened);
+    await post([repeated]);
+    await vi.waitFor(() =>
+      expect(frames).toContainEqual(
+        expect.objectContaining({ type: "delivery", seq: repeated.seq }),
+      ),
+    );
     expect(decisionNotifications()).toHaveLength(1);
-    expect(frames).toHaveLength(framesBefore);
+    expect(notificationFrames()).toHaveLength(framesBefore);
 
     // Step 3: the session accepts D-1 on its own and posts its review.outcome;
     // D-1 leaves the pile and D-2 is the top card. The card offers Accept, and

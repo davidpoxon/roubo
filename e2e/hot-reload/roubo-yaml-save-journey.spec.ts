@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
 
@@ -88,10 +89,6 @@ const STEPS_045: Record<string, JourneyStep> = {
   },
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /** The fixture roubo.yaml with a `worker` process component and its port base added. */
 function withWorker(yaml: string): string {
   const worker =
@@ -121,18 +118,16 @@ async function appliedLines(request: APIRequestContext, repoPath: string): Promi
 }
 
 /**
- * Wait for the first applied line, then for a quiet window, so a second line
- * for the same save would be counted too.
+ * Wait for the first applied line, then watch for a second one, so that a second
+ * line for the same save would be counted too.
  */
 async function settledAppliedLines(
   request: APIRequestContext,
   repoPath: string,
 ): Promise<string[]> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline && (await appliedLines(request, repoPath)).length === 0) {
-    await sleep(50);
-  }
-  await sleep(750);
+  const atLeast = async (count: number) => (await appliedLines(request, repoPath)).length >= count;
+  await waitUntil(() => atLeast(1), 5_000);
+  await waitUntil(() => atLeast(2), 750);
   return appliedLines(request, repoPath);
 }
 
@@ -401,7 +396,7 @@ test("HR-TC-001: Set up bench sets up a new bench with the new definition and st
     while (Date.now() < deadline) {
       benches = await listBenches(request);
       if (benches.length > 0) break;
-      await sleep(200);
+      await new Promise((resolve) => setTimeout(resolve, 200));
     }
     const bench = benches[0];
     const names = bench ? Object.keys(bench.components) : [];
@@ -423,7 +418,7 @@ test("HR-TC-001: Set up bench sets up a new bench with the new definition and st
       const live = (await listBenches(request)).find((b) => b.id === bench.id);
       worker = live?.components.worker ?? worker;
       if (worker.status === "running" || worker.status === "error") break;
-      await sleep(250);
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
 
     observe001(
