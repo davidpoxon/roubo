@@ -492,7 +492,8 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
   // fetch the real catalog: here the fetch fails, so the listing is empty.
   it("fetches the catalog from the network outside an e2e run", async () => {
     delete process.env.ROUBO_E2E;
-    // The default client fetches with the fetch of the undici package.
+    // The default client fetches with the fetch of the undici package, and it
+    // looks the host up first. Both fail here, so the test uses no network.
     const fetchStub = vi.fn(async () => {
       throw new Error("offline");
     });
@@ -500,18 +501,27 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
       const actual = await importOriginal<typeof import("undici")>();
       return { ...actual, fetch: fetchStub };
     });
+    const lookupStub = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.doMock("node:dns/promises", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:dns/promises")>();
+      return { ...actual, lookup: lookupStub };
+    });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const mod = await import("./catalog-client.js");
 
       const result = await mod.getVerifiedCatalog({ forceRefresh: true });
 
+      expect(lookupStub).toHaveBeenCalled();
       expect(fetchStub).toHaveBeenCalled();
       expect(result.entries).toEqual([]);
       expect(result.source).toBe("cache");
     } finally {
       warn.mockRestore();
       vi.doUnmock("undici");
+      vi.doUnmock("node:dns/promises");
     }
   });
 });
