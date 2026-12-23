@@ -125,7 +125,7 @@ A test that fails on one run and passes on the next one hides a defect, in the a
 
 ## A sample of mutations each quarter
 
-Once a quarter, the `mutation-sample` workflow breaks eight modules in small ways, one break at a time, and runs the tests that cover the broken line. A break that every test passes with is a hole in the tests. The workflow opens an issue that lists these breaks, and it fails nothing. The name of the quarter picks the modules, from those that have a unit test or a DOM test beside them, so each quarter has other ones.
+Once a quarter, the `mutation-sample` workflow breaks eight modules in small ways, one break at a time, and runs the tests that cover the broken line. A break that every test passes with is a hole in the tests. The workflow opens an issue that lists these breaks, and it fails nothing. The name of the quarter picks the modules, from those that have a unit test or a DOM test beside them, so each quarter has another sample. A module can come again.
 
 For each break in the issue, decide one of these: write the missing test, delete code that nobody needs, or leave a break that changes nothing for a user.
 

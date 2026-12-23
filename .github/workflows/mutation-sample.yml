@@ -40,7 +40,10 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - uses: ./.github/actions/npm-ci
-      - run: npm run test:mutation
+      # Stryker runs Vitest once for each break. On a runner, each of those runs
+      # would add its own report to the summary of the job, so Vitest must not
+      # see that it is on one.
+      - run: env -u GITHUB_ACTIONS npm run test:mutation
         env:
           MUTATION_SAMPLE: ${{ inputs.sample }}
       - name: Write the report

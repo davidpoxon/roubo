@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 const SAMPLE_SIZE = 8;
 // A shorter module has too few places to break to say much about its tests.
 const MIN_LINES = 60;
-const SOURCES = ["client/src", "electron", "server", "shared"];
+const SOURCES = ["client/src", "electron", "plugin-sdk/src", "server", "shared"];
 
 export function quarterOf(date) {
   return `${date.getUTCFullYear()}-Q${Math.floor(date.getUTCMonth() / 3) + 1}`;
@@ -15,8 +15,8 @@ export function quarterOf(date) {
 
 /**
  * The modules that have a unit test or a DOM test beside them, in an order that the
- * name of the quarter gives, and the first eight of them. So each quarter has other
- * modules, and a second run of the same quarter has the same ones.
+ * name of the quarter gives, and the first eight of them. So each quarter has another
+ * sample, and a second run of the same quarter has the same one.
  */
 export function sampleOf(quarter) {
   const files = execFileSync("git", ["ls-files", ...SOURCES], { encoding: "utf8" }).split("\n");

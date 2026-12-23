@@ -51,7 +51,7 @@
 // workspace's `name`, so it tracks the workspaces list and never needs
 // hand-maintaining.
 //
-// Reading the two committed JSON files is the whole check, so this guard needs
+// Reading the committed JSON files is the whole check, so this guard needs
 // no install and no network. It rides in the existing `lint` job rather than
 // paying for a job of its own.
 //
@@ -59,6 +59,10 @@
 
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+// Each folder with a lockfile of its own: the repository, and the mutation tool
+// (docs/testing.md).
+const INSTALLS = ["", "scripts/mutation/"];
 
 const DEP_KINDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 
@@ -337,8 +341,10 @@ export function loadTree(readFn) {
 
 // Only run the CLI when invoked directly, not when imported by the test.
 if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const { lock, manifests } = loadTree((f) => readFileSync(f, "utf8"));
-  const findings = scanPins(lock, manifests);
+  const findings = INSTALLS.flatMap((folder) => {
+    const { lock, manifests } = loadTree((f) => readFileSync(`${folder}${f}`, "utf8"));
+    return scanPins(lock, manifests).map((v) => ({ ...v, file: `${folder}${v.file}` }));
+  });
 
   if (findings.length > 0) {
     console.error(
