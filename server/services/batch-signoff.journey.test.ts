@@ -1,6 +1,6 @@
 // VG-TC-024 (e2e_flow, level 1): the batch sign-off journey end to end. A verifier
 // opens the batches overview, picks Phase 2, verifies its subset, and signs off;
-// Phase 2 reads passed/closed and Phase 3 unblocks.
+// Phase 2 then reads passed/closed.
 //
 // Sibling to gate.journey.test.ts (which does this for VG-TC-040). The "running
 // system" here is the REAL, already-merged batch stack composed as one continuous
@@ -19,9 +19,8 @@
 //     the signal that makes the sign-off action active (#726).
 //   - S004 (sign off) drives the REAL onGatePassed (#721,
 //     server/services/gate-lifecycle-coordinator.ts): it closes the Phase 2 tracker
-//     via the plugin transition, audit-logs it, and the downstream Phase 3 unit's
-//     blockedBy clears, so the overview re-reads Phase 2 passed/closed and Phase 3
-//     unblocked.
+//     via the plugin transition and audit-logs it, and the overview re-reads Phase 2
+//     as passed.
 //
 // The only faked seams are external to the gate logic: the integration plugin
 // (supplied through onGatePassed's injectable GateLifecycleDeps.invoke/recordAudit/
@@ -30,10 +29,10 @@
 // loadVerifyUnits, gateOverrideStore). The gate functions themselves and the route
 // projection are the real production code.
 //
-// Phase 3 "blocked" is modelled exactly as VG-TC-040 S003 does: the gate-state model
-// has no "blocked" status (gate states are passed/failed/pending/stale), so the
-// downstream unit's blockedBy carrying the Phase 2 gate tracker IS the blocked
-// signal the Phase 3 card reads, and closing the gate clears it.
+// "Phase 3 is blocked" (S001-O01) and "Phase 3 unblocks" (S004-O02) are not here. A
+// gate has no blocked status (its states are passed/failed/pending/stale): the
+// integration plugin works out the blockers of an issue, and VG-TC-040 S003/S004
+// checks what the start gate does with them.
 //
 // Drift guard (AC-2): each it() is named after its VG-TC-024 step id and the step's
 // expected observation is kept explicit, so a change to the authoritative VG-TC-024 in
@@ -151,11 +150,8 @@ const PHASE2_GATE = "WU-040";
 const PHASE2_TRACKER = "440";
 const PHASE2_CASES = ["TC-019", "TC-020", "TC-024"];
 
-// Phase 3 gate: blocked while its downstream delivery unit lists the Phase 2 gate
-// tracker in blockedBy. Modelled like VG-TC-040 S003.
 const PHASE3_GATE = "WU-060";
 const PHASE3_CASE = "TC-032";
-const PHASE3_REF = "owner/repo#460";
 
 // ── Fixture builders (reuse the exact shapes from the three modules' unit tests:
 // VerifyUnit / LoadedVerifyUnit, GateResults/CaseResult, NormalizedIssue,
@@ -278,31 +274,17 @@ const planCasesByGate: Record<string, Case[]> = {
   [PHASE3_GATE]: [planCase(PHASE3_CASE, 1)],
 };
 
-// The gate tracker issue (#440), open while the gate is open.
-let trackerIssue: NormalizedIssue = makeIssue();
-// The downstream Phase 3 delivery unit: blocked by the Phase 2 gate tracker until
-// it closes (the Phase 3 card's "blocked" signal, like VG-TC-040 S003).
-let phase3Issue: NormalizedIssue = makeIssue({
-  externalId: PHASE3_REF,
-  externalUrl: "https://github.com/o/r/issues/460",
-  title: "Phase 3 delivery unit",
-  blockedBy: [PHASE2_TRACKER],
-});
-
+// The gate tracker issue (#440), open.
+const trackerIssue: NormalizedIssue = makeIssue();
 // The faked external integration plugin (onGatePassed seam). getIssue returns the
-// live tracker issue; applyTransition closes it AND clears the gate ref from the
-// downstream unit's blockedBy, modelling the plugin's blocking-relationship
-// teardown on close.
-const invoke = (async (_pluginId: string, method: string, _params: unknown) => {
+// open tracker, and each transition that production asks for is recorded.
+const transitions: unknown[] = [];
+const invoke = (async (_pluginId: string, method: string, params: unknown) => {
   if (method === "getIssue") {
     return trackerIssue as never;
   }
   if (method === "applyTransition") {
-    trackerIssue = { ...trackerIssue, currentState: "closed", allowedTransitions: ["reopen"] };
-    phase3Issue = {
-      ...phase3Issue,
-      blockedBy: phase3Issue.blockedBy.filter((ref) => ref !== PHASE2_TRACKER),
-    };
+    transitions.push(params);
     return trackerIssue as never;
   }
   throw new Error(`unexpected method ${method}`);
@@ -380,7 +362,7 @@ beforeEach(() => {
 });
 
 describe("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the subset, and signs off", () => {
-  it("S001: navigate to the batches overview -> three cards: Phase 1 passed, Phase 2 verifying, Phase 3 blocked (S001-O01)", async () => {
+  it("S001: navigate to the batches overview -> three cards: Phase 1 passed, Phase 2 and Phase 3 verifying (S001-O01)", async () => {
     const overview = await readOverview();
 
     // S001-O01: Phase 1 reads passed.
@@ -395,15 +377,11 @@ describe("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the su
       `TC-024 step S001 (S001-O01) diverged: expected the Phase 2 card to read "verifying", got "${overview[PHASE2_GATE]?.card}" (route status "${overview[PHASE2_GATE]?.status}"). Owning slice: ${SLICE_S001}.`,
     ).toBe("verifying");
 
-    // S001-O01: Phase 3 reads blocked. The gate-state model has no "blocked"
-    // status; the block is the downstream unit's blockedBy carrying the Phase 2
-    // gate tracker (same modelling as VG-TC-040 S003).
+    // No case of Phase 3 is passed, so its gate is pending too.
     expect(
-      phase3Issue.blockedBy,
-      `TC-024 step S001 (S001-O01) diverged: expected the Phase 3 unit to be blocked by the Phase 2 gate tracker #${PHASE2_TRACKER} (the card's blocked signal), got blockedBy ${JSON.stringify(
-        phase3Issue.blockedBy,
-      )}. Owning slice: ${SLICE_S001}.`,
-    ).toContain(PHASE2_TRACKER);
+      overview[PHASE3_GATE]?.card,
+      `TC-024 step S001 (S001-O01) diverged: expected the Phase 3 card to read "verifying", got "${overview[PHASE3_GATE]?.card}" (route status "${overview[PHASE3_GATE]?.status}"). Owning slice: ${SLICE_S001}.`,
+    ).toBe("verifying");
   });
 
   it("S002: click the Phase 2 gate card -> TestBench opens scoped to exactly TC-019, TC-020, TC-024 (S002-O01)", () => {
@@ -457,9 +435,9 @@ describe("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the su
     ).toEqual([]);
   });
 
-  it("S004: sign off the Phase 2 batch -> overview reads Phase 2 passed/closed (S004-O01) and Phase 3 unblocks (S004-O02)", async () => {
+  it("S004: sign off the Phase 2 batch -> overview reads Phase 2 passed/closed (S004-O01)", async () => {
     // S004: sign off. Drive the REAL onGatePassed (#721) against the shared fake
-    // plugin: it closes the Phase 2 tracker and clears it from Phase 3's blockedBy.
+    // plugin: it closes the Phase 2 tracker.
     await onGatePassed(PROJECT_ID, phase2Gate, PLUGIN_ID, deps);
 
     // The sign-off is recorded in the audit log (a close referencing #440).
@@ -493,25 +471,12 @@ describe("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the su
       overview[PHASE2_GATE]?.card,
       `TC-024 step S004 (S004-O01) diverged: expected the overview to read the Phase 2 card "passed" after sign-off, got "${overview[PHASE2_GATE]?.card}" (route status "${overview[PHASE2_GATE]?.status}"). Owning slice: ${SLICE_S004}.`,
     ).toBe("passed");
-    // The tracker issue transitioned to a done (closed) state via the plugin.
+    // The plugin is asked, once, to close the tracker of the Phase 2 gate.
     expect(
-      trackerIssue.currentState,
-      `TC-024 step S004 (S004-O01) diverged: expected the Phase 2 gate tracker #${PHASE2_TRACKER} currentState to read "closed" after sign-off, got "${trackerIssue.currentState}". Owning slice: ${SLICE_S004}.`,
-    ).toBe("closed");
-
-    // S004-O02: Phase 3's blocked state resolves now its upstream gate has passed:
-    // the downstream unit no longer lists the Phase 2 gate tracker in blockedBy.
-    expect(
-      phase3Issue.blockedBy,
-      `TC-024 step S004 (S004-O02) diverged: expected the Phase 3 unit's blockedBy to no longer list the Phase 2 gate tracker #${PHASE2_TRACKER} after sign-off, got ${JSON.stringify(
-        phase3Issue.blockedBy,
+      transitions,
+      `TC-024 step S004 (S004-O01) diverged: expected one "close" transition of the Phase 2 gate tracker #${PHASE2_TRACKER}, got ${JSON.stringify(
+        transitions,
       )}. Owning slice: ${SLICE_S004}.`,
-    ).not.toContain(PHASE2_TRACKER);
-    expect(
-      phase3Issue.blockedBy,
-      `TC-024 step S004 (S004-O02) diverged: expected the Phase 3 unit to be fully unblocked (empty blockedBy) after sign-off, got ${JSON.stringify(
-        phase3Issue.blockedBy,
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toEqual([]);
+    ).toEqual([{ externalId: `o/r#${PHASE2_TRACKER}`, transition: "close" }]);
   });
 });

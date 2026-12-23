@@ -9,11 +9,11 @@
 //   - S002 exercises the real `onGatePassed` (#721,
 //     server/services/gate-lifecycle-coordinator.ts): it closes tracker #451 via
 //     the plugin transition and audit-logs the close.
-//   - S003 re-reads the downstream Phase 3 unit's blockedBy (#721): closing the
-//     tracker clears WU-040 from the blocker set.
-//   - S004 exercises the real `assertGateOpen` (#722,
-//     server/services/start-gate.ts): with the post-close issue (empty blockedBy)
-//     the Phase 3 start resolves without GATE_BLOCKED.
+//   - S003 and S004 exercise the real `assertGateOpen` (#722,
+//     server/services/start-gate.ts): the Phase 3 start is refused with
+//     GATE_BLOCKED while the issue lists the gate as a blocker, and accepted when
+//     it does not. The integration plugin works out the blockers of an issue, so
+//     the list itself is an input here.
 //
 // The only faked seam is the external integration plugin, supplied through each
 // module's existing injectable hooks (GateLifecycleDeps.invoke/recordAudit/now and
@@ -28,7 +28,7 @@
 // message naming the owning slice from this unit's blocked-by set, so a red
 // run localizes the integration drift to one attributable slice:
 //   S001 -> #720 (evaluateGate), S002 -> #721 (onGatePassed),
-//   S003 -> #721 (blockedBy clears), S004 -> #722 (assertGateOpen).
+//   S003 and S004 -> #722 (assertGateOpen).
 
 import { describe, it, expect } from "vitest";
 import { evaluateGate, type VerifyUnit, type GateResults } from "../lib/gate-evaluator.js";
@@ -38,7 +38,6 @@ import {
   type GateLifecycleDeps,
 } from "./gate-lifecycle-coordinator.js";
 import { assertGateOpen } from "./start-gate.js";
-import { ServiceError } from "./service-error.js";
 import type { GateAuditEntry, NormalizedIssue } from "@roubo/shared";
 import type { Tracker } from "@roubo/shared/work-units-contract";
 import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
@@ -46,7 +45,6 @@ import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testben
 // ── Owning slices (this e2e unit's blocked-by set, per the gate journey) ──
 const SLICE_S001 = "deterministic gate evaluator";
 const SLICE_S002 = "gate lifecycle: close on pass";
-const SLICE_S003 = "gate lifecycle: unblock next batch";
 const SLICE_S004 = "hard start-gate, fail-closed";
 
 // ── Fixture identifiers (VG-TC-040 preconditions) ──
@@ -122,37 +120,31 @@ function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
 }
 
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
-// journey is continuous. The fake plugin invoker mutates this in-memory tracker
-// issue on applyTransition: closing #451 flips its currentState to a done state and
-// clears WU-040 from the downstream Phase 3 unit's blockedBy. ──
+// journey is continuous. ──
 
 const gate = makeGate();
 const audit = new GateAuditLog();
 
-// The gate tracker issue #451: open while the gate is open.
-let trackerIssue: NormalizedIssue = makeIssue();
-// The downstream Phase 3 unit: blocked by the gate tracker until it closes.
-let phase3Issue: NormalizedIssue = makeIssue({
-  externalId: PHASE3_REF,
-  externalUrl: "https://github.com/o/r/issues/460",
-  title: "Phase 3 unit",
-  blockedBy: [TRACKER_REF],
-});
+// The gate tracker issue #451, open.
+const trackerIssue: NormalizedIssue = makeIssue();
+// The downstream Phase 3 unit, with the blockers that the plugin gives for it.
+const phase3Issue = (blockedBy: string[]): NormalizedIssue =>
+  makeIssue({
+    externalId: PHASE3_REF,
+    externalUrl: "https://github.com/o/r/issues/460",
+    title: "Phase 3 unit",
+    blockedBy,
+  });
 
-// The faked external integration plugin. getIssue returns the live in-memory
-// tracker issue; applyTransition mutates it to a done state AND clears the gate ref
-// from the downstream unit's blockedBy, modelling the plugin's blocking-relationship
-// teardown on close.
-const invoke = (async (_pluginId: string, method: string, _params: unknown) => {
+// The faked external integration plugin. getIssue returns the open tracker, and
+// each transition that production asks for is recorded.
+const transitions: unknown[] = [];
+const invoke = (async (_pluginId: string, method: string, params: unknown) => {
   if (method === "getIssue") {
     return trackerIssue as never;
   }
   if (method === "applyTransition") {
-    trackerIssue = { ...trackerIssue, currentState: "closed", allowedTransitions: ["reopen"] };
-    phase3Issue = {
-      ...phase3Issue,
-      blockedBy: phase3Issue.blockedBy.filter((ref) => ref !== TRACKER_REF),
-    };
+    transitions.push(params);
     return trackerIssue as never;
   }
   throw new Error(`unexpected method ${method}`);
@@ -226,61 +218,31 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
       outcome: "closed",
     });
 
-    // S002-O02: the gate state reads closed (the tracker issue transitioned to a
-    // done state via the plugin).
+    // S002-O02: the plugin is asked, once, to close the tracker of the gate.
     expect(
-      trackerIssue.currentState,
-      `TC-040 step S002 (S002-O02) diverged: expected the gate tracker #${TRACKER_REF} currentState to read "closed" after the close, got "${trackerIssue.currentState}". Owning slice: ${SLICE_S002}.`,
-    ).toBe("closed");
+      transitions,
+      `TC-040 step S002 (S002-O02) diverged: expected one "close" transition of the gate tracker #${TRACKER_REF}, got ${JSON.stringify(
+        transitions,
+      )}. Owning slice: ${SLICE_S002}.`,
+    ).toEqual([{ externalId: `o/r#${TRACKER_REF}`, transition: "close" }]);
   });
 
-  it("S003: inspect the Phase 3 card -> it shows Unblocked and no longer lists WU-040 as a blocker (S003-O01)", async () => {
-    // S003: navigate to the batches overview and inspect the Phase 3 card. Re-read
-    // the downstream unit's blockedBy through the same plugin seam the start path
-    // uses; closing the tracker (#721) cleared the gate ref from it.
-    const downstream = phase3Issue;
-
-    // S003-O01: the Phase 3 card no longer lists WU-040 / the gate tracker as a
-    // blocker (so it now shows Unblocked).
-    expect(
-      downstream.blockedBy,
-      `TC-040 step S003 (S003-O01) diverged: expected the Phase 3 unit's blockedBy to no longer list the gate tracker #${TRACKER_REF} after the close, got ${JSON.stringify(
-        downstream.blockedBy,
-      )}. Owning slice: ${SLICE_S003}.`,
-    ).not.toContain(TRACKER_REF);
-    expect(
-      downstream.blockedBy,
-      `TC-040 step S003 (S003-O01) diverged: expected the Phase 3 unit to be fully unblocked (empty blockedBy) after the gate close, got ${JSON.stringify(
-        downstream.blockedBy,
-      )}. Owning slice: ${SLICE_S003}.`,
-    ).toEqual([]);
-  });
-
-  it("S004: start a new Phase 3 bench -> it starts with no blocked-by error referencing the gate (S004-O01)", async () => {
-    // S004: start a new bench in Phase 3. Drive the REAL assertGateOpen (#722) with
-    // enforcement ON and the post-close prefetched issue whose blockedBy is now
-    // empty, so the start path issues no further RPC and must not block.
-    let thrown: unknown;
-    try {
-      await assertGateOpen(PROJECT_ID, PHASE3_REF, PLUGIN_ID, {
+  it("S003/S004: a Phase 3 bench is refused while the gate blocks it, and starts when the gate no longer does (S003-O01, S004-O01)", async () => {
+    const start = (blockedBy: string[]) =>
+      assertGateOpen(PROJECT_ID, PHASE3_REF, PLUGIN_ID, {
         enforce: true,
-        prefetchedIssue: phase3Issue,
+        prefetchedIssue: phase3Issue(blockedBy),
       });
-    } catch (err) {
-      thrown = err;
-    }
 
-    // S004-O01: the Phase 3 bench starts with no blocked-by error referencing the
-    // gate (assertGateOpen resolves without throwing GATE_BLOCKED).
-    const blockedCode =
-      thrown instanceof ServiceError
-        ? (thrown.data as { code?: string } | undefined)?.code
-        : undefined;
-    expect(
-      thrown,
-      `TC-040 step S004 (S004-O01) diverged: expected the Phase 3 start to be allowed once the gate is closed and the unit is unblocked, but assertGateOpen threw ${
-        blockedCode ?? String(thrown)
-      }. Owning slice: ${SLICE_S004}.`,
-    ).toBeUndefined();
+    await expect(
+      start([TRACKER_REF]),
+      `TC-040 step S003 diverged: expected a start of the Phase 3 unit to be refused while the gate tracker #${TRACKER_REF} blocks it. Owning slice: ${SLICE_S004}.`,
+    ).rejects.toMatchObject({ data: { code: "GATE_BLOCKED", blockedBy: [TRACKER_REF] } });
+
+    // S003-O01, S004-O01: with no blocker, the start is accepted.
+    await expect(
+      start([]),
+      `TC-040 step S004 (S004-O01) diverged: expected the Phase 3 start to be allowed once the gate no longer blocks the unit. Owning slice: ${SLICE_S004}.`,
+    ).resolves.toBeUndefined();
   });
 });

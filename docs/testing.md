@@ -16,7 +16,8 @@ The name of a test file says its level, and the projects of `vitest.config.ts` s
 
 The times are aims. No check enforces them yet (#1936).
 
-- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test.
+- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name.
+- A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older: give no new test that name.
 - A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX. One that needs none is a `.test.ts` file. Do not set an environment in the file.
 - The base name has no other dot. A hyphen separates the topic when one subject has more than one file: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern.
 - The keyboard, focus and axe checks of a component are in the test file of the component.
@@ -25,21 +26,21 @@ The times are aims. No check enforces them yet (#1936).
 
 Ask what must be real for the behaviour to show, and stop at the first level that has it. A rule about data is a unit test. A message that a component shows for an error is a DOM test, with the error given as data. Only a behaviour that needs the built app, such as a layout that wraps at a narrow width, or a page that updates when a file changes on disk, is a journey in a browser.
 
-A higher level does not repeat the cases of a lower one. When a unit test covers each branch of a rule, the journey walks one path through it.
+A new test does not repeat the cases of a lower level. When a unit test covers each branch of a rule, the journey walks one path through it.
 
 ## What not to test
 
 A test is about production code: what a user gets. That is the server, the client, the Electron shell, the shared code, the SDK packages, and a script that runs on the machine of a user at install. There is no exception for a test that is the only test of a spec case: retire the case, or give it a test of production code.
 
-| Do not test                                                         | Example that was removed                                                            | Do this                                                                   |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| A script that only CI or a maintainer runs                          | 276 tests of the guards in `scripts/` (#1852)                                       | Plant a violation once, and show in the pull request that the guard fails |
-| A test helper, a fake or a stub plugin                              | The tests of the axe helper and of the stub plugins (#1852)                         | Nothing: the tests that use it show that it works                         |
-| The contents of a fixture, or something that the test built         | A tarball that the test packed and then read (#1896)                                | Give the fixture to production code, and assert on what that returns      |
-| The text of a source file, a document or a configuration            | A search for English text in the components (#1893), the packaging settings (#1899) | Write a lint rule or a guard                                              |
-| The behaviour of a dependency                                       | What `undici` does with a header on a redirect (#1896)                              | Test what our code does with the result                                   |
-| The stylesheet, or contrast that is computed from the colour tokens | 109 contrast tests (#1896)                                                          | Nothing: design review covers it                                          |
-| Code that only an e2e run reaches                                   | What the `/test` routes do (#1852)                                                  | Test only that the code does nothing outside an e2e run                   |
+| Do not test                                                                      | Example that was removed                                                            | Do this                                                                                                   |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| A script that only CI or a maintainer runs                                       | 276 tests of the guards and the maintainer scripts in `scripts/` (#1852)            | Plant a violation once, and show in the pull request that the guard fails                                 |
+| The test suite itself: a harness, a helper, a fake or a stub plugin              | The tests of the e2e harness, the axe helper and the stub plugins (#1852)           | Nothing: the tests that use it show that it works                                                         |
+| The contents of a fixture, the state of a fake, or something that the test built | A tarball that the test packed and then read (#1896)                                | Assert on what production code returned, wrote or asked for                                               |
+| The text of a source file, a document or a configuration                         | A search for English text in the components (#1893), the packaging settings (#1899) | Write a lint rule or a guard                                                                              |
+| The behaviour of a dependency                                                    | What `undici` does with a header on a redirect (#1896)                              | Test what our code does with the result                                                                   |
+| The stylesheet, or contrast that is computed from the colour tokens              | 109 contrast tests (#1896)                                                          | Check the contrast of a rendered surface in a browser, with `axe-contrast.ts` of `e2e/e2e-flow/_support/` |
+| Code that only an e2e run reaches                                                | What the `/test` routes do (#1852)                                                  | Test only that the code does nothing outside an e2e run                                                   |
 
 A test may use a helper or a fixture, but each of its assertions is about production code. It may read a file of the repository only as input for production code, or as the output that production code must give.
 
@@ -49,16 +50,16 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 
 ## Good examples
 
-| File                                                                                      | Why                                                                                                                  |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| [gate-external-id.test.ts](../server/services/gate-external-id.test.ts)                   | Unit. One small builder, no mock, and each title says a rule of the function.                                        |
-| [CutListGroupByControl.test.tsx](../client/src/components/CutListGroupByControl.test.tsx) | DOM. It finds each control by role and name, acts as a user does, and asserts on what the control reports.           |
-| [worktree-registry.int.test.ts](../server/services/worktree-registry.int.test.ts)         | Integration. Real git in a temp directory, because the defect that it guards against shows only there.               |
-| [migration.int.test.ts](../server/routes/migration.int.test.ts)                           | Integration, a route. The service is a fake, so the test is only about status codes, bodies and bad input.           |
-| [gate.journey.test.ts](../server/services/gate.journey.test.ts)                           | Journey in the test process. The production gate modules run together, and the only fake is the plugin at the edge.  |
-| [config-flow.spec.ts](../e2e/e2e-flow/config-flow.spec.ts)                                | Journey in a browser. One spec case in one test, each step on the page as a user takes it, and then the saved state. |
+| File                                                                                      | Why                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [gate-external-id.test.ts](../server/services/gate-external-id.test.ts)                   | Unit. One small builder, no mock, and each title says a rule of the function.                                                                                                                                 |
+| [CutListGroupByControl.test.tsx](../client/src/components/CutListGroupByControl.test.tsx) | DOM. It finds each control by role and name, acts as a user does, and asserts on what the control reports.                                                                                                    |
+| [worktree-registry.int.test.ts](../server/services/worktree-registry.int.test.ts)         | Integration. Real git in a temp directory, because the defect that it guards against shows only there.                                                                                                        |
+| [migration.int.test.ts](../server/routes/migration.int.test.ts)                           | Integration, a route. The service is a fake, so the test is only about status codes, bodies and bad input.                                                                                                    |
+| [gate-merge.journey.test.ts](../server/services/gate-merge.journey.test.ts)               | Journey in the test process. The production modules of the verify gate run together, the only fake is the plugin at the edge, and each step asserts on what production code returned or asked the plugin for. |
+| [config-flow.spec.ts](../e2e/e2e-flow/config-flow.spec.ts)                                | Journey in a browser. One spec case in one test, each step on the page as a user takes it, and then the saved state.                                                                                          |
 
 ## Where a helper or a guard goes
 
-- A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one, and move a helper there when a second file needs it.
-- A check of source text, a document, a configuration or a schema file is not a test. When ESLint can state it, it is a rule in `eslint.config.js`. Otherwise it is a guard: `scripts/<subject>-guard.mjs`, a `lint:<subject>` script in `package.json`, a step in the `lint` job of `pr-check`, and a line in [CLAUDE.md](../CLAUDE.md#ci-gates-you-cannot-infer-from-the-code). A guard has no test.
+- A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).
+- A check of source text, a document, a configuration or a schema file is not a test. When ESLint can state it, it is a rule in `eslint.config.js`. Otherwise it is a guard: `scripts/<subject>-guard.mjs`, or `.ts` when it imports production code, a `lint:<subject>` script in `package.json`, a step in the `lint` job of `pr-check` (or the `schema-drift` job, for a schema), and a line in [CLAUDE.md](../CLAUDE.md#ci-gates-you-cannot-infer-from-the-code). A guard has no test.

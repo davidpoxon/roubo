@@ -156,17 +156,18 @@ const overrides: GateOverridesFile = {
 
 const audit = new GateAuditLog();
 
-// The combined gate tracker issue #451: open until sign-off closes it.
-let trackerIssue: NormalizedIssue = makeIssue();
+// The combined gate tracker issue #451, open.
+const trackerIssue: NormalizedIssue = makeIssue();
 
-// The faked external integration plugin. getIssue returns the live in-memory
-// tracker; applyTransition mutates it to a done state, modelling the close.
-const invoke = (async (_pluginId: string, method: string, _params: unknown) => {
+// The faked external integration plugin. getIssue returns the open tracker, and
+// each transition that production asks for is recorded.
+const transitions: unknown[] = [];
+const invoke = (async (_pluginId: string, method: string, params: unknown) => {
   if (method === "getIssue") {
     return trackerIssue as never;
   }
   if (method === "applyTransition") {
-    trackerIssue = { ...trackerIssue, currentState: "closed", allowedTransitions: ["reopen"] };
+    transitions.push(params);
     return trackerIssue as never;
   }
   throw new Error(`unexpected method ${method}`);
@@ -294,12 +295,13 @@ describe("VG-TC-025: operator merges two batches then verifies and signs off the
       outcome: "closed",
     });
 
-    // S003-O01b: the combined gate shows passed/closed (the tracker transitioned
-    // to a done state via the plugin).
+    // S003-O01b: the plugin is asked, once, to close the tracker of the combined gate.
     expect(
-      trackerIssue.currentState,
-      `TC-025 step S003 (S003-O01) diverged: expected the combined gate tracker #${TRACKER_REF} currentState to read "closed" after sign-off, got "${trackerIssue.currentState}". Owning slice: ${SLICE_S003}.`,
-    ).toBe("closed");
+      transitions,
+      `TC-025 step S003 (S003-O01) diverged: expected one "close" transition of the combined gate tracker #${TRACKER_REF}, got ${JSON.stringify(
+        transitions,
+      )}. Owning slice: ${SLICE_S003}.`,
+    ).toEqual([{ externalId: `o/r#${TRACKER_REF}`, transition: "close" }]);
 
     // S003-O02: no separate Phase 2 or Phase 3 gate cards remain. Re-applying the
     // real merge transform over the loaded gates still yields only the combined
