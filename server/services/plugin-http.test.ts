@@ -486,6 +486,8 @@ describe("createPluginFetcher: redirects", () => {
   // allowlist, and two origins for the headers that belong to one origin.
   let site: RunningServer<http.Server>;
   let insideRequests = 0;
+  let loopRequests = 0;
+  const unfinished: http.ServerResponse[] = [];
   beforeAll(async () => {
     site = await startHttpServer((req, res) => {
       const path = req.url ?? "";
@@ -522,13 +524,29 @@ describe("createPluginFetcher: redirects", () => {
             method: req.method ?? null,
             authorization: req.headers.authorization ?? null,
             cookie: req.headers.cookie ?? null,
+            proxyAuthorization: req.headers["proxy-authorization"] ?? null,
             contentType: req.headers["content-type"] ?? null,
             accept: req.headers.accept ?? null,
             body,
           }),
         );
       } else if (path === "/loop") {
+        loopRequests += 1;
         redirect(302, "/loop");
+      } else if (path === "/to-utf8-path") {
+        // The bytes of the UTF-8 text, with no percent-encoding.
+        redirect(302, Buffer.from("/path/caf\u00e9", "utf8").toString("latin1"));
+      } else if (path.startsWith("/path/")) {
+        json({ path });
+      } else if (path === "/to-landed-with-endless-body") {
+        res.writeHead(302, { Location: "/landed", "Content-Type": "text/plain" });
+        res.write("the body of this redirect does not end");
+        unfinished.push(res);
+      } else if (path === "/to-png-on-other-host") {
+        redirect(302, site.url("/png"));
+      } else if (path === "/png") {
+        res.setHeader("Content-Type", "image/png");
+        res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
       } else if (path === "/to-file") {
         redirect(302, "file:///etc/hosts");
       } else {
@@ -538,6 +556,7 @@ describe("createPluginFetcher: redirects", () => {
     });
   });
   afterAll(async () => {
+    for (const res of unfinished) res.destroy();
     await closeServer(site.server);
   });
 
@@ -591,23 +610,35 @@ describe("createPluginFetcher: redirects", () => {
   it("keeps the headers of the request on a redirect to the same origin", async () => {
     const fetcher = createPluginFetcher(manifest(["localhost", "127.0.0.1"]));
     const result = await fetcher(site.url("/to-echo-on-same-host", "localhost"), {
-      headers: { Authorization: "Bearer one", Cookie: "session=1", Accept: "application/json" },
+      headers: {
+        Authorization: "Bearer one",
+        Cookie: "session=1",
+        "Proxy-Authorization": "Basic two",
+        Accept: "application/json",
+      },
     });
     expect(JSON.parse(result.body)).toMatchObject({
       authorization: "Bearer one",
       cookie: "session=1",
+      proxyAuthorization: "Basic two",
       accept: "application/json",
     });
   });
 
-  it("does not send the Authorization and Cookie headers to another origin", async () => {
+  it("does not send the headers that hold a credential to another origin", async () => {
     const fetcher = createPluginFetcher(manifest(["localhost", "127.0.0.1"]));
     const result = await fetcher(site.url("/to-echo-on-other-host", "localhost"), {
-      headers: { Authorization: "Bearer one", Cookie: "session=1", Accept: "application/json" },
+      headers: {
+        Authorization: "Bearer one",
+        Cookie: "session=1",
+        "Proxy-Authorization": "Basic two",
+        Accept: "application/json",
+      },
     });
     expect(JSON.parse(result.body)).toMatchObject({
       authorization: null,
       cookie: null,
+      proxyAuthorization: null,
       accept: "application/json",
     });
   });
@@ -639,9 +670,41 @@ describe("createPluginFetcher: redirects", () => {
     });
   });
 
-  it("stops when the redirects do not end", async () => {
+  it("follows 20 redirects and refuses the next one", async () => {
     const fetcher = createPluginFetcher(manifest(["localhost"]));
-    await expect(fetcher(site.url("/loop", "localhost"))).rejects.toThrow(/redirect/i);
+    loopRequests = 0;
+
+    const error: unknown = await fetcher(site.url("/loop", "localhost")).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(PluginPermissionDeniedError);
+    expect((error as PluginPermissionDeniedError).reason).toContain("More than 20 redirects");
+    // The request of the plugin, and one for each of the 20 redirects.
+    expect(loopRequests).toBe(21);
+  });
+
+  it("reads a Location that is UTF-8 text with no percent-encoding", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    const result = await fetcher(site.url("/to-utf8-path", "localhost"));
+    expect(JSON.parse(result.body)).toEqual({ path: "/path/caf%C3%A9" });
+  });
+
+  it("does not wait for the body of a redirect", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    const result = await fetcher(site.url("/to-landed-with-endless-body", "localhost"));
+    expect(JSON.parse(result.body)).toEqual({ landed: true });
+  });
+
+  it("names the last hop in the error for a response that is not text", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost", "127.0.0.1"]));
+
+    const error: unknown = await fetcher(site.url("/to-png-on-other-host", "localhost")).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(PluginUnsupportedResponseError);
+    expect(error).toMatchObject({ host: "127.0.0.1", url: site.url("/png") });
   });
 });
 
