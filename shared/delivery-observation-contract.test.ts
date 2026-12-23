@@ -1,13 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
-import {
-  checkContractCompatibility,
-  parseSchemaVersion,
-  type JsonSchema,
-} from "../scripts/contract-compatibility.js";
+import { checkContractCompatibility, type JsonSchema } from "../scripts/contract-compatibility.js";
 import {
   DECISION_MODE_EVENT_TYPES,
   DELIVERY_EVENT_SCHEMA_ID,
@@ -43,28 +38,14 @@ async function liveSchema(name: string): Promise<JsonSchema> {
 }
 
 // The committed baseline is the render of each contract at its last published
-// version, and published.json pins that version and the sha256 of the baseline
-// bytes. The gate below enforces three things: the baseline is still the pinned
-// render (so a baseline cannot be refreshed in place to hide an edit: a refresh
-// is a publication, which moves the pinned version and digest together), the
-// baseline carries the pinned version, and the live render obeys the semver
+// version. The compatibility tests check that the live render obeys the semver
 // rule against it (no change: same version; additive: at least a minor bump;
-// breaking: a major bump). To publish a version: regenerate schema/, copy the
-// render over the baseline, and re-pin version and sha256 in published.json.
-interface PublishedPin {
-  version: string;
-  sha256: string;
-}
-
-function publishedPin(name: string): PublishedPin {
-  const pins: Record<string, PublishedPin> = JSON.parse(
-    readFileSync(join(baselineDir, "published.json"), "utf8"),
-  );
-  const pin = pins[name];
-  if (!pin) throw new Error(`published.json pins no baseline for ${name}`);
-  return pin;
-}
-
+// breaking: a major bump). published.json pins the version and the sha256 of
+// each baseline, and `npm run lint:contract-baselines` checks the pin, so a
+// baseline cannot be refreshed in place to hide an edit: a refresh is a
+// publication, which moves the pinned version and digest together. To publish a
+// version: regenerate schema/, copy the render over the baseline, and re-pin
+// version and sha256 in published.json.
 function baselineBytes(name: string): string {
   const file = name.replace(".schema.json", ".baseline.schema.json");
   return readFileSync(join(baselineDir, file), "utf8");
@@ -72,10 +53,6 @@ function baselineBytes(name: string): string {
 
 function baselineSchema(name: string): JsonSchema {
   return JSON.parse(baselineBytes(name));
-}
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
 }
 
 const contracts = [
@@ -1198,22 +1175,6 @@ describe("delivery observation contract: decision-mode fields", () => {
 });
 
 describe("delivery observation contract: compatibility", () => {
-  it.each(contracts)(
-    "SB-TC-019: the committed baseline of $file is the pinned published render",
-    ({ file }) => {
-      const pin = publishedPin(file);
-      const digest = sha256(baselineBytes(file));
-      // A baseline refreshed in place without a publication fails here: the
-      // pin still names the old bytes. Publishing re-pins version and digest.
-      expect(
-        digest,
-        `the baseline of ${file} is not the pinned render of ${pin.version}: a baseline refresh publishes a version, so bump the contract version and re-pin version and sha256 in published.json`,
-      ).toBe(pin.sha256);
-      const [major, minor, patch] = pin.version.split(".").map(Number);
-      expect(parseSchemaVersion(baselineSchema(file).$id)).toEqual({ major, minor, patch });
-    },
-  );
-
   it.each(contracts)(
     "SB-TC-019: the live $file obeys the semver rule against its published baseline",
     async ({ file }) => {

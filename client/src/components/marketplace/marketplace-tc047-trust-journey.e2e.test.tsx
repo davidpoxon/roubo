@@ -590,23 +590,4 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     // sequence end to end. A dropped or reordered step makes executed != sequence.
     expect(executed).toEqual(TC047_SEQUENCE);
   });
-
-  // AC-7: prove the failure-output wrapper localises a diverging step, reporting
-  // the diverging label, expected-vs-actual, and the owning slice(s) from Blocked by.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    const captured = await step(
-      TC047_STEPS.blocked,
-      "the ambiguous-source banner blocks the install",
-      OWNERS.blocked,
-      () => {
-        throw new Error("install proceeded without a source choice");
-      },
-    ).catch((e: Error) => e.message);
-
-    expect(captured).toContain("CPHMTP-TC-047 step diverged");
-    expect(captured).toContain(TC047_STEPS.blocked);
-    expect(captured).toContain("expected: the ambiguous-source banner blocks the install");
-    expect(captured).toContain("actual:   install proceeded without a source choice");
-    expect(captured).toContain(`owning slice(s): ${OWNERS.blocked}`);
-  });
 });

@@ -1,13 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
-import {
-  checkContractCompatibility,
-  parseSchemaVersion,
-  type JsonSchema,
-} from "../scripts/contract-compatibility.js";
+import { checkContractCompatibility, type JsonSchema } from "../scripts/contract-compatibility.js";
 import {
   COPY_FILE_MODES,
   STATE_RECIPE_SCHEMA_ID,
@@ -31,20 +26,6 @@ async function liveSchema(): Promise<JsonSchema> {
   return JSON.parse(await renderSchema(a.schema, a.outPath));
 }
 
-interface PublishedPin {
-  version: string;
-  sha256: string;
-}
-
-function publishedPin(): PublishedPin {
-  const pins: Record<string, PublishedPin> = JSON.parse(
-    readFileSync(join(baselineDir, "published.json"), "utf8"),
-  );
-  const pin = pins[FILE];
-  if (!pin) throw new Error(`published.json pins no baseline for ${FILE}`);
-  return pin;
-}
-
 function baselineBytes(): string {
   return readFileSync(
     join(baselineDir, FILE.replace(".schema.json", ".baseline.schema.json")),
@@ -54,10 +35,6 @@ function baselineBytes(): string {
 
 function baselineSchema(): JsonSchema {
   return JSON.parse(baselineBytes());
-}
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
 }
 
 const REQUIRED_FIELDS = [
@@ -353,16 +330,6 @@ describe("state recipe contract: validation", () => {
 });
 
 describe("state recipe contract: compatibility", () => {
-  it("the committed baseline is the pinned published render", () => {
-    const pin = publishedPin();
-    expect(
-      sha256(baselineBytes()),
-      `the baseline of ${FILE} is not the pinned render of ${pin.version}: a baseline refresh publishes a version, so bump the contract version and re-pin version and sha256 in published.json`,
-    ).toBe(pin.sha256);
-    const [major, minor, patch] = pin.version.split(".").map(Number);
-    expect(parseSchemaVersion(baselineSchema().$id)).toEqual({ major, minor, patch });
-  });
-
   it("the live schema obeys the semver rule against its published baseline", async () => {
     const report = checkContractCompatibility(baselineSchema(), await liveSchema());
     expect(report.ok, `${report.message}\n${report.reasons.join("\n")}`).toBe(true);

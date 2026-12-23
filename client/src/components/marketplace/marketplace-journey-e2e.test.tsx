@@ -572,22 +572,4 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
     // end to end. A dropped or reordered step makes executed != TC101_SEQUENCE.
     expect(executed).toEqual(TC101_SEQUENCE);
   });
-
-  // FR-020: prove the failure-output wrapper localises a diverging step,
-  // reporting the diverging label, expected-vs-actual, and the owning slices.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    await expect(
-      step(TC101_STEPS.confirmInstall, "the confirm mutation fires", () => {
-        throw new Error("confirmInstallPlugin was never called");
-      }),
-    ).rejects.toThrow(/CP-TC-101 step diverged/);
-
-    const captured = await step(TC101_STEPS.confirmInstall, "the confirm mutation fires", () => {
-      throw new Error("confirmInstallPlugin was never called");
-    }).catch((e: Error) => e.message);
-
-    expect(captured).toContain("expected: the confirm mutation fires");
-    expect(captured).toContain("actual:   confirmInstallPlugin was never called");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

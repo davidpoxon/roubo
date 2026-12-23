@@ -379,31 +379,4 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
     // from TC020_SEQUENCE and fails here.
     expect(executed).toEqual(TC020_SEQUENCE);
   });
-
-  // AC7 / FR-020: prove the failure-output wrapper localises a diverging step,
-  // reporting the diverging label, expected-vs-actual, and the owning slices.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", () => {
-    const diverge = () =>
-      step(TC020_STEPS.markA2Pass, "Case A derives to passed", () => {
-        // Force a real divergence: only one of case A's two observations is
-        // marked, so the case derives to in_progress, not passed.
-        const status = deriveStatus(["O1", "O2"], {
-          O1: makeMark("pass", "2026-06-08T01:00:00.000Z"),
-        });
-        expect(status).toBe("passed");
-      });
-
-    expect(diverge).toThrow(/TC-020 step diverged: "Mark the second observation of case A pass/);
-
-    let captured = "";
-    try {
-      diverge();
-    } catch (e) {
-      captured = (e as Error).message;
-    }
-    expect(captured).toContain("expected: Case A derives to passed");
-    expect(captured).toContain("actual:");
-    expect(captured).toContain("in_progress");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

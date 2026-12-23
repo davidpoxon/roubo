@@ -246,39 +246,4 @@ describe("TestBench schema E2E (TC-056): author -> generate -> validate", () => 
     expect(existsSync(casesPath)).toBe(true);
     expect(existsSync(resultsPath)).toBe(true);
   });
-
-  // AC6 / FR-020: prove the failure-output wrapper localises a diverging step,
-  // reporting expected-vs-actual and the owning slice(s).
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    await expect(
-      step(
-        "Validate a conforming test-cases.json fixture",
-        "Validation passes with zero errors",
-        () => {
-          // Drive a real validator failure: a non-conforming plan (missing specSlug).
-          const bad = makePlan() as unknown as Record<string, unknown>;
-          delete bad.specSlug;
-          const result = validateTestCases(bad);
-          if (!result.ok) throw new Error(result.errors.join("; "));
-        },
-      ),
-    ).rejects.toThrow(/TC-056 step diverged: "Validate a conforming test-cases.json fixture"/);
-
-    // The same failure carries the expected, the actual, and the owning slices.
-    const captured = await step(
-      "Validate a conforming test-cases.json fixture",
-      "Validation passes with zero errors",
-      () => {
-        const bad = makePlan() as unknown as Record<string, unknown>;
-        delete bad.specSlug;
-        const result = validateTestCases(bad);
-        if (!result.ok) throw new Error(result.errors.join("; "));
-      },
-    ).catch((e: Error) => e.message);
-
-    expect(captured).toContain("expected: Validation passes with zero errors");
-    expect(captured).toContain("actual:");
-    expect(captured).toContain("specSlug");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

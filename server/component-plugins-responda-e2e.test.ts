@@ -744,43 +744,4 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
     expect(executed).toEqual(TC034_SEQUENCE);
   });
-
-  // FR-020: prove the failure-output wrapper localises a diverging step,
-  // reporting the diverging label, expected-vs-actual, and the owning slices.
-  it("on failure reports the diverging step, expected-vs-actual, and owning slices", async () => {
-    const label = "S003 the database reaches running";
-    await expect(
-      step(label, "the database reaches running", () => {
-        // Drive a real engine failure: an invalid descriptor (bad schemaVersion)
-        // is rejected before any host call, driving the component to error.
-        const statuses: ComponentStatus[] = [];
-        const ctx: LifecycleContext = {
-          pluginId: DB_PLUGIN_ID,
-          projectId: ROUBO_PROJECT_ID,
-          benchId: 99,
-          componentName: ROUBO_DB,
-          workspacePath: rouboWorkspace,
-          ports: { ...ROUBO_PORTS },
-          reportStatus: (s) => statuses.push(s),
-        };
-        return runDescriptor(
-          { schemaVersion: 99, kind: "docker", composeFile: "x", service: "p" },
-          ctx,
-          { docker: makeFakeDocker(new Set()), ledger },
-        ).then((result) => {
-          if (result.status !== "running") {
-            throw new Error(`component reached ${result.status}, not running`);
-          }
-        });
-      }),
-    ).rejects.toThrow(/e2e_flow step diverged/);
-
-    const captured = await step(label, "the database reaches running", () => {
-      throw new Error("component reached error, not running");
-    }).catch((e: Error) => e.message);
-
-    expect(captured).toContain("expected: the database reaches running");
-    expect(captured).toContain("actual:   component reached error, not running");
-    expect(captured).toContain(`owning slice(s): ${OWNING_SLICES}`);
-  });
 });

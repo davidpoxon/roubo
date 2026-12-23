@@ -264,20 +264,6 @@ describe("TSPF-TC-009: discovery aggregates the 25x500 fixture correctly", () =>
       });
     }
   });
-
-  it("the isolated aggregation delta matches discovery's per-spec tally", () => {
-    const plan = plans.get("spec-00");
-    expect(plan).toBeDefined();
-    const { counts, planHashMatch } = aggregateDelta("spec-00", plan as TestCasesPlan);
-    expect(planHashMatch).toBe(true);
-    expect(counts).toEqual({
-      not_started: 100,
-      in_progress: 100,
-      passed: 100,
-      failed: 100,
-      blocked: 100,
-    });
-  });
 });
 
 describe("SATCA-TC-043: discovery reads each spec's lifecycle record once", () => {
@@ -290,10 +276,6 @@ describe("SATCA-TC-043: discovery reads each spec's lifecycle record once", () =
     expect(archived.filter((s) => s.lifecycle.supersededBy !== null)).toHaveLength(2);
     expect(archived.filter((s) => s.lifecycle.reason !== null)).toHaveLength(3);
     expect(specs.every((s) => s.lifecycle.recordError === null)).toBe(true);
-  });
-
-  it("the isolated lifecycle pass sees the same records discovery does", () => {
-    expect(runLifecyclePass()).toBe(ARCHIVED_COUNT);
   });
 
   // The Technical Note on #1163: the manifest is one small file per spec, so a

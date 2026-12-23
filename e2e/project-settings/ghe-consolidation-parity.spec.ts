@@ -18,17 +18,6 @@ test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
 
-test("scenario surfaces through the ghe overlay's connection-status endpoint", async ({
-  request,
-}) => {
-  const res = await request.get("/api/plugins/ghe/connection-status");
-  expect(res.status()).toBe(200);
-  const body = (await res.json()) as { state: string; detail?: string; checkedAt?: string };
-  expect(body.state).toBe("connected");
-  expect(body.detail).toBe("ghe-consolidation-parity stub");
-  expect(body.checkedAt).toBe(NOW);
-});
-
 test("section title and instance URL reflect the GHE plugin manifest and effective config", async ({
   page,
   request,

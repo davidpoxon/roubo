@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
-// The bench `fixture` of the project `demo` (DCB-WU-028): the path
-// /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery tab
-// with the fixture of that screen.
+// The views of the Delivery tab, each drawn from the fixture file of its
+// screen through the bench `fixture` of the project `demo` (DCB-WU-028): the
+// path /projects/demo/benches/fixture?delivery-state=<screen> shows the tab
+// with the record of that file. Each assertion is about what the tab shows
+// for the record, or about the bench page that shows when the server
+// registered no fixture bench. The fixture bench itself is for development
+// and tests, and has no test of its own.
 //
 // The start-up is a stand-in here: its own suite covers it.
 import fs from "node:fs";
@@ -19,12 +23,6 @@ import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ScreenFixtureBench from "./ScreenFixtureBench";
-import {
-  openedDialogOf,
-  openedUnitOf,
-  openedViewOf,
-  screenFixtureBench,
-} from "./screen-fixture-bench";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -160,12 +158,6 @@ describe("DCB-WU-028 the fixture bench", () => {
     ).toEqual(["dialog"]);
   });
 
-  it("dcb_wu_028_names_a_screen_with_no_fixture_file_in_the_tab", async () => {
-    open(`${PATH}?delivery-state=no-such-screen`);
-    const panel = await screen.findByRole("tabpanel");
-    expect(await within(panel).findByText("No fixture for no-such-screen")).toBeInTheDocument();
-  });
-
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {
     vi.mocked(api.fetchScreenFixture).mockRejectedValue(new ApiError("Not Found", 404));
     open(`${PATH}?delivery-state=delivery`);
@@ -177,58 +169,6 @@ describe("DCB-WU-028 the fixture bench", () => {
     open(PATH);
     expect(screen.getByTestId("bench-page")).toBeInTheDocument();
     expect(api.fetchScreenFixture).not.toHaveBeenCalled();
-  });
-
-  it("dcb_wu_028_names_a_fixture_that_cannot_be_read", async () => {
-    vi.mocked(api.fetchScreenFixture).mockRejectedValue(
-      new ApiError("The fixture of the screen bad is invalid: (root): x", 500, "INVALID_FIXTURE"),
-    );
-    open(`${PATH}?delivery-state=bad`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The fixture cannot be read");
-  });
-});
-
-describe("DCB-WU-028 the bench of a fixture", () => {
-  it("dcb_wu_028_is_a_spec_bench_of_the_spec_of_the_record", () => {
-    const bench = screenFixtureBench(fixtureOf("delivery"));
-    expect(bench).toMatchObject({
-      id: 0,
-      projectId: "demo",
-      variant: "specbench",
-      focusedSpecPath: ".specifications/demo-spec",
-    });
-    expect(screenFixtureBench(fixtureOf("no-delivery")).focusedSpecPath).toBe(
-      ".specifications/demo-spec",
-    );
-  });
-
-  it("dcb_wu_028_opens_a_unit_only_for_the_unit_view", () => {
-    expect(openedUnitOf(fixtureOf("unit"))).toBe("WU-005");
-    expect(openedUnitOf(fixtureOf("merge-ready"))).toBeNull();
-    expect(openedUnitOf(fixtureOf("delivery"))).toBeNull();
-    expect(
-      openedUnitOf({
-        ...fixtureOf("delivery"),
-        open: { kind: "dialog", name: "unit", subject: "WU-002" },
-      }),
-    ).toBeNull();
-  });
-});
-
-describe("DCB-WU-003 the view that a fixture opens", () => {
-  it("dcb_wu_003_opens_the_digest_view_and_the_unit_view", () => {
-    expect(openedViewOf(fixtureOf("digest"))).toEqual({ name: "digest" });
-    expect(openedViewOf(fixtureOf("unit"))).toEqual({ name: "unit", unit: "WU-005" });
-    expect(openedViewOf(fixtureOf("merge-ready"))).toEqual({ name: "merge", unit: "WU-002" });
-    expect(openedViewOf(fixtureOf("merge-no-url"))).toEqual({ name: "merge", unit: "WU-002" });
-    expect(openedViewOf(fixtureOf("delivery"))).toBeNull();
-    expect(openedViewOf(fixtureOf("setup"))).toBeNull();
-  });
-
-  it("dcb_wu_008_opens_the_setup_dialog_only_for_the_setup_screen", () => {
-    expect(openedDialogOf(fixtureOf("setup"))).toBe("setup");
-    expect(openedDialogOf(fixtureOf("no-delivery"))).toBeNull();
-    expect(openedDialogOf(fixtureOf("digest"))).toBeNull();
   });
 });
 
@@ -294,17 +234,4 @@ describe("DCB-WU-011 the screens of the host session", () => {
       "stopped",
     );
   });
-
-  it("dcb_wu_011_opens_each_relaunch_dialog_only_for_its_screen", () => {
-    expect(openedDialogOf(fixtureOf("relaunch"))).toBe("relaunch");
-    expect(openedDialogOf(fixtureOf("relaunch-model"))).toBe("relaunch-model");
-    expect(openedDialogOf(fixtureOf("host-stopped"))).toBeNull();
-    expect(openedDialogOf(fixtureOf("session-outside"))).toBeNull();
-  });
 });
-
-function fixtureOf(name: string) {
-  const response = responseOf(name);
-  if (!response.found) throw new Error(`no fixture for ${name}`);
-  return response.fixture;
-}

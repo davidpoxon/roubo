@@ -68,6 +68,12 @@ jobs:
       # repository must not reference. Cite spec ids or this repository's own
       # issue and PR numbers instead.
       - run: npm run lint:repo-refs
+      # #1775: fail the build if a contract baseline under
+      # shared/__fixtures__/contract-baselines/ is not the render that
+      # published.json pins, by sha256 and by the version in its $id. The
+      # contract tests compare the live schema with the baseline, so a baseline
+      # refreshed in place would make any change look like no change.
+      - run: npm run lint:contract-baselines
 
   format:
     runs-on: ubuntu-latest
