@@ -237,7 +237,9 @@ jobs:
       - run: npm run build
       # exec-timeout-zsh.int.test.ts drives a real interactive zsh and skips
       # when none is on PATH, so install one to make it run here (#1488).
-      - run: sudo apt-get update && sudo apt-get install -y zsh
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: zsh
       # A reporter on the command line replaces the default reporters of
       # Vitest, and `github-actions` is one of them on a runner. Name it, so
       # that a failed test still annotates the pull request with its file,

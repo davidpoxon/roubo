@@ -1,0 +1,78 @@
+name: Install Ubuntu packages
+description: >-
+  Installs Ubuntu packages for a test job, without the packages that they only
+  recommend. It keeps the package files in the cache of GitHub, one entry for
+  each version of the runner image. A job reads the Ubuntu mirror only when the
+  cache has no entry: the image is new, or GitHub deleted the entry to make
+  room. A slow mirror then holds the job for 90 seconds at most (#1943).
+inputs:
+  packages:
+    description: The names of the packages, with a space between them.
+    required: true
+runs:
+  using: composite
+  steps:
+    # The files fit one version of the image only: they are the packages that
+    # this image does not have yet.
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: echo "key=apt-${ImageOS}-${ImageVersion}-${PACKAGES// /-}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}
+    - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Two attempts of 45 seconds. A new attempt has a new connection, and
+        # goes on with the part of a file that the first one left. `apt-get
+        # update` ends well when it could not read an index, unless its error
+        # mode is `any`. The second attempt must know, so that it reads the
+        # index again.
+        read -ra names <<< "$PACKAGES"
+        folder="$HOME/apt-packages"
+        mkdir -p "$folder/partial"
+        fetch() {
+          sudo timeout 45 bash -c '
+            folder="$1"; shift
+            if [ ! -e "$folder/updated" ]; then
+              if apt-get update -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15; then
+                # A file of an attempt with the older index can be another
+                # version of a package.
+                rm -f "$folder"/*.deb
+                touch "$folder/updated"
+              fi
+            fi
+            apt-get install -y --no-install-recommends --download-only \
+              -o Acquire::http::Timeout=15 -o Dir::Cache::archives="$folder" "$@"
+          ' fetch "$folder" "${names[@]}"
+        }
+        if ! fetch; then
+          echo "::warning::The download of ${PACKAGES} failed or took more than 45 seconds. Trying again."
+          if ! fetch; then
+            echo "::error::Could not download ${PACKAGES} from the Ubuntu mirror. Run the failed jobs again."
+            exit 1
+          fi
+        fi
+        sudo rm -rf "$folder/partial" "$folder/lock" "$folder/updated"
+    # With the package lists of the runner, `apt-get` takes most packages from the
+    # mirror again and not from their files. So this step shows it no list and no
+    # source: it has the files and the packages of the image only.
+    - shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends \
+          -o Dir::State::lists="$(mktemp -d)" \
+          -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null \
+          -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache="" \
+          "$HOME"/apt-packages/*.deb
+    # Last, so that a set of files that does not install never gets in the cache.
+    - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}
