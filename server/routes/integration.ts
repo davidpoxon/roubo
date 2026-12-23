@@ -312,6 +312,18 @@ router.put("/:projectId/integration/override", (req, res) => {
   }
   const plugin: string = body.plugin;
 
+  // Only an integration plugin can be the issue source of a project (#1868).
+  // A plugin that is not installed has no manifest to read, and stays
+  // accepted: the project page then offers its install.
+  const manifest = findPlugin(plugin)?.manifest;
+  if (manifest && manifest.kind !== "integration") {
+    res.status(400).json({
+      error: `${manifest.name} is not an integration plugin, so it cannot be the issue source of a project.`,
+      code: "NOT_AN_INTEGRATION_PLUGIN",
+    });
+    return;
+  }
+
   try {
     // Switching the plugin clears sources (they are plugin-specific) but
     // preserves any user-set instance; the override schema lets every field

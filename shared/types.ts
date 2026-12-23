@@ -199,7 +199,7 @@ import type {
   PluginLifecycle,
 } from "./plugin-manifest-schema.js";
 import type { IsolationNotice, PluginStatus } from "./plugin-runtime-types.js";
-import type { PluginManifest } from "./plugin-manifest-schema.js";
+import type { PluginKind, PluginManifest } from "./plugin-manifest-schema.js";
 
 /**
  * Result of the first stage of the plugin install flow
@@ -1183,11 +1183,13 @@ export interface IntegrationFieldsUpdate {
 
 /**
  * Serializable subset of `PluginRecord` returned by `GET /api/plugins`. Drives
- * the radio list inside the Switch integration dialog.
+ * the radio list inside the Switch integration dialog, which lists the
+ * plugins of the kind `integration` only.
  */
 export interface InstalledPluginSummary {
   id: string;
   name: string;
+  kind: PluginKind;
   status: PluginStatus;
   lastError?: string;
   isolationNotices?: IsolationNotice[];

@@ -56,8 +56,8 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof usePromoteProjectIntegration>);
   mockedUseInstalledPlugins.mockReturnValue({
     data: [
-      { id: "github-com", name: "GitHub.com", status: "enabled" },
-      { id: "jira-self-hosted", name: "Jira", status: "enabled" },
+      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
+      { id: "jira-self-hosted", name: "Jira", status: "enabled", kind: "integration" },
     ],
     isLoading: false,
   } as unknown as ReturnType<typeof useInstalledPlugins>);
@@ -171,9 +171,9 @@ describe("SwitchIntegrationDialog", () => {
   it("disables radios for errored or incompatible plugins", () => {
     mockedUseInstalledPlugins.mockReturnValue({
       data: [
-        { id: "github-com", name: "GitHub.com", status: "enabled" },
-        { id: "broken", name: "Broken", status: "errored", lastError: "boom" },
-        { id: "old", name: "Old", status: "incompatible" },
+        { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
+        { id: "broken", name: "Broken", status: "errored", lastError: "boom", kind: "integration" },
+        { id: "old", name: "Old", status: "incompatible", kind: "integration" },
       ],
       isLoading: false,
     } as unknown as ReturnType<typeof useInstalledPlugins>);
@@ -182,5 +182,36 @@ describe("SwitchIntegrationDialog", () => {
 
     expect(screen.getByRole("radio", { name: /Broken/i })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /Old/i })).toBeDisabled();
+  });
+
+  // #1868: an agent plugin or a component plugin is not an issue source.
+  it("lists integration plugins only", () => {
+    mockedUseInstalledPlugins.mockReturnValue({
+      data: [
+        { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
+        { id: "process", name: "Process", status: "enabled", kind: "component" },
+        { id: "claude-code", name: "Claude Code", status: "enabled", kind: "agent" },
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useInstalledPlugins>);
+
+    renderDialog({ currentPluginId: null });
+
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /GitHub\.com/i })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Process/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Claude Code/i })).not.toBeInTheDocument();
+  });
+
+  it("says that there is no plugin when no installed plugin is an integration", () => {
+    mockedUseInstalledPlugins.mockReturnValue({
+      data: [{ id: "process", name: "Process", status: "enabled", kind: "component" }],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useInstalledPlugins>);
+
+    renderDialog({ currentPluginId: null });
+
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByText(/No integration plugins are installed/)).toBeInTheDocument();
   });
 });

@@ -95,13 +95,19 @@ function SwitchFlow({
   switchMutation: ReturnType<typeof useSwitchProjectIntegration>;
   promoteMutation: ReturnType<typeof usePromoteProjectIntegration>;
 }) {
-  const { data: plugins, isLoading } = useInstalledPlugins(true);
+  const { data: installed, isLoading } = useInstalledPlugins(true);
+  // Only an integration plugin can be the issue source of a project (#1868).
+  // The list of installed plugins has the agent and component plugins too.
+  const plugins = useMemo(
+    () => (installed ?? []).filter((p) => p.kind === "integration"),
+    [installed],
+  );
 
   const [selected, setSelected] = useState<string | null>(currentPluginId);
   const [promoteToCommitted, setPromoteToCommitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const usable = useMemo(() => (plugins ?? []).filter(isUsable), [plugins]);
+  const usable = useMemo(() => plugins.filter(isUsable), [plugins]);
   const isChoosing = currentPluginId === null;
   const isBusy = switchMutation.isPending || promoteMutation.isPending;
   const canConfirm = !isBusy && selected !== null && selected !== currentPluginId;
@@ -139,7 +145,7 @@ function SwitchFlow({
       <div className="px-5 py-4 space-y-4">
         {isLoading ? (
           <p className="text-13 text-text-secondary">{STRINGS.loadingPlugins}</p>
-        ) : (plugins ?? []).length === 0 ? (
+        ) : plugins.length === 0 ? (
           <p className="text-13 text-text-secondary">{STRINGS.noPlugins}</p>
         ) : (
           <RadioGroup
@@ -148,7 +154,7 @@ function SwitchFlow({
             onChange={(v) => setSelected(v)}
             className="flex flex-col gap-2"
           >
-            {(plugins ?? []).map((p) => {
+            {plugins.map((p) => {
               const disabled = !isUsable(p);
               return (
                 <Radio

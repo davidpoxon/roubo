@@ -1854,9 +1854,10 @@ export function saveProjectAgentOverride(
 }
 
 export async function fetchInstalledPlugins(): Promise<InstalledPluginSummary[]> {
-  // GET /api/plugins returns { hostApiVersion, plugins: PluginRecord[] }. The
-  // Switch integration dialog only needs the serializable summary shape, so we
-  // adapt here rather than threading PluginRecord through the UI.
+  // GET /api/plugins returns { hostApiVersion, plugins: PluginRecord[] }, with
+  // the plugins of every kind. The Switch integration dialog only needs the
+  // serializable summary shape, so we adapt here rather than threading
+  // PluginRecord through the UI. The dialog filters by `kind`.
   const body = await request<{ hostApiVersion: string; plugins: PluginRecord[] }>("/plugins");
   return body.plugins.flatMap((r) => {
     if (!r.manifest) return [];
@@ -1864,6 +1865,7 @@ export async function fetchInstalledPlugins(): Promise<InstalledPluginSummary[]>
       {
         id: r.id,
         name: r.manifest.name,
+        kind: r.manifest.kind,
         status: r.status,
         ...(r.lastError ? { lastError: r.lastError.message } : {}),
         ...(r.isolationNotices?.length ? { isolationNotices: r.isolationNotices } : {}),
