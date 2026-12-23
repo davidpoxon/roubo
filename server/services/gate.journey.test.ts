@@ -13,7 +13,8 @@
 //     server/services/start-gate.ts): the Phase 3 start is refused with
 //     GATE_BLOCKED while the issue lists the gate as a blocker, and accepted when
 //     it does not. The integration plugin works out the blockers of an issue, so
-//     the list itself is an input here.
+//     the list itself is an input here. What the Phase 3 card of the overview shows
+//     (S003-O01) comes from the gates route: batch-signoff.journey.test.ts S004.
 //
 // The only faked seam is the external integration plugin, supplied through each
 // module's existing injectable hooks (GateLifecycleDeps.invoke/recordAudit/now and
@@ -227,7 +228,7 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
     ).toEqual([{ externalId: `o/r#${TRACKER_REF}`, transition: "close" }]);
   });
 
-  it("S003/S004: a Phase 3 bench is refused while the gate blocks it, and starts when the gate no longer does (S003-O01, S004-O01)", async () => {
+  it("S003/S004: a Phase 3 bench is refused while the gate blocks it, and starts when the gate no longer does (S004-O01)", async () => {
     const start = (blockedBy: string[]) =>
       assertGateOpen(PROJECT_ID, PHASE3_REF, PLUGIN_ID, {
         enforce: true,
@@ -239,7 +240,7 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
       `TC-040 step S003 diverged: expected a start of the Phase 3 unit to be refused while the gate tracker #${TRACKER_REF} blocks it. Owning slice: ${SLICE_S004}.`,
     ).rejects.toMatchObject({ data: { code: "GATE_BLOCKED", blockedBy: [TRACKER_REF] } });
 
-    // S003-O01, S004-O01: with no blocker, the start is accepted.
+    // S004-O01: with no blocker, the start is accepted.
     await expect(
       start([]),
       `TC-040 step S004 (S004-O01) diverged: expected the Phase 3 start to be allowed once the gate no longer blocks the unit. Owning slice: ${SLICE_S004}.`,

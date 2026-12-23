@@ -1,6 +1,6 @@
 // VG-TC-045 (e2e_flow, level 1): the failed-case fix-issue journey end to end. Mark a
 // gating case failed, capture notes, file a fix issue that blocks the gate, and the
-// gate stays not-passable until the fix issue is resolved.
+// gate stays not-passable until the case passes.
 //
 // The "running system" here is the REAL, already-merged fix-issue stack composed as
 // one continuous journey, not a mock of the gate logic (AC-1):
@@ -17,10 +17,12 @@
 //     gate #451.
 //   - S003 re-reads the REAL `TrackerActionAuditLog` (#734): the journey recorded a
 //     createIssue then an addBlockedBy entry, both attributed to github-com.
-//   - S004 re-exercises the real `evaluateGate` (#720): with TC-024 still failed (the
-//     open fix issue #452 still blocking), the gate cannot pass.
-//   - S005 closes #452 in the fake tracker and re-exercises `evaluateGate` (#720)
-//     with TC-024 now passed: the blocker clears and the gate passes.
+//   - S004 re-exercises the real `evaluateGate` (#720): with TC-024 still failed, the
+//     gate cannot pass.
+//   - S005 re-exercises `evaluateGate` (#720) with TC-024 now passed: the gate passes.
+//
+// The gate reads the recorded results only. Whether the fix issue #452 is open or
+// closed is a fact of the tracker, so S004 and S005 do not assert on it.
 //
 // The only faked seam is the external integration plugin, supplied through the
 // gateway's existing injectable `invoke` hook plus the resolve / capability /
@@ -63,7 +65,7 @@ import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testben
 const SLICE_S001 = "deterministic gate evaluator";
 const SLICE_S002 = "failed-case fix-issue filer over tracker-action gateway";
 const SLICE_S003 = "tracker-action audit log";
-const SLICE_S004 = "gate stays failed while the fix issue is open";
+const SLICE_S004 = "gate stays failed while the case is failed";
 const SLICE_S005 = "gate passes once the case is re-verified passed";
 
 // ── Fixture identifiers (VG-TC-045 preconditions, verbatim) ──
@@ -122,36 +124,25 @@ function results(caseStatus: CaseStatus): GateResults {
 }
 
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
-// journey is continuous. A fake tracker maps issue ref -> open/done state; the fake
-// `invoke` mints #452 on createIssue, records #451 blocked_by #452 on addBlockedBy,
-// and S005 flips #452 to closed directly. A LOCAL TrackerActionAuditLog is used (NOT
-// the process-wide global) so the journey's audit assertions are isolated. ──
+// journey is continuous. A LOCAL TrackerActionAuditLog is used (NOT the process-wide
+// global) so the journey's audit assertions are isolated. ──
 
 const gate = makeGate();
-
-// In-memory tracker world. `blockedByOf` maps a blocked ref to the refs blocking it.
-const issues = new Map<string, { state: "open" | "closed" }>();
-const blockedByOf = new Map<string, string[]>();
-issues.set(GATE_REF, { state: "open" });
 
 // A LOCAL audit log for isolation (not the process-wide global export).
 const audit = new TrackerActionAuditLog();
 
-// The faked external integration plugin RPC. createIssue mints #452 (open) and
-// returns its ref + url; addBlockedBy records #451 blocked_by #452. Any other method
-// is an unexpected call and fails loudly.
+// The faked external integration plugin RPC. It records each call that production
+// makes, and createIssue returns the ref and the url of #452. Any other method is an
+// unexpected call and fails loudly.
+const calls: { method: string; params: unknown }[] = [];
 const invoke = (async (_pluginId: string, method: string, params: unknown) => {
+  calls.push({ method, params });
   if (method === "createIssue") {
-    issues.set(FIX_ISSUE_REF, { state: "open" });
     const created: CreateIssueResult = { ref: FIX_ISSUE_REF, url: FIX_ISSUE_URL };
     return created as never;
   }
-  if (method === "addBlockedBy") {
-    const { blockedRef, blockerRef } = params as { blockedRef: string; blockerRef: string };
-    const existing = blockedByOf.get(blockedRef) ?? [];
-    blockedByOf.set(blockedRef, [...existing, blockerRef]);
-    return undefined as never;
-  }
+  if (method === "addBlockedBy") return undefined as never;
   throw new Error(`unexpected method ${method}`);
 }) as unknown as TrackerActionGatewayDeps["invoke"];
 
@@ -177,7 +168,7 @@ const filerDeps: FixIssueFilerDeps = {
   now: () => "2026-06-22T00:00:00.000Z",
 };
 
-describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #451, gate stays not-passable until #452 is resolved", () => {
+describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #451, gate stays not-passable until TC-024 passes", () => {
   it("S001: mark TC-024 failed -> the gating case is failed and the gate is not passable (S001-O01)", () => {
     // S001: mark TC-024 failed. Drive the REAL evaluateGate (#720) over the recorded
     // results with TC-024 failed. The server-observable equivalent of "the panel
@@ -220,13 +211,6 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
       record.fixIssueRef,
       `TC-045 step S002 (S002-O01) diverged: expected the filer to create fix issue ${FIX_ISSUE_REF}, got "${record.fixIssueRef}". Owning slice: ${SLICE_S002}.`,
     ).toBe(FIX_ISSUE_REF);
-    expect(
-      issues.get(FIX_ISSUE_REF)?.state,
-      `TC-045 step S002 (S002-O01) diverged: expected the fix issue ${FIX_ISSUE_REF} to exist and be open in the tracker, got ${JSON.stringify(
-        issues.get(FIX_ISSUE_REF),
-      )}. Owning slice: ${SLICE_S002}.`,
-    ).toBe("open");
-
     // S002-O02: the panel confirms 'WU-041 (#452) blocks WU-040 (#451)' (the
     // server-observable form is a complete link record plus the tracker recording
     // #451 blocked_by #452).
@@ -237,11 +221,17 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
       )}. Owning slice: ${SLICE_S002}.`,
     ).toEqual({ gateRef: GATE_REF, failedCaseId: GATING_CASE_ID, linkStatus: "complete" });
     expect(
-      blockedByOf.get(GATE_REF),
-      `TC-045 step S002 (S002-O02) diverged: expected the tracker to record gate ${GATE_REF} blocked_by ${FIX_ISSUE_REF}, got ${JSON.stringify(
-        blockedByOf.get(GATE_REF),
+      calls,
+      `TC-045 step S002 (S002-O01, S002-O02) diverged: expected the plugin to be asked to create the fix issue and then to link ${FIX_ISSUE_REF} as a blocker of ${GATE_REF}, got ${JSON.stringify(
+        calls,
       )}. Owning slice: ${SLICE_S002}.`,
-    ).toEqual([FIX_ISSUE_REF]);
+    ).toEqual([
+      { method: "createIssue", params: expect.objectContaining({ repoFullName: REPO_FULL_NAME }) },
+      {
+        method: "addBlockedBy",
+        params: { blockedRef: GATE_REF, blockerRef: FIX_ISSUE_REF },
+      },
+    ]);
   });
 
   it("S003: open the bench audit log -> two chronological entries createIssue then addBlockedBy, both github-com (S003-O01)", () => {
@@ -289,60 +279,32 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
     });
   });
 
-  it("S004: attempt to pass the gate -> the gate cannot pass while #452 blocks it (S004-O01)", () => {
-    // S004: attempt to pass the gate. The open fix issue #452 still blocks it, and
-    // the gating case TC-024 is still failed. Re-drive the REAL evaluateGate (#720)
-    // with TC-024 still failed and the blocker still open.
-    expect(
-      issues.get(FIX_ISSUE_REF)?.state,
-      `TC-045 step S004 (S004-O01) diverged: expected the fix issue ${FIX_ISSUE_REF} to still be open while the gate is blocked, got ${JSON.stringify(
-        issues.get(FIX_ISSUE_REF),
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toBe("open");
-
+  it("S004: attempt to pass the gate -> the gate cannot pass while TC-024 is failed (S004-O01)", () => {
+    // S004: attempt to pass the gate. Re-drive the REAL evaluateGate (#720) with the
+    // gating case TC-024 still failed.
     const state = evaluateGate(gate, results("failed"), PLAN_HASH);
 
-    // S004-O01: the gate cannot pass; it is blocked by the open fix issue #452.
+    // S004-O01: the gate cannot pass.
     expect(
       state.status,
-      `TC-045 step S004 (S004-O01) diverged: expected the gate to remain not-passable (status "failed") while fix issue ${FIX_ISSUE_REF} is open and ${GATING_CASE_ID} is failed, got "${state.status}". Owning slice: ${SLICE_S004}.`,
+      `TC-045 step S004 (S004-O01) diverged: expected the gate to remain not-passable (status "failed") while ${GATING_CASE_ID} is failed, got "${state.status}". Owning slice: ${SLICE_S004}.`,
     ).toBe("failed");
     expect(
       state.unresolvedCaseIds,
-      `TC-045 step S004 (S004-O01) diverged: expected ${GATING_CASE_ID} to remain unresolved while the gate is blocked, got ${JSON.stringify(
+      `TC-045 step S004 (S004-O01) diverged: expected ${GATING_CASE_ID} to remain unresolved, got ${JSON.stringify(
         state.unresolvedCaseIds,
       )}. Owning slice: ${SLICE_S004}.`,
     ).toEqual([GATING_CASE_ID]);
   });
 
-  it("S005: close #452 and re-verify TC-024 passed -> the blocker clears and the gate passes (S005-O01)", () => {
-    // S005: resolve (close) #452 in the tracker and re-verify TC-024 as passed. Close
-    // the fix issue in the fake tracker and clear it from the gate's blocked_by, then
-    // re-drive the REAL evaluateGate (#720) with TC-024 now passed.
-    issues.set(FIX_ISSUE_REF, { state: "closed" });
-    blockedByOf.set(
-      GATE_REF,
-      (blockedByOf.get(GATE_REF) ?? []).filter((ref) => ref !== FIX_ISSUE_REF),
-    );
-
+  it("S005: re-verify TC-024 passed -> the gate passes (S005-O01)", () => {
+    // S005: re-verify TC-024 as passed, and re-drive the REAL evaluateGate (#720).
     const state = evaluateGate(gate, results("passed"), PLAN_HASH);
 
-    // S005-O01: TC-024 becomes passed, the blocker clears, and the gate can now pass.
-    expect(
-      issues.get(FIX_ISSUE_REF)?.state,
-      `TC-045 step S005 (S005-O01) diverged: expected the fix issue ${FIX_ISSUE_REF} to read closed after resolution, got ${JSON.stringify(
-        issues.get(FIX_ISSUE_REF),
-      )}. Owning slice: ${SLICE_S005}.`,
-    ).toBe("closed");
-    expect(
-      blockedByOf.get(GATE_REF),
-      `TC-045 step S005 (S005-O01) diverged: expected the gate ${GATE_REF} to no longer be blocked by ${FIX_ISSUE_REF} after the close, got ${JSON.stringify(
-        blockedByOf.get(GATE_REF),
-      )}. Owning slice: ${SLICE_S005}.`,
-    ).toEqual([]);
+    // S005-O01: TC-024 becomes passed, and the gate can now pass.
     expect(
       state.status,
-      `TC-045 step S005 (S005-O01) diverged: expected the gate to pass once ${GATING_CASE_ID} is re-verified passed and the blocker clears, got "${state.status}". Owning slice: ${SLICE_S005}.`,
+      `TC-045 step S005 (S005-O01) diverged: expected the gate to pass once ${GATING_CASE_ID} is re-verified passed, got "${state.status}". Owning slice: ${SLICE_S005}.`,
     ).toBe("passed");
     expect(
       state.unresolvedCaseIds,
