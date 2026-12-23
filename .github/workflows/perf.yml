@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       # No `npm run build` step: the harnesses run against source through the
       # vitest transform, so a build would only add minutes.
       - name: Run the gated performance harnesses

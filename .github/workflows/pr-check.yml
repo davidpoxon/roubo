@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npm run lint
       - run: npm run lint:em-dash
       # CP-NFR-006: fail the build if a component-type literal or a core
@@ -107,7 +107,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npm run format:check
 
   typecheck:
@@ -122,7 +122,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npx -w client tsc --noEmit
       - run: npx -w server tsc --noEmit
 
@@ -145,7 +145,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npm run generate:schema
       - name: Fail if any generated schema drifted from the zod source
         # The generator only writes the generated artifacts, so a clean tree
@@ -176,7 +176,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npm run generate:routes
       - name: Fail if the route inventory drifted from server/routes/
         # The generator writes only docs/routes.md, so a clean tree over that
@@ -195,7 +195,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       - run: npm run build
 
   # #1909: the Vitest suite runs in three shards, each on its own runner.
@@ -223,7 +223,7 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      - uses: ./.github/actions/npm-ci
       # Build before coverage so the test job exercises the same built tree
       # (dist/ + tsconfig.tsbuildinfo residue) developers have after the
       # documented e2e flow, matching local `npm run build && npm test` (#878).
@@ -275,7 +275,11 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-      - run: npm ci
+      # This job only merges reports: it loads no native module and does not
+      # run the app, so it skips the install scripts and their native builds.
+      - uses: ./.github/actions/npm-ci
+        with:
+          scripts: 'false'
       - name: Download the blob reports of the shards
         uses: actions/download-artifact@v8
         with:
