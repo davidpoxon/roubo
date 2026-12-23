@@ -14,6 +14,10 @@ export interface PluginError {
   code: string;
   message: string;
   methodName?: string;
+  // The status of the plugin, on the error of a call to a plugin that does not
+  // run (`plugin-not-enabled`). It tells a plugin that the user turned off
+  // from one that is enabled and has an error (#1874).
+  pluginStatus?: PluginStatus;
 }
 
 export interface LogLine {

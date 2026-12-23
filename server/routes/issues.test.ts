@@ -157,6 +157,29 @@ describe("GET /:projectId/issues", () => {
     expect(cutListQueryService.queryFirstOrPage).not.toHaveBeenCalled();
   });
 
+  // #1874: a plugin that has config of its own is activated before each call.
+  // When the plugin does not run, the activation is what fails. The answer
+  // must say that the plugin does not run, with its status, and not that the
+  // activation failed, so that the cut list can give the right advice.
+  it.each(["errored", "disabled"])(
+    "answers plugin-not-enabled with the status when the activation finds that the plugin does not run (%s)",
+    async (pluginStatus) => {
+      vi.mocked(pluginActivation.ensurePluginActivated).mockRejectedValueOnce(
+        Object.assign(new Error("not running"), { code: "plugin-not-enabled", pluginStatus }),
+      );
+
+      const res = await request(app).get("/p1/issues");
+
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({
+        error: "not running",
+        code: "plugin-not-enabled",
+        params: { pluginStatus },
+      });
+      expect(cutListQueryService.queryFirstOrPage).not.toHaveBeenCalled();
+    },
+  );
+
   it("parses the query string and delegates to the cut-list service", async () => {
     vi.mocked(cutListQueryService.queryFirstOrPage).mockResolvedValue({
       items: [],
@@ -402,6 +425,40 @@ describe("GET /:projectId/issues", () => {
     expect(res.status).toBe(503);
     expect(res.body.code).toBe("plugin-not-enabled");
     expect(res.body.error).toBe("disabled");
+  });
+
+  // #1874: the cut list has one text for a plugin that the user turned off and
+  // another for a plugin that has an error, so it needs the status.
+  it.each(["errored", "disabled"])(
+    "sends the status of a plugin that is not running (%s)",
+    async (pluginStatus) => {
+      vi.mocked(cutListQueryService.queryFirstOrPage).mockRejectedValue(
+        Object.assign(new Error("not running"), { code: "plugin-not-enabled", pluginStatus }),
+      );
+      vi.mocked(pluginManager.getRecord).mockReturnValue({
+        id: "github-com",
+        status: "enabled",
+      } as unknown as ReturnType<typeof pluginManager.getRecord>);
+
+      const res = await request(app).get("/p1/issues");
+
+      expect(res.status).toBe(503);
+      expect(res.body.params).toEqual({ pluginStatus });
+    },
+  );
+
+  it("sends no status with an error of a plugin that gives none", async () => {
+    vi.mocked(cutListQueryService.queryFirstOrPage).mockRejectedValue(
+      Object.assign(new Error("boom"), { code: "rpc-error" }),
+    );
+    vi.mocked(pluginManager.getRecord).mockReturnValue({
+      id: "github-com",
+      status: "enabled",
+    } as unknown as ReturnType<typeof pluginManager.getRecord>);
+
+    const res = await request(app).get("/p1/issues");
+
+    expect(res.body.params).toEqual({});
   });
 
   it("maps timeout to 504", async () => {

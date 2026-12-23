@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
   crashStubPlugin,
   fetchPluginRecord,
@@ -25,6 +25,20 @@ const STUB_PLUGIN_ID = "e2e-stub";
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
+
+// Three crashes use up the restart budget, and the plugin stays errored.
+async function crashUntilErrored(request: APIRequestContext): Promise<void> {
+  for (let strike = 1; strike <= 3; strike++) {
+    await waitForPluginRecord(
+      request,
+      STUB_PLUGIN_ID,
+      (r) => r.status === "enabled" && r.pid !== null,
+    );
+    await crashStubPlugin(request, STUB_PLUGIN_ID);
+    await waitForPluginRecord(request, STUB_PLUGIN_ID, (r) => r.restartHistory.length >= strike);
+  }
+  await waitForPluginRecord(request, STUB_PLUGIN_ID, (r) => r.status === "errored");
+}
 
 test("plugin crash + auto-restart + errored serves last-good snapshot and surfaces crash log entries (IP-TC-163)", async ({
   page,
@@ -137,4 +151,29 @@ test("plugin crash + auto-restart + errored serves last-good snapshot and surfac
   // banner above is reflecting the same state as the server.
   const finalRecord = await fetchPluginRecord(request, STUB_PLUGIN_ID);
   expect(finalRecord?.status).toBe("errored");
+});
+
+// #1874: the cut list of this project was never loaded, so there is no last
+// good snapshot to serve, and the cut list has only the error to show. The
+// plugin is enabled and has an error, so "enable the plugin" is wrong advice.
+test("the cut list says that the plugin has an error, and opens the Plugins page (#1874)", async ({
+  page,
+  request,
+}) => {
+  const { projectId } = await registerFixtureProject(request, {
+    projectId: "cut-list-plugin-error",
+    plugin: STUB_PLUGIN_ID,
+    projectRepo: "acme/widgets",
+  });
+  await crashUntilErrored(request);
+
+  await page.goto(`/projects/${projectId}`);
+  await expect(page.getByText("Integration plugin has an error")).toBeVisible();
+  await expect(page.getByText("Enable the integration plugin to load issues.")).toBeHidden();
+
+  await page.getByRole("link", { name: "Open Plugins" }).click();
+  await expect(page).toHaveURL(/\/settings#plugins$/);
+  await expect(
+    page.locator(`[data-plugin-id="${STUB_PLUGIN_ID}"]`).getByTestId("plugin-errored-banner"),
+  ).toBeVisible();
 });

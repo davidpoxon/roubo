@@ -4,11 +4,14 @@ import { resolveActivePlugin, type ActivePlugin } from "../services/active-plugi
 import { ensurePluginActivated } from "../services/plugin-activation.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { isAlertExternalId } from "../services/alert-external-id.js";
+import { sendPluginRpcError } from "./plugin-rpc-error.js";
 
 /**
  * Resolves the project's active integration plugin and ensures it is activated,
  * writing the appropriate error response and returning null when it cannot.
- * Shared by the issue and bench routes so both surface identical 503/502 shapes.
+ * Shared by the issue and bench routes so both surface identical 503/502 shapes:
+ * 503 with no plugin, 503 `plugin-not-enabled` for a plugin that does not run,
+ * and 502 for an activation that failed.
  */
 export async function getActivePluginOrRespond(
   projectId: string,
@@ -25,6 +28,14 @@ export async function getActivePluginOrRespond(
   try {
     await ensurePluginActivated(projectId, active.pluginId);
   } catch (err) {
+    // The plugin does not run, so the activation did not get as far as the
+    // config. Answer as each later call to the plugin would, with the code and
+    // the status of the plugin: the client has the right advice for each
+    // status (#1874).
+    if ((err as { code?: unknown }).code === "plugin-not-enabled") {
+      sendPluginRpcError(res, err);
+      return null;
+    }
     res.status(502).json({
       error: "plugin-activation-failed",
       message: (err as Error).message,

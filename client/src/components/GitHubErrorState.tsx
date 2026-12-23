@@ -1,4 +1,5 @@
 import { Button, Link } from "react-aria-components";
+import { Link as RouterLink } from "react-router";
 import type { GitHubErrorCode } from "@roubo/shared";
 import { ApiError, getApiErrorParams } from "../lib/api";
 
@@ -13,7 +14,8 @@ interface ErrorCopy {
   code: GitHubErrorCode | PluginErrorCode | "GENERIC";
   title: string;
   description: string;
-  primaryKind?: "connect" | "reconnect" | "link";
+  // "plugins" is a link to the Plugins page of the app.
+  primaryKind?: "connect" | "reconnect" | "link" | "plugins";
   primaryLabel?: string;
   primaryHref?: string;
   showSecondaryRetry?: boolean;
@@ -114,6 +116,20 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
       };
     case "plugin-not-enabled":
     case "unknown-plugin":
+      // The server gives `plugin-not-enabled` for each plugin that does not
+      // run. A plugin that is enabled and has an error is not one to enable:
+      // its error and its Restart are on the Plugins page (#1874).
+      if (params.pluginStatus === "errored") {
+        return {
+          code,
+          title: "Integration plugin has an error",
+          description:
+            "Roubo cannot load issues until the plugin runs again. Open Plugins to see the error and to restart the plugin.",
+          primaryKind: "plugins",
+          primaryLabel: "Open Plugins",
+          showSecondaryRetry: true,
+        };
+      }
       return {
         code,
         title: "Integration not available",
@@ -175,6 +191,10 @@ export default function GitHubErrorState({
       >
         {copy.primaryLabel}
       </Link>
+    ) : copy.primaryKind === "plugins" ? (
+      <RouterLink to="/settings#plugins" className={primaryActionClass}>
+        {copy.primaryLabel}
+      </RouterLink>
     ) : null;
 
   const retryAction =
