@@ -129,7 +129,7 @@ A test must be able to fail. `npm run lint` checks three things in every Vitest 
 
 - A helper that asserts is named `expect...` or `assert...`, and the observer of a journey `observe...`, with no lower-case letter after the prefix (`expectRow`, `observe001`). The lint rule takes a call of such a name for an assertion.
 - A matcher such as `expect.any(String)` asserts nothing, so lint refuses it as a statement of its own. Pass it to an assertion.
-- One limit, in a Vitest file only: the rule that a test has an assertion reads a name with no case, and reads the first name of a method call. So `expectedRows()` and `expected.map(...)` also count as the assertion of a test (#1906). Do not rely on it: a test asserts with `expect`, `assert` or a helper that does.
+- Limits, in a Vitest file only: the rule that a test has an assertion reads a name with no case, reads the first name of a method call, and takes each call of a method of `expect` for an assertion. So `expectedRows()`, `expected.map(...)`, a matcher that is only assigned (`const m = expect.any(String)`) and `expect.assertions(0)` each count as the assertion of a test (#1906). Do not rely on them: a test asserts with `expect`, `assert` or a helper that does.
 - To narrow a result, write `assert(result.ok)` (from `vitest`) and then the assertions, not `if (result.ok) { ... }`.
 - To assert on an error, get it first and assert after: `const err = await thrownBy(() => call())` (`server/test/thrown.ts`), or `await expect(call()).rejects...`. `thrownBy` fails the test when nothing is thrown.
 - For a value that depends on the data of a loop, compute what you expect and assert it on every pass: `expect(shown).toBe(row.open ? "open" : "closed")`.

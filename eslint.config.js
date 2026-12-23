@@ -39,12 +39,19 @@ const conditionalAssertion = [
 ];
 
 // The no-assertion rules take each call of a method of `expect` for an
-// assertion. A matcher such as `expect.any(String)` asserts nothing, so it is
-// not a statement of its own in a test file.
+// assertion. A matcher such as `expect.any(String)` or
+// `expect.not.objectContaining({})` asserts nothing, so it is not a statement
+// of its own in a test file.
 const matcherAsStatement = [
   {
     selector:
       "ExpressionStatement > CallExpression[callee.object.name='expect']:not([callee.property.name=/^(soft|poll|element|unreachable|assert|fail|assertions|hasAssertions|extend|addSnapshotSerializer|addEqualityTesters|setState|configure)$/])",
+    message:
+      "This call of a method of `expect` is a statement of its own and asserts nothing. Pass the matcher to an assertion (docs/development.md, Testing).",
+  },
+  {
+    selector:
+      "ExpressionStatement > CallExpression[callee.object.object.name='expect'][callee.object.property.name='not']",
     message:
       "This call of a method of `expect` is a statement of its own and asserts nothing. Pass the matcher to an assertion (docs/development.md, Testing).",
   },
