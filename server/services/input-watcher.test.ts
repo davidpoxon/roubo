@@ -74,28 +74,36 @@ const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 const SETTLE = { settleMs: 50 };
 const SETTLE_AND_POLL = { settleMs: 50, pollMs: 100 };
 
+const rearmedLines = () => lines.filter((l) => l.startsWith("[input-watcher] re-armed "));
+
+// Puts the interval of the lifecycle poll of a watch on a fake clock. Call it
+// before the watch is made, and vi.useRealTimers() after the test.
+function fakeLifecyclePoll(): void {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}
+
 /**
  * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
+ * The poll of the watch is on a fake clock (fakeLifecyclePoll), so no poll runs
+ * while the directory is away, and `passPoll` then lets one poll interval pass.
  * macOS can drop the event of the rename. Nothing then tells the watch that its
  * directory was gone, and it stays live, so the rename is made again.
  */
 async function renameAwayAndBackUntilRearmed(
   dir: string,
   away: string,
-  // For a watch whose poll is on a fake clock: lets one poll interval pass.
-  passPoll?: () => void,
+  passPoll: () => void | Promise<void>,
 ): Promise<void> {
-  const rearmed = () => lines.some((l) => l.startsWith("[input-watcher] re-armed "));
-  for (let attempt = 0; attempt < 5 && !rearmed(); attempt++) {
+  for (let attempt = 0; attempt < 5 && rearmedLines().length === 0; attempt++) {
     fs.renameSync(dir, away);
-    // No poll in the quiet: the directory is back before the watch polls.
+    // The events of the rename arrive. No poll runs: its clock stands still.
     await quiet(SETTLE);
     fs.renameSync(away, dir);
-    passPoll?.();
-    // With the poll passed, the watch re-arms now or not at all.
-    await waitUntil(rearmed, passPoll ? 500 : 3_000);
+    await passPoll();
+    // Only a rename whose event the system dropped waits all of this limit.
+    await waitUntil(() => rearmedLines().length > 0, 3_000);
   }
-  expect(rearmed()).toBe(true);
+  expect(rearmedLines()).toHaveLength(1);
 }
 
 function applyLines(): string[] {
@@ -469,23 +477,20 @@ describe("watchInput lifecycle", () => {
     });
     // The interval of the lifecycle poll is on a fake clock, so the test lets
     // the default poll of one second pass and does not wait for it.
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    fakeLifecyclePoll();
     try {
-      const passPoll = () => vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
       // No rearmPollMs: the default one-second lifecycle poll.
       const w = track(watchInput(plugins, { surface: "plugin", settleMs: 50 }, handler));
       await w.ready;
 
-      // The poll has not run by one millisecond before its time.
-      fs.renameSync(plugins, away);
-      await quiet(SETTLE);
-      fs.renameSync(away, plugins);
-      vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS - 1);
-      await quiet(SETTLE);
-      expect(lines.filter((l) => l.includes("re-armed"))).toEqual([]);
-      vi.advanceTimersByTime(1);
-      await waitUntil(() => lines.some((l) => l.includes("re-armed")), 500);
-      await renameAwayAndBackUntilRearmed(plugins, away, passPoll);
+      const passPoll = () => vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
+      await renameAwayAndBackUntilRearmed(plugins, away, async () => {
+        // The poll has not run by one millisecond before its time.
+        vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS - 1);
+        await quiet(SETTLE);
+        expect(rearmedLines()).toEqual([]);
+        vi.advanceTimersByTime(1);
+      });
 
       const added = path.join(plugins, "fresh");
       fs.mkdirSync(added);
@@ -504,7 +509,8 @@ describe("watchInput lifecycle", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+    // Long enough for a rename whose event the system dropped more than once.
+  }, 25_000);
 
   it("HR-TC-052 re-arms a file watch whose parent directory is renamed away and back within one poll", async () => {
     const dir = path.join(projectDir, "conf");
@@ -513,19 +519,28 @@ describe("watchInput lifecycle", () => {
     const file = path.join(dir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(
-      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
-    );
-    await w.ready;
+    // The poll is on a fake clock: none runs while the directory is away, so
+    // the watch re-arms only because it lost its directory, and the test does
+    // not wait for the poll.
+    fakeLifecyclePoll();
+    try {
+      const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+      await w.ready;
 
-    await renameAwayAndBackUntilRearmed(dir, away);
+      await renameAwayAndBackUntilRearmed(dir, away, () => {
+        vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
+      });
 
-    fs.writeFileSync(file, "name: two\n");
-    await waitFor(() => outcomeCount("applied") === 1, 2_000);
-    expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
-    expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
-      `[input-watcher] re-armed path=${dir}`,
-    ]);
+      fs.writeFileSync(file, "name: two\n");
+      await waitFor(() => outcomeCount("applied") === 1, 2_000);
+      expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
+      expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
+        `[input-watcher] re-armed path=${dir}`,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Long enough for a rename whose event the system dropped more than once.
   }, 25_000);
 
   it("HR-TC-055 arms a file watch on a missing file and handles the file once it appears", async () => {
