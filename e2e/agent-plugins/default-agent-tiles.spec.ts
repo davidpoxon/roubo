@@ -24,7 +24,7 @@ const observe = makeObserve("AP-TC-018");
 // (#1097): the suite mapper corroborates a case only when exactly one test claims
 // it, and a claimant that covers a third of the case is worse than none. The two
 // unit tests that used to split this case between them
-// (ProjectSettings.test.tsx, settings.test.ts) keep their coverage and have had
+// (ProjectSettings.test.tsx, settings.int.test.ts) keep their coverage and have had
 // the bare id removed.
 //
 // WHY A BROWSER, not jsdom. All three observations are rendered-surface facts:

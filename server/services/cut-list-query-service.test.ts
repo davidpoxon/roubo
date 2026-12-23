@@ -797,7 +797,7 @@ describe("lifecycle eviction delegates", () => {
 // changing the configured instance or sources self-invalidates to a cold miss
 // (the prior key's snapshot is never read). The config route additionally calls
 // evictProject on an actual instance change for proactive cleanup + an
-// observable discard event (CLI-NFR-009); see routes/integration.test.ts.
+// observable discard event (CLI-NFR-009); see routes/integration.int.test.ts.
 describe("integration reconfiguration self-invalidates via the cache key", () => {
   const input = { cursor: null, pageSize: 50, filters: {} };
 

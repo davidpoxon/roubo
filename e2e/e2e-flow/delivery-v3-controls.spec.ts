@@ -37,7 +37,7 @@ import {
 // DCB-TC-020: axe gives 0 violations of WCAG 2.1 AA on each of the 28 screens
 // of the prototype, each from its fixture file, in both themes. A real browser
 // decides the contrast, which jsdom cannot (see
-// client/src/components/delivery-v3/delivery-v3.a11y.test.tsx).
+// client/src/components/delivery-v3/delivery-v3.test.tsx).
 //
 // Each step runs in a labelled `test.step`, so a failure names the step that
 // diverged and the owning slice.

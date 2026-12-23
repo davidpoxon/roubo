@@ -10,7 +10,7 @@ import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-m
 
 // E2E (#1306): the real-browser accessibility audit of the AI Agents screen in
 // every choice-probe state, APCC-TC-022. The jsdom suite
-// (client/src/components/ConfigSchemaForm.a11y.test.tsx) runs axe too, but jsdom
+// (client/src/components/ConfigSchemaForm.test.tsx) runs axe too, but jsdom
 // computes no colour, so it stayed green while the live screen failed WCAG AA
 // twice: the Select placeholder in dark (#1276, fixed by #1276) and the active
 // sidebar item in light (fixed by #1304). This spec injects the bundled axe-core

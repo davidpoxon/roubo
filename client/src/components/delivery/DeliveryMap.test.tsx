@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import { cycleRecord, fourUnitRecord, unitChanged } from "../../test/delivery-fixtures";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../../test/axe";
+import DeliveryMap from "./DeliveryMap";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -442,4 +445,110 @@ describe("Delivery map", () => {
       "true",
     );
   });
+});
+
+describe("Delivery map accessibility", () => {
+  function snapshot() {
+    return foldDelivery({ record: fourUnitRecord(), events: [] });
+  }
+
+  const FOCUS_RING = ["focus-visible:ring-2", "focus-visible:ring-focus-ring"];
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [], acceptedSeq: 7 });
+    vi.mocked(api.fetchDeliveryUnitDiff).mockImplementation(async (_p, _b, unit) => ({
+      unit,
+      base: null,
+      head: null,
+      diff: "",
+      truncated: false,
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("SB-TC-025 is fully operable by keyboard and screen reader in both views", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const { container } = renderWithProviders(
+      <DeliveryMap projectId="demo" benchId={3} snapshot={snapshot()} onOpen={onOpen} />,
+    );
+
+    // Step 1: Tab through the graph view. The view toggle comes first, then
+    // the graph's viewport, then every node and gate marker in dependency
+    // order.
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Graph" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "List" })).toHaveFocus();
+    // The graph's viewport, where the arrow keys pan (#1656).
+    await user.tab();
+    expect(screen.getByRole("group", { name: "Delivery graph" })).toHaveFocus();
+    const expected = [
+      "unit-node-A",
+      "unit-node-B",
+      "gate-marker-gate-after-b",
+      "unit-node-C",
+      "gate-marker-gate-after-c",
+      "unit-node-D",
+    ];
+    for (const testId of expected) {
+      await user.tab();
+      const focused = screen.getByTestId(testId);
+      expect(focused).toHaveFocus();
+      for (const ring of FOCUS_RING) expect(focused.className).toContain(ring);
+    }
+
+    // Step 2: Enter on a node opens its drill-in, which the tab shows as a
+    // view of its own (#1620).
+    act(() => screen.getByTestId("unit-node-B").focus());
+    await user.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "unit", id: "B" });
+
+    // Step 3: every node is named with its id, status and layer, and axe finds
+    // nothing in either view.
+    for (const [id, status, layer] of [
+      ["A", "running", 0],
+      ["B", "pending", 1],
+      ["C", "pending", 2],
+      ["D", "done", 0],
+    ] as const) {
+      const name = screen.getByTestId(`unit-node-${id}`).getAttribute("aria-label") ?? "";
+      expect(name).toContain(id);
+      expect(name).toContain(status);
+      expect(name).toContain(`layer ${layer}`);
+    }
+    expect(screen.getByRole("button", { name: /^Gate gate-after-b, pending/ })).toBeInTheDocument();
+    expectNoAxeFindings(await axe(container));
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    for (const id of ["A", "B", "C", "D"]) {
+      const row = screen.getByTestId(`unit-row-${id}`);
+      for (const ring of FOCUS_RING) expect(row.className).toContain(ring);
+    }
+    act(() => screen.getByTestId("unit-row-C").focus());
+    await user.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "unit", id: "C" });
+    expectNoAxeFindings(await axe(container));
+  });
+
+  for (const view of ["graph", "list"] as const) {
+    it(`has no axe findings in the ${view} view`, async () => {
+      localStorage.setItem(
+        "roubo-bench-view-state",
+        JSON.stringify({ "demo:3": { deliveryMapView: view } }),
+      );
+      const { container } = render(
+        <DeliveryMap projectId="demo" benchId={3} snapshot={snapshot()} />,
+      );
+      expect(
+        screen.getByTestId(view === "graph" ? "delivery-graph" : "delivery-list"),
+      ).toBeInTheDocument();
+      expectNoAxeFindings(await axe(container));
+    });
+  }
 });

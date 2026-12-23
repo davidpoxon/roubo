@@ -85,7 +85,7 @@ const observeInstall = makeObserve("APCC-TC-056");
 //      listing carries the pinned sha256 digest the installer verifies. The
 //      real download-verify-consent-commit composition for an agent-kind entry
 //      is covered in-process by
-//      server/services/marketplace-agent-kind-journey.e2e.test.ts, and this
+//      server/services/marketplace-agent-kind.int.test.ts, and this
 //      guard does not restate it.
 //
 //   3. S004 names configuring. No "Configured" status ships, so the evidence is

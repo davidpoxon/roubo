@@ -79,10 +79,10 @@ const observe = makeObserve("AP-TC-002");
 //          agent, so an un-approved prompt leaves every downstream step dead.
 //      The real download-verify-consent-commit composition for an AGENT-kind
 //      marketplace entry is covered in-process by
-//      server/services/marketplace-agent-kind-journey.e2e.test.ts (AP-TC-117,
+//      server/services/marketplace-agent-kind.int.test.ts (AP-TC-117,
 //      AP-TC-120, AP-TC-122), and the consent modal's rendered surface by
-//      client/src/components/marketplace/MarketplaceConsentModal.test.tsx and its
-//      a11y sibling. This guard deliberately does not restate either.
+//      client/src/components/marketplace/Marketplace.test.tsx. This guard
+//      deliberately does not restate either.
 //
 //   3. S008-O02 expects the preview to render as
 //      `claude --model sonnet --effort high --permission-mode plan`. No host

@@ -19,7 +19,7 @@ import {
 // Companion coverage:
 //  - EnablePluginPromptModal.test.tsx asserts inline-error rendering given a
 //    rejected enable mutation (unit-level).
-//  - plugin-manager.test.ts pins the IP-NFR-024 invariant at the server level
+//  - plugin-manager.int.test.ts pins the IP-NFR-024 invariant at the server level
 //    (enable() throws on spawn failure and does not mutate plugins-state.json).
 //  This spec is the end-to-end glue: real browser, real server, real fixture.
 
