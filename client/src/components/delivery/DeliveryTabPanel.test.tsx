@@ -15,6 +15,7 @@ import { renderWithProviders, makeQueryClient } from "../../test/renderWithProvi
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+  const quiet = await import("../../test/delivery-fixtures");
   return {
     ...actual,
     fetchDelivery: vi.fn(),
@@ -24,6 +25,19 @@ vi.mock("../../lib/api", async (importOriginal) => {
     fetchTerminals: vi.fn(),
     fetchTestbenchPlan: vi.fn(),
     fetchDeliverySpecSummary: vi.fn(),
+    // Not looked at here: each read answers as for a delivery where it has
+    // nothing to show (#1840).
+    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
+    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
+    markDeliveryDigestSeen: vi.fn(async () => undefined),
+    fetchDeliveryUnitDiff: vi.fn(async (_projectId: string, _benchId: number, unit: string) => ({
+      unit,
+      base: null,
+      head: null,
+      diff: "",
+      truncated: false,
+    })),
+    fetchDeliveryEvents: vi.fn(async () => quiet.noDeliveryEvents()),
   };
 });
 import * as api from "../../lib/api";

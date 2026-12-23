@@ -14,6 +14,12 @@ import { useInstalledPlugins } from "../hooks/useInstalledPlugins";
 
 const mockPromoteMutate = vi.fn();
 
+// A real hook that this file does not replace calls this endpoint. It is not
+// under test here, so the query stays loading (#1840).
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  fetchIntegrationFields: vi.fn(() => new Promise(() => undefined)),
+}));
 vi.mock("../hooks/useProjectIntegration", () => ({
   useProjectIntegration: vi.fn(),
   useSwitchProjectIntegration: vi.fn(() => ({

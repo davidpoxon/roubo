@@ -12,6 +12,15 @@ import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { useToast } from "../hooks/useToast";
 import { useSettingsOverviewDraft } from "./project-settings/useSettingsOverviewDraft";
 
+// The real hooks of the parts that this file does not replace call these
+// endpoints. None is under test here, so each query stays loading (#1840).
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  fetchSettings: vi.fn(() => new Promise(() => undefined)),
+  fetchIssueTypes: vi.fn(() => new Promise(() => undefined)),
+  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
+  fetchConnectionStatus: vi.fn(() => new Promise(() => undefined)),
+}));
 vi.mock("../hooks/useProjects", () => ({
   useProjects: vi.fn(),
 }));

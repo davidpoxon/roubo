@@ -9,6 +9,19 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { Bench, ProjectIntegrationState, RegisteredProject } from "@roubo/shared";
 
 const mockNavigate = vi.fn();
+// The real hooks of the parts that this file does not replace call these
+// endpoints. None is under test here, so each query stays loading (#1840).
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  fetchProjectSettings: vi.fn(() => new Promise(() => undefined)),
+  fetchIssueTypes: vi.fn(() => new Promise(() => undefined)),
+  fetchProjectPermissions: vi.fn(() => new Promise(() => undefined)),
+  fetchAgentPermissionsCapabilities: vi.fn(() => new Promise(() => undefined)),
+  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
+  fetchRawConfig: vi.fn(() => new Promise(() => undefined)),
+  scanRepo: vi.fn(() => new Promise(() => undefined)),
+  fetchEnvKeys: vi.fn(() => new Promise(() => undefined)),
+}));
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return {

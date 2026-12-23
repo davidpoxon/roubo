@@ -33,6 +33,12 @@ import {
 } from "../hooks/useIssueTypes";
 import { useUpdateProjectBenchOverrides } from "../hooks/useProjectBenchOverrides";
 
+// A real hook that this file does not replace calls this endpoint. It is not
+// under test here, so the query stays loading (#1840).
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
+}));
 // Unrelated sibling tiles: stub to keep the surface focused on the jig path.
 vi.mock("./IssueSourceTile", () => ({ default: () => <div data-testid="issue-source-tile" /> }));
 vi.mock("./settings/SetupTile", () => ({ default: () => <div data-testid="setup-tile" /> }));

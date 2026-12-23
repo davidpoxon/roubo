@@ -8,6 +8,12 @@ import {
   type DeliveryEvent,
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
+import type {
+  DeliveryCrossCheckResponse,
+  DeliveryEventsResponse,
+  DeliveryTimeResponse,
+} from "@roubo/shared/delivery-bench";
+import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 
 type Units = DeliveryRecord["units"];
 type Gates = DeliveryRecord["stack"]["gates"];
@@ -149,4 +155,41 @@ export function unitChanged(seq: number, unitId: string, status: string): Delive
     unit_id: unitId,
     payload: { status },
   };
+}
+
+// ── Reads that a suite does not look at (#1840) ──
+//
+// A suite that renders the Delivery tab mocks each read of the tab, so that no
+// test reaches the network. For a read that the suite does not look at, the
+// mock gives the answer of the server for a delivery where that read has
+// nothing to show.
+
+/** A time split with no time in it. */
+export function noDeliveryTime(): DeliveryTimeResponse {
+  const at = "2026-10-16T09:00:00.000Z";
+  return {
+    from: at,
+    to: at,
+    totalMs: 0,
+    parts: { agent: 0, operator: 0, gate: 0, no_session: 0 },
+    asOf: at,
+    open: true,
+    units: [],
+    notes: { historyTruncated: false, reviewCloseInferred: false, sessionTimesUnknown: false },
+  };
+}
+
+/** A digest with nothing above the last view, which was at the fixture records' seq. */
+export function noDeliveryDigest(): DeliveryDigest {
+  return { lastViewedSeq: 7, seq: 7, source: "events", entries: [] };
+}
+
+/** A cross-check that has not run. */
+export function noDeliveryCrossCheck(): DeliveryCrossCheckResponse {
+  return { disagreements: [], refreshedAt: null, sourceError: null };
+}
+
+/** No event above the record. */
+export function noDeliveryEvents(): DeliveryEventsResponse {
+  return { events: [], acceptedSeq: 7 };
 }

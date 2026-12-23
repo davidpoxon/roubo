@@ -25,6 +25,7 @@ import { timelineTime } from "./delivery-timeline-model";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+  const quiet = await import("../../test/delivery-fixtures");
   return {
     ...actual,
     fetchDelivery: vi.fn(),
@@ -34,6 +35,11 @@ vi.mock("../../lib/api", async (importOriginal) => {
     fetchTerminals: vi.fn(),
     resumeDelivery: vi.fn(),
     launchDelivery: vi.fn(),
+    // Not looked at here: each read answers as for a delivery where it has
+    // nothing to show (#1840).
+    fetchDeliveryCrossCheck: vi.fn(async () => quiet.noDeliveryCrossCheck()),
+    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
+    markDeliveryDigestSeen: vi.fn(async () => undefined),
   };
 });
 

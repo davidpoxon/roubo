@@ -28,7 +28,13 @@ vi.mock("react-router", async (importOriginal) => {
 // test answers it.
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
-  return { ...actual, fetchDelivery: vi.fn(() => new Promise(() => undefined)) };
+  return {
+    ...actual,
+    fetchDelivery: vi.fn(() => new Promise(() => undefined)),
+    // Not looked at here. The view says the record is of the old contract, as
+    // the record of each test here is (#1840).
+    fetchDeliveryView: vi.fn(async () => ({ contract: "old" as const })),
+  };
 });
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useClearingTracker");

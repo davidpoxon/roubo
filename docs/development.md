@@ -110,6 +110,8 @@ Tests must also produce **zero stdout and zero stderr output**, beyond the Vites
 
 Where the source legitimately calls `console.*` as part of expected behaviour (a fallback path, for instance), mock it with `vi.spyOn(console, "<level>").mockImplementation(() => {})` and assert it was called with the expected message. That silences the output and verifies the behaviour at once. In every other case, fix the root cause rather than suppressing the symptom.
 
+A client test must not reach the network. `client/src/test/setup.ts` replaces the global `fetch` for each test that has a `window` and for each test file under `client/src`: a call that the test did not mock fails the test, and the failure names the method and the URL. A test that mocks `lib/api` in part keeps the real function of each endpoint that it does not list, so name each endpoint that the rendered component reads, also the ones the test does not look at. A loopback URL and a `data:` URL are let through, for a test that starts its own server.
+
 ## Project structure
 
 ```

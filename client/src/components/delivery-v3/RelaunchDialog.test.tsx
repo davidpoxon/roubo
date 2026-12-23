@@ -46,6 +46,9 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
   fetchSettings: vi.fn(async () => ({ jigs: {} })),
   fetchDeliveryView: vi.fn(),
+  // Not under test here: each of these queries stays loading (#1840).
+  fetchDeliveryV3Digest: vi.fn(() => new Promise(() => undefined)),
+  fetchTestbenchPlan: vi.fn(() => new Promise(() => undefined)),
 }));
 
 const NOW = "2026-12-15T09:40:00.000Z";
