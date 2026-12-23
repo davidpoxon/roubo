@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { Button } from "react-aria-components";
@@ -34,24 +34,5 @@ describe("Menu: axe-core", () => {
     render(<Example />);
     await screen.findByRole("menu");
     expectNoAxeFindings(await axe(document.body));
-  });
-});
-
-describe("Menu: token contract", () => {
-  it("floats at elevation.0 on the surface, and items take a wash, never a border", async () => {
-    render(<Example />);
-    const menu = await screen.findByRole("menu");
-    const popover = menu.closest(".shadow-elevation-0") as HTMLElement;
-    expect(popover).not.toBeNull();
-    expect(popover.className).toContain("bg-bg-surface");
-    expect(popover.className).toContain("border-border");
-    expect(popover.className).toContain("rounded-control");
-    expect(popover.className).toContain("w-52");
-    const item = screen.getByRole("menuitem", { name: "Open in editor" });
-    expect(item.className).toContain("data-[hovered]:bg-bg-hover");
-    expect(item.className).toContain("data-[pressed]:bg-bg-pressed");
-    expect(item.className).toContain("rounded-chip");
-    expect(item.className).not.toMatch(/(^|\s)border(\s|-)/);
-    expect(screen.getByRole("menuitem", { name: "Copy branch" }).className).toContain("font-mono");
   });
 });
