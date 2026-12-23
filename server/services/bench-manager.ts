@@ -3496,8 +3496,12 @@ async function provisionComponent(
         },
       });
     } catch (err) {
-      componentStatus.status = "error";
-      componentStatus.error = (err as Error).message;
+      // `translate` can push a status before it throws, and a push REPLACES
+      // bench.components[name], so the failure goes on the live entry (#1922).
+      const failed = bench.components[componentName] ?? componentStatus;
+      failed.status = "error";
+      failed.error = (err as Error).message;
+      failed.startedAt = undefined;
       notificationService.createNotification(bench, "component-error");
       updateBenchStatus(bench);
       return;
@@ -3588,8 +3592,13 @@ async function provisionImperativeComponent(
   try {
     await pluginManager.invoke(pluginId, "start", benchContext);
   } catch (err) {
-    componentStatus.status = "error";
-    componentStatus.error = (err as Error).message;
+    // The hook can push a status before it throws, and a push REPLACES
+    // bench.components[name], so the failure goes on the live entry: written to
+    // the stale local, it left the component `starting` for good (#1922).
+    const failed = bench.components[componentName] ?? componentStatus;
+    failed.status = "error";
+    failed.error = (err as Error).message;
+    failed.startedAt = undefined;
     notificationService.createNotification(bench, "component-error");
     updateBenchStatus(bench);
     return;
@@ -3672,9 +3681,19 @@ async function waitForPluginSwap(
 // so they neither run setup/launch commands against the server's own cwd
 // (path.resolve("", dir) / path.join("", envFile) both root there) nor clear the
 // bench's error state.
+//
+// A bench whose workspace is still being created is refused too (#1922): a
+// component starts in that directory, so its command fails with ENOENT until
+// `git worktree add` has made it. The client offers no Start in that state.
 function assertStartableWorkspace(bench: Bench): void {
   if (!isBenchOperable(bench)) {
     throw new BenchError(benchNotOperableMessage("be started"), "INVALID_STATE");
+  }
+  if (workspaceReady.has(benchKey(bench.projectId, bench.id))) {
+    throw new BenchError(
+      `Bench ${bench.id} cannot be started yet: its workspace is still being created`,
+      "INVALID_STATE",
+    );
   }
 }
 

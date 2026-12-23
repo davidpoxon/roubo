@@ -1630,6 +1630,38 @@ describe("background provisioning", () => {
       await vi.waitFor(() => expect(resolved).toBe(true));
     });
 
+    it("refuses a start until the workspace exists, and accepts it then (#1922)", async () => {
+      setupCreateBenchMocks();
+      setupProcessMocks();
+
+      let releaseWorktreeAdd!: () => void;
+      const worktreeAdd = new Promise<void>((release) => {
+        releaseWorktreeAdd = release;
+      });
+      vi.mocked(execModule.runCommand).mockImplementation(async (_cmd, args) => {
+        if (Array.isArray(args) && args[0] === "worktree" && args[1] === "add") await worktreeAdd;
+        return { code: 0, stdout: "", stderr: "" };
+      });
+
+      const bench = benchManager.createBench("test-project", "my-branch");
+      const steps = structuredClone(bench.provisioningSteps.map((step) => step.id));
+
+      expect(() => benchManager.startAllComponents("test-project", 1)).toThrow(
+        expect.objectContaining({ code: "INVALID_STATE" }),
+      );
+      await expect(benchManager.startComponent("test-project", 1, "backend")).rejects.toMatchObject(
+        { code: "INVALID_STATE" },
+      );
+      // The refused starts leave the setup of the bench as it was.
+      expect(bench.status).toBe("preparing");
+      expect(bench.provisioningSteps.map((step) => step.id)).toEqual(steps);
+
+      releaseWorktreeAdd();
+      await benchManager.whenWorkspaceProvisioned("test-project", 1);
+      await benchManager.startComponent("test-project", 1, "backend");
+      expect(bench.components.backend.status).toBe("running");
+    });
+
     it("resolves once provisioning fails, not just once it succeeds", async () => {
       setupCreateBenchMocks();
       vi.mocked(execModule.runCommand).mockResolvedValue({
@@ -10467,6 +10499,34 @@ describe("imperative component dispatch (#887)", () => {
     expect(bench?.components.backend.status).toBe("error");
     expect(bench?.components.backend.error).toBe("boom");
     expect(notificationService.createNotification).toHaveBeenCalled();
+  });
+
+  // Each pushed status replaces the component's entry, so the failure has to
+  // land on the entry that is live when the hook throws.
+  it("drives the component to error when the start hook throws after it reported a status (#1922)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockImplementation(async () => {
+      benchManager.buildReportStatus(
+        "test-project",
+        1,
+      )({ name: "backend", status: "starting" } as ComponentStatus);
+      throw new Error("spawn echo ENOENT");
+    });
+
+    await benchManager.startComponent("test-project", 1, "backend");
+
+    const bench = benchManager.getBench("test-project", 1);
+    expect(bench?.components.backend).toMatchObject({
+      status: "error",
+      error: "spawn echo ENOENT",
+    });
+    expect(bench?.components.backend.startedAt).toBeUndefined();
+    expect(bench?.status).toBe("error");
+    expect(bench?.provisioningSteps).toMatchObject([
+      { id: "component:backend", status: "error", error: "spawn echo ENOENT" },
+    ]);
   });
 
   it("preserves an imperative plugin's error statusDetail rather than clearing it (#898, CP-TC-068 S004-O01)", async () => {

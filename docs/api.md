@@ -252,6 +252,8 @@ Starts every component in dependency order. Synchronous: returns once the start 
 
 Returns the updated `Bench`. Poll the bench (or subscribe to SSE) to observe component status transitions.
 
+- `400 INVALID_STATE` while the workspace of a new bench is still being created: wait until the bench leaves `status: "preparing"`. The start of one component gives the same answer.
+
 ### Stop all components
 
 ```
