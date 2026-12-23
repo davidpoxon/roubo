@@ -51,7 +51,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { deflateRawSync, constants as zlibConstants } from "node:zlib";
 import {
   canonicalPayloadBytes,
@@ -448,46 +447,12 @@ describe("CPHM-TC-070: author builds against the published SDK, CI publishes rep
       `CPHM-TC-070 step S005 (S005-O01) diverged: expected a valid node:crypto ed25519 signature over the catalog payload, but verification failed. Owning slices: ${SLICE_CI_PUBLISH} for the sign step, ${SLICE_TRUSTED_PUBLISHERS} for the publish identity.`,
     ).toBe(true);
 
-    // The host verifier adds no third-party crypto / supply-chain dependency: it imports
-    // node: builtins only and names none of oras/cosign/Sigstore/TUF. A relative import
-    // of a first-party helper (the shared canonical-JSON module) is followed, and that
-    // helper is held to the same rule, so the verifier's whole import closure stays
-    // node: builtins only.
-    const verifierUrl = new URL("./marketplace-integrity.ts", import.meta.url);
-    const verifierSources: string[] = [];
-    const importedModules: string[] = [];
-    const pending: URL[] = [verifierUrl];
-    const seen = new Set<string>();
-    while (pending.length > 0) {
-      const current = pending.pop() as URL;
-      if (seen.has(current.href)) continue;
-      seen.add(current.href);
-      const src = await readFile(fileURLToPath(current), "utf8");
-      verifierSources.push(src);
-      for (const m of src.matchAll(/from\s+["']([^"']+)["']/g)) {
-        const mod = m[1];
-        if (mod.startsWith(".")) {
-          pending.push(new URL(mod.replace(/\.js$/, ".ts"), current));
-        } else {
-          importedModules.push(mod);
-        }
-      }
-    }
-    const verifierSrc = verifierSources.join("\n");
-    for (const mod of importedModules) {
-      expect(
-        mod.startsWith("node:"),
-        `CPHM-TC-070 step S005 (S005-O01) diverged: expected the host verifier to import node: builtins only (node:crypto ed25519/sha256), got an import of "${mod}". Owning slice: ${SLICE_CI_PUBLISH}.`,
-      ).toBe(true);
-    }
-    for (const banned of FORBIDDEN_SUPPLY_CHAIN) {
-      expect(
-        new RegExp(banned, "i").test(verifierSrc),
-        `CPHM-TC-070 step S005 (S005-O01) diverged: expected the sign/verify path to add no "${banned}" supply-chain dependency, but the host verifier references it. Owning slices: ${SLICE_CI_PUBLISH} for the sign path, ${SLICE_TRUSTED_PUBLISHERS} for the publish path.`,
-      ).toBe(false);
-    }
+    // That the host verifier adds no third-party crypto or supply-chain dependency
+    // is a lint rule on marketplace-integrity.ts and on its canonical-JSON helper
+    // (see eslint.config.js): the list of what each may import. A test of it would
+    // read the source text.
 
-    // The author's plugin manifest likewise pulls in no such tooling.
+    // The author's plugin manifest pulls in no supply-chain tooling.
     const pkg = JSON.parse(await readFile(path.join(pluginDir, "package.json"), "utf8")) as Record<
       string,
       unknown

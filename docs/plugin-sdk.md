@@ -1172,7 +1172,7 @@ Rules of thumb:
 - Treat error-fallback strings (`errorMessage(err, fallback)`) as user-visible. Put the fallback in the same map.
 - No em dashes (U+2014) in any user-facing copy. The project lint enforces it. En dashes (`–`) are fine for numeric ranges only.
 
-The structural test for this rule lives at IP-TC-155 (`.specifications/integration-plugins/test-cases.json`): grep new components for inline English in JSX and `aria-label` / `title`; expect none.
+`npm run lint:string-keys` enforces this rule (IP-TC-155) for the integration-plugin components that its list names. It fails on inline English in JSX text, and in `aria-label`, `title` and the other attributes that the user sees or hears. Add a new component to the list in `scripts/plugin-string-keys-guard.mjs`.
 
 ## Trust boundaries
 

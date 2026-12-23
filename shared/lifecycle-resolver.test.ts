@@ -381,24 +381,10 @@ describe("resolvePlan", () => {
   });
 });
 
-// SATCA-TC-032
+// SATCA-TC-032. That the module imports nothing, and reads no clock, no
+// randomness and no ambient process state, is a lint rule on the file (see
+// eslint.config.js), not a test: a test of it would read the source text.
 describe("purity: the module performs no input or output of its own", () => {
-  const source = readFileSync(
-    fileURLToPath(new URL("./lifecycle-resolver.ts", import.meta.url)),
-    "utf8",
-  );
-
-  it("imports nothing at all, so it can reach no filesystem", () => {
-    expect(source).not.toMatch(/^\s*import\b/m);
-    expect(source).not.toMatch(/^\s*export\s[^;]*\bfrom\b/m);
-  });
-
-  it("reads no clock, no randomness, and no ambient process state", () => {
-    for (const forbidden of ["require(", "process.", "Date.now", "Math.random", "globalThis"]) {
-      expect(source).not.toContain(forbidden);
-    }
-  });
-
   it("resolves cross-spec pointers only from what the caller supplied", () => {
     const origin = plan("archival", [superseded("SATCA-TC-001", "beta:BT-TC-001")]);
     const beta = plan("beta", [live("BT-TC-001")]);

@@ -45,8 +45,9 @@
 //    install from a unit suite would make this guard non-hermetic and would fail for
 //    registry reasons rather than integration-drift reasons, which is the opposite
 //    of FR-020's attribution goal. So S001/S002 prove the PUBLISHED PACKAGE
-//    CONTRACT: that the agent definition entry point and the agent contract types
-//    are on the surface `files` + `exports` actually publish, and that the author's
+//    CONTRACT: that the agent definition entry point is on the surface `files` +
+//    `exports` actually publish (`npm run lint:sdk-types` covers the agent contract
+//    types, which no test can observe), and that the author's
 //    project declares only registry-resolvable @roubo dependencies (no file:, link:,
 //    workspace: or portal: specifier that would build here and break for everyone
 //    else). That is the half a registry round trip would otherwise mask.
@@ -172,25 +173,6 @@ const SLICE_ALL = `${SLICE_SDK}, ${SLICE_COMPAT}, ${SLICE_MARKETPLACE}`;
 // uses to locate a bundled plugin's source manifest.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SDK_DIR = path.join(REPO_ROOT, "plugin-sdk");
-
-// The agent contract surface AP-TC-118 S001-O01 requires an author to be able to
-// import. `defineAgentPlugin` + `SUPPORTED_AGENT_CONTRACT_VERSION` are values (they
-// are imported for real below); the rest are the types docs/plugin-sdk.md's SDK
-// reference table promises an agent author, and a type is only observable on the
-// barrel's export list, so they are checked there.
-const AGENT_CONTRACT_TYPES = [
-  "AgentCapabilities",
-  "AgentContract",
-  "AgentContractMethodName",
-  "AgentLaunchContext",
-  "AgentLaunchDescriptor",
-  "AgentPermissionsModel",
-  "AgentPluginHandle",
-  "DeclarativeAgentContract",
-  "DefineAgentPluginOptions",
-  "VersionProbeSpec",
-  "WorkspaceWriteSpec",
-] as const;
 
 // ── The third-party plugin being published ──
 //
@@ -460,10 +442,11 @@ beforeEach(async () => {
 });
 
 describe("AP-TC-118: a third-party agent plugin is published, listed, and installed", () => {
-  // AP-TC-119 S001 makes the same claim about the published SDK surface (the
-  // agent contract types and the definition entry point are exported), so this
+  // AP-TC-119 S001 makes the same claim about the published SDK surface, so this
   // row corroborates both cases rather than being duplicated under its own id.
-  it("S001: the published @roubo SDK exposes the agent definition entry point and the agent contract types (AP-TC-119)", async () => {
+  // It covers the definition entry point. `npm run lint:sdk-types` covers the
+  // agent contract types, which no test can observe.
+  it("S001: the published @roubo SDK exposes the agent definition entry point (AP-TC-119)", async () => {
     const pkg = JSON.parse(await readFile(path.join(SDK_DIR, "package.json"), "utf8")) as {
       name: string;
       private?: boolean;
@@ -516,15 +499,10 @@ describe("AP-TC-118: a third-party agent plugin is published, listed, and instal
       `AP-TC-118 step S001 (S001-O01) diverged: expected defineAgentPlugin to reject an incompatible contractVersion at definition time. Owning slice: ${SLICE_SDK}.`,
     ).toThrow(/contractVersion/);
 
-    // The agent contract TYPES an author imports alongside it. Types are erased at
-    // runtime, so the barrel's export list is where they are observable.
-    const barrel = await readFile(path.join(SDK_DIR, "src", "index.ts"), "utf8");
-    for (const typeName of AGENT_CONTRACT_TYPES) {
-      expect(
-        new RegExp(`\\b${typeName}\\b`).test(barrel),
-        `AP-TC-118 step S001 (S001-O01) diverged: expected the agent contract type "${typeName}" to be exported from the @roubo/plugin-sdk barrel, got no export of that name. Owning slice: ${SLICE_SDK}.`,
-      ).toBe(true);
-    }
+    // The agent contract TYPES that an author imports alongside it are erased at
+    // run time, so no test can observe them. `npm run lint:sdk-types` compiles
+    // scripts/sdk-type-checks/surface.ts, which fails when the barrel stops
+    // exporting one of them.
   });
 
   it("S002: the authored manifest validates as an agent-kind plugin and declares no unpublished dependency", async () => {
