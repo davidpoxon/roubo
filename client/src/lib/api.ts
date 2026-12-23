@@ -31,6 +31,7 @@ import type {
   JigPreviewResponse,
   UserPreferences,
   SettingsResponse,
+  MigrationStatusResponse,
   SystemStatusResponse,
   BenchNotification,
   ProjectPermissions,
@@ -1574,6 +1575,18 @@ export function updateSettings(settings: UserPreferences): Promise<UserPreferenc
 // System status
 export function fetchSystemStatus(): Promise<SystemStatusResponse> {
   return request("/system/status");
+}
+
+// The one-time banner of the github.com migration (IP-FR-027).
+export function fetchMigrationStatus(): Promise<MigrationStatusResponse> {
+  return request("/migration/status");
+}
+
+export function dismissMigrationBanner(at: string): Promise<void> {
+  return requestVoid("/migration/banner/dismiss", {
+    method: "POST",
+    body: JSON.stringify({ at }),
+  });
 }
 
 export function fetchEnvKeys(): Promise<{ keys: string[] }> {

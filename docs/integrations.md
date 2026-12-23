@@ -14,7 +14,7 @@ Roubo uses GitHub OAuth to authenticate users and access repository data (issues
 
 The github-com plugin reads the token from that slot only. Roubo does not read a `GITHUB_TOKEN` environment variable.
 
-Any pre-existing `~/.roubo/auth.json` from an earlier Roubo version is migrated into the keychain and then deleted by `server/services/migrate.ts`.
+Any pre-existing `~/.roubo/auth.json` from an earlier Roubo version is migrated into the keychain and then deleted by `server/services/migrate.ts`. The same migration records the GitHub Project of each registered project as a source of the github.com plugin, in your per-project settings and not in `roubo.yaml`. You do not sign in again. After the migration, a banner at the top of the window says that it ran. The banner shows until you dismiss it, and then never again. If the migration fails, nothing changes, the banner says so, and Roubo tries again at each start until it succeeds. A banner that you dismissed does not come back while the migration keeps failing.
 
 ### The bundled OAuth App
 

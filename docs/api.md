@@ -498,6 +498,41 @@ Reports server-level conditions that are settled before the server listens and h
 
 `loginShellImport` is the outcome of importing the login-shell environment at boot. The server runs `env -0` through the login shell, with a 15 s timeout per attempt and one retry after a timeout. `reason` is `timeout` when both attempts timed out, and `error` when the shell could not be run or exited non-zero. When `state` is `failed`, terminals and agent sessions run with the launch environment's PATH until Roubo restarts. Roubo still adds the fallback directories that exist on disk: `~/.local/bin`, and on macOS the Homebrew prefixes (`/opt/homebrew/bin`, `/usr/local/bin`) and the VS Code CLI directory. The app shows a banner that names the cause. `ok` and `not-run` carry no other fields.
 
+### Read the banner of the github.com migration
+
+```
+GET /api/migration/status
+```
+
+At its first start after an upgrade from a version without plugins, the server moves the GitHub token and the GitHub Project of each project to the github.com plugin (see [Integrations](integrations.md#github)). This route gives the one-time banner that explains the change, or `null` when no migration ran or the user dismissed the banner.
+
+```jsonc
+{
+  "banner": {
+    "status": "success", // "success" | "rolled-back"
+    "at": "2026-05-01T00:00:00.000Z", // when the migration ran; the key of the banner
+  },
+}
+```
+
+A `rolled-back` migration changed nothing, and the server tries it again at its next start.
+
+### Dismiss the banner of the github.com migration
+
+```
+POST /api/migration/banner/dismiss
+```
+
+```json
+{ "at": "2026-05-01T00:00:00.000Z" }
+```
+
+`at` is the key of the banner that the user saw. The dismissal is kept in `state.json`, so the banner does not come back after a restart.
+
+- `204` when the banner is dismissed
+- `400` when `at` is missing or is not a string
+- `409` when `at` is not the key of the current banner, because a later migration replaced it
+
 ---
 
 ## Notifications

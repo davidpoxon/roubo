@@ -396,3 +396,158 @@ describe("migrate.getOutcome", () => {
     expect(mod.getOutcome()).toEqual({ status: "noop" });
   });
 });
+
+describe("migrate.getBanner (IP-FR-027)", () => {
+  const record = {
+    status: "success" as const,
+    at: "2026-05-01T00:00:00.000Z",
+    migratedProjectIds: ["demo"],
+  };
+
+  it("gives no banner when no migration left a record", () => {
+    mockState({ benches: [], schemaVersion: 1 });
+    expect(mod.getBanner()).toBeNull();
+  });
+
+  it("gives the success banner of a migration that committed", () => {
+    mockState({ benches: [], schemaVersion: 1, migration: record });
+    expect(mod.getBanner()).toEqual({ status: "success", at: record.at });
+  });
+
+  it("gives the rolled-back banner of a migration that failed", () => {
+    mockState({
+      benches: [],
+      migration: { ...record, status: "rolled-back", reason: "keyring-unavailable" },
+    });
+    expect(mod.getBanner()).toEqual({ status: "rolled-back", at: record.at });
+  });
+
+  it("gives no banner after the user dismissed it", () => {
+    mockState({
+      benches: [],
+      schemaVersion: 1,
+      migration: record,
+      migrationBannerDismissed: record.at,
+    });
+    expect(mod.getBanner()).toBeNull();
+  });
+
+  it("gives the banner of a later migration after an earlier one was dismissed", () => {
+    mockState({
+      benches: [],
+      schemaVersion: 1,
+      migration: { ...record, at: "2026-06-01T00:00:00.000Z" },
+      migrationBannerDismissed: record.at,
+    });
+    expect(mod.getBanner()).toEqual({ status: "success", at: "2026-06-01T00:00:00.000Z" });
+  });
+});
+
+describe("migrate.dismissBanner (IP-FR-027)", () => {
+  const record = {
+    status: "success" as const,
+    at: "2026-05-01T00:00:00.000Z",
+    migratedProjectIds: ["demo"],
+  };
+
+  it("records the dismissal with the key of the record, and keeps the rest of the state", () => {
+    const state: PersistedState = { benches: [], schemaVersion: 1, migration: record };
+    mockState(state);
+
+    expect(mod.dismissBanner(record.at)).toBe(true);
+
+    expect(stateMocks.saveState).toHaveBeenCalledExactlyOnceWith({
+      ...state,
+      migrationBannerDismissed: record.at,
+    });
+  });
+
+  it("refuses a key that is not the current record, and writes nothing", () => {
+    mockState({ benches: [], schemaVersion: 1, migration: record });
+
+    expect(mod.dismissBanner("2026-04-01T00:00:00.000Z")).toBe(false);
+
+    expect(stateMocks.saveState).not.toHaveBeenCalled();
+  });
+
+  it("refuses when no migration left a record", () => {
+    mockState({ benches: [], schemaVersion: 1 });
+
+    expect(mod.dismissBanner(record.at)).toBe(false);
+
+    expect(stateMocks.saveState).not.toHaveBeenCalled();
+  });
+
+  it("accepts a second dismissal of the same banner and does not write again", () => {
+    mockState({
+      benches: [],
+      schemaVersion: 1,
+      migration: record,
+      migrationBannerDismissed: record.at,
+    });
+
+    expect(mod.dismissBanner(record.at)).toBe(true);
+
+    expect(stateMocks.saveState).not.toHaveBeenCalled();
+  });
+});
+
+describe("migrate.run: a migration that fails at each start (IP-FR-027)", () => {
+  const firstFailure = "2026-05-01T00:00:00.000Z";
+
+  function mockOneProjectWithToken(): void {
+    mockProjects({ projects: [{ id: "alpha", repoPath: "/repo/alpha" }] });
+    mockAuth("ghp_secret_token");
+    configParserMocks.parseConfig.mockReturnValue({
+      valid: true,
+      config: { project: { github: { project: 1 } } },
+    });
+    credentialMocks.deleteSlot.mockResolvedValue();
+  }
+
+  it("keeps the key of the banner, so a dismissed banner does not come back", async () => {
+    mockState({
+      benches: [],
+      migration: {
+        status: "rolled-back",
+        at: firstFailure,
+        reason: "keyring-unavailable",
+        migratedProjectIds: [],
+      },
+      migrationBannerDismissed: firstFailure,
+    });
+    mockOneProjectWithToken();
+    credentialMocks.set.mockRejectedValue(new Error("keyring-unavailable"));
+
+    const outcome = await mod.run();
+
+    expect(outcome).toMatchObject({ status: "rolled-back", at: firstFailure });
+    const written = stateMocks.saveState.mock.calls[0][0] as PersistedState;
+    expect(written.migration?.at).toBe(firstFailure);
+    mockState(written);
+    expect(mod.getBanner()).toBeNull();
+  });
+
+  it("gives the success banner when the migration then succeeds", async () => {
+    mockState({
+      benches: [],
+      migration: {
+        status: "rolled-back",
+        at: firstFailure,
+        reason: "keyring-unavailable",
+        migratedProjectIds: [],
+      },
+      migrationBannerDismissed: firstFailure,
+    });
+    mockOneProjectWithToken();
+    credentialMocks.set.mockResolvedValue();
+
+    const outcome = await mod.run();
+
+    expect(outcome.status).toBe("success");
+    const written = stateMocks.saveState.mock.calls[0][0] as PersistedState;
+    expect(written.migration?.at).not.toBe(firstFailure);
+    mockState(written);
+    expect(mod.getBanner()).toEqual({ status: "success", at: written.migration?.at });
+  });
+});

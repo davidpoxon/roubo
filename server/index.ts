@@ -48,6 +48,7 @@ import { registerScreenFixturesAtStart } from "./services/delivery-v3/screen-fix
 import specbenchSpecsRouter from "./routes/specbench-specs.js";
 import issuesRouter from "./routes/issues.js";
 import settingsRouter from "./routes/settings.js";
+import migrationRouter from "./routes/migration.js";
 import systemRouter from "./routes/system.js";
 import jigsRouter from "./routes/jigs.js";
 import appJigsRouter from "./routes/app-jigs.js";
@@ -173,6 +174,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   app.use("/api/filesystem/browse", filesystemRouter);
   app.use("/api/settings", settingsRouter);
   app.use("/api/system", systemRouter);
+  app.use("/api/migration", migrationRouter);
   app.use("/api/plugins/github-com/oauth", pluginsGithubOauthRouter);
   app.use("/api/hooks", hooksRouter);
   app.use("/api/hooks", deliveryHooksRouter);
