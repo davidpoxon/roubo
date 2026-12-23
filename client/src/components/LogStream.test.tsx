@@ -44,7 +44,8 @@ describe("LogStream", () => {
     mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("log")] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("log")).toBeInTheDocument());
-    expect(screen.getAllByRole("button")).toHaveLength(2);
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+    expect(names).toEqual(["Copy backend logs", "Clear backend logs"]);
   });
 
   it("clears logs when the clear button is pressed", async () => {
@@ -52,8 +53,7 @@ describe("LogStream", () => {
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("some log")).toBeInTheDocument());
 
-    // The buttons have no name to find them by (#1954): the second one clears.
-    await userEvent.click(screen.getAllByRole("button")[1]);
+    await userEvent.click(screen.getByRole("button", { name: "Clear backend logs" }));
     await waitFor(() => expect(screen.getByText(/waiting for output/i)).toBeInTheDocument());
   });
 
@@ -69,7 +69,7 @@ describe("LogStream", () => {
     mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("a"), line("b")] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("a")).toBeInTheDocument());
-    await userEvent.click(screen.getAllByRole("button")[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Copy backend logs" }));
     // Copy flattens to text only, preserving the existing plain-text clipboard shape.
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("a\nb");
   });

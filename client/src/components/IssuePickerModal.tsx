@@ -21,11 +21,11 @@ function IssueRow({
   const typeChip = issueTypeChip(issue.issueType);
 
   return (
-    <Button
-      onPress={() => onSelect(issue.externalId, issue.title)}
-      className="w-full flex items-start justify-between gap-3 px-4 py-3 text-left rounded-control hover:bg-bg-hover transition-colors outline-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-focus-ring"
-    >
-      <div className="flex-1 min-w-0">
+    <div className="w-full flex items-start gap-3 pr-4 rounded-control hover:bg-bg-hover transition-colors">
+      <Button
+        onPress={() => onSelect(issue.externalId, issue.title)}
+        className="flex-1 min-w-0 pl-4 py-3 text-left rounded-control outline-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
         <div className="flex items-center gap-2 mb-1">
           <span className="text-12 font-mono text-text-secondary shrink-0">{issue.externalId}</span>
           {securityCategory && typeChip && (
@@ -72,17 +72,17 @@ function IssueRow({
             Blocked by {blockers.join(", ")}
           </div>
         )}
-      </div>
+      </Button>
       <a
+        aria-label={`Open ${issue.externalId} in browser`}
         href={issue.externalUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onPointerDown={(e) => e.stopPropagation()}
-        className="shrink-0 p-1 text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="shrink-0 mt-3 p-1 rounded-control text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <ExternalLink size={12} />
       </a>
-    </Button>
+    </div>
   );
 }
 

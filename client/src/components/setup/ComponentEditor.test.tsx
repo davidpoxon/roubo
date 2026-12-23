@@ -298,21 +298,6 @@ describe("ComponentEditor: connection section interaction", () => {
   });
 });
 
-describe("ComponentEditor: migration argument interaction", () => {
-  it("calls onChange when migration arg is removed", async () => {
-    const onChange = vi.fn();
-    const dbWithArgs: ComponentConfig = {
-      type: "database",
-      migration: { command: "migrate", args: ["up", "down"] },
-    };
-    render(<ComponentEditor {...baseProps} component={dbWithArgs} onChange={onChange} />);
-    // There should be delete buttons for args
-    const xButtons = screen.getAllByRole("button").filter((b) => b.querySelector("svg"));
-    // Click one of the x buttons inside migration
-    expect(xButtons.length).toBeGreaterThan(0);
-  });
-});
-
 describe("ComponentEditor: env variables for process type", () => {
   it("calls onChange when env variable name changes", async () => {
     const onChange = vi.fn();
@@ -476,56 +461,47 @@ describe("ComponentEditor: template insert callbacks", () => {
 });
 
 describe("ComponentEditor: remove interactions", () => {
-  it("calls onChange when connection pair X button is clicked", async () => {
+  async function remove(component: ComponentConfig, name: string) {
     const onChange = vi.fn();
-    const dbWithConnection: ComponentConfig = {
-      type: "database",
-      connection: { template: "host=localhost;port=5432" },
-    };
-    render(<ComponentEditor {...baseProps} component={dbWithConnection} onChange={onChange} />);
-    const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    expect(xButtons.length).toBeGreaterThan(0);
-    await userEvent.click(xButtons[xButtons.length - 1]);
-    expect(onChange).toHaveBeenCalled();
+    render(<ComponentEditor {...baseProps} component={component} onChange={onChange} />);
+    await userEvent.click(screen.getByRole("button", { name }));
+    return onChange;
+  }
+
+  it("removes the connection pair that the button names", async () => {
+    const onChange = await remove(
+      { type: "database", connection: { template: "host=localhost;port=5432" } },
+      "Remove connection pair port",
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ connection: { template: "host=localhost" } }),
+    );
   });
 
-  it("calls onChange when migration arg X button is clicked", async () => {
-    const onChange = vi.fn();
-    const dbWithArgs: ComponentConfig = {
-      type: "database",
-      migration: { command: "migrate", args: ["up", "down"] },
-    };
-    render(<ComponentEditor {...baseProps} component={dbWithArgs} onChange={onChange} />);
-    const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    expect(xButtons.length).toBeGreaterThan(0);
-    await userEvent.click(xButtons[0]);
-    expect(onChange).toHaveBeenCalled();
+  it("removes the migration argument that the button names", async () => {
+    const onChange = await remove(
+      { type: "database", migration: { command: "migrate", args: ["up", "down"] } },
+      "Remove argument 1",
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ migration: { command: "migrate", args: ["down"] } }),
+    );
   });
 
-  it("calls onChange when process env var X button is clicked", async () => {
-    const onChange = vi.fn();
-    const componentWithEnv: ComponentConfig = {
-      type: "process",
-      command: "npm start",
-      env: { MY_VAR: "val" },
-    };
-    render(<ComponentEditor {...baseProps} component={componentWithEnv} onChange={onChange} />);
-    const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    await userEvent.click(xButtons[xButtons.length - 1]);
-    expect(onChange).toHaveBeenCalled();
+  it("removes the environment variable that the button names", async () => {
+    const onChange = await remove(
+      { type: "process", command: "npm start", env: { MY_VAR: "val", OTHER: "1" } },
+      "Remove environment variable MY_VAR",
+    );
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ env: { OTHER: "1" } }));
   });
 
-  it("calls onChange when build env var X button is clicked", async () => {
-    const onChange = vi.fn();
-    const componentWithEnvVars: ComponentConfig = {
-      type: "process",
-      command: "npm start",
-      envVars: { BUILD_VAR: "val" },
-    };
-    render(<ComponentEditor {...baseProps} component={componentWithEnvVars} onChange={onChange} />);
-    const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    await userEvent.click(xButtons[xButtons.length - 1]);
-    expect(onChange).toHaveBeenCalled();
+  it("removes the build env var that the button names", async () => {
+    const onChange = await remove(
+      { type: "process", command: "npm start", envVars: { BUILD_VAR: "val", OTHER: "1" } },
+      "Remove build env var BUILD_VAR",
+    );
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ envVars: { OTHER: "1" } }));
   });
 });
 
@@ -675,9 +651,8 @@ describe("ComponentEditor: database compose variables", () => {
         scanResult={scanWithVars as never}
       />,
     );
-    const xButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-    await userEvent.click(xButtons[xButtons.length - 1]);
-    expect(onChange).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove variable CUSTOM_VAR" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ env: dbWithEnv.env }));
   });
 
   it("calls onChange when Add variable is clicked in compose vars section", async () => {

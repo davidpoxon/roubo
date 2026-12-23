@@ -190,9 +190,8 @@ describe("SectionComponents", () => {
           currentSubStep="server"
         />,
       );
-      const iconButtons = screen.getAllByRole("button").filter((b) => !b.textContent?.trim());
-      await userEvent.click(iconButtons[iconButtons.length - 1]);
-      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "REMOVE_COMPONENT" }));
+      await userEvent.click(screen.getByRole("button", { name: "Remove server" }));
+      expect(dispatch).toHaveBeenCalledWith({ type: "REMOVE_COMPONENT", payload: "server" });
     });
 
     it("dispatches RENAME_COMPONENT when component name is committed", async () => {

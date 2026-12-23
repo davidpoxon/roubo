@@ -151,7 +151,7 @@ export default function SectionUsers({ users, currentSubStep, dispatch, onAddUse
                 </TextField>
                 <Button
                   onPress={() => removeProperty(i, key)}
-                  aria-label="Remove property"
+                  aria-label={`Remove property ${key || rowIndex + 1}`}
                   isDisabled={rawEntries.length === 0}
                   className="p-1 text-text-secondary hover:text-danger-text transition-colors shrink-0 outline-none disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >

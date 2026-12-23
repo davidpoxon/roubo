@@ -109,7 +109,10 @@ export default function ToolButtons({ projectId, benchId, compact }: Props) {
   if (compact) {
     toolsContent = (
       <MenuTrigger>
-        <Button className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+        <Button
+          aria-label="Tools"
+          className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
           <ExternalLink size={14} />
         </Button>
         <ToolMenu tools={launchable.map((entry) => entry.tool)} onAction={executeLaunchable} />
@@ -140,7 +143,10 @@ export default function ToolButtons({ projectId, benchId, compact }: Props) {
           {primary.name}
         </Button>
         <MenuTrigger>
-          <Button className="flex items-center px-1.5 py-1.5 text-text-secondary rounded-r-control border-l border-border hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+          <Button
+            aria-label="More tools"
+            className="flex items-center px-1.5 py-1.5 text-text-secondary rounded-r-control border-l border-border hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
             <ChevronDown size={12} />
           </Button>
           <ToolMenu tools={launchable.map((entry) => entry.tool)} onAction={executeLaunchable} />

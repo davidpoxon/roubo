@@ -60,12 +60,14 @@ export default function LogStream({
     <div className="relative group">
       <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
         <Button
+          aria-label={`Copy ${component} logs`}
           onPress={copy}
           className="p-1 rounded-control border border-border-strong bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Copy size={12} />
         </Button>
         <Button
+          aria-label={`Clear ${component} logs`}
           onPress={() => setLogs([])}
           className="p-1 rounded-control border border-border-strong bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >

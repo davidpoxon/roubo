@@ -254,6 +254,7 @@ export default function SectionComponents({
             (s) => s.key === key && s.config.type === component.type,
           ) && <span className="text-11 text-text-secondary">Auto-detected</span>}
           <Button
+            aria-label={`Remove ${key}`}
             onPress={() => dispatch({ type: "REMOVE_COMPONENT", payload: key })}
             className="ml-auto p-1 text-text-secondary hover:text-danger-text transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >

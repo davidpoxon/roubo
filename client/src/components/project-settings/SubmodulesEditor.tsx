@@ -32,7 +32,10 @@ export default function SubmodulesEditor({ value, onChange, errorText }: Props) 
           <span className="flex-1 flex items-center gap-1 text-11 text-text-secondary">
             Alias
             <TooltipTrigger delay={500}>
-              <Button className="text-text-secondary hover:text-text-primary transition-colors outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-focus-ring rounded-control">
+              <Button
+                aria-label="About the alias"
+                className="text-text-secondary hover:text-text-primary transition-colors outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-focus-ring rounded-control"
+              >
                 <Info size={12} />
               </Button>
               <Tooltip className="bg-bg-inverse text-text-on-inverse text-12 px-3 py-1.5 rounded-control shadow-elevation-0 max-w-56">
@@ -64,7 +67,7 @@ export default function SubmodulesEditor({ value, onChange, errorText }: Props) 
               <Input placeholder="directory name" className={INPUT} />
             </TextField>
             <Button
-              aria-label="Remove submodule"
+              aria-label={`Remove submodule ${key || i + 1}`}
               onPress={() => remove(key)}
               className="p-1 text-text-secondary hover:text-danger-text transition-colors shrink-0 outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-focus-ring rounded-control"
             >

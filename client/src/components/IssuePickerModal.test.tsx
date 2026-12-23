@@ -183,6 +183,21 @@ describe("IssuePickerModal", () => {
     expect(screen.getByText("in-progress")).toBeInTheDocument();
   });
 
+  // A button hides the roles of its content, so a link in the button of the row
+  // would not exist for a screen reader.
+  it("opens an issue in the browser from a link beside the button of its row", async () => {
+    const onSelect = vi.fn();
+    mockUseIssues.mockReturnValue(defaultResult({ issues: [makeIssue("42"), makeIssue("43")] }));
+    render(
+      <IssuePickerModal isOpen onClose={vi.fn()} onSelect={onSelect} projectId="p1" benches={[]} />,
+    );
+    const link = screen.getByRole("link", { name: "Open 43 in browser" });
+    expect(link).toHaveAttribute("href", "https://github.com/org/repo/issues/43");
+    expect(screen.getByRole("button", { name: /Issue 43/ })).not.toContainElement(link);
+    await userEvent.click(link);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("shows the blocked banner when blockedBy is non-empty", () => {
     const issue = makeIssue("7", { title: "Blocked issue", blockedBy: ["org/repo#3"] });
     mockUseIssues.mockReturnValue(defaultResult({ issues: [issue] }));

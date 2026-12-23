@@ -361,6 +361,7 @@ function InfoTab({ bench }: { bench: Bench }) {
         <div className="flex items-center gap-2">
           <code className="text-13 text-text-body font-mono">{bench.workspacePath}</code>
           <Button
+            aria-label="Copy workspace path"
             onPress={copyWorkspace}
             className="text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >

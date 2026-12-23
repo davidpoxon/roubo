@@ -640,6 +640,7 @@ export default function TerminalTabs({
                 />
               )}
               <Button
+                aria-label={`Close ${shortLabel(session.label)}`}
                 onPress={() => handleDestroy(session.id)}
                 className="ml-0.5 p-0.5 rounded-control opacity-0 group-hover:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
@@ -671,6 +672,7 @@ export default function TerminalTabs({
 
           <TooltipTrigger delay={500}>
             <Button
+              aria-label="New terminal"
               onPress={() => handleCreate()}
               className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >

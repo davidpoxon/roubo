@@ -81,9 +81,7 @@ describe("ToolButtons", () => {
     } as unknown as ReturnType<typeof useTools>);
     mockUseExecuteTool.mockReturnValue(makeExecuteMock());
     render(<ToolButtons projectId="p1" benchId={1} compact />);
-    // In compact mode there is only 1 button (the ExternalLink trigger)
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
+    expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "Tools" })]);
   });
 
   it("executes tool 0 when the split primary button is clicked", async () => {
@@ -115,9 +113,7 @@ describe("ToolButtons", () => {
     mockUseExecuteTool.mockReturnValue(makeExecuteMock());
     render(<ToolButtons projectId="p1" benchId={1} />);
     expect(screen.getByText("Browser")).toBeInTheDocument();
-    // The split button has a chevron button as well
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: "More tools" })).toBeInTheDocument();
   });
 
   // The icon-only chevron is shorter than the text primary segment, so a
