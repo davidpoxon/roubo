@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { yaml } from "@codemirror/lang-yaml";
+import { forceParsing } from "@codemirror/language";
 import { yamlLightTheme, yamlDarkTheme } from "./yamlEditorTheme";
 
 // @lezer/yaml tags every plain scalar as `content`, never as number, bool, or
@@ -42,6 +43,9 @@ function mount(theme: typeof yamlLightTheme): HTMLElement {
     parent,
     state: EditorState.create({ doc: DOC, extensions: [yaml(), theme] }),
   });
+  // The first parse of an editor stops after 20 ms and goes on when the browser
+  // is idle, so on a slow machine the end of the document has no marks yet.
+  forceParsing(view, view.state.doc.length, 10_000);
   return parent;
 }
 
