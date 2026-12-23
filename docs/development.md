@@ -71,6 +71,15 @@ npm run lint:repo-refs
 
 # Contract baselines match their published pins
 npm run lint:contract-baselines
+
+# Integration-plugin components keep their text in a STRINGS or LABELS record
+npm run lint:string-keys
+
+# docs/plugin-sdk.md and the agent surface of the SDK agree
+npm run lint:sdk-docs
+
+# The SDK types agree with the schema in shared/, and the barrel exports the agent contract types
+npm run lint:sdk-types
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, client, server, project build, plugin, and e2e fixture workspaces. The CI `typecheck` job only runs `client` and `server`, so the local command is the stricter gate: a green CI run does not mean the plugin and fixture workspaces type-check.
@@ -216,6 +225,9 @@ npm run lint:semantic-dark
 npm run lint:emitted-tokens
 npm run lint:repo-refs
 npm run lint:contract-baselines
+npm run lint:string-keys
+npm run lint:sdk-docs
+npm run lint:sdk-types
 npm run typecheck
 npm test
 ```

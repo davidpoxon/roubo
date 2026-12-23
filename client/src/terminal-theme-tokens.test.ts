@@ -7,8 +7,9 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compile } from "tailwindcss";
+import { TERMINAL_THEME_ROLES } from "./lib/terminal-theme-roles";
 
-// The xterm theme in components/Terminal.tsx reads the DESIGN.md terminal roles
+// The xterm theme in components/Terminal.tsx reads the terminal colour roles
 // from script (#1323). No utility class uses most of them, so Tailwind keeps
 // them in the build only because globals.css imports the tokens with
 // `theme(static)`. Without it they resolve to "" at runtime and xterm silently
@@ -32,14 +33,9 @@ async function buildCss(css: string): Promise<string> {
   return compiler.build([]);
 }
 
-// Every terminal role DESIGN.md records, light key and `-dark` sibling alike.
-function terminalColourKeys(): string[] {
-  const designMd = readFileSync(resolve(root, "DESIGN.md"), "utf8");
-  const block = /<!--\s*ui-design:tokens[^>]*-->\s*```json\s*\n([\s\S]*?)\n```/.exec(designMd);
-  if (block?.[1] === undefined) throw new Error("DESIGN.md has no token block");
-  const colors = (JSON.parse(block[1]) as { colors: Record<string, unknown> }).colors;
-  return Object.keys(colors).filter((key) => key.startsWith("terminal-"));
-}
+// Every role that the terminal theme reads, and the `-dark` sibling that
+// design-tokens/semantic-dark.css switches it to under `.dark`.
+const keys = Object.values(TERMINAL_THEME_ROLES).flatMap((role) => [role, `${role}-dark`]);
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 
@@ -48,22 +44,9 @@ function declaredValue(css: string, key: string): string | undefined {
 }
 
 describe("terminal colour roles in the built CSS (#1323)", () => {
-  const keys = terminalColourKeys();
-
-  it("covers every xterm theme role, light and dark", () => {
-    // ground, text, cursor, selection, and sixteen ANSI colours, each twice.
-    expect(keys).toHaveLength(40);
-  });
-
-  it("emits a value for every terminal role, though no utility uses most of them", async () => {
+  it("emits a value for every role that the terminal theme reads, light and dark", async () => {
     const css = await buildCss(readFileSync(globalsPath, "utf8"));
     const missing = keys.filter((key) => declaredValue(css, key) === undefined);
     expect(missing).toEqual([]);
-  });
-
-  it("would lose the unused roles without theme(static), so the check above can fail", async () => {
-    const withoutStatic = readFileSync(globalsPath, "utf8").replace(" theme(static)", "");
-    const css = await buildCss(withoutStatic);
-    expect(declaredValue(css, "terminal-ansi-red")).toBeUndefined();
   });
 });

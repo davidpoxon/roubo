@@ -173,25 +173,6 @@ const SLICE_ALL = `${SLICE_SDK}, ${SLICE_COMPAT}, ${SLICE_MARKETPLACE}`;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SDK_DIR = path.join(REPO_ROOT, "plugin-sdk");
 
-// The agent contract surface AP-TC-118 S001-O01 requires an author to be able to
-// import. `defineAgentPlugin` + `SUPPORTED_AGENT_CONTRACT_VERSION` are values (they
-// are imported for real below); the rest are the types docs/plugin-sdk.md's SDK
-// reference table promises an agent author, and a type is only observable on the
-// barrel's export list, so they are checked there.
-const AGENT_CONTRACT_TYPES = [
-  "AgentCapabilities",
-  "AgentContract",
-  "AgentContractMethodName",
-  "AgentLaunchContext",
-  "AgentLaunchDescriptor",
-  "AgentPermissionsModel",
-  "AgentPluginHandle",
-  "DeclarativeAgentContract",
-  "DefineAgentPluginOptions",
-  "VersionProbeSpec",
-  "WorkspaceWriteSpec",
-] as const;
-
 // ── The third-party plugin being published ──
 //
 // Deliberately not a first-party id: this case is about somebody OUTSIDE the
@@ -516,15 +497,10 @@ describe("AP-TC-118: a third-party agent plugin is published, listed, and instal
       `AP-TC-118 step S001 (S001-O01) diverged: expected defineAgentPlugin to reject an incompatible contractVersion at definition time. Owning slice: ${SLICE_SDK}.`,
     ).toThrow(/contractVersion/);
 
-    // The agent contract TYPES an author imports alongside it. Types are erased at
-    // runtime, so the barrel's export list is where they are observable.
-    const barrel = await readFile(path.join(SDK_DIR, "src", "index.ts"), "utf8");
-    for (const typeName of AGENT_CONTRACT_TYPES) {
-      expect(
-        new RegExp(`\\b${typeName}\\b`).test(barrel),
-        `AP-TC-118 step S001 (S001-O01) diverged: expected the agent contract type "${typeName}" to be exported from the @roubo/plugin-sdk barrel, got no export of that name. Owning slice: ${SLICE_SDK}.`,
-      ).toBe(true);
-    }
+    // The agent contract TYPES that an author imports alongside it are erased at
+    // run time, so no test can observe them. `npm run lint:sdk-types` compiles
+    // scripts/sdk-type-checks/surface.ts, which fails when the barrel stops
+    // exporting one of them.
   });
 
   it("S002: the authored manifest validates as an agent-kind plugin and declares no unpublished dependency", async () => {

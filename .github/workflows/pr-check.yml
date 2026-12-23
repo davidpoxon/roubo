@@ -74,6 +74,18 @@ jobs:
       # contract tests compare the live schema with the baseline, so a baseline
       # refreshed in place would make any change look like no change.
       - run: npm run lint:contract-baselines
+      # #1890 (IP-NFR-025): fail the build if an integration-plugin component
+      # carries inline English in its JSX. The text that the user sees sits in a
+      # module-scope STRINGS or LABELS record.
+      - run: npm run lint:string-keys
+      # #1890 (AP-TC-119): fail the build if docs/plugin-sdk.md and the agent
+      # surface that the SDK barrel exports do not agree.
+      - run: npm run lint:sdk-docs
+      # #1890 (APCC-TC-010, AP-TC-118): fail the build if the notification union
+      # that the SDK ships and the schema in shared/ do not carry the same
+      # members, or if the SDK barrel stops exporting a type of the agent
+      # contract.
+      - run: npm run lint:sdk-types
 
   format:
     runs-on: ubuntu-latest
