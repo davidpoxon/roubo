@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
+import { passTime, useFakeClock } from "../test/fake-clock";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -80,6 +81,14 @@ describe("useProjectAgents", () => {
 });
 
 describe("useProjectAgents: choice-probe polling (APCC-TC-024)", () => {
+  // The poll interval passes on a fake clock, so no test waits for it.
+  beforeEach(() => {
+    useFakeClock();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function withProbe(state: "loading" | "resolved" | "failed", unavailable: unknown = null) {
     return {
       ...PAYLOAD,
@@ -94,13 +103,17 @@ describe("useProjectAgents: choice-probe polling (APCC-TC-024)", () => {
 
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
-    await waitFor(
-      () => expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("resolved"),
-      { timeout: PROBE_POLL_INTERVAL_MS * 3 },
+    await waitFor(() =>
+      expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("loading"),
+    );
+    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(1);
+    await passTime(PROBE_POLL_INTERVAL_MS);
+    await waitFor(() =>
+      expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("resolved"),
     );
     expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(2);
 
-    await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_INTERVAL_MS * 1.5));
+    await passTime(PROBE_POLL_INTERVAL_MS * 2);
     expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(2);
   });
 
@@ -112,7 +125,7 @@ describe("useProjectAgents: choice-probe polling (APCC-TC-024)", () => {
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_INTERVAL_MS * 1.5));
+    await passTime(PROBE_POLL_INTERVAL_MS * 2);
     expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(1);
   });
 });

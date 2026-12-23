@@ -643,8 +643,9 @@ const configWatches = new Map<string, InputWatch>();
 // Off until the composition root turns it on at boot, so a registry under test
 // arms no file watch.
 let configWatchesEnabled = false;
-// The settle window of each watch, as the last watchProjectConfigs set it.
+// The timings of each watch, as the last watchProjectConfigs set them.
 let configSettleMs = PROJECT_CONFIG_SETTLE_MS;
+let configRearmPollMs: number | undefined;
 
 /**
  * Watch the roubo.yaml of one project through its `.roubo` directory, since a
@@ -660,6 +661,7 @@ function armConfigWatch(project: RegisteredProject): void {
       {
         surface: PROJECT_CONFIG_SURFACE,
         settleMs: configSettleMs,
+        ...(configRearmPollMs === undefined ? {} : { rearmPollMs: configRearmPollMs }),
         depth: 0,
         allow: ["roubo.yaml"],
         target: { projectId },
@@ -693,11 +695,16 @@ async function disposeConfigWatch(projectId: string): Promise<void> {
  * Arm the roubo.yaml watch of every loaded project, and of each project
  * registered from now on. Called once at boot by the composition root.
  * `settleMs` is the settle window of each watch that this call and a later
- * registration arm, PROJECT_CONFIG_SETTLE_MS when it is left out.
+ * registration arm, PROJECT_CONFIG_SETTLE_MS when it is left out. `rearmPollMs`
+ * is the time between two polls of such a watch, which back its file events
+ * up: the default of the input watcher when it is left out.
  */
-export function watchProjectConfigs(options: { settleMs?: number } = {}): void {
+export function watchProjectConfigs(
+  options: { settleMs?: number; rearmPollMs?: number } = {},
+): void {
   configWatchesEnabled = true;
   configSettleMs = options.settleMs ?? PROJECT_CONFIG_SETTLE_MS;
+  configRearmPollMs = options.rearmPollMs;
   for (const project of projects.values()) armConfigWatch(project);
 }
 

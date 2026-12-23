@@ -68,25 +68,54 @@ let watches: Disposable[];
 const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 
 // The timings that the tests below give their watch. A quiet follows them
-// (see ../test/watch-waits.ts).
+// (see ../test/watch-waits.ts). Each watch has a poll of 100 ms or less: the
+// poll backs up a file event that the system dropped, so with the default poll
+// of one second a test that lost an event waited that second. The two tests
+// of a rename within one poll are the exception: their poll is on a fake clock.
 const SETTLE = { settleMs: 50 };
 const SETTLE_AND_POLL = { settleMs: 50, pollMs: 100 };
 
+const rearmedLines = () => lines.filter((l) => l.startsWith("[input-watcher] re-armed "));
+
+// Puts the interval of the lifecycle poll of a watch on a fake clock. Call it
+// before the watch is made, and vi.useRealTimers() after the test.
+function fakeLifecyclePoll(): void {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}
+
+// A check for waitFor, for a watch whose poll is on a fake clock: each look
+// that does not hold lets one poll pass. So the poll backs up a file event that
+// the system dropped, as it does with a real clock.
+function withPolls(check: () => boolean, passPoll: () => void): () => boolean {
+  return () => {
+    if (check()) return true;
+    passPoll();
+    return false;
+  };
+}
+
 /**
  * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
+ * The poll of the watch is on a fake clock (fakeLifecyclePoll), so no poll runs
+ * while the directory is away, and `passPoll` then lets one poll interval pass.
  * macOS can drop the event of the rename. Nothing then tells the watch that its
  * directory was gone, and it stays live, so the rename is made again.
  */
-async function renameAwayAndBackUntilRearmed(dir: string, away: string): Promise<void> {
-  const rearmed = () => lines.some((l) => l.startsWith("[input-watcher] re-armed "));
-  for (let attempt = 0; attempt < 5 && !rearmed(); attempt++) {
+async function renameAwayAndBackUntilRearmed(
+  dir: string,
+  away: string,
+  passPoll: () => void | Promise<void>,
+): Promise<void> {
+  for (let attempt = 0; attempt < 5 && rearmedLines().length === 0; attempt++) {
     fs.renameSync(dir, away);
-    // No poll in the quiet: the directory is back before the watch polls.
+    // The events of the rename arrive. No poll runs: its clock stands still.
     await quiet(SETTLE);
     fs.renameSync(away, dir);
-    await waitUntil(rearmed, 3_000);
+    await passPoll();
+    // Only a rename whose event the system dropped waits all of this limit.
+    await waitUntil(() => rearmedLines().length > 0, 3_000);
   }
-  expect(rearmed()).toBe(true);
+  expect(rearmedLines()).toHaveLength(1);
 }
 
 function applyLines(): string[] {
@@ -140,8 +169,12 @@ describe("watchInput allowlist", () => {
     const inState = path.join(stateDir, "settings.json");
     fs.writeFileSync(inProject, "a: 1\n");
     fs.writeFileSync(inState, "{}");
-    const a = track(watchInput(inProject, { surface: "project", settleMs: 50 }, vi.fn()));
-    const b = track(watchInput(inState, { surface: "settings", settleMs: 50 }, vi.fn()));
+    const a = track(
+      watchInput(inProject, { surface: "project", settleMs: 50, rearmPollMs: 100 }, vi.fn()),
+    );
+    const b = track(
+      watchInput(inState, { surface: "settings", settleMs: 50, rearmPollMs: 100 }, vi.fn()),
+    );
     await expect(Promise.all([a.ready, b.ready])).resolves.toHaveLength(2);
   });
 
@@ -210,7 +243,9 @@ describe("watchInput dedupe and self-write", () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: two\n");
@@ -229,7 +264,9 @@ describe("watchInput dedupe and self-write", () => {
     const file = path.join(stateDir, "settings.json");
     fs.writeFileSync(file, "{}");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(file, { surface: "settings", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "settings", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     atomicWrite(file, '{"theme":"dark"}');
@@ -246,7 +283,9 @@ describe("watchInput dedupe and self-write", () => {
     const handler = vi.fn(async (change: InputChange): Promise<HandlerResult> =>
       change.hash === hashContent("name: bad\n") ? "rejected" : "applied",
     );
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: bad\n");
@@ -265,7 +304,9 @@ describe("watchInput dedupe and self-write", () => {
     const handler = vi.fn(async (change: InputChange): Promise<HandlerResult> =>
       change.hash === hashContent("name: bad\n") ? "rejected" : "applied",
     );
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: bad\n");
@@ -305,7 +346,9 @@ describe("watchInput dedupe and self-write", () => {
     const file = path.join(stateDir, "settings.json");
     fs.writeFileSync(file, "{}");
     const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
-    const w = track(watchInput(file, { surface: "settings", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "settings", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     const content = '{"theme":42}';
@@ -325,7 +368,9 @@ describe("watchInput dedupe and self-write", () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: two\n");
@@ -442,23 +487,44 @@ describe("watchInput lifecycle", () => {
       seen.push(change);
       return "applied";
     });
-    // No rearmPollMs: the default one-second lifecycle poll.
-    const w = track(watchInput(plugins, { surface: "plugin", settleMs: 50 }, handler));
-    await w.ready;
+    // The interval of the lifecycle poll is on a fake clock, so the test lets
+    // the default poll of one second pass and does not wait for it.
+    fakeLifecyclePoll();
+    try {
+      // No rearmPollMs: the default one-second lifecycle poll.
+      const w = track(watchInput(plugins, { surface: "plugin", settleMs: 50 }, handler));
+      await w.ready;
 
-    await renameAwayAndBackUntilRearmed(plugins, away);
+      const passPoll = () => vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
+      await renameAwayAndBackUntilRearmed(plugins, away, async () => {
+        // The poll has not run by one millisecond before its time.
+        vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS - 1);
+        await quiet(SETTLE);
+        expect(rearmedLines()).toEqual([]);
+        vi.advanceTimersByTime(1);
+      });
 
-    const added = path.join(plugins, "fresh");
-    fs.mkdirSync(added);
-    fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
-    await waitFor(() => seen.some((c) => c.path === added), 2_000);
-    // Two more polls: a re-arm must not repeat once the watch is healthy.
-    await quiet({ ...SETTLE, pollMs: 2 * DEFAULT_REARM_POLL_MS });
+      const added = path.join(plugins, "fresh");
+      fs.mkdirSync(added);
+      fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
+      await waitFor(
+        withPolls(() => seen.some((c) => c.path === added), passPoll),
+        2_000,
+      );
+      // Two more polls: a re-arm must not repeat once the watch is healthy.
+      passPoll();
+      await quiet(SETTLE);
+      passPoll();
+      await quiet(SETTLE);
 
-    expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
-      `[input-watcher] re-armed path=${plugins}`,
-    ]);
-    expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+      expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
+        `[input-watcher] re-armed path=${plugins}`,
+      ]);
+      expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Long enough for a rename whose event the system dropped more than once.
   }, 25_000);
 
   it("HR-TC-052 re-arms a file watch whose parent directory is renamed away and back within one poll", async () => {
@@ -468,23 +534,44 @@ describe("watchInput lifecycle", () => {
     const file = path.join(dir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
-    await w.ready;
+    // The poll is on a fake clock: none runs while the directory is away, so
+    // the watch re-arms only because it lost its directory, and the test does
+    // not wait for the poll.
+    fakeLifecyclePoll();
+    try {
+      const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+      await w.ready;
 
-    await renameAwayAndBackUntilRearmed(dir, away);
+      const passPoll = () => {
+        vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
+      };
+      await renameAwayAndBackUntilRearmed(dir, away, passPoll);
 
-    fs.writeFileSync(file, "name: two\n");
-    await waitFor(() => outcomeCount("applied") === 1, 2_000);
-    expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
-    expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
-      `[input-watcher] re-armed path=${dir}`,
-    ]);
+      fs.writeFileSync(file, "name: two\n");
+      await waitFor(
+        withPolls(() => outcomeCount("applied") === 1, passPoll),
+        2_000,
+      );
+      expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
+      expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
+        `[input-watcher] re-armed path=${dir}`,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Long enough for a rename whose event the system dropped more than once.
   }, 25_000);
 
   it("HR-TC-055 arms a file watch on a missing file and handles the file once it appears", async () => {
     const file = path.join(stateDir, "settings.json");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(file, { surface: "settings", settleMs: 50, kind: "file" }, handler));
+    const w = track(
+      watchInput(
+        file,
+        { surface: "settings", settleMs: 50, rearmPollMs: 100, kind: "file" },
+        handler,
+      ),
+    );
     await w.ready;
 
     fs.writeFileSync(file, '{"theme":"dark"}');
@@ -502,7 +589,7 @@ describe("watchInput lifecycle", () => {
     const dir = path.join(stateDir, "plugins");
     fs.mkdirSync(dir);
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = watchInput(dir, { surface: "plugin", settleMs: 50 }, handler);
+    const w = watchInput(dir, { surface: "plugin", settleMs: 50, rearmPollMs: 100 }, handler);
     await w.dispose();
 
     let settled = false;
@@ -820,7 +907,9 @@ describe("watchInput logging", () => {
           release = resolve;
         }),
     );
-    const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: two\n");
@@ -846,7 +935,7 @@ describe("watchInput logging", () => {
     const w = track(
       watchInput(
         stateDir,
-        { surface: "plugin", settleMs: 50, allow: ["plugins"], depth: 3 },
+        { surface: "plugin", settleMs: 50, rearmPollMs: 100, allow: ["plugins"], depth: 3 },
         handler,
       ),
     );
@@ -908,7 +997,12 @@ describe("watchInput logging", () => {
     const w = track(
       watchInput(
         stateDir,
-        { surface: "settings", settleMs: 50, allow: ["settings.json", "auth.json"] },
+        {
+          surface: "settings",
+          settleMs: 50,
+          rearmPollMs: 100,
+          allow: ["settings.json", "auth.json"],
+        },
         handler,
       ),
     );
@@ -973,7 +1067,9 @@ describe("watchInput input-changed events", () => {
       outcome: "applied",
       event: { projectId: "proj", benchIds: [3, 7], summary: "Project config applied" },
     }));
-    const w = track(watchInput(file, { surface: "project-config", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project-config", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: two\n");
@@ -1003,7 +1099,9 @@ describe("watchInput input-changed events", () => {
         error: { path: "roubo.yaml", first: "benches.max: expected a number" },
       },
     }));
-    const w = track(watchInput(file, { surface: "project-config", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project-config", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "benches: {max: many}\n");
@@ -1026,7 +1124,9 @@ describe("watchInput input-changed events", () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(file, { surface: "project-config", settleMs: 50 }, handler));
+    const w = track(
+      watchInput(file, { surface: "project-config", settleMs: 50, rearmPollMs: 100 }, handler),
+    );
     await w.ready;
 
     fs.writeFileSync(file, "name: two\n");
@@ -1047,7 +1147,11 @@ describe("watchInput input-changed events", () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
     const w = track(
-      watchInput(file, { surface: "project", settleMs: 50 }, async () => "applied" as const),
+      watchInput(
+        file,
+        { surface: "project", settleMs: 50, rearmPollMs: 100 },
+        async () => "applied" as const,
+      ),
     );
     await w.ready;
 
@@ -1067,7 +1171,12 @@ describe("watchInput input-changed events", () => {
     const w = track(
       watchInput(
         file,
-        { surface: "project-config", settleMs: 50, target: { projectId: "proj" } },
+        {
+          surface: "project-config",
+          settleMs: 50,
+          rearmPollMs: 100,
+          target: { projectId: "proj" },
+        },
         handler,
       ),
     );
@@ -1098,7 +1207,7 @@ describe("watchInput input-changed events", () => {
     const w = track(
       watchInput(
         plugins,
-        { surface: "plugin", settleMs: 50, target: { pluginId: "linked" } },
+        { surface: "plugin", settleMs: 50, rearmPollMs: 100, target: { pluginId: "linked" } },
         handler,
       ),
     );
@@ -1132,7 +1241,7 @@ describe("watchInput input-changed events", () => {
     const w = track(
       watchInput(
         plugins,
-        { surface: "plugin", settleMs: 50, settled, target: { pluginId: "p1" } },
+        { surface: "plugin", settleMs: 50, rearmPollMs: 100, settled, target: { pluginId: "p1" } },
         handler,
       ),
     );
@@ -1166,7 +1275,12 @@ describe("watchInput input-changed events", () => {
     const w = track(
       watchInput(
         file,
-        { surface: "project-config", settleMs: 50, target: { projectId: "proj" } },
+        {
+          surface: "project-config",
+          settleMs: 50,
+          rearmPollMs: 100,
+          target: { projectId: "proj" },
+        },
         handler,
       ),
     );
@@ -1189,7 +1303,12 @@ describe("watchInput input-changed events", () => {
     const w = track(
       watchInput(
         file,
-        { surface: "project-config", settleMs: 50, target: { projectId: "proj" } },
+        {
+          surface: "project-config",
+          settleMs: 50,
+          rearmPollMs: 100,
+          target: { projectId: "proj" },
+        },
         async () => "rejected" as const,
       ),
     );

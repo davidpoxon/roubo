@@ -2,7 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
-import { useNotificationStream } from "./useNotificationStream";
+import { passTime, useFakeClock } from "../test/fake-clock";
+import { SSE_RECONNECT_MS, useNotificationStream } from "./useNotificationStream";
 import { deliveryQueryKey, useDelivery } from "./useDelivery";
 import {
   INPUT_SURFACES,
@@ -423,46 +424,54 @@ describe("useNotificationStream", () => {
     });
 
     it("SB-TC-054: The event stream reconnects automatically after a disconnect", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      const queryClient = makeQueryClient();
-      const fetchDelivery = vi.mocked(api.fetchDelivery);
-      fetchDelivery.mockResolvedValue(snapshot(7));
-      const { result } = renderHookWithProviders(
-        () => {
-          useNotificationStream();
-          return useDelivery("p1", 1);
-        },
-        { queryClient },
-      );
-      const first = mockSource;
-      first._open();
-      await waitFor(() => expect(result.current.data?.seq).toBe(7));
+      // The reconnect delay passes on a fake clock, so the test does not wait for it.
+      useFakeClock();
+      try {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const queryClient = makeQueryClient();
+        const fetchDelivery = vi.mocked(api.fetchDelivery);
+        fetchDelivery.mockResolvedValue(snapshot(7));
+        const { result } = renderHookWithProviders(
+          () => {
+            useNotificationStream();
+            return useDelivery("p1", 1);
+          },
+          { queryClient },
+        );
+        const first = mockSource;
+        first._open();
+        await waitFor(() => expect(result.current.data?.seq).toBe(7));
 
-      // Step 1: the server kills the connection and the browser gives it up;
-      // the client opens the stream again within 5 seconds.
-      const killedAt = Date.now();
-      act(() => {
-        first.readyState = 2;
-        first._fireError();
-      });
-      expect(first.close).toHaveBeenCalled();
-      await waitFor(() => expect(MockEventSource).toHaveBeenCalledTimes(2), { timeout: 5_000 });
-      expect(Date.now() - killedAt).toBeLessThan(5_000);
-      const second = mockSource;
-      expect(second).not.toBe(first);
+        // Step 1: the server kills the connection and the browser gives it up;
+        // the client opens the stream again within 5 seconds.
+        const killedAt = Date.now();
+        act(() => {
+          first.readyState = 2;
+          first._fireError();
+        });
+        expect(first.close).toHaveBeenCalled();
+        expect(MockEventSource).toHaveBeenCalledTimes(1);
+        await passTime(SSE_RECONNECT_MS);
+        expect(MockEventSource).toHaveBeenCalledTimes(2);
+        expect(Date.now() - killedAt).toBeLessThan(5_000);
+        const second = mockSource;
+        expect(second).not.toBe(first);
 
-      // Step 2: events were posted during the gap, so their frames never
-      // arrived. On reconnect the client refetches the snapshot, which holds
-      // every accepted event.
-      fetchDelivery.mockResolvedValue(snapshot(10));
-      act(() => second._open());
-      await waitFor(() => expect(result.current.data?.seq).toBe(10));
+        // Step 2: events were posted during the gap, so their frames never
+        // arrived. On reconnect the client refetches the snapshot, which holds
+        // every accepted event.
+        fetchDelivery.mockResolvedValue(snapshot(10));
+        act(() => second._open());
+        await waitFor(() => expect(result.current.data?.seq).toBe(10));
 
-      // A frame that jumps past the held seq is a gap: refetched as well.
-      fetchDelivery.mockResolvedValue(snapshot(14));
-      act(() => second._fire(frame(14)));
-      await waitFor(() => expect(result.current.data?.seq).toBe(14));
-    }, 10_000);
+        // A frame that jumps past the held seq is a gap: refetched as well.
+        fetchDelivery.mockResolvedValue(snapshot(14));
+        act(() => second._fire(frame(14)));
+        await waitFor(() => expect(result.current.data?.seq).toBe(14));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
     it("stops reconnecting once unmounted", async () => {
       vi.useFakeTimers();

@@ -23,8 +23,9 @@ function hasZsh(): boolean {
   }
 }
 
-/** Mirrors ABORT_KILL_GRACE_MS in exec.ts. */
-const KILL_GRACE_MS = 5000;
+// Long enough for zsh to start its second command after the SIGTERM. The
+// grace that a user gets is 5 s: exec.test.ts shows it on a fake clock.
+const KILL_GRACE_MS = 500;
 const TIMEOUT_MS = 300;
 
 describe.skipIf(process.platform === "win32" || !hasZsh())(
@@ -53,6 +54,8 @@ describe.skipIf(process.platform === "win32" || !hasZsh())(
         zdotdir,
         { ZDOTDIR: zdotdir },
         TIMEOUT_MS,
+        undefined,
+        { killGraceMs: KILL_GRACE_MS },
       );
       const elapsed = Date.now() - started;
 

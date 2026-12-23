@@ -37,6 +37,18 @@ import {
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
 
+// The smoke check waits between two tries of a URL through this function, and
+// nothing else in the server imports it. Here it keeps the wait that was asked
+// for and does not wait, so no test waits the retry time of the smoke check.
+const smokeRetry = vi.hoisted(() => ({ waits: [] as number[] }));
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: (ms: number): Promise<void> => {
+    smokeRetry.waits.push(ms);
+    return Promise.resolve();
+  },
+}));
+
 vi.mock("../services/bench-manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/bench-manager.js")>();
   return {
@@ -366,6 +378,7 @@ beforeEach(async () => {
       : undefined,
   );
 
+  smokeRetry.waits = [];
   // The build server: serves the build.txt of the bench's component root.
   serverStatus = 200;
   server = http.createServer((_req, res) => {
@@ -574,6 +587,8 @@ describe("the gate pin of a sitting", () => {
     expect(res.body.error).toContain("answered 503");
     expect(componentCalls.at(-1)).toBe(`start ${workspace}`);
     expectNoPin();
+    // Three tries of the URL, with 500 ms before the second and the third.
+    expect(smokeRetry.waits).toEqual([500, 500]);
   });
 
   it("SB-TC-059 refuses with 409 BUILD_NOT_SMOKE_CHECKED when benches.setup fails in the pin, before any component starts there", async () => {

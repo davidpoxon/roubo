@@ -48,9 +48,12 @@ let configFile: string;
 let lines: string[];
 let streamed: unknown[];
 
-// The settle window of the watches under test. A quiet follows it (see
-// ../test/watch-waits.ts).
-const SETTLE = { settleMs: 50 };
+// The timings of the watches under test. The poll backs up a file event that
+// the system dropped, so with the poll of one second that a user gets, a test
+// that lost an event waited that second. A quiet follows the settle window
+// (see ../test/watch-waits.ts).
+const WATCH = { settleMs: 50, rearmPollMs: 100 };
+const QUIET = { settleMs: WATCH.settleMs };
 
 const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 
@@ -126,7 +129,7 @@ beforeEach(async () => {
   registry.__test.reset();
   registry.registerLiveBenchSource(null);
   registry.initialize();
-  registry.watchProjectConfigs(SETTLE);
+  registry.watchProjectConfigs(WATCH);
   await armed("lantern");
 });
 
@@ -141,7 +144,7 @@ describe("roubo.yaml watch", () => {
   it("HR-TC-001: a saved roubo.yaml applies with no relaunch, with one applied log line and one notice", async () => {
     fs.writeFileSync(configFile, roubo("lantern", { worker: true }));
     await waitFor(() => configLines("applied").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
 
     expect(configLines("applied")).toHaveLength(1);
     expect(Object.keys(registry.getProject("lantern")?.config?.components ?? {})).toEqual([
@@ -188,7 +191,7 @@ describe("roubo.yaml watch", () => {
       ),
     );
     await waitFor(() => configLines("rejected").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
 
     const events = inputEvents();
     expect(events).toHaveLength(1);
@@ -262,7 +265,7 @@ describe("roubo.yaml watch", () => {
     atomicWrite(configFile, roubo("lantern", { webBase: 4800 }));
     registry.reloadConfig("lantern");
     await waitFor(() => configLines("self-write").length === 2);
-    await quiet(SETTLE);
+    await quiet(QUIET);
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4800);
     expect(inputEvents()).toHaveLength(2);
     expect(configLines("applied")).toHaveLength(1);
@@ -282,7 +285,7 @@ describe("roubo.yaml watch", () => {
     );
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4100);
 
-    registry.watchProjectConfigs(SETTLE);
+    registry.watchProjectConfigs(WATCH);
     await armed("lantern");
     await armed("harbor");
 
@@ -329,17 +332,41 @@ describe("roubo.yaml watch", () => {
   it("settles a saved roubo.yaml for the settle time that the watches are armed with", async () => {
     const delays = await timerDelaysOfSave();
 
-    expect(delays).toContain(SETTLE.settleMs);
+    expect(delays).toContain(WATCH.settleMs);
     expect(delays).not.toContain(150);
+  });
+
+  // A watch arms one interval for its poll, so the poll time shows here with
+  // no wait for it.
+  async function pollTimesOfArm(options?: { rearmPollMs?: number }): Promise<unknown[]> {
+    await registry.unwatchProjectConfigs();
+    registry.__test.reset();
+    registry.initialize();
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    try {
+      registry.watchProjectConfigs(options);
+      await armed("lantern");
+      return intervals.mock.calls.map(([, delay]) => delay);
+    } finally {
+      intervals.mockRestore();
+    }
+  }
+
+  it("polls a roubo.yaml watch each second when the watches are armed with no poll time", async () => {
+    expect(await pollTimesOfArm()).toEqual([1_000]);
+  });
+
+  it("polls a roubo.yaml watch at the poll time that the watches are armed with", async () => {
+    expect(await pollTimesOfArm({ rearmPollMs: 250 })).toEqual([250]);
   });
 
   it("HR-TC-041: a watch armed over an unchanged roubo.yaml runs nothing", async () => {
     await registry.unwatchProjectConfigs();
     registry.__test.reset();
     registry.initialize();
-    registry.watchProjectConfigs(SETTLE);
+    registry.watchProjectConfigs(WATCH);
     await armed("lantern");
-    await quiet(SETTLE);
+    await quiet(QUIET);
 
     expect(configLines("applied")).toHaveLength(0);
     expect(inputEvents()).toHaveLength(0);
@@ -363,7 +390,7 @@ describe("roubo.yaml watch", () => {
     atomicWrite(configFile, roubo("lantern", { webBase: 4500 }));
     registry.reloadConfig("lantern");
     await waitFor(() => configLines("self-write").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
 
     expect(registry.getProject("lantern")?.config?.ports.web.base).toBe(4500);
     expect(configLines("applied")).toHaveLength(0);
@@ -389,7 +416,7 @@ describe("roubo.yaml watch", () => {
     expect(registry.getProject("beacon")).toBeUndefined();
 
     await waitFor(() => configLines("self-write").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
     expect(configLines("applied")).toHaveLength(0);
     expect(inputEvents()).toHaveLength(0);
   });
@@ -413,7 +440,7 @@ describe("roubo.yaml watch", () => {
 
     // The watch takes the write as the app's own and sends nothing more.
     await waitFor(() => configLines("self-write").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
     expect(inputEvents()).toHaveLength(1);
 
     // The same content saved by hand is re-parsed, not deduped.
@@ -469,7 +496,7 @@ describe("roubo.yaml watch", () => {
     // The same content saved again is the applied content: deduped, no event.
     fs.writeFileSync(configFile, conflicting);
     await waitFor(() => configLines("deduped").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
     expect(configLines("applied")).toHaveLength(1);
     expect(lanternEvents()).toHaveLength(2);
   });
@@ -497,7 +524,7 @@ describe("roubo.yaml watch", () => {
 
     fs.writeFileSync(configFile, conflicting);
     await waitFor(() => configLines("deduped").length === 1);
-    await quiet(SETTLE);
+    await quiet(QUIET);
     expect(configLines("applied")).toHaveLength(1);
     expect(lanternEvents()).toHaveLength(2);
   });

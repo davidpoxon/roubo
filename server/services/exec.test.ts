@@ -154,6 +154,27 @@ describe("runCommand", () => {
       proc.emit("close", null);
       const result = await promise;
       expect(result.code).toBe(1);
+    });
+
+    it("escalates to SIGKILL after the grace period that the caller sets", async () => {
+      const proc = createMockChild(4321);
+      vi.mocked(spawn).mockReturnValue(proc);
+
+      const promise = runCommand("zsh", ["-ilc", "npm i"], "/tmp", undefined, 1000, undefined, {
+        killGraceMs: 200,
+      });
+
+      vi.advanceTimersByTime(1000);
+      expectSignal(proc, "SIGTERM");
+      vi.advanceTimersByTime(199);
+      expect(killSpy).not.toHaveBeenCalledWith(expect.anything(), "SIGKILL");
+      expect(proc.kill).not.toHaveBeenCalledWith("SIGKILL");
+      vi.advanceTimersByTime(1);
+      expectSignal(proc, "SIGKILL");
+
+      proc.emit("close", null);
+      const result = await promise;
+      expect(result.code).toBe(1);
       expect(result.stderr).toContain("Process timed out after 1000ms");
     });
 

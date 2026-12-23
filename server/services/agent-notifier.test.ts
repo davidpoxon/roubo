@@ -25,6 +25,7 @@ vi.mock("./state.js", async (importOriginal) => {
 
 import {
   NOTIFIER_PROGRAM_NAME,
+  NOTIFIER_STDIN_WAIT_SECONDS,
   buildNotifierScript,
   ensureNotifierInstalled,
   getNotifierDir,
@@ -212,9 +213,13 @@ describe("the notifier script itself", () => {
       }
     }
 
-    function writeScript(name: string, endpoint: string): string {
+    function writeScript(
+      name: string,
+      endpoint: string,
+      options?: { stdinWaitSeconds?: number },
+    ): string {
       const script = path.join(home, name);
-      fs.writeFileSync(script, buildNotifierScript(endpoint), { mode: 0o755 });
+      fs.writeFileSync(script, buildNotifierScript(endpoint, options), { mode: 0o755 });
       return script;
     }
 
@@ -265,8 +270,23 @@ describe("the notifier script itself", () => {
       });
     });
 
+    it("waits 5 seconds for standard input unless the caller sets another wait", () => {
+      const endpoint = "http://127.0.0.1:1/api/hooks/x";
+      expect(NOTIFIER_STDIN_WAIT_SECONDS).toBe(5);
+      expect(buildNotifierScript(endpoint)).toBe(
+        buildNotifierScript(endpoint, { stdinWaitSeconds: 5 }),
+      );
+      expect(buildNotifierScript(endpoint)).not.toBe(
+        buildNotifierScript(endpoint, { stdinWaitSeconds: 1 }),
+      );
+    });
+
     it("stops within the bound when stdin is held open, leaving no live child", async () => {
-      const script = writeScript("probe-stdin-held", "http://127.0.0.1:1/api/hooks/x");
+      // A wait of one second: with the wait of 5 seconds that the installed
+      // program has, the script cannot stop before 4 seconds have passed.
+      const script = writeScript("probe-stdin-held", "http://127.0.0.1:1/api/hooks/x", {
+        stdinWaitSeconds: 1,
+      });
       // Detached, so the notifier leads its own process group and any reader
       // it starts in the background is a member of that group.
       const child = spawn(script, ["held"], {
@@ -283,7 +303,7 @@ describe("the notifier script itself", () => {
       const elapsed = Date.now() - started;
 
       expect(code).toBe(0);
-      expect(elapsed).toBeLessThan(10_000);
+      expect(elapsed).toBeLessThan(4_000);
 
       // The leader has been reaped, so the group is empty only if no child of
       // the notifier outlived it.

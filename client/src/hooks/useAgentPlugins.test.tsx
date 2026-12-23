@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { CHOICE_PROBE_TIMEOUT_MS } from "@roubo/shared";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
+import { passTime, useFakeClock } from "../test/fake-clock";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -65,6 +66,14 @@ describe("useAgentPlugins", () => {
 });
 
 describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
+  // The poll interval passes on a fake clock, so no test waits for it.
+  beforeEach(() => {
+    useFakeClock();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("leaves one poll's headroom between the host's kill and the 5 s bound at the field (APCC-NFR-002, APCC-TC-019)", () => {
     // The field sees the kill on its next read, up to one poll after it lands,
     // so the two together must fit inside the bound the field is held to.
@@ -95,13 +104,17 @@ describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
 
     const { result } = renderHookWithProviders(() => useAgentPlugins());
 
-    await waitFor(
-      () => expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("failed"),
-      { timeout: PROBE_POLL_INTERVAL_MS * 3 },
+    await waitFor(() =>
+      expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("loading"),
+    );
+    expect(mockedApi.fetchAgentPlugins).toHaveBeenCalledTimes(1);
+    await passTime(PROBE_POLL_INTERVAL_MS);
+    await waitFor(() =>
+      expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("failed"),
     );
     expect(mockedApi.fetchAgentPlugins).toHaveBeenCalledTimes(2);
 
-    await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_INTERVAL_MS * 1.5));
+    await passTime(PROBE_POLL_INTERVAL_MS * 2);
     expect(mockedApi.fetchAgentPlugins).toHaveBeenCalledTimes(2);
   });
 
@@ -110,7 +123,10 @@ describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
 
     const queryClient = makeQueryClient();
     const { result } = renderHookWithProviders(() => useAgentPlugins(), { queryClient });
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    // The test reads the list from the start, as a screen that draws it does:
+    // a query tells its reader only of a change to a property that was read.
+    const probeState = () => result.current.data?.agents[0]?.choiceProbes?.model?.state;
+    await waitFor(() => expect(probeState()).toBe("resolved"));
 
     for (let i = 0; i < PROBE_POLL_MAX_READS + 2; i++) {
       await act(async () => {
@@ -127,12 +143,11 @@ describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["agent-plugins"] });
     });
+    await waitFor(() => expect(probeState()).toBe("loading"));
     const callsAtLoading = mockedApi.fetchAgentPlugins.mock.calls.length;
 
-    await waitFor(
-      () => expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("failed"),
-      { timeout: PROBE_POLL_INTERVAL_MS * 3 },
-    );
+    await passTime(PROBE_POLL_INTERVAL_MS);
+    await waitFor(() => expect(probeState()).toBe("failed"));
     expect(mockedApi.fetchAgentPlugins.mock.calls.length).toBe(callsAtLoading + 1);
   });
 
@@ -150,7 +165,7 @@ describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
     const { result } = renderHookWithProviders(() => useAgentPlugins());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_INTERVAL_MS * 1.5));
+    await passTime(PROBE_POLL_INTERVAL_MS * 2);
     expect(mockedApi.fetchAgentPlugins).toHaveBeenCalledTimes(1);
   });
 
@@ -160,7 +175,7 @@ describe("useAgentPlugins: choice-probe polling (#1274, APCC-TC-019)", () => {
     const { result } = renderHookWithProviders(() => useAgentPlugins());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_INTERVAL_MS * 1.5));
+    await passTime(PROBE_POLL_INTERVAL_MS * 2);
     expect(mockedApi.fetchAgentPlugins).toHaveBeenCalledTimes(1);
   });
 });

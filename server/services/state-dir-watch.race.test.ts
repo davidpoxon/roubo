@@ -195,7 +195,9 @@ beforeEach(async () => {
   // What the app holds at boot: its read of each file.
   state.rememberState(state.loadState());
   hoisted.cache = enableState.loadEnableState();
-  await watch.startStateDirWatch({ dir, ...SETTLE });
+  // A short poll: it backs up a file event that the system dropped, and with
+  // the default poll of one second a test that lost an event waited that second.
+  await watch.startStateDirWatch({ dir, ...SETTLE, rearmPollMs: 100 });
 });
 
 afterEach(async () => {

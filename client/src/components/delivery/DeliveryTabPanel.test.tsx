@@ -12,6 +12,7 @@ import { createDeliveryReducer } from "@roubo/shared/delivery-reducer";
 import type { DeliveryReadError } from "@roubo/shared/delivery-bench";
 import type { CaseResult, TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
+import { passTime, useFakeClock } from "../../test/fake-clock";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -874,40 +875,46 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("SB-TC-074 reads the cross-check again 1 second after a read the restarting server could not answer, well within 5 seconds", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
-    const nine = [
-      "branch-missing",
-      "head-commit-differs",
-      "layer-order-differs",
-      "pr-state-differs",
-      "base-branch-differs",
-      "gate-state-differs",
-      "case-status-differs",
-      "plan-hash-mismatch",
-      "record-stale",
-    ].map((cls) => ({
-      class: cls,
-      blocking: false,
-      unitId: "A",
-      claimed: "claimed",
-      observed: "observed",
-      source: "git" as const,
-    }));
-    // The server is down for the first read, and back for the next.
-    vi.mocked(api.fetchDeliveryCrossCheck)
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValue({
-        disagreements: nine,
-        refreshedAt: "2026-10-16T10:00:05Z",
-        sourceError: null,
-      });
-    const started = Date.now();
-    renderWithProviders(<DeliveryTabPanel bench={bench} />);
-    await waitFor(() => expect(screen.getAllByTestId("delivery-crosscheck-row")).toHaveLength(9), {
-      timeout: 4_000,
-    });
-    expect(Date.now() - started).toBeLessThan(5_000);
-    expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(2);
+    // The retry delay passes on a fake clock, so the test does not wait for it.
+    useFakeClock();
+    try {
+      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      const nine = [
+        "branch-missing",
+        "head-commit-differs",
+        "layer-order-differs",
+        "pr-state-differs",
+        "base-branch-differs",
+        "gate-state-differs",
+        "case-status-differs",
+        "plan-hash-mismatch",
+        "record-stale",
+      ].map((cls) => ({
+        class: cls,
+        blocking: false,
+        unitId: "A",
+        claimed: "claimed",
+        observed: "observed",
+        source: "git" as const,
+      }));
+      // The server is down for the first read, and back for the next.
+      vi.mocked(api.fetchDeliveryCrossCheck)
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue({
+          disagreements: nine,
+          refreshedAt: "2026-10-16T10:00:05Z",
+          sourceError: null,
+        });
+      const started = Date.now();
+      renderWithProviders(<DeliveryTabPanel bench={bench} />);
+      await waitFor(() => expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(1));
+      await passTime(DELIVERY_CROSS_CHECK_RETRY_MS);
+      await waitFor(() => expect(screen.getAllByTestId("delivery-crosscheck-row")).toHaveLength(9));
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("SB-TC-074 retries a cross-check read only when the server could not answer it", () => {
