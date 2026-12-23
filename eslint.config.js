@@ -75,6 +75,118 @@ export default tseslint.config(
     },
   },
 
+  // SB-NFR-009 (SB-TC-083): session text reaches the Delivery tab only as React
+  // text nodes, so no file of the delivery feature folders sets inner HTML.
+  {
+    files: [
+      "client/src/components/delivery/**/*.{ts,tsx}",
+      "client/src/components/delivery-v3/**/*.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message:
+            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
+        },
+        {
+          selector:
+            ":matches(Property[key.name='dangerouslySetInnerHTML'], Property[key.value='dangerouslySetInnerHTML'])",
+          message:
+            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
+        },
+        {
+          selector: "AssignmentExpression[left.property.name=/^(inner|outer)HTML$/]",
+          message:
+            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
+        },
+      ],
+    },
+  },
+
+  // SATCA-FR-012 (SATCA-TC-032): the lifecycle resolver is pure. It imports
+  // nothing, so it can reach no filesystem, and it reads no clock, no
+  // randomness and no ambient process state. Its callers hand it all it reads.
+  {
+    files: ["shared/lifecycle-resolver.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            ":matches(ImportDeclaration, ImportExpression, ExportAllDeclaration, ExportNamedDeclaration[source])",
+          message: "The lifecycle resolver imports nothing (SATCA-TC-032).",
+        },
+        {
+          selector:
+            ":matches(MemberExpression[object.name='Date'][property.name='now'], NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.name='Date'])",
+          message: "The lifecycle resolver reads no clock (SATCA-TC-032).",
+        },
+        {
+          selector: "MemberExpression[object.name='Math'][property.name='random']",
+          message: "The lifecycle resolver uses no randomness (SATCA-TC-032).",
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "process",
+          message: "The lifecycle resolver reads no ambient process state (SATCA-TC-032).",
+        },
+        {
+          name: "globalThis",
+          message: "The lifecycle resolver reads no ambient state (SATCA-TC-032).",
+        },
+        { name: "require", message: "The lifecycle resolver imports nothing (SATCA-TC-032)." },
+        { name: "crypto", message: "The lifecycle resolver uses no randomness (SATCA-TC-032)." },
+      ],
+    },
+  },
+
+  // CPHM-TC-070 (S005-O01): the host verifier of the marketplace adds no
+  // third-party crypto or supply-chain dependency. It imports the node:
+  // builtins below and the first-party canonical-JSON helper, and that helper
+  // imports nothing. A new import here is a change to this list, in review.
+  {
+    files: ["server/services/marketplace-integrity.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex:
+                "^(?!(node:crypto|node:fs/promises|node:path|\\.\\./lib/canonical-json\\.js)$)",
+              message:
+                "The host verifier imports node:crypto, node:fs/promises, node:path and the canonical-JSON helper only (CPHM-TC-070).",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: ":matches(ImportExpression, CallExpression[callee.name='require'])",
+          message: "The host verifier loads no module at run time (CPHM-TC-070).",
+        },
+      ],
+    },
+  },
+  {
+    files: ["server/lib/canonical-json.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            ":matches(ImportDeclaration, ImportExpression, ExportAllDeclaration, ExportNamedDeclaration[source], CallExpression[callee.name='require'])",
+          message: "The canonical-JSON helper of the host verifier imports nothing (CPHM-TC-070).",
+        },
+      ],
+    },
+  },
+
   // Disable ESLint rules that conflict with Prettier — must be last
   prettier,
 );
