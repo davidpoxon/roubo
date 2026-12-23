@@ -19,7 +19,8 @@ specs/projects-settings-prototypes-v2.html
 # it here would break the copy it exists to be (davidpoxon/roubo#1181).
 shared/lifecycle-pointer-fixtures.json
 # Byte-identical copies of the schemas of observation contract 3.0.0. The
-# contract test checks Roubo's types against them, so they stay as written.
+# schema agreement guard (npm run lint:schema-agreement) checks them against
+# the fixtures that Roubo's types also read, so they stay as written.
 shared/delivery-v3/schemas/*.json
 # Written by the ui-design flow and regenerated wholesale on every write-back, with
 # its own compact serialization. Prettier's reflow expands the machine-checked token

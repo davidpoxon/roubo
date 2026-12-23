@@ -38,9 +38,11 @@ import {
 import { writtenControl } from "../shared/delivery-v3/test/written-controls.ts";
 import {
   AGENT_CLI_COMMAND_MAX_LENGTH,
+  AgentCliStepSchema,
   ChoiceProbeParseModeSchema,
   PermissionRuleTierSchema,
   PluginManifestSchema,
+  isValidAgentInstallLocation,
 } from "../shared/plugin-manifest-schema.ts";
 import { validateWorkUnits } from "../shared/work-units-contract.ts";
 import { jsonSchemaKeyDiff, type SchemaNode } from "./lib/json-schema-agreement.ts";
@@ -256,23 +258,46 @@ manifest("agentInstallGuidance is an optional object gated to kind: agent (APCC-
   }
   assertGatedToAgent("agentInstallGuidance");
 });
-manifest("the patterns of agentInstallGuidance accept and refuse what zod does", () => {
-  const command = new RegExp(GUIDANCE_COMMAND_PATTERN);
-  assert.ok(command.test("acme update"));
-  for (const bad of ["acme update\nrm -rf ~", "   ", "\u2028acme install"]) {
-    assert.ok(!command.test(bad), `the command pattern accepts ${JSON.stringify(bad)}`);
+// The pattern of the schema and the rule of zod are two definitions. Each
+// sample goes to both, and both must give the verdict that the sample names.
+function assertOneVerdict(
+  what: string,
+  pattern: RegExp,
+  zodAccepts: (sample: string) => boolean,
+  samples: Record<string, boolean>,
+): void {
+  for (const [sample, accepted] of Object.entries(samples)) {
+    const shown = JSON.stringify(sample);
+    assert.equal(pattern.test(sample), accepted, `the ${what} pattern on ${shown}`);
+    assert.equal(zodAccepts(sample), accepted, `the zod rule of the ${what} on ${shown}`);
   }
-  const url = new RegExp(GUIDANCE_URL_PATTERN);
-  assert.ok(url.test("https://example.com"));
-  for (const bad of [
-    "javascript:alert(1)",
-    "http:",
-    "http:example.com",
-    "http://?",
-    "http://:80",
-  ]) {
-    assert.ok(!url.test(bad), `the url pattern accepts ${JSON.stringify(bad)}`);
-  }
+}
+
+manifest("the patterns of agentInstallGuidance and zod give one verdict", () => {
+  assertOneVerdict(
+    "command",
+    new RegExp(GUIDANCE_COMMAND_PATTERN),
+    (command) => AgentCliStepSchema.safeParse({ command }).success,
+    {
+      "acme update": true,
+      "acme update\nrm -rf ~": false,
+      "   ": false,
+      "\u2028acme install": false,
+    },
+  );
+  assertOneVerdict(
+    "url",
+    new RegExp(GUIDANCE_URL_PATTERN),
+    (url) => AgentCliStepSchema.safeParse({ url }).success,
+    {
+      "https://example.com": true,
+      "javascript:alert(1)": false,
+      "http:": false,
+      "http:example.com": false,
+      "http://?": false,
+      "http://:80": false,
+    },
+  );
 });
 manifest("agentInstallLocations is an optional array gated to kind: agent (#1115)", () => {
   const locations = at(pluginProperties, "agentInstallLocations");
@@ -283,21 +308,23 @@ manifest("agentInstallLocations is an optional array gated to kind: agent (#1115
   assertOptional("agentInstallLocations");
   assertGatedToAgent("agentInstallLocations");
 });
-manifest("the pattern of agentInstallLocations accepts and refuses what zod does", () => {
-  const pattern = new RegExp(INSTALL_LOCATION_PATTERN, "u");
-  for (const ok of ["~/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]) {
-    assert.ok(pattern.test(ok), `the pattern refuses ${ok}`);
-  }
-  for (const bad of [
-    "bin/codex",
-    "codex",
-    "/opt/homebrew/bin/../../../etc/codex",
-    "~/../../etc/codex",
-    "{{workspace}}/bin/codex",
-    "~codex",
-  ]) {
-    assert.ok(!pattern.test(bad), `the pattern accepts ${bad}`);
-  }
+manifest("the pattern of agentInstallLocations and zod give one verdict", () => {
+  assertOneVerdict(
+    "install location",
+    new RegExp(INSTALL_LOCATION_PATTERN, "u"),
+    isValidAgentInstallLocation,
+    {
+      "~/.local/bin/codex": true,
+      "/opt/homebrew/bin/codex": true,
+      "/usr/local/bin/codex": true,
+      "bin/codex": false,
+      codex: false,
+      "/opt/homebrew/bin/../../../etc/codex": false,
+      "~/../../etc/codex": false,
+      "{{workspace}}/bin/codex": false,
+      "~codex": false,
+    },
+  );
 });
 manifest("contractVersion and descriptorSchemaVersion are optional integers from 1", () => {
   for (const field of ["contractVersion", "descriptorSchemaVersion"]) {

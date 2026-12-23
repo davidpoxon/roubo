@@ -1001,8 +1001,8 @@ describe("Spec Bench published contract journey", { timeout: JOURNEY_TIMEOUT_MS 
     );
 
     await step(
-      "4. Check the record for any agent-specific field",
-      "no field the record schema requires names an agent, a vendor, a model or a way of running one",
+      "4. Read a record that holds only the fields that the schema requires",
+      "Roubo reads a record of the required fields alone, with nothing that an agent adds",
       owners(["contract"]),
       () => {
         // That no required field of the two published schemas names an agent

@@ -3,8 +3,9 @@
 // Each control of the operator for the kernel goes through `issueV3Control`:
 // the store gives it the next `control_seq` of the delivery of the record,
 // checks it against the control type of contract 3.0.0 (the zod mirror of the
-// copied control schema, which the contract test holds to one verdict with
-// it), and refuses a control that fails it. A refused control takes no number.
+// copied control schema, which `npm run lint:schema-agreement` holds to one
+// verdict with it), and refuses a control that fails it. A refused control
+// takes no number.
 //
 // The numbers. The number starts at 1 for each `delivery_id` and goes up by
 // one. The store keeps the last number of each delivery apart from the

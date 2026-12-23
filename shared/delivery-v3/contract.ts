@@ -7,8 +7,9 @@
 //
 // The JSON Schemas in ./schemas are byte-identical copies of the contract as
 // the delivery core publishes it. The contract test gives each fixture in
-// ./fixtures to both the zod types here and the copied schemas, and expects
-// one verdict from both.
+// ./fixtures to the zod types here, and `npm run lint:schema-agreement` gives
+// the same fixtures to the copied schemas. The name of a fixture says the
+// verdict that both must give.
 //
 // Reader posture. A record or an event of a later minor of major 3 reads: the
 // `contract` field takes any 3.x.y, and an object drops a key it does not know.

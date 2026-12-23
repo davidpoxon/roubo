@@ -45,13 +45,13 @@
 //    which is currently unable to resolve its own dependencies. Running a network
 //    install from a unit suite would make this guard non-hermetic and would fail for
 //    registry reasons rather than integration-drift reasons, which is the opposite
-//    of FR-020's attribution goal. So S001/S002 prove the PUBLISHED PACKAGE
-//    CONTRACT: that the agent definition entry point is on the surface `files` +
-//    `exports` actually publish (`npm run lint:sdk-types` covers the agent contract
-//    types, which no test can observe), and that the author's
-//    project declares only registry-resolvable @roubo dependencies (no file:, link:,
-//    workspace: or portal: specifier that would build here and break for everyone
-//    else). That is the half a registry round trip would otherwise mask.
+//    of FR-020's attribution goal. So S001 proves that the agent definition entry
+//    point is on the surface of the SDK barrel, and S002 that the authored manifest
+//    validates as an agent-kind plugin. Two guards cover what no test can observe:
+//    `npm run lint:build-config` checks that the package is publishable (`files` +
+//    `exports`), and `npm run lint:sdk-types` the agent contract types. Nothing
+//    here checks the dependencies that the project of an author declares: the
+//    journey writes that project itself.
 //
 // 2. S005-O02 REACHES A GENUINELY PUBLISHED PLUGIN THROUGH TWO SOURCES, AND S005
 //    EXERCISES BOTH. For a third-party published plugin the catalog entry is
