@@ -94,7 +94,7 @@ npm run lint:recorded-feed
 npm run lint:doc-links
 ```
 
-> **Note.** `npm run typecheck` covers the SDK, client, server, project build, plugin, and e2e fixture workspaces. The CI `typecheck` job only runs `client` and `server`, so the local command is the stricter gate: a green CI run does not mean the plugin and fixture workspaces type-check.
+> **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces and the Playwright specs, and the CI `typecheck` job runs the same command. It does not cover the Vitest files of the server, the SDK and `shared/`, nor `electron/` and the TypeScript files of `scripts/`.
 
 ### Design-token gates
 

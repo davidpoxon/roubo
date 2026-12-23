@@ -127,8 +127,9 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - uses: ./.github/actions/npm-ci
-      - run: npx -w client tsc --noEmit
-      - run: npx -w server tsc --noEmit
+      # The same command as a developer runs. The install builds the SDK (its
+      # `prepare` script), which the server and the stub plugins import.
+      - run: npm run typecheck
 
   # FR-023: prove the zod -> JSON Schema generate pipeline cannot drift from its
   # source. Regenerate every generated schema and fail if any committed output

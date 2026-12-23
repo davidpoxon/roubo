@@ -97,9 +97,13 @@ export async function startOwnedServer(
   let output = "";
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
   let exitCode: number | null | undefined;
-  void exited.then((code) => (exitCode = code));
+  const exited = new Promise<void>((resolve) => {
+    child.once("exit", (code) => {
+      exitCode = code;
+      resolve();
+    });
+  });
 
   const stop = async (): Promise<void> => {
     if (exitCode !== undefined) return;

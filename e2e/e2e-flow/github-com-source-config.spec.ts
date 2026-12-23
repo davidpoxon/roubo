@@ -3,6 +3,7 @@ import {
   request as playwrightRequest,
   test,
   type APIRequestContext,
+  type Response,
 } from "@playwright/test";
 import {
   FAKE_LOGIN,

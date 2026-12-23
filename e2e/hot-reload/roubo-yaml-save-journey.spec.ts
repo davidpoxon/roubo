@@ -180,26 +180,24 @@ async function subscribeToStream(baseURL: string): Promise<{
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  void (async () => {
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buffer += decoder.decode(value, { stream: true });
-        let end = buffer.indexOf("\n\n");
-        while (end !== -1) {
-          const frame = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          for (const line of frame.split("\n")) {
-            if (line.startsWith("data: ")) frames.push(JSON.parse(line.slice(6)) as StreamFrame);
-          }
-          end = buffer.indexOf("\n\n");
+  const readFrames = async (): Promise<void> => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let end = buffer.indexOf("\n\n");
+      while (end !== -1) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("data: ")) frames.push(JSON.parse(line.slice(6)) as StreamFrame);
         }
+        end = buffer.indexOf("\n\n");
       }
-    } catch {
-      // The abort at close ends the read.
     }
-  })();
+  };
+  // The abort at close ends the read.
+  readFrames().catch(() => undefined);
   return { frames, close: () => controller.abort() };
 }
 

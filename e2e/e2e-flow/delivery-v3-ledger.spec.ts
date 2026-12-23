@@ -252,7 +252,7 @@ test("DCB-TC-096 dcb_tc_096 a value of a changed ledger shows its characters as 
   const dialogs: string[] = [];
   page.on("dialog", (dialog) => {
     dialogs.push(dialog.message());
-    void dialog.dismiss();
+    dialog.dismiss().catch(() => undefined);
   });
   await openDeliveryTab(page, bench);
   await ledgerItems(page).getByTestId("needs-you-open-ledger").click();
