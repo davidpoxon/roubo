@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as pause } from "node:timers/promises";
 import type {
   InputChangedEvent,
   PluginEnableState,
@@ -635,14 +634,29 @@ describe("a plugin directory added by hand", () => {
     fs.mkdirSync(target);
     fs.writeFileSync(path.join(target, "roubo-plugin.yaml"), manifestYaml("slow-copy"));
     fs.writeFileSync(path.join(target, "index.cjs"), entrySource());
-    // The rest of the copy lands in node_modules, which the watch does not
-    // see, file by file, for eight settle windows.
     const modules = path.join(target, "node_modules", "dep");
     fs.mkdirSync(modules, { recursive: true });
-    for (let i = 0; i < 16; i++) {
+    // Each look of the completeness gate lists the whole directory. Count the
+    // listings that have ended: a file written after one is not in that look.
+    let looks = 0;
+    const readdir = fs.promises.readdir.bind(fs.promises) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(fs.promises, "readdir").mockImplementation((async (...args: unknown[]) => {
+      const listed = await readdir(...args);
+      const options = args[1] as { recursive?: boolean } | undefined;
+      if (args[0] === target && options?.recursive === true) looks += 1;
+      return listed;
+    }) as unknown as typeof fs.promises.readdir);
+
+    // The rest of the copy lands in node_modules, which the watch does not
+    // see: one file after each of the first four looks, so each of those
+    // looks sees another tree than the look before it.
+    for (let i = 0; i < 4; i++) {
+      await waitFor(() => looks > i);
       fs.writeFileSync(path.join(modules, `file-${i}.js`), `module.exports = ${i};\n`);
-      await pause(WATCH.settleMs / 2);
     }
+    // The gate has not seen the same tree twice, so nothing is registered.
+    expect(applyLines("slow-copy")).toEqual([]);
+    expect(record("slow-copy")).toBeUndefined();
 
     await waitFor(() => outcomeLines("slow-copy", "applied").length === 1);
     await quiet(QUIET);
