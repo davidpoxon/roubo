@@ -6,6 +6,7 @@ import vitest from "@vitest/eslint-plugin";
 import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+import testReach from "./scripts/lib/test-reach-rules.mjs";
 
 // A call that counts as an assertion in a test file (#1845): `expect`,
 // `assert`, a method of `assert`, a method of `expect` that asserts (such as
@@ -68,18 +69,19 @@ const supportCodeMessage =
   "A test is about production code. Check a script, a configuration or the browser suite with a guard, or not at all (docs/testing.md).";
 
 // `no-restricted-imports` sees the import statements only. These see `import()`
-// and a call of `vi`, such as `vi.mock`. A selector takes no slash in a regular
-// expression, so it takes the code of the slash.
+// and the methods of `vi` that take a module, such as `vi.mock`. A selector takes
+// no slash in a regular expression, so it takes the code of the slash.
 const supportCodeSelector = `[value=/${SUPPORT_CODE.replaceAll("/", "\\x2F")}/]`;
 const supportCodeImport = [
   `ImportExpression > Literal${supportCodeSelector}`,
-  `CallExpression[callee.object.name='vi'] > Literal${supportCodeSelector}`,
+  `CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?([uU]nm|[mM])ock$|^import(Actual|Mock)$/] > Literal${supportCodeSelector}`,
 ].map((selector) => ({ selector, message: supportCodeMessage }));
 
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
-// of a folder with test files adds `testFileSyntax` for those test files.
-const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...supportCodeImport];
+// of a folder with Vitest files adds `vitestFileSyntax` for those files.
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement];
+const vitestFileSyntax = [...testFileSyntax, ...supportCodeImport];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
 // HTML.
@@ -162,12 +164,12 @@ export default tseslint.config(
         { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },
       ],
       "vitest/no-conditional-expect": "error",
-      "no-restricted-syntax": ["error", ...testFileSyntax],
+      "no-restricted-syntax": ["error", ...vitestFileSyntax],
       "vitest/no-focused-tests": "error",
     },
   },
 
-  // The import statements of a Vitest file. `testFileSyntax` has the rest.
+  // The import statements of a Vitest file. `vitestFileSyntax` has the rest.
   {
     files: ["**/*.test.ts", "**/*.test.tsx"],
     rules: {
@@ -199,6 +201,22 @@ export default tseslint.config(
         },
       ],
     },
+  },
+
+  // What a Vitest file may reach (#1935): no test writes to the repository, and a
+  // unit or a DOM test starts no process, runs no git, watches no file and opens
+  // no socket. The eight `*-live.test.tsx` files start a server. They are older
+  // than the names of the levels, and no new file gets that name.
+  {
+    files: ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}"],
+    ignores: ["e2e/**"],
+    plugins: { "test-reach": testReach },
+    rules: { "test-reach/writes": "error" },
+  },
+  {
+    files: ["**/*.test.{ts,tsx}"],
+    ignores: ["**/*.{int,journey}.test.{ts,tsx}", "**/*-live.test.tsx"],
+    rules: { "test-reach/level": "error" },
   },
 
   // Playwright specs (#1845): the same three rules.
@@ -254,7 +272,7 @@ export default tseslint.config(
       "client/src/components/delivery-v3/**/*.test.{ts,tsx}",
     ],
     rules: {
-      "no-restricted-syntax": ["error", ...innerHtml, ...testFileSyntax],
+      "no-restricted-syntax": ["error", ...innerHtml, ...vitestFileSyntax],
     },
   },
 
