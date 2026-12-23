@@ -4,13 +4,16 @@ name: e2e-reliability
 # with no retries.
 #
 # This workflow calls the reusable `e2e.yml` workflow ten times in sequence
-# (max-parallel: 1, fail-fast: true). It passes when all ten runs pass. A
-# failed test in any run fails it, and so does a run that times out.
+# (max-parallel: 1, fail-fast: true). Each call runs the whole suite, in four
+# shards (#1909). It passes when all ten runs pass. A failed test in any run
+# fails it, and so does a run that times out.
 #
 # The `report` job writes the duration of each run to the job summary as a
-# trend. Duration has no pass or fail rule (#1843): the time of a run on a
-# shared runner varies by more than a fixed budget can tell from a real
-# change, and a check that is red for that reason hides a red that matters.
+# trend. The duration of a run is the sum of its four shards, so it is the
+# time of the suite. Duration has no pass or fail rule (#1843): the time of a
+# run on a shared runner varies by more than a fixed budget can tell from a
+# real change, and a check that is red for that reason hides a red that
+# matters.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,8 +23,8 @@ on:
   workflow_dispatch:
   schedule:
     # Mondays at 09:00 UTC. Off-peak start, weekly cadence keeps CI cost
-    # bounded (around 100 min/week) while still catching flakiness drift
-    # between manual runs.
+    # bounded (ten runs of four shards each) while still catching flakiness
+    # drift between manual runs.
     - cron: '0 9 * * 1'
 
 jobs:
