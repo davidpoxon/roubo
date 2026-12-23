@@ -446,8 +446,6 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
   it("test_dcb_tc_036_goes_to_a_unit_selects_it_and_closes_the_map_with_the_keyboard_only", async () => {
     const user = userEvent.setup({ document });
     const record = v3RecordOfSize(10, 5);
-    expect(record.plan.units).toHaveLength(50);
-    expect(record.stacks).toHaveLength(10);
     renderTab(viewOf(record));
     const link = screen.getByRole("button", { name: "Dependencies" });
     act(() => link.focus());

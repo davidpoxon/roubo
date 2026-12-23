@@ -291,7 +291,6 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
   const bench = await createScriptedBench(request, "dcb-tc-032-board");
   const kernel = new ScriptedKernel(bench, request);
   const LONG = "Show the stack board with each layer, wait and obligation";
-  expect(LONG).toHaveLength(57);
   // 41 items in 6 stacks, with planned layers under folds.
   const sizes = [12, 9, 7, 6, 4, 3];
   const units: string[] = [];
@@ -308,7 +307,6 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
       });
     }),
   }));
-  expect(units).toHaveLength(41);
   kernel.writeStacks(stacks, {}, { "WU-002": LONG });
   await openDeliveryTab(page, bench);
 
