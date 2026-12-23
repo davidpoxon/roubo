@@ -486,6 +486,34 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
     expect(await mod.__setE2EMarketplaceReachable(true)).toBeNull();
     expect(await mod.__setE2EMarketplaceReachable(false)).toBeNull();
   });
+
+  // In an e2e run the default client reads a catalog that the module makes
+  // itself, signed with a key that it generates. Outside an e2e run it must
+  // fetch the real catalog: here the fetch fails, so the listing is empty.
+  it("fetches the catalog from the network outside an e2e run", async () => {
+    delete process.env.ROUBO_E2E;
+    // The default client fetches with the fetch of the undici package.
+    const fetchStub = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.doMock("undici", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("undici")>();
+      return { ...actual, fetch: fetchStub };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const mod = await import("./catalog-client.js");
+
+      const result = await mod.getVerifiedCatalog({ forceRefresh: true });
+
+      expect(fetchStub).toHaveBeenCalled();
+      expect(result.entries).toEqual([]);
+      expect(result.source).toBe("cache");
+    } finally {
+      warn.mockRestore();
+      vi.doUnmock("undici");
+    }
+  });
 });
 
 // An e2e run seeds the cache of a third-party source with
