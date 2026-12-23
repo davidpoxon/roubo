@@ -89,24 +89,28 @@ async function listPlugins(request: APIRequestContext): Promise<PluginListEntry[
   return body.plugins;
 }
 
-/**
- * Whether the imperative dispatch has driven the plugin-bound `deploy`
- * component to a lifecycle status of its own: launchComponent hands it to the
- * plugin start hook (#663). The stub reports "starting" and then "completed";
- * "running" counts too, as another sign that the hook ran.
- */
-async function dispatchWired(
+interface BenchWire {
+  status?: string;
+  error?: string;
+  components?: Record<string, { status?: string; error?: string }>;
+}
+
+async function readBench(
   request: APIRequestContext,
   projectId: string,
   benchId: number,
-): Promise<boolean> {
+): Promise<BenchWire> {
   const res = await request.get(`/api/projects/${projectId}/benches/${benchId}`);
-  if (res.status() !== 200) return false;
-  const bench = (await res.json()) as {
-    components?: Record<string, { status?: string }>;
-  };
-  const status = bench.components?.[DEPLOY_COMPONENT]?.status;
-  return status === "completed" || status === "running";
+  return res.status() === 200 ? ((await res.json()) as BenchWire) : {};
+}
+
+/** The status and the error of the deploy component and of its bench, for a failure message. */
+function describeBench(bench: BenchWire): string {
+  const deploy = bench.components?.[DEPLOY_COMPONENT];
+  return (
+    `deploy component status=${deploy?.status ?? "absent"} error=${deploy?.error ?? "none"}, ` +
+    `bench status=${bench.status ?? "absent"} error=${bench.error ?? "none"}`
+  );
 }
 
 test.beforeEach(async ({ request }) => {
@@ -174,6 +178,14 @@ test("CP-TC-028: imperative deploy lifecycle runs end to end (S003-S006)", async
   const bench = (await createRes.json()) as { id: number };
   const benchId = bench.id;
 
+  // A start is refused until the workspace of the bench exists.
+  await expect
+    .poll(async () => (await readBench(request, PROJECT_ID, benchId)).status, {
+      message: "the bench finishes setting up",
+      timeout: 30_000,
+    })
+    .toBe("idle");
+
   const startRes = await request.post(`/api/projects/${PROJECT_ID}/benches/${benchId}/start`, {
     data: {},
   });
@@ -186,30 +198,38 @@ test("CP-TC-028: imperative deploy lifecycle runs end to end (S003-S006)", async
     `status=${startRes.status()}`,
   );
 
-  // Poll for the imperative dispatch to drive the deploy component to a
-  // lifecycle status of its own.
-  let wired = false;
-  for (let i = 0; i < 20 && !wired; i += 1) {
-    wired = await dispatchWired(request, PROJECT_ID, benchId);
-    if (!wired) await new Promise((r) => setTimeout(r, 250));
-  }
+  // The imperative dispatch drives the deploy component to a lifecycle status of
+  // its own: launchComponent hands it to the plugin start hook (#663). The stub
+  // reports "starting" and then "completed"; "running" counts too, as another
+  // sign that the hook ran.
+  let lastRead: BenchWire = {};
+  const wired = await expect
+    .poll(
+      async () => {
+        lastRead = await readBench(request, PROJECT_ID, benchId);
+        return lastRead.components?.[DEPLOY_COMPONENT]?.status;
+      },
+      { timeout: 15_000 },
+    )
+    .toMatch(/^(completed|running)$/)
+    .then(
+      () => true,
+      () => false,
+    );
   observe(
     STEPS.S003,
     "S003-O01",
     wired,
     "deploy component reaches an imperative lifecycle status (running or completed)",
-    "deploy component never left the host pre-dispatch state",
+    describeBench(lastRead),
   );
 
   // --- S004: capability.query -> process.run (exits 0) -----------------------
   // Observed indirectly through the completed terminal status (the start hook
   // reports `completed` only after host.process.run resolves exitCode 0). When
   // a richer broker-call tap is available it is asserted directly here.
-  const afterRun = await request.get(`/api/projects/${PROJECT_ID}/benches/${benchId}`);
-  const afterRunBody = (await afterRun.json()) as {
-    components?: Record<string, { status?: string }>;
-  };
-  const runStatus = afterRunBody.components?.[DEPLOY_COMPONENT]?.status;
+  const afterRun = await readBench(request, PROJECT_ID, benchId);
+  const runStatus = afterRun.components?.[DEPLOY_COMPONENT]?.status;
   observe(
     STEPS.S004,
     "S004-O02",

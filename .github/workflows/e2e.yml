@@ -22,7 +22,7 @@ on:
   workflow_call:
     inputs:
       run_index:
-        description: "Identifier used to namespace the duration artifact. Free-form string."
+        description: "Identifier used to namespace the artifacts of the run. Free-form string."
         required: true
         type: string
     outputs:
@@ -86,6 +86,16 @@ jobs:
           duration=$((end - start))
           echo "Playwright shard ${SHARD} of 4 ran in ${duration}s"
           echo "duration_${SHARD}=${duration}" >> "$GITHUB_OUTPUT"
+      # The trace of each failed test, so that a failure that does not come
+      # again can still be read (#1922).
+      - name: Upload the traces of a failed shard
+        if: ${{ failure() && steps.run-playwright.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces-${{ inputs.run_index }}-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
 
   e2e:
     needs: shard
