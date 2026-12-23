@@ -4,7 +4,7 @@ This guide walks maintainers through cutting a release. It is reference material
 
 ## What the release workflow does
 
-The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) triggers on `release: [created]` and on `workflow_dispatch`. It validates the tag format, stamps the version, builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release. macOS builds are signed and notarized when the Apple secrets below are configured. After the upload, a `verify-public-listing` job asserts that a published release actually reached the public releases listing, which is the one thing auto-updates depend on and the one thing nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
+The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) triggers on `release: [created]` and on `workflow_dispatch`. It validates the tag format, stamps the version, builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2). After the upload, a `verify-public-listing` job asserts that a published release actually reached the public releases listing, which is the one thing auto-updates depend on and the one thing nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
 
 Only one matrix entry is active: `macos-latest` / `arm64`. The `macos-latest` / `x64` and `ubuntu-22.04` / `x64` entries are commented out, so a release currently ships two macOS arm64 artifacts and nothing else:
 
@@ -110,10 +110,16 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
    The workflow validates the tag format, stamps `electron/package.json` at build time, then runs the build matrix (one macOS arm64 job today). macOS artifacts are signed and notarized when the Apple secrets are configured. Allow 8–15 minutes; macOS notarization is the slowest step.
 
-   Check the run log to confirm signing actually happened. The step echoes its own script, so the line `::warning::CSC_LINK or CSC_KEY_PASSWORD not set` appears in the log as echoed source text even on a fully signed build. The signal to look for is the resolved identity:
+   The job checks the app that it built, before the upload. With the signing secrets set, the step `Verify the signature and the notarization of the app` fails the job when a notarize value is not set, when `Roubo.app` is not signed with a Developer ID Application certificate, or when the app has no notarization ticket. The packager turns a failed code signature into a warning, and the build skips the notarization with no message when a notarize value is empty. So the package step can pass with an app that Gatekeeper refuses, and this step stops it before the upload. The check is [`scripts/verify-macos-signature.sh`](../scripts/verify-macos-signature.sh), and you can run it on a downloaded app:
 
    ```bash
-   gh run view <run-id> --log | grep "Developer ID Application"
+   VERIFY_NOTARIZATION=1 scripts/verify-macos-signature.sh /path/to/Roubo.app
+   ```
+
+   With a signing secret absent, the step warns and passes, and the artifact is not signed. So confirm that the run raised no such warning. The annotations of the run show the warnings that the run raised. Do not search the log for the text: each step echoes its own script, so the text is in the log of a signed build too.
+
+   ```bash
+   gh run view <run-id>
    ```
 
 3. **Review artifacts** on the draft release page. Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
@@ -208,18 +214,18 @@ Failing that, cut the next patch version and abandon the stuck tag.
 
 ## Environment Variables
 
-These GitHub Actions secrets must be set in the repo (**Settings → Secrets and variables → Actions → New repository secret**) to produce signed and notarized macOS artifacts:
+These values must be set in the repo (**Settings → Secrets and variables → Actions**) to produce signed and notarized macOS artifacts. The workflow reads three of them as repository secrets and three as repository variables. Set each one on the tab that the table names: a value on the other tab reaches the build as an empty string.
 
-| Secret                        | Purpose                                              |
-| ----------------------------- | ---------------------------------------------------- |
-| `CSC_LINK`                    | Base64-encoded `.p12` certificate for code signing   |
-| `CSC_KEY_PASSWORD`            | Password for the `.p12` certificate                  |
-| `APPLE_IDENTITY`              | Full `Developer ID Application: …` identity string   |
-| `APPLE_ID`                    | Apple Developer account email used for notarization  |
-| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password generated at appleid.apple.com |
-| `APPLE_TEAM_ID`               | 10-character Apple Developer Team ID                 |
+| Name                          | Tab      | Purpose                                              |
+| ----------------------------- | -------- | ---------------------------------------------------- |
+| `CSC_LINK`                    | Secret   | Base64-encoded `.p12` certificate for code signing   |
+| `CSC_KEY_PASSWORD`            | Secret   | Password for the `.p12` certificate                  |
+| `APPLE_IDENTITY`              | Variable | Full `Developer ID Application: …` identity string   |
+| `APPLE_ID`                    | Variable | Apple Developer account email used for notarization  |
+| `APPLE_APP_SPECIFIC_PASSWORD` | Secret   | App-specific password generated at appleid.apple.com |
+| `APPLE_TEAM_ID`               | Variable | 10-character Apple Developer Team ID                 |
 
-Signing (`CSC_LINK` + `CSC_KEY_PASSWORD`) must be enabled for notarization to run; Apple rejects unsigned binaries. When signing secrets are absent, notarization is automatically skipped.
+Signing (`CSC_LINK` + `CSC_KEY_PASSWORD`) must be enabled for notarization to run; Apple rejects unsigned binaries. When signing secrets are absent, notarization is automatically skipped. When they are set, the three notarize values (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) must be set too: the release job fails on an app that is signed and not notarized.
 
 ### Provisioning Each Value
 
