@@ -14,7 +14,7 @@ describe("WaitingBanner", () => {
   });
 
   it("names no specific AI coding agent", () => {
-    const { container } = render(<WaitingBanner />);
-    expect(container.textContent?.toLowerCase()).not.toMatch(/claude|codex|gemini/);
+    render(<WaitingBanner />);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/claude|codex|gemini/i);
   });
 });

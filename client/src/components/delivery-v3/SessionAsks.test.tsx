@@ -11,6 +11,7 @@ import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delive
 import { renderWithProviders } from "../../test/renderWithProviders";
 import SessionLine from "./SessionLine";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { shownRegions } from "../../test/regions";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
@@ -99,11 +100,7 @@ describe("DCB-TC-102 a host with no known attention", () => {
 
 describe("the session-asks screen", () => {
   it("dcb_wu_027 shows the header, the main session, the strip, the board and the rail, in this order", () => {
-    const { container } = tab(screenView("session-asks"));
-    expect(
-      [...container.querySelectorAll("[data-region]")].map((element) =>
-        element.getAttribute("data-region"),
-      ),
-    ).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    tab(screenView("session-asks"));
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
   });
 });

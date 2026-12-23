@@ -1,35 +1,26 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import ComponentStatusDot from "./ComponentStatusDot";
-import type { ComponentStatusValue } from "@roubo/shared";
-
-function renderDot(status: ComponentStatusValue, label?: string) {
-  const { container } = render(<ComponentStatusDot status={status} label={label} />);
-  const el = container.querySelector("span");
-  if (!el) throw new Error("expected <span> element");
-  return el;
-}
 
 describe("ComponentStatusDot", () => {
   it("sets title to status when no label provided", () => {
-    const dot = renderDot("running");
-    expect(dot.getAttribute("title")).toBe("running");
+    render(<ComponentStatusDot status="running" />);
+    expect(screen.getByTitle("running")).toBeInTheDocument();
   });
 
   it("sets title to label: status when label provided", () => {
-    const dot = renderDot("running", "Web Server");
-    expect(dot.getAttribute("title")).toBe("Web Server: running");
+    render(<ComponentStatusDot status="running" label="Web Server" />);
+    expect(screen.getByTitle("Web Server: running")).toBeInTheDocument();
   });
 
   it("names the component and status to assistive technology when labelled", () => {
-    const dot = renderDot("error", "api");
-    expect(dot.getAttribute("role")).toBe("img");
-    expect(dot.getAttribute("aria-label")).toBe("api: error");
+    render(<ComponentStatusDot status="error" label="api" />);
+    expect(screen.getByRole("img", { name: "api: error" })).toBeInTheDocument();
   });
 
   it("is decorative when the caller shows the status as text beside it", () => {
-    const dot = renderDot("running");
-    expect(dot.getAttribute("aria-hidden")).toBe("true");
-    expect(dot.getAttribute("role")).toBeNull();
+    render(<ComponentStatusDot status="running" />);
+    expect(screen.getByTitle("running")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("img", { hidden: true })).toBeNull();
   });
 });

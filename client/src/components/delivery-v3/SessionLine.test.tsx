@@ -15,6 +15,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import SessionLine from "./SessionLine";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -248,12 +249,6 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
 
-function regions(container: HTMLElement): string[] {
-  return [...container.querySelectorAll("[data-region]")].map(
-    (element) => element.getAttribute("data-region") ?? "",
-  );
-}
-
 describe("the session-long screen", () => {
   function openSessionLong() {
     const parsed = parseScreenFixture(
@@ -269,14 +264,8 @@ describe("the session-long screen", () => {
   }
 
   it("shows the regions of the delivery screen, and no part of the nothing, no-delivery or version screens", () => {
-    const { container } = openSessionLong();
-    expect(regions(container)).toEqual([
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
+    openSessionLong();
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.queryByTestId("needs-you-nothing")).toBeNull();
     expect(screen.queryByTestId("delivery-none")).toBeNull();
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();

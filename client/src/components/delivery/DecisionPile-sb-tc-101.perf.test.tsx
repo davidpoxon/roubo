@@ -11,8 +11,8 @@
  * The pile is rendered straight from the folded snapshot, so the measured cost
  * is the pile's selectors and its render (one live top card and 99 title bars).
  * The clock stops when render() returns (it is act()-wrapped, so the commit is
- * complete); the check that every card painted runs after the sample, with a
- * plain selector. WARMUP_ITERATIONS unmeasured renders come first, then the
+ * complete); the check that every card painted runs after the sample, by
+ * role and without the visibility check. WARMUP_ITERATIONS unmeasured renders come first, then the
  * measured iterations, an inline median and p95, and the budget assertion.
  *
  * Unlike the repo's other budget harnesses, the budget assertion runs in the
@@ -27,7 +27,7 @@
  * real-browser paint times.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import {
   AGENT_AUTHOR,
   type DeliveryDecision,
@@ -87,12 +87,14 @@ function hundredCardRecord(): DeliveryRecord {
   };
 }
 
-function paintedCards(root: HTMLElement): number {
-  return root.querySelectorAll('[data-testid^="review-card-"]').length;
-}
-
-function topCardId(root: HTMLElement): string | null | undefined {
-  return root.querySelector('[data-position="top"]')?.getAttribute("data-testid");
+/**
+ * The cards of the pile: the top one is an article, and each other one a button
+ * that raises it. `hidden` skips the slow check that each one is visible.
+ */
+function paintedCards(): HTMLElement[] {
+  return ["article", "button"]
+    .flatMap((role) => screen.getAllByRole(role, { hidden: true }))
+    .filter((each) => each.dataset.position !== undefined);
 }
 
 function pile(snapshot: DeliverySnapshot) {
@@ -111,7 +113,7 @@ function expectPileWithinBudget() {
     const t0 = performance.now();
     const view = renderWithProviders(pile(snapshot));
     samples.push(performance.now() - t0);
-    expect(paintedCards(view.container)).toBe(CARD_COUNT);
+    expect(paintedCards()).toHaveLength(CARD_COUNT);
     view.unmount();
   }
 
@@ -145,9 +147,11 @@ it(
 describe("decision pile with 100 unreviewed agent decisions", () => {
   it("paints every card, with the oldest on top and the rest as title bars", () => {
     const snapshot = foldDelivery({ record: hundredCardRecord(), events: [] });
-    const view = renderWithProviders(pile(snapshot));
-    expect(paintedCards(view.container)).toBe(CARD_COUNT);
-    expect(topCardId(view.container)).toBe(`review-card-${decisionId(0)}`);
-    expect(view.container.querySelectorAll('[data-position="lower"]')).toHaveLength(CARD_COUNT - 1);
+    renderWithProviders(pile(snapshot));
+    const cards = paintedCards();
+    expect(cards).toHaveLength(CARD_COUNT);
+    const at = (position: string) => cards.filter((card) => card.dataset.position === position);
+    expect(at("top").map((card) => card.dataset.testid)).toEqual([`review-card-${decisionId(0)}`]);
+    expect(at("lower")).toHaveLength(CARD_COUNT - 1);
   });
 });

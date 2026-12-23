@@ -10,7 +10,8 @@
  * The map is rendered straight from a folded snapshot, so the measured cost is
  * the dependency order, the layout and the graph's render. The clock stops when
  * render() returns (it is act()-wrapped, so the commit is complete); the check
- * that every node painted runs after the sample, with a plain selector. The
+ * that every node painted runs after the sample, by role and without the
+ * visibility check. The
  * budget assertion is gated behind RUN_PERF_HARNESS=1, the repo's perf
  * convention (`npm run test:perf`), like the other perf files: WARMUP_ITERATIONS
  * unmeasured renders, then measured iterations, inline median and p95, a
@@ -21,7 +22,7 @@
  * not real-browser paint times.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createDeliveryReducer, type DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import {
@@ -47,8 +48,15 @@ function percentile(values: number[], fraction: number): number {
   return sorted[index] ?? 0;
 }
 
-function paintedNodes(root: HTMLElement): number {
-  return root.querySelectorAll('[data-testid^="unit-node-"]').length;
+/** The unit nodes. `hidden` skips the slow check that each button is visible. */
+function paintedNodes(): number {
+  const buttons = screen.getAllByRole("button", { hidden: true });
+  return buttons.filter((button) => button.dataset.status !== undefined).length;
+}
+
+function statusOf(unit: string): string | undefined {
+  const name = new RegExp(`^${unit}\\b`);
+  return screen.getByRole("button", { name }).dataset.status;
 }
 
 beforeEach(() => localStorage.clear());
@@ -72,7 +80,7 @@ function expectMapWithinBudget() {
     const t0 = performance.now();
     const view = render(map(first));
     samples.push(performance.now() - t0);
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+    expect(paintedNodes()).toBe(UNIT_COUNT);
     view.unmount();
   }
 
@@ -94,13 +102,9 @@ function expectMapWithinBudget() {
     view.rerender(map(next));
     rerenders.push(performance.now() - t0);
   }
-  expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+  expect(paintedNodes()).toBe(UNIT_COUNT);
   const lastId = ids[((EVENT_COUNT - 1) * 7) % ids.length];
-  expect(
-    view.container
-      .querySelector(`[data-testid="unit-node-${lastId}"]`)
-      ?.getAttribute("data-status"),
-  ).toBe(STATUSES[(EVENT_COUNT - 1) % STATUSES.length]);
+  expect(statusOf(lastId)).toBe(STATUSES[(EVENT_COUNT - 1) % STATUSES.length]);
 
   const medianMs = percentile(samples, 0.5);
   const p95Ms = percentile(samples, 0.95);
@@ -139,14 +143,12 @@ describe("delivery map on the 50-unit record", () => {
     const view = render(
       <DeliveryMap projectId="demo" benchId={3} snapshot={reducer.fold({ record, events: [] })} />,
     );
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
+    expect(paintedNodes()).toBe(UNIT_COUNT);
 
     const done = unitChanged(record.last_event_seq + 1, id, "done");
     const next = reducer.fold({ record, events: [done] });
     view.rerender(<DeliveryMap projectId="demo" benchId={3} snapshot={next} />);
-    expect(paintedNodes(view.container)).toBe(UNIT_COUNT);
-    expect(
-      view.container.querySelector(`[data-testid="unit-node-${id}"]`)?.getAttribute("data-status"),
-    ).toBe("done");
+    expect(paintedNodes()).toBe(UNIT_COUNT);
+    expect(statusOf(id)).toBe("done");
   });
 });

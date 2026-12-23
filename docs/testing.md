@@ -72,6 +72,14 @@ A fixed sleep is too long on a fast machine and too short on a loaded one. `npm 
 | Time in the code under test, such as a debounce or a timeout | A fake clock: `vi.useFakeTimers()`, then advance it to just before the limit and just after it                                                                                                                                                        |
 | Nothing to happen                                            | Something that comes after it, such as a later event on the same stream. When there is none, `quiet()` of `server/test/waits.ts`, or `waitUntil()` of the browser journeys on the violation. The length comes from the timings of the code under test |
 
+## Find an element as a user does
+
+A client test finds an element by its role and name, its label or its text. A test that finds a button by its name also fails when the button has no name, and then a screen reader cannot use it either (#1954).
+
+- A test id is for an element that has none of these. `npm run lint` looks up the element of the id in the code of the app, and refuses the id when the element is a control, a heading or an image with a text, or has a `role`, an `aria-label` or an `aria-labelledby`.
+- `npm run lint` also refuses a query on the `container` of a render, and a helper that takes the `container`. A test reads a part of the page that has no role, label or text through a helper of `client/src/test/`, such as `region()` for the regions of a delivery screen.
+- Many tests are older than the first rule. `eslint-suppressions.json` holds how many such queries each file still has. The lint fails when a file goes over its number, and a new file starts at zero. It also fails when a file has fewer: run `npx eslint . --prune-suppressions` to lower the number. A change never raises one: when it gives an element of the app a role or a name, its tests then find the element by that.
+
 ## Act as a user does
 
 A client test clicks, types and presses keys with `userEvent`, and awaits each call. `userEvent` sends all the events of a real click or key, and it refuses a control that a user cannot reach. `npm run lint` refuses `fireEvent` for an event that `userEvent` can send, a `userEvent` or a `findBy` that is not awaited, and an action inside `waitFor`. `fireEvent` stays for an event that `userEvent` does not have, such as a wheel. A `*.perf.test.tsx` file can use it for each event, because `userEvent` adds its own events and pauses to the time that the test measures.

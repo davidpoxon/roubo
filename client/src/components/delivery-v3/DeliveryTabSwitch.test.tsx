@@ -13,6 +13,7 @@ import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import * as api from "../../lib/api";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import DeliveryTabSwitch from "./DeliveryTabSwitch";
+import { region, shownRegions } from "../../test/regions";
 
 // The item at `index`, which the test knows is there.
 function at<T>(items: readonly T[], index: number): T {
@@ -59,10 +60,8 @@ function serve(view: DeliveryView): void {
   vi.mocked(api.fetchDeliveryView).mockResolvedValue(view);
 }
 
-function regions(container: HTMLElement): string[] {
-  return [...container.querySelectorAll("[data-region]")].map(
-    (element) => element.getAttribute("data-region") ?? "",
-  );
+function layerOf(unit: string): HTMLElement | undefined {
+  return screen.getAllByTestId("stack-layer").find((layer) => layer.dataset.unit === unit);
 }
 
 beforeEach(() => {
@@ -85,19 +84,13 @@ describe("the Delivery tab switch", () => {
 
   it("lays out the regions of the delivery screen: header, main session, needs you and the stack board, then the rail", async () => {
     serve(v3View());
-    const { container } = renderWithProviders(<DeliveryTabSwitch bench={bench} />);
+    renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     await screen.findByTestId("v3-delivery-tab");
-    expect(regions(container)).toEqual([
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     // The rail sits beside the stack board, in a row of its own.
-    const board = container.querySelector('[data-region="stack-board"]');
-    const rail = container.querySelector('[data-region="rail"]');
-    expect(board?.parentElement).toBe(rail?.parentElement);
+    const board = region("stack-board");
+    const rail = region("rail");
+    expect(board.parentElement).toBe(rail.parentElement);
     // The delivery screen holds neither the empty region of the no-delivery
     // screen nor the version message.
     expect(screen.queryByTestId("delivery-none")).toBeNull();
@@ -145,12 +138,12 @@ describe("the Delivery tab switch", () => {
 
   it("DCB-TC-007 dcb_tc_007 says the bench has no delivery, offers the set-up and shows no error", async () => {
     serve({ contract: "none" });
-    const { container } = renderWithProviders(<DeliveryTabSwitch bench={bench} />);
+    renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const none = await screen.findByTestId("delivery-none");
     expect(within(none).getByRole("heading")).toHaveTextContent("No delivery on this bench");
     expect(within(none).getByTestId("delivery-startup")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(regions(container)).toEqual(["empty"]);
+    expect(shownRegions()).toEqual(["empty"]);
     // The no-delivery screen shows neither the delivery nor the version screen.
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();
@@ -158,7 +151,7 @@ describe("the Delivery tab switch", () => {
 
   it("DCB-TC-005 dcb_tc_005 names version 4.0.0 and the majors Roubo reads, with no delivery data and no control", async () => {
     serve({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
-    const { container } = renderWithProviders(<DeliveryTabSwitch bench={bench} />);
+    renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const message = await screen.findByTestId("delivery-version-message");
     expect(within(message).getByRole("heading")).toHaveTextContent(
       "This record has contract version 4.0.0",
@@ -171,7 +164,7 @@ describe("the Delivery tab switch", () => {
     expect(screen.queryByRole("region", { name: "Stacks" })).toBeNull();
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryAllByRole("textbox")).toEqual([]);
-    expect(regions(container)).toEqual(["empty"]);
+    expect(shownRegions()).toEqual(["empty"]);
     expect(screen.queryByTestId("delivery-none")).toBeNull();
   });
 
@@ -190,25 +183,17 @@ describe("the view the switch reads again", () => {
     at(at(record.stacks, 0).layers, 0).state = "published";
     serve(v3View(record));
     const queryClient = makeQueryClient();
-    const { container } = renderWithProviders(<DeliveryTabSwitch bench={bench} />, {
+    renderWithProviders(<DeliveryTabSwitch bench={bench} />, {
       queryClient,
     });
     await screen.findByTestId("v3-delivery-tab");
-    expect(container.querySelector('[data-unit="WU-002"]')).toHaveAttribute(
-      "data-state",
-      "published",
-    );
+    expect(layerOf("WU-002")).toHaveAttribute("data-state", "published");
 
     const ready = v3FixtureRecord();
     at(at(ready.stacks, 0).layers, 0).state = "ready";
     serve(v3View(ready));
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
-    await waitFor(() =>
-      expect(container.querySelector('[data-unit="WU-002"]')).toHaveAttribute(
-        "data-state",
-        "ready",
-      ),
-    );
+    await waitFor(() => expect(layerOf("WU-002")).toHaveAttribute("data-state", "ready"));
   });
 
   it("DCB-TC-010 dcb_tc_010 changes the reader when a later delivery writes a record of another contract", async () => {

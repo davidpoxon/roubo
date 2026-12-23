@@ -57,10 +57,11 @@ describe("ProgressBar", () => {
   });
 
   it("dims to the empty state when the group has no cases", () => {
-    const { container } = render(<ProgressBar counts={counts({ total: 0 })} label="empty" />);
-    expect(container.querySelector(".opacity-30")).toBeTruthy();
+    render(<ProgressBar counts={counts({ total: 0 })} label="empty" />);
+    const bar = screen.getByRole("img");
+    expect(bar.parentElement).toHaveClass("opacity-30");
     expect(screen.getByText("0/0")).toBeTruthy();
     // No coloured segments when there are no cases.
-    expect(container.querySelector(".bg-status-active")).toBeNull();
+    expect(bar).toBeEmptyDOMElement();
   });
 });

@@ -22,6 +22,7 @@ import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ScreenFixtureBench from "./ScreenFixtureBench";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -131,11 +132,9 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_003_opens_the_digest_screen_with_the_header_the_main_session_then_the_digest", async () => {
-    const { container } = open(`${PATH}?delivery-state=digest`);
+    open(`${PATH}?delivery-state=digest`);
     expect(await screen.findByTestId("v3-digest")).toBeInTheDocument();
-    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    );
+    const regions = shownRegions();
     expect(regions).toEqual(["header", "main-session", "digest"]);
     expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
     expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
@@ -150,11 +149,7 @@ describe("DCB-WU-028 the fixture bench", () => {
     );
     // The dialog is the screen: no view of the tab shows behind it.
     expect(screen.queryByTestId("delivery-none")).toBeNull();
-    expect(
-      [...document.querySelectorAll("[data-region]")].map((element) =>
-        element.getAttribute("data-region"),
-      ),
-    ).toEqual(["dialog"]);
+    expect(shownRegions()).toEqual(["dialog"]);
   });
 
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {
@@ -178,16 +173,10 @@ describe("DCB-WU-011 the screens of the host session", () => {
   // The regions of the delivery home, in the order of the page.
   const HOME_REGIONS = ["header", "main-session", "needs-you", "stack-board", "rail"];
 
-  function regions(): string[] {
-    return [...document.querySelectorAll("[data-region]")].map(
-      (element) => element.getAttribute("data-region") ?? "",
-    );
-  }
-
   it("dcb_wu_011_the_host_stopped_screen_shows_the_stopped_host_in_the_line_and_the_strip", async () => {
     open(`${PATH}?delivery-state=host-stopped`);
     await screen.findByTestId("v3-delivery-tab");
-    expect(regions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
     expect(screen.getByTestId("session-seen")).toHaveTextContent("last sign of life 4 min ago");
@@ -201,7 +190,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
   it("dcb_wu_011_the_session_outside_screen_shows_the_host_outside_roubo_with_no_terminal_and_no_relaunch", async () => {
     open(`${PATH}?delivery-state=session-outside`);
     await screen.findByTestId("v3-delivery-tab");
-    expect(regions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("session-outside")).toHaveTextContent("runs outside Roubo");
     expect(screen.queryByRole("button", { name: "Start the host again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open the terminal" })).toBeNull();
@@ -215,7 +204,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
     expect(dialog).toHaveTextContent("It shows no sign of life for 4 minutes.");
     expect(within(dialog).getByRole("button", { name: "Open the terminal" })).toBeInTheDocument();
     // The board of the stopped host is behind the dialog.
-    expect(regions()).toEqual([...HOME_REGIONS, "dialog"]);
+    expect(shownRegions()).toEqual([...HOME_REGIONS, "dialog"]);
     expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
       "data-host",
       "stopped",
@@ -227,7 +216,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Start the host again");
     expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeInTheDocument();
-    expect(regions()).toEqual([...HOME_REGIONS, "dialog"]);
+    expect(shownRegions()).toEqual([...HOME_REGIONS, "dialog"]);
     expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
       "data-host",
       "stopped",

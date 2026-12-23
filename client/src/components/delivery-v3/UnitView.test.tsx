@@ -10,6 +10,7 @@ import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { region, shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -56,12 +57,6 @@ function v3View(): DeliveryV3View {
   };
 }
 
-function regions(container: HTMLElement): string[] {
-  return [...container.querySelectorAll("[data-region]")].map(
-    (element) => element.getAttribute("data-region") ?? "",
-  );
-}
-
 function openLayer(unit: string): HTMLElement {
   const layer = document.querySelector<HTMLElement>(`[data-unit="${unit}"]`);
   if (layer === null) throw new Error(`no layer ${unit}`);
@@ -76,9 +71,7 @@ describe("the unit view", () => {
   it("opens from a selected layer with the timeline of the unit, and goes back to the board", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: EVENTS });
     const user = userEvent.setup();
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(openLayer("WU-005"));
 
     expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 4, "WU-005");
@@ -99,24 +92,22 @@ describe("the unit view", () => {
     expect(rows[0]?.getAttribute("data-kind")).toBe("agent.started");
     expect(screen.getByText("newest first, from the events")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
-    expect(regions(container)).not.toContain("stack-board");
+    expect(shownRegions()).not.toContain("stack-board");
 
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
-    expect(regions(container)).toContain("stack-board");
+    expect(shownRegions()).toContain("stack-board");
   });
 
   it("lays out the unit screen: header, main session and timeline in column 1, the unit facts in column 2", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(openLayer("WU-005"));
-    expect(regions(container)).toEqual(["header", "main-session", "timeline", "unit-facts"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "timeline", "unit-facts"]);
     // The timeline and the facts share one row: the facts form column 2.
-    const timeline = container.querySelector('[data-region="timeline"]');
-    const facts = container.querySelector('[data-region="unit-facts"]');
-    expect(timeline?.parentElement).toBe(facts?.parentElement);
+    const timeline = region("timeline");
+    const facts = region("unit-facts");
+    expect(timeline.parentElement).toBe(facts.parentElement);
     expect(timeline?.parentElement?.className).toContain("lg:flex-row");
     expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
   });
@@ -251,16 +242,14 @@ describe("the unit view", () => {
   it("dcb_wu_029_shows_the_back_control_and_the_id_and_title_of_the_unit_above_the_two_columns", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(openLayer("WU-005"));
     const title = screen.getByTestId("unit-title");
     const title005 = v3FixtureRecord().plan.units.find((unit) => unit.id === "WU-005")?.title;
     expect(title).toHaveTextContent(`WU-005${title005 ?? ""}`);
     const back = screen.getByRole("button", { name: "Back to the board" });
-    const columns = container.querySelector('[data-region="timeline"]')?.parentElement;
-    if (columns === null || columns === undefined) throw new Error("no columns");
+    const columns = region("timeline").parentElement;
+    if (columns === null) throw new Error("no columns");
     // The back control and the title come before the two columns, and stand
     // in neither of them.
     for (const element of [back, title]) {
@@ -274,13 +263,10 @@ describe("the unit view", () => {
   it("dcb_wu_029_gives_the_panels_unit_rounds_and_layer_in_column_2_with_the_facts_in_order", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(openLayer("WU-005"));
-    const column = container.querySelector('[data-region="unit-facts"]');
-    if (column === null) throw new Error("no column 2");
-    const headings = within(column as HTMLElement).getAllByRole("heading", { level: 3 });
+    const column = region("unit-facts");
+    const headings = within(column).getAllByRole("heading", { level: 3 });
     expect(headings.map((heading) => heading.textContent)).toEqual([
       "Unit",
       expect.stringMatching(/^Rounds/),

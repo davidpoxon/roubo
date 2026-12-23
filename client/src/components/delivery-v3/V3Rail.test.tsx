@@ -19,6 +19,7 @@ import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -586,14 +587,11 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   });
 
   it("lays out the digest screen: the header, the main session, then the digest region", async () => {
-    const { container } = await openDigest();
+    await openDigest();
     await screen.findByTestId("v3-digest");
-    const regions = [...container.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    );
-    expect(regions).toEqual(["header", "main-session", "digest"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "digest"]);
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
-    expect(container.querySelector('[data-region="stack-board"]')).not.toBeNull();
+    expect(shownRegions()).toContain("stack-board");
   });
 });
 

@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import TemplateHighlightInput, { TemplateValidationError } from "./TemplateHighlightInput";
 
+/** The layer behind the input that shows the variables. */
+const backdrop = () => screen.getByRole("textbox").previousElementSibling;
+
 describe("TemplateHighlightInput", () => {
   it("renders an input element", () => {
     render(<TemplateHighlightInput value="" />);
@@ -14,22 +17,19 @@ describe("TemplateHighlightInput", () => {
   });
 
   it("renders highlight backdrop for values with template variables", () => {
-    const { container } = render(<TemplateHighlightInput value="hello {{ports.frontend}} world" />);
-    // The backdrop div (aria-hidden) should be rendered with variable spans
-    const backdrop = container.querySelector('[aria-hidden="true"]');
-    expect(backdrop).toBeInTheDocument();
+    render(<TemplateHighlightInput value="hello {{ports.frontend}} world" />);
+    const variable = screen.getByText("{{ports.frontend}}");
+    expect(variable.closest('[aria-hidden="true"]')).toBe(backdrop());
   });
 
   it("does not render backdrop for plain text values", () => {
-    const { container } = render(<TemplateHighlightInput value="plain text" />);
-    const backdrop = container.querySelector('[aria-hidden="true"]');
-    expect(backdrop).not.toBeInTheDocument();
+    render(<TemplateHighlightInput value="plain text" />);
+    expect(backdrop()).toBeNull();
   });
 
   it("does not render backdrop for empty value", () => {
-    const { container } = render(<TemplateHighlightInput value="" />);
-    const backdrop = container.querySelector('[aria-hidden="true"]');
-    expect(backdrop).not.toBeInTheDocument();
+    render(<TemplateHighlightInput value="" />);
+    expect(backdrop()).toBeNull();
   });
 });
 

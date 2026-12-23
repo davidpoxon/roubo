@@ -18,6 +18,7 @@ import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import PlanConfirmation from "./PlanConfirmation";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -79,12 +80,6 @@ function unitRow(unit: string): HTMLElement {
   return row;
 }
 
-function regions(container: HTMLElement): Array<string | null> {
-  return [...container.querySelectorAll("[data-region]")].map((element) =>
-    element.getAttribute("data-region"),
-  );
-}
-
 const confirmButton = () => screen.getByTestId("plan-confirm");
 
 beforeEach(() => {
@@ -120,19 +115,17 @@ describe("the plan in full (the demonstration)", () => {
   });
 
   it("dcb_wu_009_the_tab_of_a_record_awaiting_confirmation_shows_the_plan_in_place_of_the_board", () => {
-    const { container } = renderWithProviders(
-      <V3DeliveryTab view={viewOf(record())} projectId="demo" benchId={1} />,
-    );
+    renderWithProviders(<V3DeliveryTab view={viewOf(record())} projectId="demo" benchId={1} />);
     expect(screen.getByTestId("plan-confirmation")).toBeTruthy();
     expect(screen.queryByTestId("stack-layer")).toBeNull();
-    expect(regions(container)).toEqual(["header", "main-session", "plan", "confirm"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "plan", "confirm"]);
   });
 
   it("dcb_wu_009_the_plan_changed_screen_shows_the_refusal_before_the_plan", () => {
-    const { container } = renderWithProviders(
+    renderWithProviders(
       <V3DeliveryTab view={screenView("plan-changed")} projectId="demo" benchId={1} />,
     );
-    expect(regions(container)).toEqual(["header", "main-session", "refusal", "plan", "confirm"]);
+    expect(shownRegions()).toEqual(["header", "main-session", "refusal", "plan", "confirm"]);
     expect(screen.getByTestId("plan-refusal-reason").textContent).toContain(
       "the plan changed before the confirmation",
     );

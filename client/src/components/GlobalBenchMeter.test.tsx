@@ -26,11 +26,11 @@ beforeEach(() => {
   mockUseGlobalCap.mockReset();
 });
 
-/** Returns the inner fill bar (the element carrying the width style). */
-function fillBar(container: HTMLElement): HTMLElement {
-  const el = container.querySelector('[style*="width"]');
-  if (!el) throw new Error("fill bar not found");
-  return el as HTMLElement;
+/** The fill bar of the meter: the element that carries the width. */
+function fillBar(meter: HTMLElement): HTMLElement {
+  const bar = meter.querySelector<HTMLElement>('[style*="width"]');
+  if (!bar) throw new Error("fill bar not found");
+  return bar;
 }
 
 describe("GlobalBenchMeter", () => {
@@ -49,11 +49,10 @@ describe("GlobalBenchMeter", () => {
 
   it("stays status-error and clamps fill width at 100% when over the cap", () => {
     mockUseGlobalCap.mockReturnValue(capState(12, 10));
-    const { container } = render(<GlobalBenchMeter />);
-    const bar = fillBar(container);
+    render(<GlobalBenchMeter />);
+    const bar = fillBar(screen.getByLabelText("Global benches: 12 of 10"));
     expect(bar.className).toContain("bg-status-error");
     expect(bar.style.width).toBe("100%");
     expect(screen.getByText("12 / 10")).toBeInTheDocument();
-    expect(screen.getByLabelText("Global benches: 12 of 10")).toBeInTheDocument();
   });
 });

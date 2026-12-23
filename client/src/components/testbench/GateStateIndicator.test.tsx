@@ -17,10 +17,9 @@ const CASES: { status: GateStatus; label: string }[] = [
 describe("GateStateIndicator", () => {
   for (const { status, label } of CASES) {
     it(`renders a text label for the ${status} status`, () => {
-      const { container } = render(<GateStateIndicator status={status} />);
-      expect(screen.getByText(label)).toBeTruthy();
-      const dot = container.querySelector('[aria-hidden="true"]');
-      expect(dot).toBeTruthy();
+      render(<GateStateIndicator status={status} />);
+      const dot = screen.getByText(label).previousElementSibling;
+      expect(dot).toHaveAttribute("aria-hidden", "true");
     });
   }
 });

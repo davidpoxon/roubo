@@ -358,12 +358,13 @@ describe("CaseDetail close / next / progress (#510)", () => {
 
 describe("CaseDetail scroll reset on case change (#523)", () => {
   it("resets the left column scroll position to the top when a different case is selected", () => {
-    const { rerender, container } = render(
+    const { rerender } = render(
       <CaseDetail projectId="p1" benchId={1} testCase={CASE} result={undefined} />,
     );
     // The scrollable left column is the overflow-auto element in the pane.
-    const scroller = container.querySelector(".overflow-auto") as HTMLDivElement;
-    expect(scroller).toBeTruthy();
+    const scroller = screen
+      .getByRole("heading", { name: CASE.title })
+      .closest(".overflow-auto") as HTMLDivElement;
     scroller.scrollTop = 240;
     expect(scroller.scrollTop).toBe(240);
 

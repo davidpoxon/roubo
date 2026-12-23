@@ -17,11 +17,10 @@ const CASES: { status: CaseStatus; label: string }[] = [
 describe("StatusIndicator", () => {
   for (const { status, label } of CASES) {
     it(`renders a text label for the ${status} status`, () => {
-      const { container } = render(<StatusIndicator status={status} />);
-      expect(screen.getByText(label)).toBeTruthy();
+      render(<StatusIndicator status={status} />);
       // The colour dot is decorative and hidden from assistive tech.
-      const dot = container.querySelector('[aria-hidden="true"]');
-      expect(dot).toBeTruthy();
+      const dot = screen.getByText(label).previousElementSibling;
+      expect(dot).toHaveAttribute("aria-hidden", "true");
     });
   }
 });

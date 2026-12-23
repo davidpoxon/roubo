@@ -23,8 +23,8 @@ describe("DCB-TC-132: the settings read-only", () => {
   });
 
   it("test_dcb_tc_132_has_no_input_for_a_setting", () => {
-    const { container } = render(<PlanSettings settings={SETTINGS} />);
-    expect(container.querySelectorAll("input, select, textarea, button")).toHaveLength(0);
+    render(<PlanSettings settings={SETTINGS} />);
+    expect(document.querySelector("input, select, textarea, button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
