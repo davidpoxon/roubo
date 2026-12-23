@@ -573,12 +573,18 @@ describe("Unit drill-in", () => {
     expect(screen.getByRole("region", { name: "Verify results of unit B" })).toHaveFocus();
   });
 
-  it("SB-TC-033 has no axe findings", async () => {
+  // axe skips a panel that is not visible, so each tab has its own check.
+  it.each([
+    { tab: "Diff", panel: "Diff of unit B" },
+    { tab: "Verify", panel: "Verify results of unit B" },
+  ])("SB-TC-033 has no axe findings with the $tab tab selected", async ({ tab, panel }) => {
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
     const { container } = renderWithProviders(<Harness />);
     await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
+    await userEvent.click(screen.getByRole("tab", { name: tab }));
+    expect(screen.getByRole("region", { name: panel })).toBeVisible();
     expectNoAxeFindings(await axe(container));
   });
 

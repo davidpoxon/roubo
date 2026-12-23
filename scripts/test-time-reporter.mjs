@@ -7,7 +7,8 @@
 // another, because the runners differ in speed. So the base is the median of the
 // last runs of `main` for each file, and the change does not count the speed of the
 // runner: the geometric mean of how much longer each file took. A change in a few
-// files hardly moves that mean.
+// files hardly moves that mean. A change that slows every file does, and no
+// measurement in one run tells it from a slow runner, so the summary says so.
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -59,7 +60,7 @@ const percent = (part) => `${part >= 0 ? "+" : ""}${(part * 100).toFixed(1)}%`;
 function budgetLines(overBudget) {
   const rows = overBudget.map(
     ({ file, name, level, ms, budget }) =>
-      `| ${timeText(ms)}${ms > budget * LIMIT_FACTOR ? " (over the limit)" : ""} | ${level}, ${timeText(budget)} | \`${file}\` | ${name.replaceAll("|", "\\|")} |`,
+      `| ${timeText(ms)}${ms > budget * LIMIT_FACTOR ? " (over the limit)" : ""} | ${level}, ${timeText(budget)} | \`${file}\` | ${name.replace(/[\\|]/g, "\\$&")} |`,
   );
   return [
     "## Tests over their time budget",
@@ -132,7 +133,7 @@ export default class TestTimeReporter {
     return [
       "## Test time against `main`",
       "",
-      `The base is the median of the last ${runs.length} runs of \`main\`. This runner took ${factor.toFixed(2)} times as long for the same tests, and the change does not count that.`,
+      `The base is the median of the last ${runs.length} runs of \`main\`. The same files took ${factor.toFixed(2)} times as long in this run, and the column **Change** does not count that. It is the speed of the runner, or a change that slows every file, such as one in a setup file: when the number stays high on a second run, look for such a change.`,
       "",
       "| Project | This run | `main` | Change |",
       "| --- | --- | --- | --- |",
