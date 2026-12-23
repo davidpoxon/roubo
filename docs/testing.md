@@ -16,8 +16,8 @@ The name of a test file says its level, and the projects of `vitest.config.ts` s
 
 The times are aims. No check enforces them yet (#1936).
 
-- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name. `npm run lint` refuses a unit test and a DOM test that imports a module for one of them and does not replace it with `vi.mock`. It does not see a call that the code under test makes, so the review asks about that.
-- No test writes outside the temp directory. `npm run lint` refuses a Vitest file that gives a write function of `node:fs` a path in the repository. The setup of the suite gives each test file its own home directory, so what the code writes there is in the temp directory too.
+- When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name. `npm run lint` refuses a unit test and a DOM test that imports a module for one of them and does not replace what it uses with `vi.mock`. It does not see a call that the code under test makes, so the review asks about that.
+- No test writes outside the temp directory. `npm run lint` refuses a Vitest file that gives a write function of `node:fs` a path in the repository, or a path that is spelled out. The setup of the suite gives each test file its own home directory, so what the code writes there is in the temp directory too.
 - A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older: give no new test that name.
 - A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX. One that needs none is a `.test.ts` file. Do not set an environment in the file.
 - The base name has no other dot. A hyphen separates the topic when one subject has more than one file: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern.

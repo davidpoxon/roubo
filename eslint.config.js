@@ -203,7 +203,7 @@ export default tseslint.config(
     },
   },
 
-  // What a Vitest file may reach (#1935): no test writes to the repository, and a
+  // What a Vitest file may reach (#1935): each test writes to a temp folder, and a
   // unit or a DOM test starts no process, runs no git, watches no file and opens
   // no socket. The eight `*-live.test.tsx` files start a server. They are older
   // than the names of the levels, and no new file gets that name.
