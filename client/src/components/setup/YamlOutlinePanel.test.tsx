@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import YamlOutlinePanel from "./YamlOutlinePanel";
 
 describe("YamlOutlinePanel", () => {
@@ -40,38 +41,38 @@ describe("YamlOutlinePanel", () => {
     expect(screen.getByText(/empty document/i)).toBeInTheDocument();
   });
 
-  it("clicking the first key calls onSectionClick with key and line 1", () => {
+  it("clicking the first key calls onSectionClick with key and line 1", async () => {
     const spy = vi.fn();
     const yaml = `project:\n  name: nova\nbenches:\n  max: 3\n`;
     render(<YamlOutlinePanel rawYaml={yaml} onSectionClick={spy} />);
-    fireEvent.click(screen.getByRole("button", { name: /project/ }));
+    await userEvent.click(screen.getByRole("button", { name: /project/ }));
     expect(spy).toHaveBeenCalledWith("project", 1);
   });
 
-  it("clicking a later known key calls onSectionClick with the correct line", () => {
+  it("clicking a later known key calls onSectionClick with the correct line", async () => {
     const spy = vi.fn();
     const yaml = `project:\n  name: nova\nbenches:\n  max: 3\ncomponents:\n  backend:\n    image: node\n`;
     render(<YamlOutlinePanel rawYaml={yaml} onSectionClick={spy} />);
-    fireEvent.click(screen.getByRole("button", { name: /components/ }));
+    await userEvent.click(screen.getByRole("button", { name: /components/ }));
     expect(spy).toHaveBeenCalledWith("components", 5);
   });
 
-  it("clicking an extra key calls onSectionClick with the correct line", () => {
+  it("clicking an extra key calls onSectionClick with the correct line", async () => {
     const spy = vi.fn();
     const yaml = `project:\n  name: nova\nmy_custom_key: value\n`;
     render(<YamlOutlinePanel rawYaml={yaml} onSectionClick={spy} />);
-    fireEvent.click(screen.getByRole("button", { name: /my_custom_key/ }));
+    await userEvent.click(screen.getByRole("button", { name: /my_custom_key/ }));
     expect(spy).toHaveBeenCalledWith("my_custom_key", 3);
   });
 
-  it("uses CST positions so a comment that looks like a key does not affect line resolution", () => {
+  it("uses CST positions so a comment that looks like a key does not affect line resolution", async () => {
     // The old string-heuristic would match "# components:" at line 1 as the
     // "components" key because it starts with "components:". CST parsing skips
     // comments and returns the real key's line.
     const spy = vi.fn();
     const yaml = `# components:\nproject:\n  name: nova\ncomponents:\n  backend:\n    image: node\n`;
     render(<YamlOutlinePanel rawYaml={yaml} onSectionClick={spy} />);
-    fireEvent.click(screen.getByRole("button", { name: /^components/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^components/ }));
     expect(spy).toHaveBeenCalledWith("components", 4);
   });
 });

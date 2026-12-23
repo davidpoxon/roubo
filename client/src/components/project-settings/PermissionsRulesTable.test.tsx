@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { PermissionsRulesTable } from "./PermissionsRulesTable";
@@ -392,11 +392,11 @@ describe("PermissionsRulesTable", () => {
     // Removing the last rule of an un-carried tier takes its chip away. An
     // active filter still pointing at it would strand the table on "No rules
     // match this filter." with no chip left to click back out of.
-    it("falls back to All when the active filter's chip stops being offered", () => {
+    it("falls back to All when the active filter's chip stops being offered", async () => {
       const { rerender } = renderWithProviders(
         <PermissionsRulesTable rules={rules} tiers={["allow", "deny"]} />,
       );
-      fireEvent.click(screen.getByRole("button", { name: "ask (1)" }));
+      await userEvent.click(screen.getByRole("button", { name: "ask (1)" }));
       expect(screen.getByText("Bash(git push:*)")).toBeInTheDocument();
       expect(screen.queryByText("Read(src/**)")).not.toBeInTheDocument();
 

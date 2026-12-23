@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { ProjectAgentState, ResolvedAgentPreset } from "@roubo/shared";
 import LaunchOverridesDialog from "./LaunchOverridesDialog";
 import { resolveLaunchTarget, type LaunchTarget } from "./settings/agents/agent-launchability";
@@ -148,10 +148,8 @@ function presetOptions(): HTMLOptionElement[] {
   return Array.from(screen.getByLabelText("Preset").querySelectorAll("option"));
 }
 
-function setField(key: string, value: string) {
-  act(() => {
-    fireEvent.change(screen.getByLabelText(new RegExp(`^${key}$`, "i")), { target: { value } });
-  });
+async function setField(key: string, value: string) {
+  await userEvent.selectOptions(screen.getByLabelText(new RegExp(`^${key}$`, "i")), value);
 }
 
 function traceText(): string {
@@ -183,7 +181,7 @@ describe("LaunchOverridesDialog", () => {
   // the same ground a step at a time and are deliberately not tagged with this
   // case's id: a case carrying more than one id-tagged test can never be
   // corroborated from a JUnit report (#1097).
-  it("re-reads the selected agent's parameters, then traces this-launch edits over the layers beneath (AP-TC-029)", () => {
+  it("re-reads the selected agent's parameters, then traces this-launch edits over the layers beneath (AP-TC-029)", async () => {
     open();
 
     // S001-O01: Claude Code declares three enums, so all three fields are
@@ -192,7 +190,7 @@ describe("LaunchOverridesDialog", () => {
     expect(screen.getByLabelText("Model").tagName).toBe("SELECT");
     expect(screen.getByLabelText("Effort").tagName).toBe("SELECT");
 
-    setField("Agent", "codex-cli");
+    await setField("Agent", "codex-cli");
 
     expect(
       Array.from(screen.getByLabelText("Model").querySelectorAll("option")).map(
@@ -204,10 +202,10 @@ describe("LaunchOverridesDialog", () => {
 
     // S002-O01: back on Claude Code, adjusting Model, Effort and Mode puts each
     // value on the this-launch line and supersedes the layers beneath it.
-    setField("Agent", "claude-code");
-    setField("Model", "haiku");
-    setField("Effort", "max");
-    setField("Mode", "auto");
+    await setField("Agent", "claude-code");
+    await setField("Model", "haiku");
+    await setField("Effort", "max");
+    await setField("Mode", "auto");
 
     const perLaunch = screen.getByTestId("resolution-layer-perLaunch");
     expect(perLaunch.textContent).toContain("this launch");
@@ -219,14 +217,14 @@ describe("LaunchOverridesDialog", () => {
   });
 
   // AP-TC-029 S001-O01 broken out step-by-step; deliberately not id-tagged (#1097).
-  it("re-reads the newly selected agent's parameters", () => {
+  it("re-reads the newly selected agent's parameters", async () => {
     open();
 
     // Claude Code declares three enums, so all three fields are selects.
     expect(screen.getByLabelText("Model").tagName).toBe("SELECT");
     expect(screen.getByLabelText("Effort").tagName).toBe("SELECT");
 
-    setField("Agent", "codex-cli");
+    await setField("Agent", "codex-cli");
 
     // Codex declares only `model`, so Effort and Mode fall back to free text and
     // Model offers Codex's values rather than Claude's.
@@ -239,25 +237,23 @@ describe("LaunchOverridesDialog", () => {
     expect(traceText()).toContain("model=gpt-5.2-codex");
   });
 
-  it("drops draft values the newly selected agent does not declare", () => {
+  it("drops draft values the newly selected agent does not declare", async () => {
     open();
 
-    setField("Model", "haiku");
-    setField("Effort", "max");
+    await setField("Model", "haiku");
+    await setField("Effort", "max");
 
     // Codex declares no `haiku`, so carrying it over would render a Model
     // control showing a value absent from its own options while the launch
     // still shipped it. Effort is free text on Codex, so nothing invalidates it
     // and the user's choice survives the switch.
-    setField("Agent", "codex-cli");
+    await setField("Agent", "codex-cli");
 
     expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("");
     expect((screen.getByLabelText("Effort") as HTMLInputElement).value).toBe("max");
     expect(screen.getByTestId("resolution-layer-perLaunch").textContent).not.toContain("haiku");
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "codex-cli",
@@ -270,7 +266,7 @@ describe("LaunchOverridesDialog", () => {
   // offers the manifest's titles. What it LAUNCHES has to stay the const: a
   // payload carrying "Opus" would not match anything the agent's schema
   // declares.
-  it("offers a oneOf schema's titles while launching its consts", () => {
+  it("offers a oneOf schema's titles while launching its consts", async () => {
     open({ agents: [CLAUDE_TITLED, CODEX] });
 
     const model = screen.getByLabelText("Model");
@@ -286,10 +282,8 @@ describe("LaunchOverridesDialog", () => {
       ["haiku", "Haiku"],
     ]);
 
-    setField("Model", "haiku");
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await setField("Model", "haiku");
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "claude-code",
@@ -299,15 +293,15 @@ describe("LaunchOverridesDialog", () => {
   });
 
   // AP-TC-029 S002 broken out step-by-step; deliberately not id-tagged (#1097).
-  it("updates the trace live as fields change, emphasising this-launch values (AP-TC-046)", () => {
+  it("updates the trace live as fields change, emphasising this-launch values (AP-TC-046)", async () => {
     open();
 
     // Before any edit the this-launch line contributes nothing.
     expect(screen.getByTestId("resolution-layer-perLaunch").textContent).toContain("nothing");
 
-    setField("Model", "haiku");
-    setField("Effort", "max");
-    setField("Mode", "auto");
+    await setField("Model", "haiku");
+    await setField("Effort", "max");
+    await setField("Mode", "auto");
 
     const perLaunch = screen.getByTestId("resolution-layer-perLaunch");
     expect(perLaunch.textContent).toContain("model=haiku");
@@ -333,22 +327,20 @@ describe("LaunchOverridesDialog", () => {
     expect(screen.queryByTestId("resolution-layer-preset")).toBeNull();
   });
 
-  it("shows the preset layer only while the selected agent is the one it binds", () => {
+  it("shows the preset layer only while the selected agent is the one it binds", async () => {
     open({ presets: [MAX_EFFORT_PRESET], initialPresetId: MAX_EFFORT_PRESET.id });
 
     expect(screen.getByTestId("resolution-layer-preset").textContent).toContain("effort=max");
 
-    setField("Agent", "codex-cli");
+    await setField("Agent", "codex-cli");
     expect(screen.queryByTestId("resolution-layer-preset")).toBeNull();
   });
 
-  it("launches the draft as the top layer and leaves untouched fields out", () => {
+  it("launches the draft as the top layer and leaves untouched fields out", async () => {
     open({ presets: [MAX_EFFORT_PRESET], initialPresetId: MAX_EFFORT_PRESET.id });
 
-    setField("Mode", "auto");
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await setField("Mode", "auto");
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "claude-code",
@@ -371,13 +363,13 @@ describe("LaunchOverridesDialog", () => {
     );
   });
 
-  it("switches the agent and re-bases the draft when the preset changes", () => {
+  it("switches the agent and re-bases the draft when the preset changes", async () => {
     open({ presets: [MAX_EFFORT_PRESET, CODEX_PRESET], initialPresetId: MAX_EFFORT_PRESET.id });
 
-    setField("Model", "haiku");
-    setField("Effort", "max");
+    await setField("Model", "haiku");
+    await setField("Effort", "max");
 
-    setField("Preset", "at-codex");
+    await setField("Preset", "at-codex");
 
     // The preset resolves to Codex, so the agent follows it and the fields are
     // re-based on Codex's schema exactly as an agent switch re-bases them:
@@ -390,9 +382,7 @@ describe("LaunchOverridesDialog", () => {
     expect(presetLayer.textContent).toContain("preset: Codex sweep");
     expect(presetLayer.textContent).toContain("model=gpt-5.2-codex");
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "codex-cli",
@@ -402,12 +392,12 @@ describe("LaunchOverridesDialog", () => {
     });
   });
 
-  it("follows the agent a jig binding redirects the preset to", () => {
+  it("follows the agent a jig binding redirects the preset to", async () => {
     // The bare built-in binds the default agent and overrides nothing, so the
     // jig's own binding wins, exactly as it does from the launch menu.
     open({ presets: [DEFAULT_PRESET], jigAgent: CODEX });
 
-    setField("Preset", "__builtin_agent__");
+    await setField("Preset", "__builtin_agent__");
 
     expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex-cli");
     // It overrides nothing, so layer three still contributes no field.
@@ -433,18 +423,16 @@ describe("LaunchOverridesDialog", () => {
     expect(screen.queryByTestId("resolution-layer-preset")).toBeNull();
   });
 
-  it("keeps a no-preset launch reachable", () => {
+  it("keeps a no-preset launch reachable", async () => {
     open({ presets: [MAX_EFFORT_PRESET], initialPresetId: MAX_EFFORT_PRESET.id });
 
     expect(presetOptions()[0].textContent).toBe("No preset");
 
-    setField("Preset", "");
+    await setField("Preset", "");
 
     expect(screen.queryByTestId("resolution-layer-preset")).toBeNull();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "claude-code",
@@ -453,27 +441,23 @@ describe("LaunchOverridesDialog", () => {
     });
   });
 
-  it("cancels without launching and without reporting a saved change (AP-TC-034 S001)", () => {
+  it("cancels without launching and without reporting a saved change (AP-TC-034 S001)", async () => {
     open();
 
-    setField("Model", "haiku");
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    });
+    await setField("Model", "haiku");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onLaunch).not.toHaveBeenCalled();
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("never mutates the agent state it was handed (AP-TC-034 S003)", () => {
+  it("never mutates the agent state it was handed (AP-TC-034 S003)", async () => {
     const agents = [structuredClone(CLAUDE)];
     open({ agents });
 
-    setField("Model", "haiku");
-    setField("Effort", "max");
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await setField("Model", "haiku");
+    await setField("Effort", "max");
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(agents[0].appDefaults).toEqual({ model: "opus", effort: "high", mode: "plan" });
     expect(agents[0].overrides).toEqual({ model: "sonnet" });
@@ -550,15 +534,13 @@ describe("LaunchOverridesDialog: choice-probe states (#1365)", () => {
     );
   });
 
-  it("drops a value the newly selected agent can only hold behind a pending probe", () => {
+  it("drops a value the newly selected agent can only hold behind a pending probe", async () => {
     open({ agents: [CODEX, CURSOR] });
 
-    setField("Model", "gpt-5.2-codex");
-    setField("Agent", "cursor-cli");
+    await setField("Model", "gpt-5.2-codex");
+    await setField("Agent", "cursor-cli");
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     // The control can no longer show the value, so it must not launch either.
     expect(onLaunch).toHaveBeenCalledWith({
@@ -568,7 +550,7 @@ describe("LaunchOverridesDialog: choice-probe states (#1365)", () => {
     });
   });
 
-  it("does not launch a picked value once a re-read puts its probe back to pending", () => {
+  it("does not launch a picked value once a re-read puts its probe back to pending", async () => {
     const resolved: ProjectAgentState = {
       ...CURSOR,
       configSchema: {
@@ -577,7 +559,7 @@ describe("LaunchOverridesDialog: choice-probe states (#1365)", () => {
       choiceProbes: { model: { state: "resolved" } },
     };
     const { rerender } = open({ agents: [resolved] });
-    setField("Model", "gpt-5");
+    await setField("Model", "gpt-5");
 
     // The list is re-read while the dialog is open and the cached result has
     // expired, so the probe is loading again.
@@ -593,9 +575,7 @@ describe("LaunchOverridesDialog: choice-probe states (#1365)", () => {
       />,
     );
     expect(screen.getByTestId("resolution-layer-perLaunch").textContent).not.toContain("gpt-5");
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(onLaunch).toHaveBeenCalledWith({
       agentPluginId: "cursor-cli",
@@ -677,12 +657,8 @@ describe("LaunchOverridesDialog: accessibility", () => {
     it("has no axe violations with a filled-in draft", async () => {
       const { baseElement } = openPreset();
 
-      act(() => {
-        fireEvent.change(screen.getByLabelText("Model"), { target: { value: "haiku" } });
-      });
-      act(() => {
-        fireEvent.change(screen.getByLabelText("Effort"), { target: { value: "max" } });
-      });
+      await userEvent.selectOptions(screen.getByLabelText("Model"), "haiku");
+      await userEvent.type(screen.getByLabelText("Effort"), "max");
 
       expectNoAxeFindings(await axe(baseElement));
     });

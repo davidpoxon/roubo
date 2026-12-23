@@ -873,7 +873,7 @@ describe("Terminal: clickable links", () => {
       expect(container.contains(host)).toBe(true);
       const screenEl = host.appendChild(document.createElement("div"));
       const click = (release: MouseEventInit, press: MouseEventInit = release) => {
-        fireEvent.mouseDown(screenEl, press);
+        screenEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, ...press }));
         const event = new MouseEvent("mouseup", release);
         const range = { start: { x: 1, y: 1 }, end: { x: 6, y: 1 } };
         if (kind === "OSC 8 hyperlink") {

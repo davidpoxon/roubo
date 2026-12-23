@@ -180,6 +180,15 @@ function centres(layout: DeliveryMapLayout): Record<string, GraphPoint> {
   );
 }
 
+/** Press on the element, move by the distance, and let go. The browser adds a click. */
+async function dragBy(element: HTMLElement, dx: number, dy: number) {
+  await userEvent.pointer([
+    { keys: "[MouseLeft>]", target: element, coords: { clientX: 100, clientY: 100 } },
+    { target: element, coords: { clientX: 100 + dx, clientY: 100 + dy } },
+    { keys: "[/MouseLeft]", target: element, coords: { clientX: 100 + dx, clientY: 100 + dy } },
+  ]);
+}
+
 describe("DeliveryGraph layout", () => {
   it("lays out the same delivery in the same places every time", () => {
     expect(centres(layoutOf(fiftyUnitRecord()))).toEqual(centres(layoutOf(fiftyUnitRecord())));
@@ -556,9 +565,7 @@ describe("DeliveryGraph view", () => {
     renderGraph(layoutOf(fiftyUnitRecord()));
     const viewport = screen.getByTestId("delivery-graph-scroll");
     const before = canvasTransform();
-    fireEvent.pointerDown(viewport, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
-    fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 70, clientY: 80 });
-    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 70, clientY: 80 });
+    await dragBy(viewport, -30, -20);
     const dragged = canvasTransform();
     expect(dragged.x).toBeCloseTo(before.x - 30);
     expect(dragged.y).toBeCloseTo(before.y - 20);
@@ -593,21 +600,14 @@ describe("DeliveryGraph view", () => {
 });
 
 describe("DeliveryGraph node drag", () => {
-  function dragNode(node: HTMLElement, dx: number, dy: number) {
-    fireEvent.pointerDown(node, { button: 0, pointerId: 2, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(node, { pointerId: 2, clientX: 10 + dx, clientY: 10 + dy });
-    fireEvent.pointerUp(node, { pointerId: 2, clientX: 10 + dx, clientY: 10 + dy });
-    fireEvent.click(node);
-  }
-
-  it("moves a dragged node by the drag, at the zoom, and does not open it", () => {
+  it("moves a dragged node by the drag, at the zoom, and does not open it", async () => {
     viewportSize(1600, 1000);
     const layout = layoutOf(fourUnitRecord());
     const onMoveNode = vi.fn();
     const onOpen = vi.fn();
     renderGraph(layout, { onMoveNode, onOpen });
     const before = centres(layout)["unit:B"] ?? { x: 0, y: 0 };
-    dragNode(screen.getByTestId("unit-node-B"), 60, -40);
+    await dragBy(screen.getByTestId("unit-node-B"), 60, -40);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onMoveNode).toHaveBeenCalledTimes(1);
     const [key, centre] = onMoveNode.mock.calls[0] as [string, GraphPoint];
@@ -616,14 +616,14 @@ describe("DeliveryGraph node drag", () => {
     expect(centre.y).toBeCloseTo(before.y + NODE_HEIGHT / 2 - 40);
   });
 
-  it("keeps the view where it was when a drop lays the graph out again", () => {
+  it("keeps the view where it was when a drop lays the graph out again", async () => {
     viewportSize(1600, 1000);
     const record = fourUnitRecord();
     const layout = layoutOf(record);
     const props = { onMoveNode: vi.fn() };
     const { rerender } = renderGraph(layout, props);
     const before = canvasTransform();
-    dragNode(screen.getByTestId("unit-node-D"), 60, 40);
+    await dragBy(screen.getByTestId("unit-node-D"), 60, 40);
     // The graph the drop gives is far larger: an untouched view would fit it.
     const positions = Object.fromEntries(positionsOf(record));
     const far = { x: (positions["unit:D"]?.x ?? 0) + 4000, y: positions["unit:D"]?.y ?? 0 };
@@ -641,26 +641,30 @@ describe("DeliveryGraph node drag", () => {
     expect(canvasTransform().k).toBe(before.k);
   });
 
-  it("neither moves a node nor swallows the next click when the press is cancelled", () => {
+  it("neither moves a node nor swallows the next click when the press is cancelled", async () => {
     viewportSize(1600, 1000);
     const onMoveNode = vi.fn();
     const onOpen = vi.fn();
     renderGraph(layoutOf(fourUnitRecord()), { onMoveNode, onOpen });
     const node = screen.getByTestId("unit-node-B");
-    fireEvent.pointerDown(node, { button: 0, pointerId: 2, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(node, { pointerId: 2, clientX: 70, clientY: 50 });
-    fireEvent.pointerCancel(node, { pointerId: 2, clientX: 70, clientY: 50 });
+    const user = userEvent.setup();
+    await user.pointer([
+      { keys: "[TouchA>]", target: node, coords: { clientX: 10, clientY: 10 } },
+      { pointerName: "TouchA", target: node, coords: { clientX: 70, clientY: 50 } },
+    ]);
+    // user-event has no cancel: the browser takes the touch over for a scroll.
+    fireEvent.pointerCancel(node);
     expect(onMoveNode).not.toHaveBeenCalled();
-    fireEvent.click(node);
+    await userEvent.click(node);
     expect(onOpen).toHaveBeenCalledWith({ kind: "unit", id: "B" });
   });
 
-  it("opens a node pressed with less movement than a drag", () => {
+  it("opens a node pressed with less movement than a drag", async () => {
     viewportSize(1600, 1000);
     const onMoveNode = vi.fn();
     const onOpen = vi.fn();
     renderGraph(layoutOf(fourUnitRecord()), { onMoveNode, onOpen });
-    dragNode(screen.getByTestId("unit-node-B"), 2, 1);
+    await dragBy(screen.getByTestId("unit-node-B"), 2, 1);
     expect(onMoveNode).not.toHaveBeenCalled();
     expect(onOpen).toHaveBeenCalledWith({ kind: "unit", id: "B" });
   });

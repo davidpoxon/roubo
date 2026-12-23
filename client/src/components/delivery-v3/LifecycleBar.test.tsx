@@ -3,7 +3,8 @@
 // wind-down and the approval go to the kernel as one control each, show as
 // sent, and the header shows the phase and the mode once the kernel applied
 // them.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -91,7 +92,7 @@ function bar() {
 }
 
 async function press(name: string) {
-  fireEvent.click(within(bar()).getByRole("button", { name }));
+  await userEvent.click(within(bar()).getByRole("button", { name }));
   await waitFor(() =>
     expect(within(bar()).getByTestId("lifecycle-control")).toHaveAttribute(
       "data-control-status",
@@ -265,7 +266,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
       ),
     );
     renderWithProviders(steerTab(viewOf(record({ phase: "wound_down" }), [], LIVE)));
-    fireEvent.click(within(bar()).getByRole("button", { name: "Resume" }));
+    await userEvent.click(within(bar()).getByRole("button", { name: "Resume" }));
     expect(await within(bar()).findByTestId("lifecycle-error")).toHaveTextContent(
       "the delivery session of this bench is still running",
     );
@@ -298,7 +299,7 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
       "awaiting_approval",
     );
     expect(document.querySelector('[data-region="stack-board"]')).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Give the final approval" }));
+    await userEvent.click(screen.getByRole("button", { name: "Give the final approval" }));
     await waitFor(() =>
       expect(sentRequests()).toEqual([{ kind: "approval", target: null, data: {} }]),
     );

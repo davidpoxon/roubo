@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import SetupValidationPanel from "./SetupValidationPanel";
 import type { RouboConfig } from "@roubo/shared";
 
@@ -309,7 +310,7 @@ describe("SetupValidationPanel", () => {
   });
 
   describe("Check button", () => {
-    it("calls onValidate when clicked", () => {
+    it("calls onValidate when clicked", async () => {
       const onValidate = vi.fn();
       render(
         <SetupValidationPanel
@@ -322,7 +323,7 @@ describe("SetupValidationPanel", () => {
           isValidating={false}
         />,
       );
-      fireEvent.click(screen.getByRole("button", { name: /check/i }));
+      await userEvent.click(screen.getByRole("button", { name: /check/i }));
       expect(onValidate).toHaveBeenCalledTimes(1);
     });
 

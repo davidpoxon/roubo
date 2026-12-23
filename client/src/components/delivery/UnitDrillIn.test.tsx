@@ -4,7 +4,7 @@
 // already carries, the 1,000-event bound, keyboard and screen-reader
 // operation, and the empty states of a unit with no events.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import type { Bench } from "@roubo/shared";
@@ -519,7 +519,7 @@ describe("Unit drill-in", () => {
       const [from, to] = batch % 2 === 0 ? ["Diff", "Verify"] : ["Verify", "Diff"];
       const tab = screen.getByRole("tab", { name: from });
       act(() => tab.focus());
-      fireEvent.keyDown(tab, { key: batch % 2 === 0 ? "ArrowRight" : "ArrowLeft" });
+      await userEvent.keyboard(batch % 2 === 0 ? "{ArrowRight}" : "{ArrowLeft}");
       expect(screen.getByRole("tab", { name: to })).toHaveAttribute("aria-selected", "true");
       const last = events.at(-1)?.seq ?? 0;
       await waitFor(() => expect(screen.getByTestId(`timeline-event-${last}`)).toBeInTheDocument());

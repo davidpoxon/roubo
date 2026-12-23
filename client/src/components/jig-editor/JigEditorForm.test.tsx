@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { JigDetail } from "@roubo/shared";
@@ -229,7 +229,8 @@ describe("JigEditorForm", () => {
   it("shows inline error when name exceeds 100 characters", async () => {
     const user = userEvent.setup();
     renderForm({ mode: "create" });
-    await user.type(screen.getByPlaceholderText("My jig"), "a".repeat(101));
+    await user.click(screen.getByPlaceholderText("My jig"));
+    await user.paste("a".repeat(101));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Name must be 100 characters or fewer.")).toBeInTheDocument();
     expect(mockCreate).not.toHaveBeenCalled();
@@ -239,9 +240,8 @@ describe("JigEditorForm", () => {
     const user = userEvent.setup();
     renderForm({ mode: "create" });
     await user.type(screen.getByPlaceholderText("My jig"), "Valid Name");
-    fireEvent.change(screen.getByPlaceholderText("What this jig does"), {
-      target: { value: "a".repeat(301) },
-    });
+    await user.click(screen.getByPlaceholderText("What this jig does"));
+    await user.paste("a".repeat(301));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Description must be 300 characters or fewer.")).toBeInTheDocument();
     expect(mockCreate).not.toHaveBeenCalled();
@@ -315,9 +315,7 @@ describe("JigEditorForm", () => {
     renderForm({ mode: "create" });
     await user.type(screen.getByPlaceholderText("My jig"), "New Jig");
     await user.type(screen.getByPlaceholderText("What this jig does"), "Does things");
-    fireEvent.change(screen.getByTestId("markdown-editor"), {
-      target: { value: "# Content" },
-    });
+    await user.type(screen.getByTestId("markdown-editor"), "# Content");
 
     // Before save: form is dirty, so predicate should block navigation
     const loc = { pathname: "/settings/jigs/new" };
@@ -378,9 +376,8 @@ describe("JigEditorForm", () => {
   it("shows soft-warn copy and updates percent when content approaches 50 KB", async () => {
     const softContent = "x".repeat(50 * 1024);
     renderForm({ mode: "create" });
-    fireEvent.change(screen.getByTestId("markdown-editor"), {
-      target: { value: softContent },
-    });
+    await userEvent.click(screen.getByTestId("markdown-editor"));
+    await userEvent.paste(softContent);
     expect(screen.getByText(/Large jig/)).toBeInTheDocument();
     expect(screen.getByText(/% of the context window per run/)).toBeInTheDocument();
   });
@@ -391,9 +388,8 @@ describe("JigEditorForm", () => {
     renderForm({ mode: "create" });
     await user.type(screen.getByPlaceholderText("My jig"), "My Jig");
     await user.type(screen.getByPlaceholderText("What this jig does"), "Does things");
-    fireEvent.change(screen.getByTestId("markdown-editor"), {
-      target: { value: bigContent },
-    });
+    await user.click(screen.getByTestId("markdown-editor"));
+    await user.paste(bigContent);
     expect(screen.getByText(/Content exceeds the 200 KB limit/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(mockCreate).not.toHaveBeenCalled();
@@ -421,9 +417,7 @@ describe("JigEditorForm", () => {
     renderForm({ mode: "create" });
     await user.type(screen.getByPlaceholderText("My jig"), "My Jig");
     await user.type(screen.getByPlaceholderText("What this jig does"), "Does things");
-    fireEvent.change(screen.getByTestId("markdown-editor"), {
-      target: { value: "# Content" },
-    });
+    await user.type(screen.getByTestId("markdown-editor"), "# Content");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(screen.getByText("Another jig already uses this name.")).toBeInTheDocument(),
@@ -483,9 +477,7 @@ describe("JigEditorForm", () => {
       renderForm({ mode: "create", scope: "project", projectId: "proj-1" });
       await user.type(screen.getByPlaceholderText("My jig"), "New Jig");
       await user.type(screen.getByPlaceholderText("What this jig does"), "Does things");
-      fireEvent.change(screen.getByTestId("markdown-editor"), {
-        target: { value: "# Content" },
-      });
+      await user.type(screen.getByTestId("markdown-editor"), "# Content");
       await user.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(mockCreateProject).toHaveBeenCalledTimes(1));
       expect(mockCreate).not.toHaveBeenCalled();

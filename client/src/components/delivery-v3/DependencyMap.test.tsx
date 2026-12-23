@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -164,9 +164,9 @@ afterEach(() => {
 });
 
 describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the forge", () => {
-  it("test_dcb_tc_033_the_link_of_the_header_opens_the_map_with_a_lane_for_each_stack", () => {
+  it("test_dcb_tc_033_the_link_of_the_header_opens_the_map_with_a_lane_for_each_stack", async () => {
     const { container } = renderTab(viewOf(tc033Record()));
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const map = screen.getByRole("region", { name: "Dependencies" });
     expect(map).toHaveAttribute("data-region", "map");
     // The map takes the place of the strip, the board and the rail.
@@ -190,10 +190,10 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
     );
   });
 
-  it("test_dcb_tc_033_select_wu_005_marks_its_path_and_names_wu_002_as_a_unit_it_needs", () => {
+  it("test_dcb_tc_033_select_wu_005_marks_its_path_and_names_wu_002_as_a_unit_it_needs", async () => {
     renderTab(viewOf(tc033Record()));
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
-    fireEvent.click(mapNode("WU-005"));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(mapNode("WU-005"));
     expect(mapNode("WU-005")).toHaveAttribute("aria-pressed", "true");
     expect(mapNode("WU-002")).toHaveAttribute("data-path", "true");
     expect(mapNode("WU-006")).toHaveAttribute("data-path", "false");
@@ -216,10 +216,10 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
     );
   });
 
-  it("test_dcb_tc_033_select_wu_002_names_wu_005_and_its_button_opens_the_pull_request", () => {
+  it("test_dcb_tc_033_select_wu_002_names_wu_005_and_its_button_opens_the_pull_request", async () => {
     renderTab(viewOf(tc033Record()));
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
-    fireEvent.click(mapNode("WU-002"));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(mapNode("WU-002"));
     const neededBy = within(bar()).getByRole("list", { name: "Units that need WU-002" });
     expect(
       within(neededBy)
@@ -237,7 +237,7 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
     expect(within(bar()).getByTestId("map-merge-note")).toHaveTextContent(
       "Merge one layer at a time. The kernel moves each layer above.",
     );
-    fireEvent.click(button);
+    await userEvent.click(button);
     expect(opened).toEqual(["https://github.com/demo/roubo/pull/412"]);
   });
 });
@@ -247,41 +247,43 @@ describe("the map before the confirmation of the plan", () => {
   // jsdom can read of it.
   const planHidden = () => screen.getByTestId("plan-confirmation").closest(".hidden") !== null;
 
-  it("opens the map from the header in place of the plan, and keeps the edits of the plan", () => {
+  it("opens the map from the header in place of the plan, and keeps the edits of the plan", async () => {
     const view = fixtureView("plan");
     renderTab(view);
     expect(planHidden()).toBe(false);
-    fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-b" } });
-    fireEvent.change(screen.getByLabelText("Soft budget in USD"), { target: { value: "60" } });
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-b");
+    await userEvent.clear(screen.getByLabelText("Soft budget in USD"));
+    await userEvent.type(screen.getByLabelText("Soft budget in USD"), "60");
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     expect(planHidden()).toBe(true);
     expect(screen.getAllByTestId("map-lane").length).toBeGreaterThan(0);
     expect(screen.getByTestId("map-back")).toHaveTextContent("Back to the plan");
-    fireEvent.click(screen.getByTestId("map-back"));
+    await userEvent.click(screen.getByTestId("map-back"));
     expect(screen.queryByTestId("map-lane")).toBeNull();
     expect(planHidden()).toBe(false);
     expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
     expect(screen.getByLabelText<HTMLInputElement>("Soft budget in USD").value).toBe("60");
   });
 
-  it("keeps the edits of the plan while the steer screen is open in its place", () => {
+  it("keeps the edits of the plan while the steer screen is open in its place", async () => {
     renderTab(fixtureView("plan"));
-    fireEvent.change(screen.getByLabelText("Model of WU-003"), { target: { value: "model-b" } });
-    fireEvent.change(screen.getByLabelText("Soft budget in USD"), { target: { value: "60" } });
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-b");
+    await userEvent.clear(screen.getByLabelText("Soft budget in USD"));
+    await userEvent.type(screen.getByLabelText("Soft budget in USD"), "60");
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(planHidden()).toBe(true);
     expect(screen.getByTestId("lifecycle-bar")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("v3-steer-back"));
+    await userEvent.click(screen.getByTestId("v3-steer-back"));
     expect(planHidden()).toBe(false);
     expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
     expect(screen.getByLabelText<HTMLInputElement>("Soft budget in USD").value).toBe("60");
   });
 
-  it("shows the change of a plan that changed while the map was open", () => {
+  it("shows the change of a plan that changed while the map was open", async () => {
     const view = fixtureView("plan");
     const { rerender } = renderTab(view);
     expect(screen.queryByTestId("plan-changed-note")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const record = view.record;
     const changed: DeliveryV3View = {
       ...view,
@@ -295,7 +297,7 @@ describe("the map before the confirmation of the plan", () => {
       },
     };
     rerender(<DeliveryViewTab view={changed} bench={screenFixtureBench(undefined)} />);
-    fireEvent.click(screen.getByTestId("map-back"));
+    await userEvent.click(screen.getByTestId("map-back"));
     expect(screen.getByTestId("plan-changed-note")).toBeInTheDocument();
   });
 });
@@ -394,11 +396,11 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
 });
 
 describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", () => {
-  it("test_dcb_tc_035_wu_003_ready_on_a_layer_that_is_not_merged_offers_no_button_and_says_why", () => {
+  it("test_dcb_tc_035_wu_003_ready_on_a_layer_that_is_not_merged_offers_no_button_and_says_why", async () => {
     // In the record fixture, WU-003 is ready on the layer of WU-002.
     renderTab(viewOf(v3FixtureRecord()));
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
-    fireEvent.click(mapNode("WU-003"));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(mapNode("WU-003"));
     expect(mapNode("WU-003")).toHaveAttribute("data-state", "ready");
     expect(within(bar()).queryByRole("link")).toBeNull();
     expect(within(bar()).queryByText("Merge on GitHub")).toBeNull();
@@ -506,7 +508,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
 });
 
 describe("DCB-TC-124: show the button in the board, the strip, the prompt at the open cap and the map", () => {
-  it("test_dcb_tc_124_each_button_opens_the_pull_request_of_its_layer", () => {
+  it("test_dcb_tc_124_each_button_opens_the_pull_request_of_its_layer", async () => {
     // The ready-cap screen: the open cap is 5, five layers are open, and
     // WU-002 and WU-004 are ready on the trunk with a valid pr.url.
     const view = fixtureView("ready-cap");
@@ -544,15 +546,15 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
       }),
     ).toHaveLength(1);
 
-    fireEvent.click(within(board).getByRole("link", { name: label("WU-002") }));
-    fireEvent.click(stripButton as HTMLElement);
-    fireEvent.click(within(prompt).getByRole("link", { name: stripLabel }));
+    await userEvent.click(within(board).getByRole("link", { name: label("WU-002") }));
+    await userEvent.click(stripButton as HTMLElement);
+    await userEvent.click(within(prompt).getByRole("link", { name: stripLabel }));
 
     // The map: select WU-004, and its button shows in the bar.
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
-    fireEvent.click(mapNode("WU-004"));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(mapNode("WU-004"));
     const mapButton = within(bar()).getByRole("link", { name: label("WU-004") });
-    fireEvent.click(mapButton);
+    await userEvent.click(mapButton);
 
     expect(opened.filter((url) => url === wu002)).toHaveLength(3);
     expect(opened.filter((url) => url === wu004)).toHaveLength(1);

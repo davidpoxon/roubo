@@ -1,6 +1,7 @@
 // The header of the v3 Delivery tab (DCB-FR-007): the demonstration of
 // DCB-WU-001 over the record fixture of contract 3.0.0.
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3Header from "./V3Header";
@@ -86,7 +87,7 @@ describe("V3Header", () => {
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
   });
 
-  it("links to each view that the tab gives a handler for, and marks the open one", () => {
+  it("links to each view that the tab gives a handler for, and marks the open one", async () => {
     const opened: string[] = [];
     const { rerender } = render(
       <V3Header
@@ -104,7 +105,7 @@ describe("V3Header", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(names);
-    for (const name of names) fireEvent.click(within(nav).getByRole("button", { name }));
+    for (const name of names) await userEvent.click(within(nav).getByRole("button", { name }));
     expect(opened).toEqual(["map", "digest", "steer"]);
     expect(within(nav).getByRole("button", { name: names[1] })).toHaveAttribute(
       "aria-current",

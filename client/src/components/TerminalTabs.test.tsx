@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, act, fireEvent, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { screen, act, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "../test/renderWithProviders";
 import TerminalTabs from "./TerminalTabs";
@@ -168,7 +169,6 @@ function setupMocks({
 describe("TerminalTabs: agent launch and jig resolution", () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
     mockInjectMutate.mockClear();
     mockCreateMutate.mockClear();
     mockCreateMutate.mockImplementation(
@@ -176,10 +176,6 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
         options?.onSuccess?.({ sessionId: "session-abc" });
       },
     );
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   const SESSION = [
@@ -193,7 +189,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     },
   ];
 
-  it("launches the default-agent preset with the auto-injected jig and a toast (AP-TC-017)", () => {
+  it("launches the default-agent preset with the auto-injected jig and a toast (AP-TC-017)", async () => {
     setupMocks({ autoInject: true });
     const addToast = vi.fn();
     vi.mocked(useToast).mockReturnValue({ addToast, removeToast: vi.fn() });
@@ -207,9 +203,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -223,7 +217,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     expect(addToast).toHaveBeenCalledWith("Claude Code session started");
   });
 
-  it("does not pass a jig when autoInject is false", () => {
+  it("does not pass a jig when autoInject is false", async () => {
     setupMocks({ autoInject: false });
     renderWithProviders(
       <TerminalTabs
@@ -234,9 +228,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code", jigId: undefined }),
@@ -245,7 +237,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     expect(mockInjectMutate).not.toHaveBeenCalled();
   });
 
-  it("passes the GLOBAL_DEFAULT_JIG_ID sentinel when no defaultJigId is configured", () => {
+  it("passes the GLOBAL_DEFAULT_JIG_ID sentinel when no defaultJigId is configured", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useSettings).mockReturnValue({
       settings: { theme: "dark", jigs: { autoInject: true, autoExecute: false } },
@@ -262,9 +254,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -275,7 +265,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
   });
 
-  it("does not pass a jig when the bench has no assigned issue", () => {
+  it("does not pass a jig when the bench has no assigned issue", async () => {
     setupMocks({ autoInject: true });
     renderWithProviders(
       <TerminalTabs
@@ -286,9 +276,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ jigId: undefined }),
@@ -296,7 +284,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
   });
 
-  it("carries a preset's params as presetOverrides and lets its jig override auto-inject", () => {
+  it("carries a preset's params as presetOverrides and lets its jig override auto-inject", async () => {
     setupMocks({ autoInject: true });
     renderWithProviders(
       <TerminalTabs
@@ -307,12 +295,8 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -329,7 +313,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // whole chain (menu action -> dialog -> mutation payload) is asserted here.
   // Without `perLaunchOverrides` reaching the request the layer the server
   // already merges would have no producer at all (AP-TC-030).
-  it("carries the override dialog's draft as perLaunchOverrides", () => {
+  it("carries the override dialog's draft as perLaunchOverrides", async () => {
     setupMocks({ autoInject: false });
     renderWithProviders(
       <TerminalTabs
@@ -340,19 +324,11 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
 
-    act(() => {
-      fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "auto" } });
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.type(screen.getByLabelText("Mode"), "auto");
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -363,7 +339,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
   });
 
-  it("sends no perLaunchOverrides when the dialog's fields are left inheriting", () => {
+  it("sends no perLaunchOverrides when the dialog's fields are left inheriting", async () => {
     setupMocks({ autoInject: false });
     renderWithProviders(
       <TerminalTabs
@@ -374,15 +350,9 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     const payload = mockCreateMutate.mock.calls[0][0] as Record<string, unknown>;
     expect(payload.agentPluginId).toBe("claude-code");
@@ -393,7 +363,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // selected preset's jig, so its Agent select has to resolve through that same
   // baseline. Resolving through the preset's jig instead would name an agent
   // bound by a jig this session never runs under.
-  it("resolves the override dialog's agent through the baseline jig, not the preset's", () => {
+  it("resolves the override dialog's agent through the baseline jig, not the preset's", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [
@@ -414,9 +384,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
 
     // The menu row DOES carry the preset's jig, so it still names Codex CLI.
     // That is what pins the two resolvers apart.
@@ -424,18 +392,12 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       "Codex CLI",
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
-    });
-    act(() => {
-      fireEvent.change(screen.getByLabelText("Preset"), { target: { value: "at-codex-jig" } });
-    });
+    await userEvent.click(screen.getByRole("menuitem", { name: /Launch with overrides/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Preset"), "at-codex-jig");
 
     expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("claude-code");
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Launch session/ }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: /Launch session/ }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code", jigId: "feature-dev" }),
@@ -443,7 +405,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
   });
 
-  it("launches an All-agents entry directly", () => {
+  it("launches an All-agents entry directly", async () => {
     setupMocks({ autoInject: false });
     renderWithProviders(
       <TerminalTabs
@@ -454,12 +416,8 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getAllByTestId("launch-agent-item")[0]);
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getAllByTestId("launch-agent-item")[0]);
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code" }),
@@ -467,7 +425,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
   });
 
-  it("launches from the tab-bar split-button when sessions exist", () => {
+  it("launches from the tab-bar split-button when sessions exist", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useTerminalSessions).mockReturnValue({
       data: SESSION,
@@ -482,9 +440,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code", jigId: "feature-dev" }),
@@ -529,7 +485,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // applies that order only when the request names no agent, and every launch
   // from this surface names one, so the surface has to apply it. Without this
   // an auto-injected jig bound to another agent silently launches the default.
-  it("lets the auto-injected jig's own agent binding beat the default agent", () => {
+  it("lets the auto-injected jig's own agent binding beat the default agent", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "codex-cli" }],
@@ -542,9 +498,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Launch Codex CLI" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Launch Codex CLI" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "codex-cli", jigId: "feature-dev" }),
@@ -557,7 +511,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // baseline jig id can be `__global_default__`, which only the host expands,
   // so without expanding it here the jig's binding is invisible and the launch
   // silently reverts to the default agent.
-  it("expands the GLOBAL_DEFAULT_JIG_ID sentinel to read that jig's agent binding", () => {
+  it("expands the GLOBAL_DEFAULT_JIG_ID sentinel to read that jig's agent binding", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useSettings).mockReturnValue({
       settings: { theme: "dark", jigs: { autoInject: true, autoExecute: false } },
@@ -573,9 +527,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Launch Codex CLI" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Launch Codex CLI" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "codex-cli", jigId: "__global_default__" }),
@@ -587,7 +539,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // resolves to, and nothing re-validates them at launch, so redirecting a
   // param-bearing preset would ship `mode` to an agent whose schema never saw
   // it. Only the bare, override-free preset follows the jig.
-  it("keeps a preset that overrides params on the agent those params were validated against", () => {
+  it("keeps a preset that overrides params on the agent those params were validated against", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "codex-cli" }],
@@ -601,12 +553,8 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -621,7 +569,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // (config-schema requires `agent`, leaves `params` optional), so the redirect
   // has to gate on the binding as well as on the params. That author picked an
   // agent on purpose and a jig does not get to overrule it.
-  it("keeps a preset pinned to a specific agent on that agent, jig binding notwithstanding", () => {
+  it("keeps a preset pinned to a specific agent on that agent, jig binding notwithstanding", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "codex-cli" }],
@@ -645,12 +593,8 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Pinned Claude:/ }));
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Pinned Claude:/ }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code" }),
@@ -661,7 +605,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // The menu row and the split-button must never disagree: the row reads the
   // same resolved target the button does, so a jig-redirected preset renders
   // enabled here exactly when the button beside it is enabled.
-  it("shows the redirected agent on the preset row, matching the split-button", () => {
+  it("shows the redirected agent on the preset row, matching the split-button", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "codex-cli" }],
@@ -676,16 +620,14 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     // one, so both surfaces are live rather than the row saying otherwise.
     expect(screen.getByRole("button", { name: "Launch Codex CLI" })).not.toBeDisabled();
 
-    act(() => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
-    });
+    await userEvent.click(screen.getAllByRole("button", { name: "Choose launch option" })[0]);
 
     const row = screen.getByRole("menuitem", { name: /^Agent:/ });
     expect(row.getAttribute("aria-disabled")).not.toBe("true");
     expect(row.textContent).toContain("Codex CLI");
   });
 
-  it("falls back to the default agent when the jig binds an agent that is not installed", () => {
+  it("falls back to the default agent when the jig binds an agent that is not installed", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "ghost-agent" }],
@@ -695,9 +637,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code" }),
@@ -708,7 +648,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // The binding is availability-gated, not merely presence-checked: a jig
   // pointing at an agent that IS installed but does not validate must fall back
   // to the default rather than redirecting into a session that cannot start.
-  it("falls back to the default agent when the jig binds an installed but unconfigured agent", () => {
+  it("falls back to the default agent when the jig binds an installed but unconfigured agent", async () => {
     setupMocks({ autoInject: true });
     vi.mocked(useJigs).mockReturnValue({
       data: [{ ...JIGS[0], agentPluginId: "codex-cli" }],
@@ -729,9 +669,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     const primary = screen.getByRole("button", { name: "Launch Claude Code" });
     expect(primary).not.toBeDisabled();
 
-    act(() => {
-      fireEvent.click(primary);
-    });
+    await userEvent.click(primary);
 
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "claude-code" }),
@@ -742,7 +680,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
   // AP-TC-038 reaches further than the All-agents rows: a preset resolves fine
   // while the agent behind it is unconfigured, because preset resolution only
   // validates the keys the preset itself sets, and every built-in sets none.
-  it("refuses to launch when the default agent is installed but unconfigured (AP-TC-038)", () => {
+  it("refuses to launch when the default agent is installed but unconfigured (AP-TC-038)", async () => {
     setupMocks({ autoInject: false });
     setupAgentMocks(undefined, [UNCONFIGURED_CLAUDE]);
     const addToast = vi.fn();
@@ -760,14 +698,12 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     const primary = screen.getByRole("button", { name: "Launch Claude Code" });
     expect(primary).toBeDisabled();
 
-    act(() => {
-      fireEvent.click(primary);
-    });
+    await userEvent.click(primary);
     expect(mockCreateMutate).not.toHaveBeenCalled();
     expect(addToast).not.toHaveBeenCalledWith(expect.stringContaining("session started"));
   });
 
-  it("refuses to launch when the default-agent preset is unresolved", () => {
+  it("refuses to launch when the default-agent preset is unresolved", async () => {
     setupMocks({ autoInject: false });
     setupAgentMocks([
       {
@@ -788,14 +724,12 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     );
 
     const primary = screen.getByRole("button", { name: "Agent" });
-    act(() => {
-      fireEvent.click(primary);
-    });
+    await userEvent.click(primary);
 
     expect(mockCreateMutate).not.toHaveBeenCalled();
   });
 
-  it("still injects a jig into a live session from the jig picker", () => {
+  it("still injects a jig into a live session from the jig picker", async () => {
     setupMocks({ autoInject: false });
     vi.mocked(useTerminalSessions).mockReturnValue({
       data: SESSION,
@@ -810,12 +744,8 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Inject jig" }));
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: "Feature Dev" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Inject jig" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Feature Dev" }));
 
     expect(mockInjectMutate).toHaveBeenCalledWith(
       expect.objectContaining({ jigId: "feature-dev" }),
@@ -823,7 +753,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
     expect(mockCreateMutate).not.toHaveBeenCalled();
   });
 
-  it("calls addToast with the error message when the launch fails", () => {
+  it("calls addToast with the error message when the launch fails", async () => {
     setupMocks({ autoInject: false });
     const mockAddToast = vi.fn();
     vi.mocked(useToast).mockReturnValue({
@@ -845,9 +775,7 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
       />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(mockAddToast).toHaveBeenCalledWith("spawn failed: claude not found");
   });
@@ -856,7 +784,6 @@ describe("TerminalTabs: agent launch and jig resolution", () => {
 describe("TerminalTabs: notification indicators", () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
     vi.mocked(useDestroyTerminal).mockReturnValue({
       mutate: vi.fn(),
     } as unknown as ReturnType<typeof useDestroyTerminal>);
@@ -884,10 +811,6 @@ describe("TerminalTabs: notification indicators", () => {
     vi.mocked(useDismissNotification).mockReturnValue({
       mutate: vi.fn(),
     } as unknown as ReturnType<typeof useDismissNotification>);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("shows notification indicator on inactive tab when session has matching notification", () => {
@@ -1265,7 +1188,6 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
     mockDismissNotificationMutate.mockClear();
     vi.mocked(useDismissNotification).mockReturnValue({
       mutate: mockDismissNotificationMutate,
@@ -1314,10 +1236,6 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
         },
       ],
     } as unknown as ReturnType<typeof useTerminalSessions>);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("dismisses the initially-active session notifications on mount", () => {
@@ -1441,7 +1359,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     expect(icons[0]).toHaveAccessibleName("Ended unexpectedly");
   });
 
-  it("dismisses notifications for newly-active session when switching tabs", () => {
+  it("dismisses notifications for newly-active session when switching tabs", async () => {
     const notifications = [
       {
         id: "n-b",
@@ -1464,9 +1382,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     // session-a has no notification so mount does not dismiss
     mockDismissNotificationMutate.mockClear();
 
-    act(() => {
-      fireEvent.click(screen.getByText("Terminal 2"));
-    });
+    await userEvent.click(screen.getByText("Terminal 2"));
 
     expect(mockDismissNotificationMutate).toHaveBeenCalledTimes(1);
     expect(mockDismissNotificationMutate).toHaveBeenCalledWith({
@@ -1476,7 +1392,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     });
   });
 
-  it("does not call dismiss when switching to a tab with no notifications", () => {
+  it("does not call dismiss when switching to a tab with no notifications", async () => {
     // session-a has a notification; session-b has none
     const notifications = [
       {
@@ -1500,14 +1416,12 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     // Clear the mount dismissal for session-a; we only want to test the tab-click behaviour
     mockDismissNotificationMutate.mockClear();
 
-    act(() => {
-      fireEvent.click(screen.getByText("Terminal 2"));
-    });
+    await userEvent.click(screen.getByText("Terminal 2"));
 
     expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
 
-  it("does not re-dismiss when clicking the already-active tab", () => {
+  it("does not re-dismiss when clicking the already-active tab", async () => {
     const notifications = [
       {
         id: "n-a",
@@ -1529,9 +1443,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
 
     // Clear mount dismissal; clicking the already-active tab should not trigger another dismiss
     mockDismissNotificationMutate.mockClear();
-    act(() => {
-      fireEvent.click(screen.getByText("Terminal 1"));
-    });
+    await userEvent.click(screen.getByText("Terminal 1"));
 
     expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
@@ -1617,14 +1529,9 @@ describe("TerminalTabs: terminal session persistence", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("restores the last-clicked session after unmount and remount", () => {
+  it("restores the last-clicked session after unmount and remount", async () => {
     setupSessionMocks([
       { id: "session-a", label: "Terminal 1" },
       { id: "session-b", label: "Terminal 2" },
@@ -1633,9 +1540,7 @@ describe("TerminalTabs: terminal session persistence", () => {
       <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />,
     );
 
-    act(() => {
-      fireEvent.click(screen.getByText("Terminal 2"));
-    });
+    await userEvent.click(screen.getByText("Terminal 2"));
     unmount();
 
     renderWithProviders(
@@ -1670,15 +1575,11 @@ describe("TerminalTabs: terminal session persistence", () => {
     renderWithProviders(
       <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />,
     );
-    act(() => {
-      vi.runAllTimers();
-    });
-
     const store = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     expect(store["proj:1"].activeTerminalSessionId).toBe("session-a");
   });
 
-  it("falls back to the first available session when the persisted session no longer exists", () => {
+  it("falls back to the first available session when the persisted session no longer exists", async () => {
     // First render: two sessions, click Terminal 2
     setupSessionMocks([
       { id: "session-a", label: "Terminal 1" },
@@ -1687,9 +1588,7 @@ describe("TerminalTabs: terminal session persistence", () => {
     const { unmount } = renderWithProviders(
       <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />,
     );
-    act(() => {
-      fireEvent.click(screen.getByText("Terminal 2"));
-    });
+    await userEvent.click(screen.getByText("Terminal 2"));
     unmount();
 
     // Second render: session-b is gone; only session-a remains
@@ -1772,7 +1671,6 @@ describe("TerminalTabs: launch-failure surface", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
     addToast.mockClear();
     mockCreateMutate.mockClear();
     setupMocks({ autoInject: true });
@@ -1780,16 +1678,10 @@ describe("TerminalTabs: launch-failure surface", () => {
     failLaunchesWith(apiErrorWith(BELOW_FLOOR));
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("raises the failure panel, not a toast, when the refusal carries a launchFailure", () => {
+  it("raises the failure panel, not a toast, when the refusal carries a launchFailure", async () => {
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     const panel = screen.getByTestId("agent-launch-failure");
     expect(panel.getAttribute("data-failure-class")).toBe("below-floor-version");
@@ -1799,25 +1691,21 @@ describe("TerminalTabs: launch-failure surface", () => {
     expect(addToast).not.toHaveBeenCalled();
   });
 
-  it("falls through to a toast when the refusal carries no launchFailure", () => {
+  it("falls through to a toast when the refusal carries no launchFailure", async () => {
     failLaunchesWith(apiErrorWith());
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(addToast).toHaveBeenCalledWith(REFUSAL_MESSAGE);
     expect(screen.queryByTestId("agent-launch-failure")).toBeNull();
   });
 
-  it("falls through to a toast when the failure is not an ApiError", () => {
+  it("falls through to a toast when the failure is not an ApiError", async () => {
     failLaunchesWith(new Error("spawn ENOENT"));
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(addToast).toHaveBeenCalledWith("spawn ENOENT");
     expect(screen.queryByTestId("agent-launch-failure")).toBeNull();
@@ -1826,29 +1714,23 @@ describe("TerminalTabs: launch-failure surface", () => {
   // The panel renders `failure.message` as its headline, so a details payload
   // that only looks structured must not reach it: an empty panel would be the
   // silent dead terminal all over again.
-  it("falls through to a toast when the launchFailure carries no message", () => {
+  it("falls through to a toast when the launchFailure carries no message", async () => {
     failLaunchesWith(apiErrorWith({ class: "missing-binary", actions: ["retry"] }));
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
     expect(addToast).toHaveBeenCalledWith(REFUSAL_MESSAGE);
     expect(screen.queryByTestId("agent-launch-failure")).toBeNull();
   });
 
-  it("replays the recorded agent launch when Retry is pressed (AP-TC-075)", () => {
+  it("replays the recorded agent launch when Retry is pressed (AP-TC-075)", async () => {
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
     expect(mockCreateMutate).toHaveBeenCalledTimes(1);
 
-    act(() => {
-      fireEvent.click(screen.getByTestId("agent-launch-failure-retry"));
-    });
+    await userEvent.click(screen.getByTestId("agent-launch-failure-retry"));
 
     expect(mockCreateMutate).toHaveBeenCalledTimes(2);
     expect(mockCreateMutate.mock.calls[1][0]).toMatchObject({
@@ -1862,37 +1744,29 @@ describe("TerminalTabs: launch-failure surface", () => {
   // The bare-command path has its own `onError` branch and its own entry in the
   // recorded-launch ref, so Retry has to stay on that path rather than falling
   // into the agent pipeline.
-  it("raises the panel from the bare-command path and replays that command on Retry", () => {
+  it("raises the panel from the bare-command path and replays that command on Retry", async () => {
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "New Terminal" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "New Terminal" }));
 
     expect(screen.getByTestId("agent-launch-failure")).toBeTruthy();
     expect(mockCreateMutate.mock.calls[0][0]).not.toHaveProperty("agentPluginId");
 
-    act(() => {
-      fireEvent.click(screen.getByTestId("agent-launch-failure-retry"));
-    });
+    await userEvent.click(screen.getByTestId("agent-launch-failure-retry"));
 
     expect(mockCreateMutate).toHaveBeenCalledTimes(2);
     expect(mockCreateMutate.mock.calls[1][0]).toEqual(mockCreateMutate.mock.calls[0][0]);
     expect(mockCreateMutate.mock.calls[1][0]).not.toHaveProperty("agentPluginId");
   });
 
-  it("clears the panel once a launch succeeds", () => {
+  it("clears the panel once a launch succeeds", async () => {
     renderTabs();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
-    });
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
     expect(screen.getByTestId("agent-launch-failure")).toBeTruthy();
 
     succeedLaunches();
-    act(() => {
-      fireEvent.click(screen.getByTestId("agent-launch-failure-retry"));
-    });
+    await userEvent.click(screen.getByTestId("agent-launch-failure-retry"));
 
     expect(screen.queryByTestId("agent-launch-failure")).toBeNull();
   });

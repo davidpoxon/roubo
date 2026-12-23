@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { ProjectPermissionsInlineSection } from "./ProjectPermissionsInlineSection";
@@ -132,7 +133,7 @@ describe("ProjectPermissionsInlineSection", () => {
     expect(screen.queryByText(/No permissions saved/)).not.toBeInTheDocument();
   });
 
-  it("paginates when there are more than 10 rules", () => {
+  it("paginates when there are more than 10 rules", async () => {
     const allow = Array.from({ length: 11 }, (_, i) => `Bash(tool-${i}:*)`);
     mockedUseProjectPermissions.mockReturnValue(
       makeDefaultHook({ permissions: { allow, deny: [], ask: [] } }),
@@ -141,12 +142,12 @@ describe("ProjectPermissionsInlineSection", () => {
     expect(screen.getByText("Bash(tool-0:*)")).toBeInTheDocument();
     expect(screen.queryByText("Bash(tool-10:*)")).not.toBeInTheDocument();
     const nextButton = screen.getByRole("button", { name: /next page/i });
-    fireEvent.click(nextButton);
+    await userEvent.click(nextButton);
     expect(screen.getByText("Bash(tool-10:*)")).toBeInTheDocument();
     expect(screen.queryByText("Bash(tool-0:*)")).not.toBeInTheDocument();
   });
 
-  it("shows type filter pills and filters by type", () => {
+  it("shows type filter pills and filters by type", async () => {
     mockedUseProjectPermissions.mockReturnValue(
       makeDefaultHook({
         permissions: {
@@ -161,7 +162,7 @@ describe("ProjectPermissionsInlineSection", () => {
     expect(screen.getByRole("button", { name: /^allow \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^deny \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^ask \(1\)/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^deny \(1\)/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^deny \(1\)/ }));
     expect(screen.queryByText("Bash(npm test:*)")).not.toBeInTheDocument();
     expect(screen.queryByText("Edit(.env*)")).not.toBeInTheDocument();
     expect(screen.getByText("Bash(rm:*)")).toBeInTheDocument();
