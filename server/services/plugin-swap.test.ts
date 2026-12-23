@@ -151,9 +151,22 @@ function record() {
   return r;
 }
 
+// A short restart backoff (#1910). The default, which a user gets, is 0.5 s,
+// 1 s and 2 s. The tests below assert that an exit was not read as a crash, so
+// they wait past the first delay, and with the default that wait is 1 s a test.
+const RESTART_BACKOFF_MS = [20, 40, 80] as const;
+
+/**
+ * Waits past the first restart backoff. A crash read of an exit would have
+ * fired the pre-restart teardown and landed its respawn by then.
+ */
+function pastFirstRestartBackoff(): Promise<void> {
+  return new Promise((r) => setTimeout(r, RESTART_BACKOFF_MS[0] + 250));
+}
+
 async function startDatabase(opts: ManifestOptions = {}): Promise<number> {
   await writePlugin(opts);
-  await pluginManager.initialize();
+  await pluginManager.initialize({ restartBackoffMs: RESTART_BACKOFF_MS });
   await waitFor(() => record().status === "enabled" && record().pid !== null);
   expect(await pluginManager.invoke("database", "ping", {})).toBe("pong");
   return record().pid as number;
@@ -274,7 +287,7 @@ describe("swapProcess (HR-FR-009)", () => {
     ]);
     // The old process's exit was the swap's own stop, not a crash.
     await waitFor(() => !isAlive(oldPid), 5_000);
-    await new Promise((r) => setTimeout(r, 700));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
     expect(record().restartHistory).toEqual([]);
@@ -289,9 +302,7 @@ describe("swapProcess (HR-FR-009)", () => {
     await writePlugin({}, EXITS_AT_START);
     await expect(pluginManager.swapProcess("database")).resolves.toBeUndefined();
 
-    // Wait past the first restart backoff (500 ms): a crash read of the exit
-    // would have fired the pre-restart teardown and scheduled a respawn by now.
-    await new Promise((r) => setTimeout(r, 1_000));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
     expect(swapped).not.toHaveBeenCalled();
@@ -330,9 +341,7 @@ describe("swapProcess (HR-FR-009)", () => {
       "status answered at once",
     ]);
     expect(swapState.isInSwapGap("database")).toBe(false);
-    // Wait past the first restart backoff (500 ms): a crash read of the exit
-    // would have fired the pre-restart teardown and scheduled a respawn by now.
-    await new Promise((r) => setTimeout(r, 1_000));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
     expect(ledgerFake.entries).toEqual(before);
@@ -365,7 +374,7 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(r.status).toBe("errored");
     expect(r.lastError?.code).toBe("swap-process-exited");
     expect(r.stale).toBe(true);
-    await new Promise((r) => setTimeout(r, 1_000));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(record().restartHistory).toEqual([]);
   }, 30_000);
@@ -642,7 +651,7 @@ describe("an in-place update keeps the ledger (HR-FR-009)", () => {
     expect(swapState.isInSwapGap("database")).toBe(false);
     expect(swapped).toHaveBeenCalledWith("database");
     expect(ledgerFake.entries).toEqual(before);
-    await new Promise((r) => setTimeout(r, 700));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
   }, 30_000);
 
@@ -663,7 +672,7 @@ describe("an in-place update keeps the ledger (HR-FR-009)", () => {
       "status answered at once",
     ]);
     expect(swapState.isInSwapGap("database")).toBe(false);
-    await new Promise((r) => setTimeout(r, 1_000));
+    await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(ledgerFake.entries).toEqual(before);
     const r = record();

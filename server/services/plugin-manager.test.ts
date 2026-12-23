@@ -266,6 +266,12 @@ async function loadManager() {
   return pluginManager;
 }
 
+// Short values of the two timings of the supervisor that a test here waits on
+// (#1910). The defaults, which a user gets, are a grace of 5 s and a backoff
+// of 0.5 s, 1 s and 2 s. A test that stops a plugin that does not exit, or that
+// waits for a restart after a crash, starts the manager with these.
+const FAST_TIMINGS = { shutdownGraceMs: 200, restartBackoffMs: [20, 40, 80] } as const;
+
 interface Sandbox {
   bundledDir: string;
   userDir: string;
@@ -905,7 +911,7 @@ describe("component plugins (#651)", () => {
     // shared and the component sibling keeps running (graceful degradation).
     sandbox = await makeSandbox({ bundled: ["component-echo", "crashy"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const rec = getManager()
         .listInstalled()
@@ -1123,7 +1129,7 @@ describe("component-plugin crash hooks (#657)", () => {
     sandbox = await makeSandbox({ bundled: ["component-echo"] });
     mgr = await loadManager();
     pluginManager.registerComponentPluginHooks({ onComponentPluginPreRestart: preRestart });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1144,7 +1150,7 @@ describe("component-plugin crash hooks (#657)", () => {
     sandbox = await makeSandbox({ bundled: ["component-echo"] });
     mgr = await loadManager();
     pluginManager.registerComponentPluginHooks({ onComponentPluginRestarted: restarted });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1169,18 +1175,21 @@ describe("component-plugin crash hooks (#657)", () => {
     // re-provision runs, or the late `down` destroys the freshly recovered
     // container and the component settles `stopped`. The supervisor fires
     // pre-restart at exit (t=0) and schedules the respawn after the backoff delay,
-    // so a pre-restart hook slower than that delay would, without sequencing, see
-    // re-provision start first. We assert re-provision only runs once pre-restart
+    // so a pre-restart hook slower than the respawn would, without sequencing,
+    // see re-provision start first. The test holds the hook open until the
+    // plugin is back up, and asserts that re-provision runs only once the hook
     // has resolved.
     const order: string[] = [];
-    let preRestartResolvedWhenRestartedFired = false;
+    let releasePreRestart: () => void = () => {};
+    const preRestartHeld = new Promise<void>((resolve) => {
+      releasePreRestart = resolve;
+    });
     const preRestart = vi.fn(async () => {
       order.push("pre-restart:start");
-      await new Promise((r) => setTimeout(r, 1500));
+      await preRestartHeld;
       order.push("pre-restart:end");
     });
     const restarted = vi.fn(async () => {
-      preRestartResolvedWhenRestartedFired = order.includes("pre-restart:end");
       order.push("restarted");
     });
     sandbox = await makeSandbox({ bundled: ["component-echo"] });
@@ -1189,7 +1198,7 @@ describe("component-plugin crash hooks (#657)", () => {
       onComponentPluginPreRestart: preRestart,
       onComponentPluginRestarted: restarted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1197,13 +1206,26 @@ describe("component-plugin crash hooks (#657)", () => {
       return !!r && r.status === "enabled" && r.pid !== null;
     });
 
-    const rec = findRecord(mgr.listInstalled(), "component-echo");
-    process.kill(need(rec.pid, "pid"), "SIGKILL");
+    const firstPid = need(findRecord(mgr.listInstalled(), "component-echo").pid, "pid");
+    process.kill(firstPid, "SIGKILL");
 
+    // The respawn does not wait for the teardown: the plugin is back up with a
+    // new pid while the hook is still held open.
+    await waitFor(() => {
+      const r = getManager()
+        .listInstalled()
+        .find((p) => p.id === "component-echo");
+      return !!r && r.status === "enabled" && r.pid !== null && r.pid !== firstPid;
+    }, 10_000);
+    // Give a mis-sequenced re-provision the turns of the event loop that it
+    // needs to show, then assert that it did not run.
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+    expect(order).toEqual(["pre-restart:start"]);
+
+    // Re-provision begins only when the pre-restart teardown has fully settled:
+    // the slow cleanup completes before any new container comes up.
+    releasePreRestart();
     await waitFor(() => restarted.mock.calls.length > 0, 10_000);
-    // Re-provision must not begin until the pre-restart teardown has fully
-    // settled: the slow cleanup completes before any new container comes up.
-    expect(preRestartResolvedWhenRestartedFired).toBe(true);
     expect(order).toEqual(["pre-restart:start", "pre-restart:end", "restarted"]);
   }, 30_000);
 
@@ -1261,7 +1283,7 @@ describe("component-plugin crash hooks (#657)", () => {
       onComponentPluginPreRestart: preRestart,
       onComponentPluginRestarted: restarted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1326,7 +1348,7 @@ describe("component-plugin crash hooks (#657)", () => {
       onComponentPluginPreRestart: preRestart,
       onComponentPluginRestarted: restarted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1343,9 +1365,9 @@ describe("component-plugin crash hooks (#657)", () => {
     expect(newPid).not.toBe(oldPid);
 
     await waitForProcessGone(oldPid);
-    // Wait past the first restart backoff (500 ms), so a respawn scheduled by a
-    // misread exit would have landed before the assertions below.
-    await new Promise((r) => setTimeout(r, 1_000));
+    // Wait past the first restart backoff, so a respawn scheduled by a misread
+    // exit would have landed before the assertions below.
+    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
 
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
@@ -1368,7 +1390,7 @@ describe("component-plugin crash hooks (#657)", () => {
       onComponentPluginPreRestart: preRestart,
       onComponentPluginRestarted: restarted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1386,8 +1408,8 @@ describe("component-plugin crash hooks (#657)", () => {
 
     process.kill(oldPid, "SIGKILL");
     await waitForProcessGone(oldPid);
-    // Wait past the first restart backoff (500 ms), as above.
-    await new Promise((r) => setTimeout(r, 1_000));
+    // Wait past the first restart backoff, as above.
+    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
 
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
@@ -1407,7 +1429,7 @@ describe("component-plugin crash hooks (#657)", () => {
       onComponentPluginPreRestart: preRestart,
       onComponentPluginBudgetExhausted: budgetExhausted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     // crashy is an integration plugin: it exhausts its budget and errors, but
     // the component-only hooks must never fire for it.
     await waitFor(() => {
@@ -1427,7 +1449,7 @@ describe("component-plugin crash hooks (#657)", () => {
     pluginManager.registerComponentPluginHooks({
       onComponentPluginBudgetExhausted: budgetExhausted,
     });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1445,7 +1467,7 @@ describe("component-plugin crash hooks (#657)", () => {
     sandbox = await makeSandbox({ bundled: ["component-crashy"] });
     mgr = await loadManager();
     pluginManager.registerComponentPluginHooks({ onComponentPluginPreRestart: preRestart });
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1500,7 +1522,7 @@ describe("lifecycle", () => {
   it("throws when a plugin exits during startup, leaving status=errored (IP-WU-066)", async () => {
     sandbox = await makeSandbox({ bundled: ["echo", "crashy"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
 
     // crashy auto-restarts up to the budget on initialize; wait for the
     // budget exhaustion so we start from a deterministic errored baseline,
@@ -1820,7 +1842,7 @@ describe("invoke timeouts and errors (IP-TC-014, IP-TC-073, IP-TC-074)", () => {
   it("rejects invoke for a plugin that has an error, and says that it has one", async () => {
     sandbox = await makeSandbox({ bundled: ["crashy"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const rec = getManager()
         .listInstalled()
@@ -1839,7 +1861,7 @@ describe("restart budget (IP-TC-015)", () => {
   it("auto-restarts up to 3 times then marks errored", async () => {
     sandbox = await makeSandbox({ bundled: ["crashy"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const rec = getManager()
         .listInstalled()
@@ -1851,6 +1873,40 @@ describe("restart budget (IP-TC-015)", () => {
     expect(rec.lastError?.code).toBe("restart-budget-exhausted");
     expect(rec.restartHistory.length).toBeGreaterThanOrEqual(3);
   }, 30_000);
+
+  // The delay before a restart is in the host log line of the crash, so these
+  // two tests read it there and do not wait for the restart (#1910).
+  async function restartDelayLoggedAfterCrash(): Promise<string> {
+    const pid = need(findRecord(getManager().listInstalled(), "echo").pid, "pid");
+    process.kill(pid, "SIGKILL");
+    let line: string | undefined;
+    await waitFor(() => {
+      void getManager()
+        .__test.flushLogs()
+        .then(() => getManager().readLogs("echo", "current", 200))
+        .then((logs) => {
+          line = logs.find((l) => l.source === "host" && l.text.includes("restarting in"))?.text;
+        });
+      return line !== undefined;
+    }, 8_000);
+    return need(line, "restart log line");
+  }
+
+  it("waits 500 ms before the first restart when initialize sets no backoff", async () => {
+    sandbox = await makeSandbox({ bundled: ["echo"] });
+    mgr = await loadManager();
+    await mgr.initialize();
+
+    expect(await restartDelayLoggedAfterCrash()).toContain("restarting in 500ms (attempt 1/3)");
+  });
+
+  it("waits the first delay of the backoff that initialize sets", async () => {
+    sandbox = await makeSandbox({ bundled: ["echo"] });
+    mgr = await loadManager();
+    await mgr.initialize({ restartBackoffMs: [30, 60] });
+
+    expect(await restartDelayLoggedAfterCrash()).toContain("restarting in 30ms (attempt 1/3)");
+  });
 
   // `__test.crashRunningPlugin` is the crash helper of the e2e harness. Outside
   // an e2e run it must refuse to kill a plugin.
@@ -1876,7 +1932,7 @@ describe("restart budget (IP-TC-015)", () => {
     });
     sandbox = await makeSandbox({ bundled: ["echo"] });
     mgr = await loadManager();
-    const init = mgr.initialize();
+    const init = mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1938,7 +1994,7 @@ describe("restart budget (IP-TC-015)", () => {
     hostHandlersControl.failOnClose = true;
     sandbox = await makeSandbox({ bundled: ["echo"] });
     mgr = await loadManager();
-    const init = mgr.initialize();
+    const init = mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1978,7 +2034,7 @@ describe("restart budget (IP-TC-015)", () => {
     hostHandlersControl.failOnClose = true;
     sandbox = await makeSandbox({ bundled: ["echo"] });
     mgr = await loadManager();
-    const init = mgr.initialize();
+    const init = mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -2034,11 +2090,11 @@ describe("restart budget (IP-TC-015)", () => {
     hostHandlersControl.gate = failure;
     sandbox = await makeSandbox({ bundled: ["echo"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
 
     await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid === null, 8_000);
     // Outlast the first restart backoff so a wrongly scheduled respawn shows.
-    await new Promise((r) => setTimeout(r, pluginManager.BACKOFF_SCHEDULE_MS[0] + 250));
+    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.status).toBe("errored");
     expect(rec.lastError?.code).toBe("rpc-init-failed");
@@ -2067,7 +2123,7 @@ describe("logs", () => {
   it("writes plugin stderr to current.log via readLogs", async () => {
     sandbox = await makeSandbox({ bundled: ["crashy"] });
     mgr = await loadManager();
-    await mgr.initialize();
+    await mgr.initialize(FAST_TIMINGS);
     await waitFor(() => {
       const rec = getManager()
         .listInstalled()
@@ -4049,7 +4105,7 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
         runDockerOnHost();
         sandbox = await makeSandbox({ bundled: ["component-sigterm-immune"] });
         mgr = await loadManager();
-        await mgr.initialize();
+        await mgr.initialize(FAST_TIMINGS);
         await waitFor(() => {
           const r = getManager()
             .listInstalled()
@@ -4111,15 +4167,16 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
         };
         sandbox = await makeSandbox({ bundled: ["echo"] });
         mgr = await loadManager();
-        await mgr.initialize();
+        const graceMs = 400;
+        await mgr.initialize({ shutdownGraceMs: graceMs });
 
         const t0 = Date.now();
         await mgr.disable("echo");
         const elapsed = Date.now() - t0;
 
         expect(removals).toHaveLength(1);
-        expect(elapsed).toBeGreaterThanOrEqual(pluginManager.SHUTDOWN_GRACE_MS - 100);
-        expect(elapsed).toBeLessThan(pluginManager.SHUTDOWN_GRACE_MS + 3_000);
+        expect(elapsed).toBeGreaterThanOrEqual(graceMs - 50);
+        expect(elapsed).toBeLessThan(graceMs + 3_000);
         await mgr.__test.flushLogs();
         const logs = await mgr.readLogs("echo", "current", 200);
         expect(

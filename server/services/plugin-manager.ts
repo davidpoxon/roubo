@@ -142,6 +142,29 @@ export const SHUTDOWN_GRACE_MS = 5000;
 export const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 export const BACKOFF_SCHEDULE_MS = [500, 1000, 2000];
 
+/**
+ * The timings of the supervisor that `initialize` can set (#1910). Each one
+ * that is left out takes its default, which is what a user gets:
+ * SHUTDOWN_GRACE_MS and BACKOFF_SCHEDULE_MS.
+ */
+export interface PluginManagerTimings {
+  /**
+   * How long a stop waits for a plugin to exit after SIGTERM before it sends
+   * SIGKILL. A stop also waits no longer than this for the removal of the
+   * container of a plugin.
+   */
+  shutdownGraceMs?: number;
+  /**
+   * The delay before the restart of a plugin that crashed: the first value
+   * for the first crash in the restart window, the second for the second, and
+   * the last value for each crash after that.
+   */
+  restartBackoffMs?: readonly [number, ...number[]];
+}
+
+let shutdownGraceMs = SHUTDOWN_GRACE_MS;
+let restartBackoffMs: readonly number[] = BACKOFF_SCHEDULE_MS;
+
 // IP-WU-044: getConnectionStatus is polled by the UI; cache per plugin for 30s
 // and de-dup concurrent in-flight calls so UI fan-out doesn't thunder against
 // the plugin process. RPC timeout is tighter than DEFAULT_RPC_TIMEOUT_MS so a
@@ -221,13 +244,13 @@ const stoppingChildren = new WeakSet<ChildProcess>();
 
 /**
  * Force-remove a docker-tier child's container (#1501). Best-effort: a failure
- * or a daemon that does not answer within SHUTDOWN_GRACE_MS is logged, never
+ * or a daemon that does not answer within the shutdown grace is logged, never
  * thrown, so a stop or the crash path is never blocked on it for longer.
  */
 async function removePluginContainer(entry: PluginEntry, name: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), SHUTDOWN_GRACE_MS);
+    timer = setTimeout(() => resolve("timeout"), shutdownGraceMs);
     timer.unref();
   });
   try {
@@ -1714,8 +1737,8 @@ function handleChildExit(entry: PluginEntry, exitCode: number | null): void {
     return;
   }
 
-  const attemptIndex = Math.min(recent.length - 1, BACKOFF_SCHEDULE_MS.length - 1);
-  const delay = BACKOFF_SCHEDULE_MS[Math.max(0, attemptIndex)];
+  const attemptIndex = Math.min(recent.length - 1, restartBackoffMs.length - 1);
+  const delay = restartBackoffMs[Math.max(0, attemptIndex)];
   writeLog(
     entry,
     "host",
@@ -1846,7 +1869,7 @@ async function stopPluginProcess(entry: PluginEntry): Promise<void> {
         writeLog(entry, "host", `SIGKILL failed: ${err.message}`, "error").catch(() => {});
         resolve();
       });
-    }, SHUTDOWN_GRACE_MS);
+    }, shutdownGraceMs);
     proc.once("exit", () => {
       clearTimeout(timer);
       resolve();
@@ -1873,11 +1896,15 @@ async function stopPluginProcess(entry: PluginEntry): Promise<void> {
   if (containerName) await removePluginContainer(entry, containerName);
 }
 
-export async function initialize(options: { holdUnconsented?: boolean } = {}): Promise<void> {
+export async function initialize(
+  options: { holdUnconsented?: boolean } & PluginManagerTimings = {},
+): Promise<void> {
   if (initialized) {
     throw new Error("plugin-manager already initialized");
   }
   initialized = true;
+  shutdownGraceMs = options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
+  restartBackoffMs = options.restartBackoffMs ?? BACKOFF_SCHEDULE_MS;
 
   // PluginIsolationSandbox runtime detection (F2.3, #676 / #684). Install the
   // real host-capability probes so the OS-isolation tier actually engages at
@@ -3462,6 +3489,8 @@ export const __test = {
     connectionStatusInvoker = (pluginId, method, params, opts) =>
       invoke(pluginId, method, params, opts);
     LOG_ROTATION_BYTES = 5 * 1024 * 1024;
+    shutdownGraceMs = SHUTDOWN_GRACE_MS;
+    restartBackoffMs = BACKOFF_SCHEDULE_MS;
     e2eScenario = null;
     e2eNow = null;
     e2eConnectionStateLogTap.length = 0;
