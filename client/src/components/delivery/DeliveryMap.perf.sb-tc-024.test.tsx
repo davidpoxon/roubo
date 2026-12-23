@@ -55,7 +55,7 @@ function paintedNodes(root: HTMLElement): number {
 beforeEach(() => localStorage.clear());
 afterEach(() => cleanup());
 
-function benchmarkMap() {
+function expectMapWithinBudget() {
   const record = fiftyUnitRecord();
   const reducer = createDeliveryReducer();
   const first = reducer.fold({ record, events: [] });
@@ -128,7 +128,7 @@ function benchmarkMap() {
 
 it.runIf(RUN)(
   "SB-TC-024 renders the 50-unit map under 500 ms at the median and p95, including after 100 events",
-  benchmarkMap,
+  () => expectMapWithinBudget(),
   120_000,
 );
 

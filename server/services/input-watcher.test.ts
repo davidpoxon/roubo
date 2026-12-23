@@ -145,7 +145,7 @@ describe("watchInput allowlist", () => {
     fs.writeFileSync(inState, "{}");
     const a = track(watchInput(inProject, { surface: "project", settleMs: 50 }, vi.fn()));
     const b = track(watchInput(inState, { surface: "settings", settleMs: 50 }, vi.fn()));
-    await Promise.all([a.ready, b.ready]);
+    await expect(Promise.all([a.ready, b.ready])).resolves.toHaveLength(2);
   });
 
   it("HR-TC-046 rejects a symlink inside a project root that resolves outside it", () => {

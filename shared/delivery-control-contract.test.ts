@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
@@ -223,10 +223,9 @@ describe("delivery control contract: validation", () => {
     DELIVERY_CONTROL_KINDS.forEach((kind, index) => {
       const result = validateDeliveryControl(controlOf(kind, index + 1));
       expect(result, kind).toEqual(expect.objectContaining({ ok: true }));
-      if (result.ok) {
-        expect(result.data.kind).toBe(kind);
-        expect(result.data.body).toEqual(bodies[kind]);
-      }
+      assert(result.ok);
+      expect(result.data.kind).toBe(kind);
+      expect(result.data.body).toEqual(bodies[kind]);
     });
   });
 
@@ -234,7 +233,8 @@ describe("delivery control contract: validation", () => {
     for (const kind of ["pause", "wind-down", "resume"] as const) {
       const result = validateDeliveryControl({ ...controlOf(kind), body: {} });
       expect(result.ok, kind).toBe(true);
-      if (result.ok) expect(result.data.target_id).toBeUndefined();
+      assert(result.ok);
+      expect(result.data.target_id).toBeUndefined();
     }
   });
 
@@ -246,18 +246,18 @@ describe("delivery control contract: validation", () => {
       const broken = Object.fromEntries(Object.entries(minimalControl).filter(([k]) => k !== key));
       const result = validateDeliveryControl(broken);
       expect(result.ok, key).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
     }
   });
 
   it("rejects a kind outside the eleven with an error at kind", () => {
     const result = validateDeliveryControl({ ...minimalControl, kind: "nudge" });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toEqual([
-        `kind: unknown control kind: expected one of ${ALL_KINDS.join(", ")}`,
-      ]);
-    }
+    assert(!result.ok);
+    expect(result.errors).toEqual([
+      `kind: unknown control kind: expected one of ${ALL_KINDS.join(", ")}`,
+    ]);
   });
 
   it("SB-TC-098: mode_switch, review_accept and thread_message each validate and carry their durability", () => {
@@ -269,11 +269,11 @@ describe("delivery control contract: validation", () => {
     for (const [kind, durability] of Object.entries(expected)) {
       const result = validateDeliveryControl(controlOf(kind as DeliveryControlKind));
       expect(result, kind).toEqual(expect.objectContaining({ ok: true }));
-      if (result.ok) {
-        expect(result.data.kind).toBe(kind);
-        expect(result.data.durability).toBe(durability);
-        expect(result.data.body).toEqual(bodies[kind as DeliveryControlKind]);
-      }
+      assert(result.ok);
+      expect(result.data.kind).toBe(kind);
+      expect(result.data.durability).toBe(durability);
+      expect(result.data.body).toEqual(bodies[kind as DeliveryControlKind]);
+
       // The durability is pinned per kind: the other value fails at durability.
       const other = durability === "durable" ? "volatile" : "durable";
       const wrong = validateDeliveryControl({
@@ -281,7 +281,8 @@ describe("delivery control contract: validation", () => {
         durability: other,
       });
       expect(wrong.ok, `${kind} as ${other}`).toBe(false);
-      if (!wrong.ok) expect(wrong.errors).toEqual([expect.stringMatching(/^durability: /)]);
+      assert(!wrong.ok);
+      expect(wrong.errors).toEqual([expect.stringMatching(/^durability: /)]);
     }
     // Every control of the eight delivery kinds is durable.
     for (const kind of DELIVERY_CONTROL_KINDS.slice(0, 8)) {
@@ -292,7 +293,8 @@ describe("delivery control contract: validation", () => {
     );
     const result = validateDeliveryControl(missing);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors).toEqual([expect.stringMatching(/^durability: /)]);
+    assert(!result.ok);
+    expect(result.errors).toEqual([expect.stringMatching(/^durability: /)]);
   });
 
   it("SB-TC-098: a mode_switch names a mode, a thread_message a bounded non-empty text", () => {
@@ -308,7 +310,8 @@ describe("delivery control contract: validation", () => {
     for (const [kind, body, prefix] of cases) {
       const result = validateDeliveryControl({ ...controlOf(kind), body });
       expect(result.ok, `${kind} ${prefix}`).toBe(false);
-      if (!result.ok) expect(result.errors).toEqual([expect.stringMatching(`^${prefix}`)]);
+      assert(!result.ok);
+      expect(result.errors).toEqual([expect.stringMatching(`^${prefix}`)]);
     }
     expect(
       validateDeliveryControl({
@@ -328,31 +331,32 @@ describe("delivery control contract: validation", () => {
       body: { option: "accept it", reason: "the fixtures will carry one" },
     });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.kind).toBe("overturn");
-      expect(result.data.target_id).toBe("demo-decision-2");
-      expect(result.data.durability).toBe("durable");
-    }
+    assert(result.ok);
+    expect(result.data.kind).toBe("overturn");
+    expect(result.data.target_id).toBe("demo-decision-2");
+    expect(result.data.durability).toBe("durable");
   });
 
   it("sb_tc_098 the control read response validates the normal reply {controls, latestSeq}", () => {
     const controls = [controlOf("mode_switch", 3), controlOf("thread_message", 4)];
     const full = validateDeliveryControlReadResponse({ controls, latestSeq: 4 });
     expect(full).toEqual(expect.objectContaining({ ok: true }));
-    if (full.ok) {
-      expect(full.data.controls.map((c) => c.kind)).toEqual(["mode_switch", "thread_message"]);
-      expect(full.data.latestSeq).toBe(4);
-      expect(full.data.superseded).toBeUndefined();
-    }
+    assert(full.ok);
+    expect(full.data.controls.map((c) => c.kind)).toEqual(["mode_switch", "thread_message"]);
+    expect(full.data.latestSeq).toBe(4);
+    expect(full.data.superseded).toBeUndefined();
+
     const empty = validateDeliveryControlReadResponse({ controls: [], latestSeq: 0 });
     expect(empty.ok).toBe(true);
-    if (empty.ok) expect(empty.data.superseded).toBeUndefined();
+    assert(empty.ok);
+    expect(empty.data.superseded).toBeUndefined();
   });
 
   it("sb_tc_098 the control read response validates the superseded reply {controls: [], superseded: true}", () => {
     const result = validateDeliveryControlReadResponse({ controls: [], superseded: true });
     expect(result).toEqual({ ok: true, data: { controls: [], superseded: true } });
-    if (result.ok) expect(result.data.latestSeq).toBeUndefined();
+    assert(result.ok);
+    expect(result.data.latestSeq).toBeUndefined();
   });
 
   it("sb_tc_098 the control read response rejects a malformed body and names the field", () => {
@@ -376,11 +380,11 @@ describe("delivery control contract: validation", () => {
     for (const [raw, prefix] of cases) {
       const result = validateDeliveryControlReadResponse(raw);
       expect(result.ok, `${JSON.stringify(raw)} ${prefix}`).toBe(false);
-      if (!result.ok)
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          `${JSON.stringify(raw)}: ${result.errors.join("; ")}`,
-        ).toBe(true);
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        `${JSON.stringify(raw)}: ${result.errors.join("; ")}`,
+      ).toBe(true);
     }
     for (const value of [null, undefined, "reply", 7, []]) {
       expect(validateDeliveryControlReadResponse(value).ok).toBe(false);
@@ -407,9 +411,8 @@ describe("delivery control contract: validation", () => {
         const body = Object.fromEntries(Object.entries(bodies[kind]).filter(([k]) => k !== field));
         const result = validateDeliveryControl({ ...controlOf(kind), body });
         expect(result.ok, `${kind} without ${field}`).toBe(false);
-        if (!result.ok) {
-          expect(result.errors).toEqual([expect.stringMatching(`^body\\.${field}: `)]);
-        }
+        assert(!result.ok);
+        expect(result.errors).toEqual([expect.stringMatching(`^body\\.${field}: `)]);
       }
     }
   });
@@ -424,7 +427,8 @@ describe("delivery control contract: validation", () => {
     for (const [kind, other, paths] of cases) {
       const result = validateDeliveryControl({ ...controlOf(kind), body: bodies[other] });
       expect(result.ok, `${kind} with the body of ${other}`).toBe(false);
-      if (!result.ok) expect(result.errors.map((e) => e.split(":")[0])).toEqual(paths);
+      assert(!result.ok);
+      expect(result.errors.map((e) => e.split(":")[0])).toEqual(paths);
     }
   });
 
@@ -445,7 +449,8 @@ describe("delivery control contract: validation", () => {
     for (const [kind, body, prefix] of cases) {
       const result = validateDeliveryControl({ ...controlOf(kind), body });
       expect(result.ok, `${kind} ${prefix}`).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -458,10 +463,9 @@ describe("delivery control contract: validation", () => {
     for (const status of ["", "expired", "Pending", 1]) {
       const result = validateDeliveryControl({ ...minimalControl, status });
       expect(result.ok, String(status)).toBe(false);
-      if (!result.ok) {
-        expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toMatch(/^status: /);
-      }
+      assert(!result.ok);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]).toMatch(/^status: /);
     }
   });
 
@@ -476,7 +480,8 @@ describe("delivery control contract: validation", () => {
     for (const [control, prefix] of cases) {
       const result = validateDeliveryControl(control);
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -493,10 +498,9 @@ describe("delivery control contract: validation", () => {
       applied_at: null,
     });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.applied_at).toBeNull();
-      expect(result.data.body).toEqual({ tier: "fast", reason: "budget", nested: { deep: true } });
-    }
+    assert(result.ok);
+    expect(result.data.applied_at).toBeNull();
+    expect(result.data.body).toEqual({ tier: "fast", reason: "budget", nested: { deep: true } });
   });
 
   it.each([[null], [undefined], ["control"], [7], [[]]])(

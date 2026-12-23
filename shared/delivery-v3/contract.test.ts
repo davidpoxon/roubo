@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   DELIVERY_V3_CONTRACT,
@@ -109,10 +109,9 @@ describe("the v3 reader", () => {
     const later = { ...record, contract: "3.2.0", added_in_3_2: { any: "value" } };
     const read = parseDeliveryV3Record(later);
     expect(read.ok).toBe(true);
-    if (read.ok) {
-      expect(read.data.contract).toBe("3.2.0");
-      expect(read.data).not.toHaveProperty("added_in_3_2");
-    }
+    assert(read.ok);
+    expect(read.data.contract).toBe("3.2.0");
+    expect(read.data).not.toHaveProperty("added_in_3_2");
   });
 
   it("shows a wait reason of a later minor by its name", () => {
@@ -125,7 +124,8 @@ describe("the v3 reader", () => {
   it("refuses a record of another major and names the field", () => {
     const read = parseDeliveryV3Record({ ...record, contract: "4.0.0" });
     expect(read.ok).toBe(false);
-    if (!read.ok) expect(read.errors[0]).toMatch(/^contract: /);
+    assert(!read.ok);
+    expect(read.errors[0]).toMatch(/^contract: /);
   });
 
   it("reads an event of a later minor", () => {

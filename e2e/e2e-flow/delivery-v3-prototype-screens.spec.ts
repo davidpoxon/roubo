@@ -198,15 +198,16 @@ async function expectRail(
     decision.getByTestId("v3-rail-decision-rationale"),
     `${VISUAL}: the rationale of the decision of ${screen}`,
   ).toHaveText("The coder took no option. The kernel refuses a control with one line of text.");
-  if (answers) {
-    await expect(
-      decision.getByTestId("v3-rail-answer-option"),
-      `${VISUAL}: the options of the decision of ${screen}`,
-    ).toHaveText(["On the control", "In the talk", "In a notice"]);
-  } else {
-    await expect(decision.getByTestId("v3-rail-answer-option"), VISUAL).toHaveCount(0);
-    await expect(decision.getByTestId("v3-rail-open-decision"), VISUAL).toHaveText("Answer");
-  }
+  // The rail has the options of the decision, or the one button that opens the
+  // card, and never the two.
+  await expect(
+    decision.getByTestId("v3-rail-answer-option"),
+    `${VISUAL}: the options of the decision of ${screen}`,
+  ).toHaveText(answers ? ["On the control", "In the talk", "In a notice"] : []);
+  await expect(
+    decision.getByTestId("v3-rail-open-decision"),
+    `${VISUAL}: the button that opens the decision of ${screen}`,
+  ).toHaveText(answers ? [] : ["Answer"]);
   await expect(rail.getByTestId("v3-open-decisions"), VISUAL).toHaveText("Open each decision");
   await expect(
     rail.getByRole("heading", { name: "Talk with the host session" }),

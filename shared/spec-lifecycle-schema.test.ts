@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import {
   validateSpecLifecycle,
   SpecLifecycleRecordSchema,
@@ -10,9 +10,8 @@ describe("validateSpecLifecycle", () => {
   it("accepts an archived-only record", () => {
     const result = validateSpecLifecycle({ archived: true });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data).toEqual({ archived: true });
-    }
+    assert(result.ok);
+    expect(result.data).toEqual({ archived: true });
   });
 
   it("accepts archived plus a reason", () => {
@@ -21,9 +20,8 @@ describe("validateSpecLifecycle", () => {
       reason: "Shipped in #212; all issues closed.",
     });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.reason).toBe("Shipped in #212; all issues closed.");
-    }
+    assert(result.ok);
+    expect(result.data.reason).toBe("Shipped in #212; all issues closed.");
   });
 
   it("accepts archived plus a superseding slug", () => {
@@ -33,33 +31,29 @@ describe("validateSpecLifecycle", () => {
       reason: "Folded into the integration-plugins spec.",
     });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.supersededBy).toBe("integration-plugins");
-    }
+    assert(result.ok);
+    expect(result.data.supersededBy).toBe("integration-plugins");
   });
 
   it("rejects archived: false (absence, not false, is how live is recorded)", () => {
     const result = validateSpecLifecycle({ archived: false });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("archived:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("archived:"))).toBe(true);
   });
 
   it("rejects a missing archived flag", () => {
     const result = validateSpecLifecycle({ reason: "no flag" });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("archived:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("archived:"))).toBe(true);
   });
 
   it("rejects an empty reason", () => {
     const result = validateSpecLifecycle({ archived: true, reason: "" });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("reason:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("reason:"))).toBe(true);
   });
 
   it.each([
@@ -71,17 +65,15 @@ describe("validateSpecLifecycle", () => {
   ])("rejects an unsafe supersededBy pointer %s (%s)", (pointer) => {
     const result = validateSpecLifecycle({ archived: true, supersededBy: pointer });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("supersededBy:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("supersededBy:"))).toBe(true);
   });
 
   it("rejects an unknown key inside the lifecycle record", () => {
     const result = validateSpecLifecycle({ archived: true, retired: true });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).not.toHaveLength(0);
-    }
+    assert(!result.ok);
+    expect(result.errors).not.toHaveLength(0);
   });
 
   it.each([[null], [undefined], ["archived"], [true], [[]]])(

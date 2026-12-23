@@ -10,6 +10,7 @@ import {
   resolveAllowedRoots,
   resolveRealPath,
 } from "./plugin-fs.js";
+import { thrownBy } from "../test/thrown.js";
 
 function makeManifest(paths: string[]): PluginManifest {
   return {
@@ -193,21 +194,20 @@ describe("plugin-fs", () => {
 
     it("denies and logs a path outside every root (IP-TC-080 path)", async () => {
       const outside = "/tmp/exfiltrate-" + Date.now() + ".txt";
-      try {
-        await assertPathAllowed("jira-plugin", "host.fs.writeFile", outside, [tmpRoot], log);
-        throw new Error("expected denial");
-      } catch (err) {
-        const responseErr = err as ResponseError<{
-          code: string;
-          category: string;
-          path: string;
-          reason: string;
-        }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("permission-denied");
-        expect(responseErr.data?.category).toBe("filesystem");
-        expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
-      }
+      const err = await thrownBy(() =>
+        assertPathAllowed("jira-plugin", "host.fs.writeFile", outside, [tmpRoot], log),
+      );
+      const responseErr = err as ResponseError<{
+        code: string;
+        category: string;
+        path: string;
+        reason: string;
+      }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("permission-denied");
+      expect(responseErr.data?.category).toBe("filesystem");
+      expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
+
       expect(
         logCalls.some(
           ([level, text]) =>
@@ -219,19 +219,17 @@ describe("plugin-fs", () => {
     });
 
     it("denies an empty or non-string path with reason invalid-params", async () => {
-      try {
-        await assertPathAllowed(
+      const err = await thrownBy(() =>
+        assertPathAllowed(
           "jira-plugin",
           "host.fs.readFile",
           "" as unknown as string,
           [tmpRoot],
           log,
-        );
-        throw new Error("expected denial");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("invalid-params");
-      }
+        ),
+      );
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("invalid-params");
     });
 
     it("denies a symlink that escapes the allowlist by resolving its real target", async () => {
@@ -240,13 +238,11 @@ describe("plugin-fs", () => {
       const link = path.join(tmpRoot, "alias.txt");
       await fs.symlink(outside, link);
       try {
-        try {
-          await assertPathAllowed("jira-plugin", "host.fs.readFile", link, [tmpRoot], log);
-          throw new Error("expected denial");
-        } catch (err) {
-          const responseErr = err as ResponseError<{ reason: string }>;
-          expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
-        }
+        const err = await thrownBy(() =>
+          assertPathAllowed("jira-plugin", "host.fs.readFile", link, [tmpRoot], log),
+        );
+        const responseErr = err as ResponseError<{ reason: string }>;
+        expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
       } finally {
         await fs.rm(outside, { force: true });
       }

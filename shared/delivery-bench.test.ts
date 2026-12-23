@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -277,10 +277,9 @@ describe("checkDeliveryRecord of a record of another contract", () => {
   it("refuses a record of contract 3 with DELIVERY_VERSION_MISMATCH, so the old loader reads no v3 record", () => {
     const result = checkDeliveryRecord(v3Fixture());
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("DELIVERY_VERSION_MISMATCH");
-      expect(result.error.found).toBe("3.0.0");
-    }
+    assert(!result.ok);
+    expect(result.error.code).toBe("DELIVERY_VERSION_MISMATCH");
+    expect(result.error.found).toBe("3.0.0");
   });
 
   it("refuses a record of major 4 the same way", () => {

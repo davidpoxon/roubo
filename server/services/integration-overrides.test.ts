@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { thrownBy } from "../test/thrown.js";
 
 vi.mock("node:os", () => ({ default: { homedir: () => "/mock-home" } }));
 vi.mock("node:url", () => ({
@@ -52,28 +53,20 @@ describe("loadOverride", () => {
     expect(fsMocks.readFileSync).toHaveBeenCalledWith(`${OVERRIDES_DIR}/my-project.yaml`, "utf-8");
   });
 
-  it("throws IntegrationOverrideError with code YAML_PARSE on malformed YAML", () => {
+  it("throws IntegrationOverrideError with code YAML_PARSE on malformed YAML", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue(":\n  - bad\n  unbalanced");
-    try {
-      mod.loadOverride("my-project");
-      throw new Error("expected throw");
-    } catch (e) {
-      expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
-      expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("YAML_PARSE");
-    }
+    const e = await thrownBy(() => mod.loadOverride("my-project"));
+    expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
+    expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("YAML_PARSE");
   });
 
-  it("throws IntegrationOverrideError with code SCHEMA on schema mismatch", () => {
+  it("throws IntegrationOverrideError with code SCHEMA on schema mismatch", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue("schemaVersion: 1\nintegration: {}\nextra: true\n");
-    try {
-      mod.loadOverride("my-project");
-      throw new Error("expected throw");
-    } catch (e) {
-      expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
-      expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("SCHEMA");
-    }
+    const e = await thrownBy(() => mod.loadOverride("my-project"));
+    expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
+    expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("SCHEMA");
   });
 
   it("rejects path-traversal in projectId", () => {
@@ -251,16 +244,12 @@ describe("loadGlobalOverride", () => {
     expect(fsMocks.readFileSync).toHaveBeenCalledWith(`${GLOBAL_DIR}/github-com.yaml`, "utf-8");
   });
 
-  it("throws IntegrationOverrideError with code SCHEMA on schema mismatch", () => {
+  it("throws IntegrationOverrideError with code SCHEMA on schema mismatch", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue("schemaVersion: 1\nintegration: {}\nextra: true\n");
-    try {
-      mod.loadGlobalOverride("github-com");
-      throw new Error("expected throw");
-    } catch (e) {
-      expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
-      expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("SCHEMA");
-    }
+    const e = await thrownBy(() => mod.loadGlobalOverride("github-com"));
+    expect(e).toBeInstanceOf(mod.IntegrationOverrideError);
+    expect((e as InstanceType<typeof mod.IntegrationOverrideError>).code).toBe("SCHEMA");
   });
 
   it("rejects path-traversal in pluginId", () => {

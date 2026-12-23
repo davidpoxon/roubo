@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import {
   validateGateOverrides,
   emptyGateOverrides,
@@ -26,10 +26,9 @@ describe("validateGateOverrides", () => {
       envelope([{ op: "merge", gateIds: ["WU-001", "WU-002"] }]),
     );
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.ops).toHaveLength(1);
-      expect(result.data.ops[0]).toMatchObject({ op: "merge" });
-    }
+    assert(result.ok);
+    expect(result.data.ops).toHaveLength(1);
+    expect(result.data.ops[0]).toMatchObject({ op: "merge" });
   });
 
   it("accepts a valid split op", () => {
@@ -51,9 +50,8 @@ describe("validateGateOverrides", () => {
   it("rejects a merge op with fewer than two source gates", () => {
     const result = validateGateOverrides(envelope([{ op: "merge", gateIds: ["WU-001"] }]));
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.join(" ")).toContain("gateIds");
-    }
+    assert(!result.ok);
+    expect(result.errors.join(" ")).toContain("gateIds");
   });
 
   it("rejects a split op with fewer than two parts", () => {
@@ -63,9 +61,8 @@ describe("validateGateOverrides", () => {
       ]),
     );
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.join(" ")).toContain("parts");
-    }
+    assert(!result.ok);
+    expect(result.errors.join(" ")).toContain("parts");
   });
 
   it("rejects a split part with no covers ids", () => {

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DeliveryV3Control,
   DeliveryV3Decision,
@@ -918,10 +918,9 @@ describe("the decisions screen and the ways to it", () => {
     const withDefault = selectDecisionCards(view.record).open.find(
       (card) => card.defaultOption !== null && card.id !== oldest.id,
     );
-    if (withDefault !== undefined) {
-      const other = container.querySelector(`[data-decision="${withDefault.id}"]`);
-      expect(other?.querySelector("button.bg-accent")).toBeNull();
-    }
+    assert(withDefault !== undefined);
+    const other = container.querySelector(`[data-decision="${withDefault.id}"]`);
+    expect(other?.querySelector("button.bg-accent")).toBeNull();
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the board", () => {

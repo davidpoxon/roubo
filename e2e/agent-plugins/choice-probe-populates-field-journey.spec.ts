@@ -7,6 +7,7 @@ import {
   enablePlugin,
   readAgentConfig,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 import { clearProbeMode, setProbeMode } from "./_support/probe-mode.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -204,9 +205,10 @@ test(
     // --- S003: the probe resolves; the field lists its choices by label ------
     // Tolerated wait for the field to settle into a choice list; S003-O01 reports
     // a probe that never resolves with its expected-vs-actual.
-    await expect(field)
-      .not.toHaveAttribute("data-probe-state", { timeout: PROBE_SETTLE_TIMEOUT_MS })
-      .catch(() => {});
+    await waitUntil(
+      async () => (await field.getAttribute("data-probe-state", { timeout: 1_000 })) === null,
+      PROBE_SETTLE_TIMEOUT_MS,
+    );
     const settledState = await field.getAttribute("data-probe-state").catch(() => null);
 
     // React Aria's Select portals its ListBox to the document body, so the

@@ -461,7 +461,7 @@ describe("RegisterProjectModal", () => {
       capturedCallbacks.onError?.(new Error("Port conflict"));
     });
 
-    await screen.findByText("Port conflict");
+    expect(await screen.findByText("Port conflict")).toBeInTheDocument();
   });
 
   describe("missing-yaml → embedded Setup flow", () => {

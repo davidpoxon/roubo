@@ -845,7 +845,9 @@ test("AP-TC-105: configure Codex defaults, launch, and verify the assembled argv
   // appearing, rather than a form that was already there.
   if ((await disclosure.textContent())?.includes("Hide")) {
     await disclosure.click();
-    await expect(page.getByTestId(`agent-config-form-${CODEX_PLUGIN_ID}`)).toBeHidden();
+    await page
+      .getByTestId(`agent-config-form-${CODEX_PLUGIN_ID}`)
+      .waitFor({ state: "hidden", timeout: 5_000 });
   }
   await expect(disclosure, "the collapsed disclosure offers Configure").toHaveText(/Configure/);
   await disclosure.click();

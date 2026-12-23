@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { assert, describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -170,14 +170,16 @@ describe("validateManualPath", () => {
   it("rejects a path that escapes the repo", () => {
     const result = validateManualPath(repo, "/etc/passwd");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]).toMatch(/escapes/);
+    assert(!result.ok);
+    expect(result.errors[0]).toMatch(/escapes/);
   });
 
   it("rejects a path not shaped like a spec path", () => {
     fs.writeFileSync(path.join(repo, "test-cases.json"), "{}");
     const result = validateManualPath(repo, path.join(repo, "test-cases.json"));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]).toMatch(/\.specifications/);
+    assert(!result.ok);
+    expect(result.errors[0]).toMatch(/\.specifications/);
   });
 
   it("rejects an empty path", () => {

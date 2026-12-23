@@ -288,7 +288,7 @@ test.afterEach(async ({ request }) => {
  * HR-TC-001 S001-S003, shared by both HR-TC-001 tests: edit and save
  * roubo.yaml with the app open, then open the project page.
  */
-async function saveAndOpenProjectPage(
+async function observeSaveOnProjectPage(
   page: Page,
   request: APIRequestContext,
   repoPath: string,
@@ -370,7 +370,7 @@ test("HR-TC-001: a saved roubo.yaml applies with no relaunch and the project pag
   request,
 }) => {
   const { repoPath } = await registerFixtureProject(request, { projectId: PROJECT_ID });
-  await saveAndOpenProjectPage(page, request, repoPath);
+  await observeSaveOnProjectPage(page, request, repoPath);
 });
 
 test("HR-TC-001: Set up bench sets up a new bench with the new definition and starts worker (S001-S004)", async ({
@@ -386,7 +386,7 @@ test("HR-TC-001: Set up bench sets up a new bench with the new definition and st
     projectId: PROJECT_ID,
     gitInit: true,
   });
-  await saveAndOpenProjectPage(page, request, repoPath);
+  await observeSaveOnProjectPage(page, request, repoPath);
 
   await test.step("S004: click Set up bench", async () => {
     const res = await page.goto(`/projects/${PROJECT_ID}`);

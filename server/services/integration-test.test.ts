@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
 import type { IntegrationConfig, PluginRecord } from "@roubo/shared";
 
 vi.mock("./plugin-manager.js", () => ({
@@ -77,10 +77,9 @@ describe("runIntegrationTest", () => {
     vi.mocked(pluginManager.invoke).mockRejectedValueOnce(new Error("401 Unauthorized"));
     const result = await runIntegrationTest(makeRecord("github-com"), {});
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("auth");
-      expect(result.error.message).toMatch(/401/);
-    }
+    assert(!result.ok);
+    expect(result.error.kind).toBe("auth");
+    expect(result.error.message).toMatch(/401/);
   });
 
   it("surfaces a validateConfig { ok: false } result instead of masking it with getCurrentUser (GHE TLS regression)", async () => {
@@ -99,10 +98,10 @@ describe("runIntegrationTest", () => {
     });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("tls");
-      expect(result.error.message).toMatch(/self-signed certificate/);
-    }
+    assert(!result.ok);
+    expect(result.error.kind).toBe("tls");
+    expect(result.error.message).toMatch(/self-signed certificate/);
+
     // getCurrentUser must not run once validation has failed.
     expect(pluginManager.invoke).toHaveBeenCalledTimes(1);
     expect(pluginManager.invoke).toHaveBeenCalledWith(
@@ -122,9 +121,8 @@ describe("runIntegrationTest", () => {
     const result = await runIntegrationTest(makeRecord("ghe"), {});
 
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.message).toBe("instance: instance must be a non-empty string");
-    }
+    assert(!result.ok);
+    expect(result.error.message).toBe("instance: instance must be a non-empty string");
   });
 
   it("returns a structured error when getCurrentUser returns an invalid shape", async () => {
@@ -134,10 +132,9 @@ describe("runIntegrationTest", () => {
 
     const result = await runIntegrationTest(makeRecord("github-com"), {});
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("other");
-      expect(result.error.message).toMatch(/invalid getCurrentUser/);
-    }
+    assert(!result.ok);
+    expect(result.error.kind).toBe("other");
+    expect(result.error.message).toMatch(/invalid getCurrentUser/);
   });
 
   describe("per-category result strip (IP-WU-041, IP-FR-047)", () => {
@@ -148,9 +145,9 @@ describe("runIntegrationTest", () => {
 
       const result = await runIntegrationTest(makeRecord("github-com"), {});
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
+
       // validateConfig + getCurrentUser only; no probe.
       expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
     });
@@ -168,9 +165,9 @@ describe("runIntegrationTest", () => {
         },
       );
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
+
       // validateConfig + getCurrentUser only; no probe.
       expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
     });
@@ -191,9 +188,9 @@ describe("runIntegrationTest", () => {
         },
       );
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
+
       expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
     });
 
@@ -227,24 +224,24 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([
-          { category: "issues", label: "Issues", status: "ok" },
-          {
-            category: "code-scanning",
-            label: "Code Scanning alerts",
-            status: "ok",
-            httpStatus: 200,
-          },
-          {
-            category: "secret-scanning",
-            label: "Secret Scanning alerts",
-            status: "not-enabled",
-            detail: "GHAS off",
-            httpStatus: 404,
-          },
-        ]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([
+        { category: "issues", label: "Issues", status: "ok" },
+        {
+          category: "code-scanning",
+          label: "Code Scanning alerts",
+          status: "ok",
+          httpStatus: 200,
+        },
+        {
+          category: "secret-scanning",
+          label: "Secret Scanning alerts",
+          status: "not-enabled",
+          detail: "GHAS off",
+          httpStatus: 404,
+        },
+      ]);
+
       expect(pluginManager.invoke).toHaveBeenNthCalledWith(
         3,
         "github-com",
@@ -304,26 +301,25 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.identity.displayName).toBe("Octo");
-        expect(result.categories).toEqual([
-          { category: "issues", label: "Issues", status: "ok" },
-          {
-            category: "code-scanning",
-            label: "Code Scanning alerts",
-            status: "ok",
-            httpStatus: 200,
-          },
-          {
-            category: "secret-scanning",
-            label: "Secret Scanning alerts",
-            status: "not-enabled",
-            detail: "requires GitHub Advanced Security on private repos.",
-            httpStatus: 410,
-          },
-          { category: "dependabot", label: "Dependabot alerts", status: "ok", httpStatus: 200 },
-        ]);
-      }
+      assert(result.ok);
+      expect(result.identity.displayName).toBe("Octo");
+      expect(result.categories).toEqual([
+        { category: "issues", label: "Issues", status: "ok" },
+        {
+          category: "code-scanning",
+          label: "Code Scanning alerts",
+          status: "ok",
+          httpStatus: 200,
+        },
+        {
+          category: "secret-scanning",
+          label: "Secret Scanning alerts",
+          status: "not-enabled",
+          detail: "requires GitHub Advanced Security on private repos.",
+          httpStatus: 410,
+        },
+        { category: "dependabot", label: "Dependabot alerts", status: "ok", httpStatus: 200 },
+      ]);
     });
 
     it("surfaces a timed-out probe row without failing the overall test (IP-TC-103, IP-FR-047)", async () => {
@@ -356,15 +352,14 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories?.[1]).toEqual({
-          category: "code-scanning",
-          label: "Code Scanning alerts",
-          status: "timed-out",
-          detail: "Timed out",
-        });
-        expect(result.categories?.slice(2).map((c) => c.status)).toEqual(["ok", "ok"]);
-      }
+      assert(result.ok);
+      expect(result.categories?.[1]).toEqual({
+        category: "code-scanning",
+        label: "Code Scanning alerts",
+        status: "timed-out",
+        detail: "Timed out",
+      });
+      expect(result.categories?.slice(2).map((c) => c.status)).toEqual(["ok", "ok"]);
     });
 
     it("treats MethodNotFound from probeAlertCategories as no extra rows (Issues only)", async () => {
@@ -386,9 +381,8 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([{ category: "issues", label: "Issues", status: "ok" }]);
     });
 
     it("marks every enabled category as error when the probe throws (IP-FR-047: overall test stays ok)", async () => {
@@ -409,17 +403,16 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories).toEqual([
-          { category: "issues", label: "Issues", status: "ok" },
-          {
-            category: "code-scanning",
-            label: "Code Scanning alerts",
-            status: "error",
-            detail: "plugin crashed",
-          },
-        ]);
-      }
+      assert(result.ok);
+      expect(result.categories).toEqual([
+        { category: "issues", label: "Issues", status: "ok" },
+        {
+          category: "code-scanning",
+          label: "Code Scanning alerts",
+          status: "error",
+          detail: "plugin crashed",
+        },
+      ]);
     });
 
     it("marks a missing report from the plugin as error", async () => {
@@ -447,14 +440,13 @@ describe("runIntegrationTest", () => {
       );
 
       expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.categories?.[2]).toEqual({
-          category: "dependabot",
-          label: "Dependabot alerts",
-          status: "error",
-          detail: "Plugin did not report this category.",
-        });
-      }
+      assert(result.ok);
+      expect(result.categories?.[2]).toEqual({
+        category: "dependabot",
+        label: "Dependabot alerts",
+        status: "error",
+        detail: "Plugin did not report this category.",
+      });
     });
   });
 });

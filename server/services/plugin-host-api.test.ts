@@ -16,6 +16,7 @@ import {
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 import { setInstanceHost, clearInstanceRegistry } from "./plugin-instance-registry.js";
 import { classifyError } from "./integration-test.js";
+import { thrownBy } from "../test/thrown.js";
 
 // Self-signed cert for localhost, duplicated from plugin-http.test.ts (the
 // canonical source). Embedded so the host.fetch TLS test stays hermetic.
@@ -244,15 +245,11 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store });
 
       const handler = need(connection.handlers.get("host.credentials.get"), "host.credentials.get");
-      try {
-        await handler({ slot: "jira-token" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.message).toBe("keyring went sideways");
-        expect(responseErr.data).toEqual({ code: "keyring-unavailable" });
-      }
+      const err = await thrownBy(() => handler({ slot: "jira-token" }));
+      const responseErr = err as ResponseError<{ code: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.message).toBe("keyring went sideways");
+      expect(responseErr.data).toEqual({ code: "keyring-unavailable" });
     });
   });
 
@@ -264,13 +261,10 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store });
 
       const handler = need(connection.handlers.get("host.credentials.set"), "host.credentials.set");
-      try {
-        await handler({ slot: "github-token", value: "x" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("slot-not-declared");
-      }
+      const err = await thrownBy(() => handler({ slot: "github-token", value: "x" }));
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("slot-not-declared");
+
       expect(store.set).not.toHaveBeenCalled();
     });
 
@@ -281,13 +275,10 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store });
 
       const handler = need(connection.handlers.get("host.credentials.set"), "host.credentials.set");
-      try {
-        await handler({ slot: "jira-token", value: "x" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("scope-read-only");
-      }
+      const err = await thrownBy(() => handler({ slot: "jira-token", value: "x" }));
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("scope-read-only");
+
       expect(store.set).not.toHaveBeenCalled();
       expect(
         logCalls.some(
@@ -323,13 +314,10 @@ describe("plugin-host-api", () => {
         connection.handlers.get("host.credentials.delete"),
         "host.credentials.delete",
       );
-      try {
-        await handler({ slot: "github-token" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("slot-not-declared");
-      }
+      const err = await thrownBy(() => handler({ slot: "github-token" }));
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("slot-not-declared");
+
       expect(store.deleteSlot).not.toHaveBeenCalled();
     });
 
@@ -343,13 +331,10 @@ describe("plugin-host-api", () => {
         connection.handlers.get("host.credentials.delete"),
         "host.credentials.delete",
       );
-      try {
-        await handler({ slot: "jira-token" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("scope-read-only");
-      }
+      const err = await thrownBy(() => handler({ slot: "jira-token" }));
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("scope-read-only");
+
       expect(store.deleteSlot).not.toHaveBeenCalled();
     });
 
@@ -412,15 +397,14 @@ describe("plugin-host-api", () => {
       });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({ url: "https://blocked.example.com/anything", init: {} });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string; host: string; reason: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("network-denied");
-        expect(responseErr.data?.host).toBe("blocked.example.com");
-      }
+      const err = await thrownBy(() =>
+        handler({ url: "https://blocked.example.com/anything", init: {} }),
+      );
+      const responseErr = err as ResponseError<{ code: string; host: string; reason: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("network-denied");
+      expect(responseErr.data?.host).toBe("blocked.example.com");
+
       expect(stubFetch).not.toHaveBeenCalled();
       // Match the structured log line rather than substring-scanning for the
       // hostname; the regex anchors the host token between the literal `Host "`
@@ -449,16 +433,15 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({ url: "https://evil.example.com/steal", init: {} });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string; host: string; reason: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("network-denied");
-        expect(responseErr.data?.host).toBe("evil.example.com");
-        expect(responseErr.data?.reason).toContain("configured integration instance host");
-      }
+      const err = await thrownBy(() =>
+        handler({ url: "https://evil.example.com/steal", init: {} }),
+      );
+      const responseErr = err as ResponseError<{ code: string; host: string; reason: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("network-denied");
+      expect(responseErr.data?.host).toBe("evil.example.com");
+      expect(responseErr.data?.reason).toContain("configured integration instance host");
+
       expect(
         logCalls.some(
           ([level, text]) =>
@@ -501,21 +484,20 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store, fetcher });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({ url: "https://api.example.com/avatar.png", init: {} });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{
-          code: string;
-          host: string;
-          contentType: string | null;
-          reason: string;
-        }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("unsupported-response");
-        expect(responseErr.data?.host).toBe("api.example.com");
-        expect(responseErr.data?.contentType).toBe("image/png");
-      }
+      const err = await thrownBy(() =>
+        handler({ url: "https://api.example.com/avatar.png", init: {} }),
+      );
+      const responseErr = err as ResponseError<{
+        code: string;
+        host: string;
+        contentType: string | null;
+        reason: string;
+      }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("unsupported-response");
+      expect(responseErr.data?.host).toBe("api.example.com");
+      expect(responseErr.data?.contentType).toBe("image/png");
+
       expect(
         logCalls.some(
           ([level, text]) =>
@@ -534,17 +516,16 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store, fetcher });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({
+      const err = await thrownBy(() =>
+        handler({
           url: "https://api.example.com/",
           init: { body: new Uint8Array([1, 2, 3]) },
-        });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("invalid-params");
-      }
+        }),
+      );
+      const responseErr = err as ResponseError<{ code: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("invalid-params");
+
       expect(fetcher).not.toHaveBeenCalled();
     });
 
@@ -556,17 +537,16 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store, fetcher });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({
+      const err = await thrownBy(() =>
+        handler({
           url: "https://api.example.com/",
           init: { allowSelfSignedTls: "yes" },
-        });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("invalid-params");
-      }
+        }),
+      );
+      const responseErr = err as ResponseError<{ code: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("invalid-params");
+
       expect(fetcher).not.toHaveBeenCalled();
     });
 
@@ -624,15 +604,11 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store, fetcher });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({ url: "https://api.example.com/", init: {} });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.message).toBe("dns failure");
-        expect(responseErr.data?.code).toBe("ENOTFOUND");
-      }
+      const err = await thrownBy(() => handler({ url: "https://api.example.com/", init: {} }));
+      const responseErr = err as ResponseError<{ code: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.message).toBe("dns failure");
+      expect(responseErr.data?.code).toBe("ENOTFOUND");
     });
 
     it("surfaces the undici cause (cert code + message) so a self-signed TLS failure classifies as tls (#916)", async () => {
@@ -653,21 +629,17 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, { store, fetcher });
 
       const handler = need(connection.handlers.get("host.fetch"), "host.fetch");
-      try {
-        await handler({ url: "https://api.example.com/", init: {} });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ code: string }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        // The wrapped message is no longer a bare "fetch failed": it carries the
-        // cert code and human-readable cause so classifyError returns "tls".
-        expect(responseErr.message).not.toBe("fetch failed");
-        expect(responseErr.message).toContain("DEPTH_ZERO_SELF_SIGNED_CERT");
-        expect(responseErr.message).toContain("self signed certificate in certificate chain");
-        expect(classifyError(responseErr.message)).toBe("tls");
-        // The top-level TypeError has no code, so the cause's code is surfaced.
-        expect(responseErr.data?.code).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
-      }
+      const err = await thrownBy(() => handler({ url: "https://api.example.com/", init: {} }));
+      const responseErr = err as ResponseError<{ code: string }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      // The wrapped message is no longer a bare "fetch failed": it carries the
+      // cert code and human-readable cause so classifyError returns "tls".
+      expect(responseErr.message).not.toBe("fetch failed");
+      expect(responseErr.message).toContain("DEPTH_ZERO_SELF_SIGNED_CERT");
+      expect(responseErr.message).toContain("self signed certificate in certificate chain");
+      expect(classifyError(responseErr.message)).toBe("tls");
+      // The top-level TypeError has no code, so the cause's code is surfaced.
+      expect(responseErr.data?.code).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
     });
   });
 
@@ -769,21 +741,18 @@ describe("plugin-host-api", () => {
       });
 
       const handler = need(connection.handlers.get("host.fs.writeFile"), "host.fs.writeFile");
-      try {
-        await handler({ path: outsideFile, data: "secret" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{
-          code: string;
-          category: string;
-          path: string;
-          reason: string;
-        }>;
-        expect(responseErr).toBeInstanceOf(ResponseError);
-        expect(responseErr.data?.code).toBe("permission-denied");
-        expect(responseErr.data?.category).toBe("filesystem");
-        expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
-      }
+      const err = await thrownBy(() => handler({ path: outsideFile, data: "secret" }));
+      const responseErr = err as ResponseError<{
+        code: string;
+        category: string;
+        path: string;
+        reason: string;
+      }>;
+      expect(responseErr).toBeInstanceOf(ResponseError);
+      expect(responseErr.data?.code).toBe("permission-denied");
+      expect(responseErr.data?.category).toBe("filesystem");
+      expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
+
       expect(fsSpy.writeFile).not.toHaveBeenCalled();
       expect(
         logCalls.some(
@@ -970,14 +939,11 @@ describe("plugin-host-api", () => {
       const spawn: SpawnLike = vi.fn();
       await registerHostHandlers(connection, makeRecord(manifest), log, { spawn });
       const handler = need(connection.handlers.get("host.process.spawn"), "host.process.spawn");
-      try {
-        await handler({ executable: "rm", args: ["-rf", "/"] });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ category: string; reason: string }>;
-        expect(responseErr.data?.category).toBe("processes");
-        expect(responseErr.data?.reason).toBe("all-spawning-denied");
-      }
+      const err = await thrownBy(() => handler({ executable: "rm", args: ["-rf", "/"] }));
+      const responseErr = err as ResponseError<{ category: string; reason: string }>;
+      expect(responseErr.data?.category).toBe("processes");
+      expect(responseErr.data?.reason).toBe("all-spawning-denied");
+
       expect(spawn).not.toHaveBeenCalled();
     });
 
@@ -1051,14 +1017,13 @@ describe("plugin-host-api", () => {
         workspacesRoot: fakeWorkspaces,
       });
       const handler = need(connection.handlers.get("host.process.spawn"), "host.process.spawn");
-      try {
-        await handler({ executable: "git", args: ["status"], cwd: "/opt/data" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ category: string; reason: string }>;
-        expect(responseErr.data?.category).toBe("processes");
-        expect(responseErr.data?.reason).toBe("cwd-not-in-plugin-dir");
-      }
+      const err = await thrownBy(() =>
+        handler({ executable: "git", args: ["status"], cwd: "/opt/data" }),
+      );
+      const responseErr = err as ResponseError<{ category: string; reason: string }>;
+      expect(responseErr.data?.category).toBe("processes");
+      expect(responseErr.data?.reason).toBe("cwd-not-in-plugin-dir");
+
       expect(spawn).not.toHaveBeenCalled();
     });
 
@@ -1086,14 +1051,13 @@ describe("plugin-host-api", () => {
         workspacesRoot: fakeWorkspaces,
       });
       const handler = need(connection.handlers.get("host.process.spawn"), "host.process.spawn");
-      try {
-        await handler({ executable: `${fakeWorkspaces}/roubo/bench-1/node` });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ category: string; reason: string }>;
-        expect(responseErr.data?.category).toBe("processes");
-        expect(responseErr.data?.reason).toBe("workspace-path-denied");
-      }
+      const err = await thrownBy(() =>
+        handler({ executable: `${fakeWorkspaces}/roubo/bench-1/node` }),
+      );
+      const responseErr = err as ResponseError<{ category: string; reason: string }>;
+      expect(responseErr.data?.category).toBe("processes");
+      expect(responseErr.data?.reason).toBe("workspace-path-denied");
+
       expect(spawn).not.toHaveBeenCalled();
     });
 
@@ -1106,17 +1070,16 @@ describe("plugin-host-api", () => {
         workspacesRoot: fakeWorkspaces,
       });
       const handler = need(connection.handlers.get("host.process.spawn"), "host.process.spawn");
-      try {
-        await handler({
+      const err = await thrownBy(() =>
+        handler({
           executable: "git",
           args: ["status", `${fakeWorkspaces}/roubo/bench-1/CLAUDE.md`],
-        });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ category: string; reason: string }>;
-        expect(responseErr.data?.category).toBe("processes");
-        expect(responseErr.data?.reason).toBe("workspace-path-denied");
-      }
+        }),
+      );
+      const responseErr = err as ResponseError<{ category: string; reason: string }>;
+      expect(responseErr.data?.category).toBe("processes");
+      expect(responseErr.data?.reason).toBe("workspace-path-denied");
+
       expect(spawn).not.toHaveBeenCalled();
     });
   });
@@ -1145,25 +1108,19 @@ describe("plugin-host-api", () => {
 
       // (a) TC-070: credentials slot scoping still works
       const credGet = need(connection.handlers.get("host.credentials.get"), "host.credentials.get");
-      try {
-        await credGet({ slot: "github-token" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string }>;
-        expect(responseErr.data?.reason).toBe("slot-not-declared");
-      }
+      const err = await thrownBy(() => credGet({ slot: "github-token" }));
+      const responseErr = err as ResponseError<{ reason: string }>;
+      expect(responseErr.data?.reason).toBe("slot-not-declared");
+
       expect(store.get).not.toHaveBeenCalled();
 
       // (b) Filesystem path-not-in-allowlist
       const fsWrite = need(connection.handlers.get("host.fs.writeFile"), "host.fs.writeFile");
-      try {
-        await fsWrite({ path: "/tmp/leak.txt", data: "x" });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string; category: string }>;
-        expect(responseErr.data?.category).toBe("filesystem");
-        expect(responseErr.data?.reason).toBe("path-not-in-allowlist");
-      }
+      const fsErr = (await thrownBy(() =>
+        fsWrite({ path: "/tmp/leak.txt", data: "x" }),
+      )) as ResponseError<{ reason: string; category: string }>;
+      expect(fsErr.data?.category).toBe("filesystem");
+      expect(fsErr.data?.reason).toBe("path-not-in-allowlist");
       expect(fsSpy.writeFile as unknown as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
 
       // (c) Processes executable-not-declared
@@ -1171,14 +1128,11 @@ describe("plugin-host-api", () => {
         connection.handlers.get("host.process.spawn"),
         "host.process.spawn",
       );
-      try {
-        await spawnHandler({ executable: "rm", args: ["-rf", "/"] });
-        throw new Error("expected throw");
-      } catch (err) {
-        const responseErr = err as ResponseError<{ reason: string; category: string }>;
-        expect(responseErr.data?.category).toBe("processes");
-        expect(responseErr.data?.reason).toBe("executable-not-declared");
-      }
+      const spawnErr = (await thrownBy(() =>
+        spawnHandler({ executable: "rm", args: ["-rf", "/"] }),
+      )) as ResponseError<{ reason: string; category: string }>;
+      expect(spawnErr.data?.category).toBe("processes");
+      expect(spawnErr.data?.reason).toBe("executable-not-declared");
       expect(spawn).not.toHaveBeenCalled();
 
       // All three denials logged with their respective method identifiers

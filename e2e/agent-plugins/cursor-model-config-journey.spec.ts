@@ -11,6 +11,7 @@ import {
   readAgentConfig,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-011".
@@ -340,9 +341,10 @@ test(
     // --- S002: the model field resolves to the account's models -------------
     // Tolerated wait for the field to leave `loading`; S002-O01 reports a probe
     // that never resolves with its expected-vs-actual.
-    await expect(field)
-      .not.toHaveAttribute("data-probe-state", { timeout: PROBE_SETTLE_TIMEOUT_MS })
-      .catch(() => {});
+    await waitUntil(
+      async () => (await field.getAttribute("data-probe-state", { timeout: 1_000 })) === null,
+      PROBE_SETTLE_TIMEOUT_MS,
+    );
     const settledState = await field.getAttribute("data-probe-state").catch(() => null);
     const apiState = await readProbeState(request);
 
@@ -387,9 +389,10 @@ test(
     // own optimistic state, and the stored value is the id, not its label.
     await page.reload();
     await field.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-    await expect(field)
-      .not.toHaveAttribute("data-probe-state", { timeout: PROBE_SETTLE_TIMEOUT_MS })
-      .catch(() => {});
+    await waitUntil(
+      async () => (await field.getAttribute("data-probe-state", { timeout: 1_000 })) === null,
+      PROBE_SETTLE_TIMEOUT_MS,
+    );
     const reloadedText = (
       (await field
         .locator("button")

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { thrownBy } from "../test/thrown.js";
 
 vi.mock("node:os", () => ({ default: { homedir: () => "/mock-home" } }));
 vi.mock("node:url", () => ({
@@ -52,29 +53,21 @@ describe("loadAgentOverride", () => {
     expect(fsMocks.readFileSync).toHaveBeenCalledWith(`${AGENTS_DIR}/claude-code.yaml`, "utf-8");
   });
 
-  it("throws AgentOverrideError with code YAML_PARSE on malformed YAML", () => {
+  it("throws AgentOverrideError with code YAML_PARSE on malformed YAML", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue(":\n  - bad\n  unbalanced");
-    try {
-      mod.loadAgentOverride("claude-code");
-      throw new Error("expected throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(mod.AgentOverrideError);
-      expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe("YAML_PARSE");
-    }
+    const err = await thrownBy(() => mod.loadAgentOverride("claude-code"));
+    expect(err).toBeInstanceOf(mod.AgentOverrideError);
+    expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe("YAML_PARSE");
   });
 
-  it("throws AgentOverrideError with code SCHEMA when the envelope is the wrong shape", () => {
+  it("throws AgentOverrideError with code SCHEMA when the envelope is the wrong shape", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     // The integration envelope, not the agent one: `integration` is not `config`.
     fsMocks.readFileSync.mockReturnValue("schemaVersion: 1\nintegration:\n  plugin: github-com\n");
-    try {
-      mod.loadAgentOverride("claude-code");
-      throw new Error("expected throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(mod.AgentOverrideError);
-      expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe("SCHEMA");
-    }
+    const err = await thrownBy(() => mod.loadAgentOverride("claude-code"));
+    expect(err).toBeInstanceOf(mod.AgentOverrideError);
+    expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe("SCHEMA");
   });
 });
 
@@ -121,21 +114,15 @@ describe("path guard", () => {
   const hostile = ["../escape", "..", ".hidden", "nested/id", "with space", ""];
 
   for (const pluginId of hostile) {
-    it(`rejects the plugin id ${JSON.stringify(pluginId)} on every path`, () => {
+    it(`rejects the plugin id ${JSON.stringify(pluginId)} on every path`, async () => {
       for (const call of [
         () => mod.loadAgentOverride(pluginId),
         () => mod.saveAgentConfig(pluginId, {}),
         () => mod.removeAgentConfig(pluginId),
       ]) {
-        try {
-          call();
-          throw new Error(`expected throw for ${pluginId}`);
-        } catch (err) {
-          expect(err).toBeInstanceOf(mod.AgentOverrideError);
-          expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe(
-            "INVALID_PLUGIN_ID",
-          );
-        }
+        const err = await thrownBy(() => call());
+        expect(err).toBeInstanceOf(mod.AgentOverrideError);
+        expect((err as InstanceType<typeof mod.AgentOverrideError>).code).toBe("INVALID_PLUGIN_ID");
       }
       expect(fsMocks.writeFileSync).not.toHaveBeenCalled();
       expect(fsMocks.rmSync).not.toHaveBeenCalled();

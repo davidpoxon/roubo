@@ -16,6 +16,7 @@ import { RESOLVE_DEFAULT_BRANCH_PHASE } from "./bench-manager.js";
 import { benchRefusedNotice } from "./state-dir-watch.js";
 import type { ResolvedTemplateContext } from "./config-parser.js";
 import { hashDefinitions, takeComponentSnapshot } from "../lib/bench-config.js";
+import { thrownBy } from "../test/thrown.js";
 
 // Bench setup is the only runCommand call routed through a login shell, so the
 // shell flag is what identifies it in the mock call list. Resolve it the same
@@ -1653,7 +1654,9 @@ describe("background provisioning", () => {
 
       // Must not hang: there is nothing to await for a bench this map never
       // tracked (already provisioned in a prior process).
-      await benchManager.whenWorkspaceProvisioned("test-project", 1);
+      await expect(
+        benchManager.whenWorkspaceProvisioned("test-project", 1),
+      ).resolves.toBeUndefined();
     });
   });
 
@@ -6249,7 +6252,7 @@ describe("stopComponent", () => {
 });
 
 describe("startAllComponents / stopAllComponents", () => {
-  it("throws INVALID_STATE for a blank-workspace-path bench (allowlist-rejected)", () => {
+  it("throws INVALID_STATE for a blank-workspace-path bench (allowlist-rejected)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const config = makeConfig();
     const project = makeProject({ config });
@@ -6266,12 +6269,9 @@ describe("startAllComponents / stopAllComponents", () => {
 
     // Start must be refused so setup/launch commands never run with cwd="" (the
     // server's own working directory) and the bench's error state is preserved.
-    try {
-      benchManager.startAllComponents("test-project", 1);
-      throw new Error("expected to throw");
-    } catch (err) {
-      expect((err as { code: string }).code).toBe("INVALID_STATE");
-    }
+    const err = await thrownBy(() => benchManager.startAllComponents("test-project", 1));
+    expect((err as { code: string }).code).toBe("INVALID_STATE");
+
     expect(benchManager.getBench("test-project", 1)?.error).toBeTruthy();
 
     warnSpy.mockRestore();
@@ -7533,24 +7533,16 @@ describe("updateBenchStatus (tested implicitly)", () => {
 
 describe("cleanupAndRetryBench", () => {
   it("throws NOT_FOUND for non-existent bench", async () => {
-    try {
-      await benchManager.cleanupAndRetryBench("test-project", 99);
-      throw new Error("expected to throw");
-    } catch (err) {
-      expect((err as { code: string }).code).toBe("NOT_FOUND");
-    }
+    const err = await thrownBy(() => benchManager.cleanupAndRetryBench("test-project", 99));
+    expect((err as { code: string }).code).toBe("NOT_FOUND");
   });
 
   it("throws INVALID_STATE when bench has no error", async () => {
     setupExistingBench();
     setupProcessMocks();
 
-    try {
-      await benchManager.cleanupAndRetryBench("test-project", 1);
-      throw new Error("expected to throw");
-    } catch (err) {
-      expect((err as { code: string }).code).toBe("INVALID_STATE");
-    }
+    const err = await thrownBy(() => benchManager.cleanupAndRetryBench("test-project", 1));
+    expect((err as { code: string }).code).toBe("INVALID_STATE");
   });
 
   it("throws INVALID_STATE for a bench with a blank workspace path (allowlist-rejected)", async () => {
@@ -7569,12 +7561,8 @@ describe("cleanupAndRetryBench", () => {
     // rather than running provisioning against an empty path.
     expect(benchManager.getBench("test-project", 1)?.workspacePath).toBe("");
 
-    try {
-      await benchManager.cleanupAndRetryBench("test-project", 1);
-      throw new Error("expected to throw");
-    } catch (err) {
-      expect((err as { code: string }).code).toBe("INVALID_STATE");
-    }
+    const err = await thrownBy(() => benchManager.cleanupAndRetryBench("test-project", 1));
+    expect((err as { code: string }).code).toBe("INVALID_STATE");
 
     warnSpy.mockRestore();
   });

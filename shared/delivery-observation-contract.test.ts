@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import { checkContractCompatibility, type JsonSchema } from "../scripts/contract-compatibility.js";
 import {
@@ -184,12 +184,11 @@ describe("delivery observation contract: record fixture", () => {
   it("SB-TC-011: the conformant record fixture validates against the record schema", () => {
     const result = validateDeliveryRecord(loadFixture());
     expect(result).toEqual(expect.objectContaining({ ok: true }));
-    if (result.ok) {
-      expect(result.data.schemaVersion).toBe(DELIVERY_RECORD_SCHEMA_VERSION);
-      expect(result.data.units.map((u) => u.id)).toEqual(["A", "B", "C", "D"]);
-      expect(result.data.stack.stacks.A).toEqual(["A", "B", "C"]);
-      expect(result.data.stack.gates.map((g) => g.after)).toEqual([["B"], ["C"]]);
-    }
+    assert(result.ok);
+    expect(result.data.schemaVersion).toBe(DELIVERY_RECORD_SCHEMA_VERSION);
+    expect(result.data.units.map((u) => u.id)).toEqual(["A", "B", "C", "D"]);
+    expect(result.data.stack.stacks.A).toEqual(["A", "B", "C"]);
+    expect(result.data.stack.gates.map((g) => g.after)).toEqual([["B"], ["C"]]);
   });
 
   it("SB-TC-011: the record carries every required section under a neutral name", () => {
@@ -201,7 +200,8 @@ describe("delivery observation contract: record fixture", () => {
       const broken = Object.fromEntries(Object.entries(loadFixture()).filter(([k]) => k !== key));
       const result = validateDeliveryRecord(broken);
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
     }
   });
 
@@ -213,18 +213,16 @@ describe("delivery observation contract: record fixture", () => {
       units: [{ ...units[0], pr_url: "https://github.com/demo/demo/pull/1" }, ...units.slice(1)],
     });
     expect(withUrl.ok).toBe(true);
-    if (withUrl.ok) {
-      expect(withUrl.data.units[0].pr_url).toBe("https://github.com/demo/demo/pull/1");
-    }
+    assert(withUrl.ok);
+    expect(withUrl.data.units[0].pr_url).toBe("https://github.com/demo/demo/pull/1");
 
     const notString = validateDeliveryRecord({
       ...fixture,
       units: [{ ...units[0], pr_url: 1 }, ...units.slice(1)],
     });
     expect(notString.ok).toBe(false);
-    if (!notString.ok) {
-      expect(notString.errors.some((e) => e.startsWith("units.0.pr_url"))).toBe(true);
-    }
+    assert(!notString.ok);
+    expect(notString.errors.some((e) => e.startsWith("units.0.pr_url"))).toBe(true);
   });
 
   it("#1684: the record carries an optional sessions list, each with its start and an optional end", () => {
@@ -236,7 +234,8 @@ describe("delivery observation contract: record fixture", () => {
     ];
     const withSessions = validateDeliveryRecord({ ...fixture, sessions });
     expect(withSessions.ok).toBe(true);
-    if (withSessions.ok) expect(withSessions.data.sessions).toEqual(sessions);
+    assert(withSessions.ok);
+    expect(withSessions.data.sessions).toEqual(sessions);
 
     const without = { ...fixture };
     delete without.sessions;
@@ -254,7 +253,8 @@ describe("delivery observation contract: record fixture", () => {
     for (const [value, prefix] of cases) {
       const result = validateDeliveryRecord({ ...fixture, sessions: value });
       expect(result.ok, JSON.stringify(value)).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -271,7 +271,8 @@ describe("delivery observation contract: record fixture", () => {
     };
     const withEdit = validateDeliveryRecord({ ...fixture, drift: [edit] });
     expect(withEdit.ok).toBe(true);
-    if (withEdit.ok) expect(withEdit.data.drift[0]).toEqual(edit);
+    assert(withEdit.ok);
+    expect(withEdit.data.drift[0]).toEqual(edit);
 
     for (const [field, value] of [
       ["file", ""],
@@ -281,8 +282,8 @@ describe("delivery observation contract: record fixture", () => {
     ] as const) {
       const broken = validateDeliveryRecord({ ...fixture, drift: [{ ...edit, [field]: value }] });
       expect(broken.ok).toBe(false);
-      if (!broken.ok)
-        expect(broken.errors.some((e) => e.startsWith(`drift.0.${field}`))).toBe(true);
+      assert(!broken.ok);
+      expect(broken.errors.some((e) => e.startsWith(`drift.0.${field}`))).toBe(true);
     }
   });
 
@@ -294,17 +295,16 @@ describe("delivery observation contract: record fixture", () => {
       budget: { ...budget, by_role: { main: 0.1, "unit-coder": 0.32 } },
     });
     expect(withRoles.ok).toBe(true);
-    if (withRoles.ok)
-      expect(withRoles.data.budget.by_role).toEqual({ main: 0.1, "unit-coder": 0.32 });
+    assert(withRoles.ok);
+    expect(withRoles.data.budget.by_role).toEqual({ main: 0.1, "unit-coder": 0.32 });
 
     const negative = validateDeliveryRecord({
       ...fixture,
       budget: { ...budget, by_role: { main: -1 } },
     });
     expect(negative.ok).toBe(false);
-    if (!negative.ok) {
-      expect(negative.errors.some((e) => e.startsWith("budget.by_role.main"))).toBe(true);
-    }
+    assert(!negative.ok);
+    expect(negative.errors.some((e) => e.startsWith("budget.by_role.main"))).toBe(true);
   });
 
   it("SB-FR-021 (#1615): a role carries an optional effort beside its tier, and a tier-only role still conforms", () => {
@@ -320,9 +320,8 @@ describe("delivery observation contract: record fixture", () => {
       roles: { ...roles, "unit-coder": { tier: "fast", effort: "high" } },
     });
     expect(withEffort.ok).toBe(true);
-    if (withEffort.ok) {
-      expect(withEffort.data.roles["unit-coder"]).toEqual({ tier: "fast", effort: "high" });
-    }
+    assert(withEffort.ok);
+    expect(withEffort.data.roles["unit-coder"]).toEqual({ tier: "fast", effort: "high" });
 
     for (const effort of ["", 3]) {
       const broken = validateDeliveryRecord({
@@ -330,9 +329,8 @@ describe("delivery observation contract: record fixture", () => {
         roles: { ...roles, "unit-coder": { tier: "fast", effort } },
       });
       expect(broken.ok).toBe(false);
-      if (!broken.ok) {
-        expect(broken.errors.some((e) => e.startsWith("roles.unit-coder.effort"))).toBe(true);
-      }
+      assert(!broken.ok);
+      expect(broken.errors.some((e) => e.startsWith("roles.unit-coder.effort"))).toBe(true);
     }
   });
 
@@ -351,13 +349,15 @@ describe("delivery observation contract: record fixture", () => {
     };
     const timed = validateDeliveryRecord({ ...fixture, review: { ...review, ...times } });
     expect(timed.ok).toBe(true);
-    if (timed.ok) expect(timed.data.review).toMatchObject(times);
+    assert(timed.ok);
+    expect(timed.data.review).toMatchObject(times);
 
     for (const key of Object.keys(times)) {
       for (const value of ["2026-10-16", "soon", 3]) {
         const broken = validateDeliveryRecord({ ...fixture, review: { ...review, [key]: value } });
         expect(broken.ok).toBe(false);
-        if (!broken.ok) expect(broken.errors.some((e) => e.startsWith(`review.${key}`))).toBe(true);
+        assert(!broken.ok);
+        expect(broken.errors.some((e) => e.startsWith(`review.${key}`))).toBe(true);
       }
     }
   });
@@ -370,16 +370,16 @@ describe("delivery observation contract: record fixture", () => {
       seams: { ...seams, compaction: { status: "ok", unit_id: "B" } },
     });
     expect(withUnit.ok).toBe(true);
-    if (withUnit.ok) expect(withUnit.data.seams.compaction.unit_id).toBe("B");
+    assert(withUnit.ok);
+    expect(withUnit.data.seams.compaction.unit_id).toBe("B");
 
     const empty = validateDeliveryRecord({
       ...fixture,
       seams: { ...seams, compaction: { status: "ok", unit_id: "" } },
     });
     expect(empty.ok).toBe(false);
-    if (!empty.ok) {
-      expect(empty.errors.some((e) => e.startsWith("seams.compaction.unit_id"))).toBe(true);
-    }
+    assert(!empty.ok);
+    expect(empty.errors.some((e) => e.startsWith("seams.compaction.unit_id"))).toBe(true);
   });
 
   it("keeps an unknown key at the root and inside a section (additive posture)", () => {
@@ -392,11 +392,10 @@ describe("delivery observation contract: record fixture", () => {
     };
     const result = validateDeliveryRecord(record);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.notes).toBe("free text");
-      expect(result.data.review.opened_at).toBe("2026-10-16T09:31:00Z");
-      expect(result.data.lifecycle.paused_at).toBeNull();
-    }
+    assert(result.ok);
+    expect(result.data.notes).toBe("free text");
+    expect(result.data.review.opened_at).toBe("2026-10-16T09:31:00Z");
+    expect(result.data.lifecycle.paused_at).toBeNull();
   });
 
   it("SB-TC-098: the fixture carries the mode, the review section, the decision review fields and a provisional gate", () => {
@@ -434,10 +433,9 @@ describe("delivery observation contract: record fixture", () => {
     );
     const result = validateDeliveryRecord(withoutMode);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toMatch(/^mode: /);
-    }
+    assert(!result.ok);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatch(/^mode: /);
   });
 
   it("rejects a mode value, a review status, a decision review status or a mark outside its vocabulary", () => {
@@ -474,11 +472,11 @@ describe("delivery observation contract: record fixture", () => {
     for (const [record, prefix] of cases) {
       const result = validateDeliveryRecord(record);
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok)
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          prefix,
-        ).toBe(true);
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        prefix,
+      ).toBe(true);
     }
   });
 
@@ -490,21 +488,18 @@ describe("delivery observation contract: record fixture", () => {
       decisions: [decisions[0], { ...decisions[1], chosen: "ignore it" }],
     });
     expect(badChosen.ok).toBe(false);
-    if (!badChosen.ok) {
-      expect(badChosen.errors).toContain(
-        "decisions.1.chosen: must be one of the decision's options",
-      );
-    }
+    assert(!badChosen.ok);
+    expect(badChosen.errors).toContain("decisions.1.chosen: must be one of the decision's options");
+
     const badUnreviewed = validateDeliveryRecord({
       ...fixture,
       review: { status: "pending", unreviewed: ["decision-9"] },
     });
     expect(badUnreviewed.ok).toBe(false);
-    if (!badUnreviewed.ok) {
-      expect(badUnreviewed.errors).toContain(
-        "review.unreviewed.0: names a decision the record does not carry",
-      );
-    }
+    assert(!badUnreviewed.ok);
+    expect(badUnreviewed.errors).toContain(
+      "review.unreviewed.0: names a decision the record does not carry",
+    );
   });
 
   it("bounds every session-authored text: a rationale, a summary or an evidence over the limit fails at its field", () => {
@@ -560,11 +555,11 @@ describe("delivery observation contract: record fixture", () => {
     for (const [record, prefix] of cases) {
       const result = validateDeliveryRecord(record);
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok)
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          prefix,
-        ).toBe(true);
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        prefix,
+      ).toBe(true);
     }
   });
 
@@ -614,11 +609,11 @@ describe("delivery observation contract: record fixture", () => {
     for (const [record, prefix] of cases) {
       const result = validateDeliveryRecord(record);
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok)
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          prefix,
-        ).toBe(true);
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        prefix,
+      ).toBe(true);
     }
   });
 
@@ -637,9 +632,8 @@ describe("delivery observation contract: record fixture", () => {
       decisions: [{ ...decisions[0], default: "a third option" }],
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toContain("decisions.0.default: must be one of the decision's options");
-    }
+    assert(!result.ok);
+    expect(result.errors).toContain("decisions.0.default: must be one of the decision's options");
   });
 
   it("rejects a stack or a gate that names a unit the record does not carry", () => {
@@ -653,20 +647,18 @@ describe("delivery observation contract: record fixture", () => {
       stack: { ...stack, stacks: { ...stack.stacks, A: ["A", "B", "C", "E"] } },
     });
     expect(badStack.ok).toBe(false);
-    if (!badStack.ok) {
-      expect(badStack.errors).toContain("stack.stacks.A.3: names a unit the record does not carry");
-    }
+    assert(!badStack.ok);
+    expect(badStack.errors).toContain("stack.stacks.A.3: names a unit the record does not carry");
 
     const badGate = validateDeliveryRecord({
       ...fixture,
       stack: { ...stack, gates: [{ ...stack.gates[0], after: ["E"] }] },
     });
     expect(badGate.ok).toBe(false);
-    if (!badGate.ok) {
-      expect(badGate.errors).toContain(
-        "stack.gates.0.after.0: names a unit the record does not carry",
-      );
-    }
+    assert(!badGate.ok);
+    expect(badGate.errors).toContain(
+      "stack.gates.0.after.0: names a unit the record does not carry",
+    );
   });
 
   it("rejects a unit placed on a stack the record does not carry", () => {
@@ -677,15 +669,15 @@ describe("delivery observation contract: record fixture", () => {
       units: [...units.slice(0, 3), { ...units[3], stack: "E" }],
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toContain("units.3.stack: names a stack the record does not carry");
-    }
+    assert(!result.ok);
+    expect(result.errors).toContain("units.3.stack: names a stack the record does not carry");
   });
 
   it("rejects a malformed timestamp with a field-named error", () => {
     const result = validateDeliveryRecord({ ...loadFixture(), updated_at: "yesterday" });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.some((e) => e.startsWith("updated_at:"))).toBe(true);
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("updated_at:"))).toBe(true);
   });
 });
 
@@ -703,7 +695,8 @@ describe("delivery observation contract: event envelope", () => {
     };
     const result = validateDeliveryEvent(deliveryWide);
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.unit_id).toBeUndefined();
+    assert(result.ok);
+    expect(result.data.unit_id).toBeUndefined();
   });
 
   it("SB-FR-006: the catch-all accepts any type outside the union with any payload keys", () => {
@@ -730,11 +723,11 @@ describe("delivery observation contract: event envelope", () => {
       payload: { status: "jammed", pr_url: "https://example.test/pull/1" },
     });
     expect(unit.ok).toBe(true);
-    if (unit.ok)
-      expect(unit.data.payload).toEqual({
-        status: "jammed",
-        pr_url: "https://example.test/pull/1",
-      });
+    assert(unit.ok);
+    expect(unit.data.payload).toEqual({
+      status: "jammed",
+      pr_url: "https://example.test/pull/1",
+    });
   });
 
   it("SB-FR-006: a known section type routes to its typed member, so a wrongly typed payload key fails at its field", () => {
@@ -762,12 +755,12 @@ describe("delivery observation contract: event envelope", () => {
     for (const [type, payload, prefix] of cases) {
       const result = validateDeliveryEvent({ ...minimalEvent, type, payload });
       expect(result.ok, type).toBe(false);
-      if (!result.ok) {
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          `${type}: ${result.errors.join("; ")}`,
-        ).toBe(true);
-      }
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        `${type}: ${result.errors.join("; ")}`,
+      ).toBe(true);
+
       // The same payload under a type the union does not know reaches the
       // catch-all and passes.
       expect(validateDeliveryEvent({ ...minimalEvent, type: `${type}.v9`, payload }).ok).toBe(true);
@@ -788,10 +781,9 @@ describe("delivery observation contract: event envelope", () => {
     for (const type of DECISION_MODE_EVENT_TYPES) {
       const result = validateDeliveryEvent(decisionModeEvent(type));
       expect(result, type).toEqual(expect.objectContaining({ ok: true }));
-      if (result.ok) {
-        expect(result.data.type).toBe(type);
-        expect(result.data.payload).toEqual(decisionModePayloads[type]);
-      }
+      assert(result.ok);
+      expect(result.data.type).toBe(type);
+      expect(result.data.payload).toEqual(decisionModePayloads[type]);
     }
   });
 
@@ -800,7 +792,8 @@ describe("delivery observation contract: event envelope", () => {
       decisionModeEvent("mode.changed", { value: "auto", reason: "budget", nested: { a: 1 } }),
     );
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.payload.reason).toBe("budget");
+    assert(result.ok);
+    expect(result.data.payload.reason).toBe("budget");
   });
 
   it("a read-back event carries control_seq or in_reply_to: a review.reply with neither fails at payload.in_reply_to", () => {
@@ -816,15 +809,14 @@ describe("delivery observation contract: event envelope", () => {
     });
     const result = validateDeliveryEvent(neither);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toEqual([expect.stringMatching(/^payload\.in_reply_to: /)]);
-    }
+    assert(!result.ok);
+    expect(result.errors).toEqual([expect.stringMatching(/^payload\.in_reply_to: /)]);
+
     const badSeq = decisionModeEvent("mode.changed", { value: "auto", control_seq: 0 });
     const seqResult = validateDeliveryEvent(badSeq);
     expect(seqResult.ok).toBe(false);
-    if (!seqResult.ok) {
-      expect(seqResult.errors.some((e) => e.startsWith("payload.control_seq:"))).toBe(true);
-    }
+    assert(!seqResult.ok);
+    expect(seqResult.errors.some((e) => e.startsWith("payload.control_seq:"))).toBe(true);
   });
 
   it("bounds every session-authored payload string: an over-long question, option, chosen, author, reviewer or trigger fails at its field", () => {
@@ -902,12 +894,11 @@ describe("delivery observation contract: event envelope", () => {
     for (const [type, payload, prefix] of cases) {
       const result = validateDeliveryEvent(decisionModeEvent(type, payload));
       expect(result.ok, `${type} ${prefix}`).toBe(false);
-      if (!result.ok) {
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          `${type} ${prefix}`,
-        ).toBe(true);
-      }
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        `${type} ${prefix}`,
+      ).toBe(true);
     }
   });
 
@@ -919,9 +910,8 @@ describe("delivery observation contract: event envelope", () => {
     );
     const result = validateDeliveryEvent(decisionModeEvent("review.outcome", payload));
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toEqual([expect.stringMatching(/^payload\.decision_id: /)]);
-    }
+    assert(!result.ok);
+    expect(result.errors).toEqual([expect.stringMatching(/^payload\.decision_id: /)]);
   });
 
   it("SB-FR-040: a gate.provisional with a mark outside met and not_met is rejected with an error that names the field", () => {
@@ -932,9 +922,8 @@ describe("delivery observation contract: event envelope", () => {
       }),
     );
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toEqual([expect.stringMatching(/^payload\.cases\.0\.mark: /)]);
-    }
+    assert(!result.ok);
+    expect(result.errors).toEqual([expect.stringMatching(/^payload\.cases\.0\.mark: /)]);
   });
 
   it("SB-FR-040: each decision-mode event misses its required payload field with an error that names it", () => {
@@ -975,12 +964,11 @@ describe("delivery observation contract: event envelope", () => {
     for (const [type, payload, prefix] of cases) {
       const result = validateDeliveryEvent(decisionModeEvent(type, payload));
       expect(result.ok, `${type} ${prefix}`).toBe(false);
-      if (!result.ok) {
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          `${type} ${prefix}`,
-        ).toBe(true);
-      }
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        `${type} ${prefix}`,
+      ).toBe(true);
     }
   });
 
@@ -1008,11 +996,11 @@ describe("delivery observation contract: event envelope", () => {
     expect(earlier).not.toBe(DELIVERY_EVENT_SCHEMA_VERSION);
     const result = validateDeliveryEvent(stampedEarlier);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.$schema).toBe(DELIVERY_EVENT_SCHEMA_ID);
-      expect(result.data.schemaVersion).toBe(DELIVERY_EVENT_SCHEMA_VERSION);
-      expect(result.data.payload).toEqual({ role: "unit-coder", tier: "large" });
-    }
+    assert(result.ok);
+    expect(result.data.$schema).toBe(DELIVERY_EVENT_SCHEMA_ID);
+    expect(result.data.schemaVersion).toBe(DELIVERY_EVENT_SCHEMA_VERSION);
+    expect(result.data.payload).toEqual({ role: "unit-coder", tier: "large" });
+
     // A later minor of the same major reads the same way.
     const later = `${major}.99.0`;
     expect(
@@ -1049,7 +1037,8 @@ describe("delivery observation contract: event envelope", () => {
     for (const [event, prefix] of cases) {
       const result = validateDeliveryEvent(event);
       expect(result.ok, JSON.stringify(event)).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -1061,13 +1050,13 @@ describe("delivery observation contract: event envelope", () => {
       payload: { id: "S1", started_at: "2026-10-16T09:00:00Z", extra: true },
     });
     expect(started.ok).toBe(true);
-    if (started.ok) {
-      expect(started.data.payload).toEqual({
-        id: "S1",
-        started_at: "2026-10-16T09:00:00Z",
-        extra: true,
-      });
-    }
+    assert(started.ok);
+    expect(started.data.payload).toEqual({
+      id: "S1",
+      started_at: "2026-10-16T09:00:00Z",
+      extra: true,
+    });
+
     // An end the tooling dates after the fact: `ended_at` before the envelope's `ts`.
     const ended = validateDeliveryEvent({
       ...minimalEvent,
@@ -1091,12 +1080,11 @@ describe("delivery observation contract: event envelope", () => {
     for (const [type, payload, prefix] of cases) {
       const result = validateDeliveryEvent({ ...minimalEvent, type, payload });
       expect(result.ok, `${type} ${JSON.stringify(payload)}`).toBe(false);
-      if (!result.ok) {
-        expect(
-          result.errors.some((e) => e.startsWith(prefix)),
-          `${type}: ${result.errors.join("; ")}`,
-        ).toBe(true);
-      }
+      assert(!result.ok);
+      expect(
+        result.errors.some((e) => e.startsWith(prefix)),
+        `${type}: ${result.errors.join("; ")}`,
+      ).toBe(true);
     }
   });
 
@@ -1121,7 +1109,8 @@ describe("delivery observation contract: event envelope", () => {
     for (const [event, prefix] of cases) {
       const result = validateDeliveryEvent(event);
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 

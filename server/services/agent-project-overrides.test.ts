@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { PluginManifest } from "@roubo/shared";
+import { thrownBy } from "../test/thrown.js";
 
 vi.mock("node:os", () => ({ default: { homedir: () => "/mock-home" } }));
 vi.mock("node:url", () => ({
@@ -99,22 +100,18 @@ describe("path guard", () => {
   const hostile = ["../escape", "..", ".hidden", "nested/id", "with space", ""];
 
   for (const projectId of hostile) {
-    it(`rejects the project id ${JSON.stringify(projectId)}`, () => {
+    it(`rejects the project id ${JSON.stringify(projectId)}`, async () => {
       for (const call of [
         () => mod.loadProjectAgentOverride(projectId, "claude-code"),
         () => mod.saveProjectAgentOverride(projectId, "claude-code", { model: "sonnet" }),
         () => mod.removeProjectAgentOverride(projectId, "claude-code"),
         () => mod.listProjectOverridePluginIds(projectId),
       ]) {
-        try {
-          call();
-          throw new Error(`expected throw for ${projectId}`);
-        } catch (err) {
-          expect(err).toBeInstanceOf(mod.AgentProjectOverrideError);
-          expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe(
-            "INVALID_PROJECT_ID",
-          );
-        }
+        const err = await thrownBy(() => call());
+        expect(err).toBeInstanceOf(mod.AgentProjectOverrideError);
+        expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe(
+          "INVALID_PROJECT_ID",
+        );
       }
       expect(fsMocks.writeFileSync).not.toHaveBeenCalled();
       expect(fsMocks.rmSync).not.toHaveBeenCalled();
@@ -122,21 +119,17 @@ describe("path guard", () => {
   }
 
   for (const pluginId of hostile) {
-    it(`rejects the plugin id ${JSON.stringify(pluginId)}`, () => {
+    it(`rejects the plugin id ${JSON.stringify(pluginId)}`, async () => {
       for (const call of [
         () => mod.loadProjectAgentOverride("demo", pluginId),
         () => mod.saveProjectAgentOverride("demo", pluginId, { model: "sonnet" }),
         () => mod.removeProjectAgentOverride("demo", pluginId),
       ]) {
-        try {
-          call();
-          throw new Error(`expected throw for ${pluginId}`);
-        } catch (err) {
-          expect(err).toBeInstanceOf(mod.AgentProjectOverrideError);
-          expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe(
-            "INVALID_PLUGIN_ID",
-          );
-        }
+        const err = await thrownBy(() => call());
+        expect(err).toBeInstanceOf(mod.AgentProjectOverrideError);
+        expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe(
+          "INVALID_PLUGIN_ID",
+        );
       }
       expect(fsMocks.writeFileSync).not.toHaveBeenCalled();
       expect(fsMocks.rmSync).not.toHaveBeenCalled();
@@ -157,26 +150,18 @@ describe("loadProjectAgentOverride", () => {
     });
   });
 
-  it("throws with code YAML_PARSE on malformed YAML", () => {
+  it("throws with code YAML_PARSE on malformed YAML", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue(":\n  - bad\n  unbalanced");
-    try {
-      mod.loadProjectAgentOverride("demo", "claude-code");
-      throw new Error("expected throw");
-    } catch (err) {
-      expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe("YAML_PARSE");
-    }
+    const err = await thrownBy(() => mod.loadProjectAgentOverride("demo", "claude-code"));
+    expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe("YAML_PARSE");
   });
 
-  it("throws with code SCHEMA when the envelope is the wrong shape", () => {
+  it("throws with code SCHEMA when the envelope is the wrong shape", async () => {
     fsMocks.existsSync.mockReturnValue(true);
     fsMocks.readFileSync.mockReturnValue("schemaVersion: 1\nintegration:\n  plugin: github-com\n");
-    try {
-      mod.loadProjectAgentOverride("demo", "claude-code");
-      throw new Error("expected throw");
-    } catch (err) {
-      expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe("SCHEMA");
-    }
+    const err = await thrownBy(() => mod.loadProjectAgentOverride("demo", "claude-code"));
+    expect((err as InstanceType<typeof mod.AgentProjectOverrideError>).code).toBe("SCHEMA");
   });
 });
 

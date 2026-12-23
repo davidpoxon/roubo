@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { assert, describe, it, expect } from "vitest";
 import {
   validateTestCases,
   validateTestResults,
@@ -73,9 +73,8 @@ describe("validateTestCases", () => {
   it("accepts a conforming test-cases.json", () => {
     const result = validateTestCases(makePlan());
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.cases[0].id).toBe("TC-001");
-    }
+    assert(result.ok);
+    expect(result.data.cases[0].id).toBe("TC-001");
   });
 
   it("rejects a malformed file with a clear, field-named error", () => {
@@ -83,11 +82,8 @@ describe("validateTestCases", () => {
     delete bad.specSlug;
     const result = validateTestCases(bad);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toContain(
-        "specSlug: Invalid input: expected string, received undefined",
-      );
-    }
+    assert(!result.ok);
+    expect(result.errors).toContain("specSlug: Invalid input: expected string, received undefined");
   });
 
   it("rejects an out-of-contract file (unknown key) with a field-named error", () => {
@@ -95,9 +91,8 @@ describe("validateTestCases", () => {
     plan.unexpected = true;
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.includes("unexpected"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.includes("unexpected"))).toBe(true);
   });
 
   it("rejects a wrong-typed nested field with a path-prefixed error", () => {
@@ -106,9 +101,8 @@ describe("validateTestCases", () => {
     plan.cases[0].steps[0].observations = "not-an-array";
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("cases.0.steps.0.observations:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("cases.0.steps.0.observations:"))).toBe(true);
   });
 
   it("accepts a merged case with no priority (priority is optional in v1.1.0)", () => {
@@ -123,9 +117,8 @@ describe("validateTestCases", () => {
     plan.cases[0].level = 5;
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("cases.0.level:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("cases.0.level:"))).toBe(true);
   });
 
   it("accepts any non-empty type string (e.g. reliability/structural in real specs)", () => {
@@ -139,9 +132,8 @@ describe("validateTestCases", () => {
     plan.cases[0].linked_requirement_ids = [];
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("cases.0.linked_requirement_ids:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("cases.0.linked_requirement_ids:"))).toBe(true);
   });
 
   it("accepts the reserved per-step target and per-observation observe fields when present", () => {
@@ -173,13 +165,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "retired", reason: "The flow it covers was removed" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      const lifecycle = result.data.cases[0].lifecycle;
-      expect(lifecycle).toEqual({
-        state: "retired",
-        reason: "The flow it covers was removed",
-      });
-    }
+    assert(result.ok);
+    const lifecycle = result.data.cases[0].lifecycle;
+    expect(lifecycle).toEqual({
+      state: "retired",
+      reason: "The flow it covers was removed",
+    });
   });
 
   it("accepts a superseded case carrying a replacement pointer (SATCA-TC-002)", () => {
@@ -187,12 +178,11 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "superseded", replacement: "TC-042" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.cases[0].lifecycle).toEqual({
-        state: "superseded",
-        replacement: "TC-042",
-      });
-    }
+    assert(result.ok);
+    expect(result.data.cases[0].lifecycle).toEqual({
+      state: "superseded",
+      replacement: "TC-042",
+    });
   });
 
   it("accepts an optional reason alongside a replacement pointer", () => {
@@ -211,13 +201,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "retired" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some(
-          (e) => e.startsWith("cases.0.lifecycle.reason:") && e.endsWith(" (case TC-001)"),
-        ),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some(
+        (e) => e.startsWith("cases.0.lifecycle.reason:") && e.endsWith(" (case TC-001)"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects a retired case with an empty reason, naming the field and the case (SATCA-TC-003)", () => {
@@ -225,13 +214,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "retired", reason: "" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some(
-          (e) => e.startsWith("cases.0.lifecycle.reason:") && e.includes("(case TC-001)"),
-        ),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some(
+        (e) => e.startsWith("cases.0.lifecycle.reason:") && e.includes("(case TC-001)"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects a superseded case with no replacement, naming the field and the case (SATCA-TC-004)", () => {
@@ -240,13 +228,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "superseded", reason: "Replaced" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some(
-          (e) => e.startsWith("cases.0.lifecycle.replacement:") && e.endsWith(" (case TC-001)"),
-        ),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some(
+        (e) => e.startsWith("cases.0.lifecycle.replacement:") && e.endsWith(" (case TC-001)"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects a superseded case with an empty replacement, naming the field and the case (SATCA-TC-004)", () => {
@@ -254,13 +241,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "superseded", replacement: "" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some(
-          (e) => e.startsWith("cases.0.lifecycle.replacement:") && e.includes("(case TC-001)"),
-        ),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some(
+        (e) => e.startsWith("cases.0.lifecycle.replacement:") && e.includes("(case TC-001)"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects an unrecognised lifecycle state and lists the permitted values (SATCA-TC-009)", () => {
@@ -269,13 +255,12 @@ describe("validateTestCases", () => {
     plan.cases[0].lifecycle = { state: "archived", reason: "Not a permitted state" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      const stateError = result.errors.find((e) => e.startsWith("cases.0.lifecycle.state:"));
-      expect(stateError).toBeDefined();
-      expect(stateError).toContain("retired");
-      expect(stateError).toContain("superseded");
-      expect(stateError).toContain("(case TC-001)");
-    }
+    assert(!result.ok);
+    const stateError = result.errors.find((e) => e.startsWith("cases.0.lifecycle.state:"));
+    expect(stateError).toBeDefined();
+    expect(stateError).toContain("retired");
+    expect(stateError).toContain("superseded");
+    expect(stateError).toContain("(case TC-001)");
   });
 
   it("names the offending case, not just its index, in a multi-case plan (SATCA-TC-003)", () => {
@@ -285,13 +270,12 @@ describe("validateTestCases", () => {
     plan.cases[1].lifecycle = { state: "retired" };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some(
-          (e) => e.startsWith("cases.1.lifecycle.reason:") && e.endsWith(" (case TC-009)"),
-        ),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some(
+        (e) => e.startsWith("cases.1.lifecycle.reason:") && e.endsWith(" (case TC-009)"),
+      ),
+    ).toBe(true);
   });
 
   it("accepts a bare and a slug-qualified replacement pointer verbatim (SATCA-TC-006)", () => {
@@ -304,15 +288,14 @@ describe("validateTestCases", () => {
     });
     const result = validateTestCases(plan);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      const [first, second] = result.data.cases;
-      // Preserved verbatim: the contract never parses or normalises the pointer.
-      expect(first.lifecycle).toEqual({ state: "superseded", replacement: "TC-042" });
-      expect(second.lifecycle).toEqual({
-        state: "superseded",
-        replacement: "other-spec:TC-042",
-      });
-    }
+    assert(result.ok);
+    const [first, second] = result.data.cases;
+    // Preserved verbatim: the contract never parses or normalises the pointer.
+    expect(first.lifecycle).toEqual({ state: "superseded", replacement: "TC-042" });
+    expect(second.lifecycle).toEqual({
+      state: "superseded",
+      replacement: "other-spec:TC-042",
+    });
   });
 
   it("treats a case with no lifecycle block as live (SATCA-TC-005)", () => {
@@ -320,11 +303,10 @@ describe("validateTestCases", () => {
     expect(plan.cases[0].lifecycle).toBeUndefined();
     const result = validateTestCases(plan);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      // Absence IS the live state: there is no `live` value to record, and no
-      // default is materialised onto the parsed case.
-      expect(result.data.cases.every((c) => c.lifecycle === undefined)).toBe(true);
-    }
+    assert(result.ok);
+    // Absence IS the live state: there is no `live` value to record, and no
+    // default is materialised onto the parsed case.
+    expect(result.data.cases.every((c) => c.lifecycle === undefined)).toBe(true);
   });
 
   it("rejects an unknown key inside the lifecycle block", () => {
@@ -337,9 +319,8 @@ describe("validateTestCases", () => {
     };
     const result = validateTestCases(plan);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.includes("supersededBy"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.includes("supersededBy"))).toBe(true);
   });
 
   it("accepts a file recorded at v1.1.0 and one recorded at v1.2.0 (SATCA-TC-008)", () => {
@@ -364,9 +345,8 @@ describe("validateTestResults", () => {
   it("accepts a conforming test-results.json", () => {
     const result = validateTestResults(makeResults());
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.caseResults["TC-001"].derivedStatus).toBe("passed");
-    }
+    assert(result.ok);
+    expect(result.data.caseResults["TC-001"].derivedStatus).toBe("passed");
   });
 
   it("carries case results at the top level (no per-bench keying as of v2.0.0)", () => {
@@ -392,11 +372,10 @@ describe("validateTestResults", () => {
     results.caseResults["TC-001"].observationMarks.O1.result = "maybe";
     const result = validateTestResults(results);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some((e) => e.startsWith("caseResults.TC-001.observationMarks.O1.result:")),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some((e) => e.startsWith("caseResults.TC-001.observationMarks.O1.result:")),
+    ).toBe(true);
   });
 
   it("accepts an optional status override and an orphaned flag", () => {
@@ -453,11 +432,10 @@ describe("validateTestResults", () => {
     };
     const result = validateTestResults(results);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("caseResults.TC-001.verification.tier:"))).toBe(
-        true,
-      );
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("caseResults.TC-001.verification.tier:"))).toBe(
+      true,
+    );
   });
 
   it("still rejects an unknown key on a case result with a field-named error", () => {
@@ -465,11 +443,10 @@ describe("validateTestResults", () => {
     (results.caseResults["TC-001"] as unknown as Record<string, unknown>).bogus = true;
     const result = validateTestResults(results);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(
-        result.errors.some((e) => e.startsWith("caseResults.TC-001:") && e.includes("bogus")),
-      ).toBe(true);
-    }
+    assert(!result.ok);
+    expect(
+      result.errors.some((e) => e.startsWith("caseResults.TC-001:") && e.includes("bogus")),
+    ).toBe(true);
   });
 
   it("rejects a results file missing the planHash with a field-named error", () => {
@@ -477,9 +454,8 @@ describe("validateTestResults", () => {
     delete results.planHash;
     const result = validateTestResults(results);
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.some((e) => e.startsWith("planHash:"))).toBe(true);
-    }
+    assert(!result.ok);
+    expect(result.errors.some((e) => e.startsWith("planHash:"))).toBe(true);
   });
 });
 

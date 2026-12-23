@@ -172,11 +172,14 @@ async function fetchSources(request: APIRequestContext): Promise<MarketplaceSour
  * cleanup, so this is safe on a keyring-less CI host too.
  */
 async function removeSourceIfPresent(request: APIRequestContext, url: string): Promise<void> {
-  const existing = (await fetchSources(request)).find((s) => s.url === url);
-  if (existing) {
-    const del = await request.delete(`/api/marketplace/sources/${existing.id}`);
-    expect([204, 404], "DELETE pre-existing test source").toContain(del.status());
+  const statuses: number[] = [];
+  for (const existing of (await fetchSources(request)).filter((s) => s.url === url)) {
+    statuses.push((await request.delete(`/api/marketplace/sources/${existing.id}`)).status());
   }
+  expect(
+    statuses.filter((status) => status !== 204 && status !== 404),
+    "DELETE pre-existing test source",
+  ).toEqual([]);
 }
 
 /**

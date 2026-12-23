@@ -63,14 +63,11 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     for (const stack of record.stacks) {
       const column = columns.find((element) => element.getAttribute("data-stack") === stack.id);
       if (column === undefined) throw new Error(`no column ${stack.id}`);
-      for (const layer of stack.layers) {
-        if (layer.state === "merged") {
-          expect(column.getAttribute("data-merged")).toContain(layer.unit);
-          expect(screen.getByTestId("board-trunk").getAttribute("data-merged")).toContain(
-            layer.unit,
-          );
-          continue;
-        }
+      for (const layer of stack.layers.filter((each) => each.state === "merged")) {
+        expect(column.getAttribute("data-merged")).toContain(layer.unit);
+        expect(screen.getByTestId("board-trunk").getAttribute("data-merged")).toContain(layer.unit);
+      }
+      for (const layer of stack.layers.filter((each) => each.state !== "merged")) {
         const shown = within(column)
           .getAllByTestId("stack-layer")
           .find((element) => element.getAttribute("data-unit") === layer.unit);
@@ -79,15 +76,15 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         // A layer that can merge shows the wait for the merge in place of a
         // wait for the operator's merge (DCB-WU-029).
         const merges = layer.state === "ready" && layer.base === null;
-        if (merges) {
-          expect(within(shown).getByTestId("layer-merge-wait")).toHaveTextContent(
-            "Waits for the merge",
-          );
-        }
+        const mergeWait = within(shown).queryByTestId("layer-merge-wait")?.textContent ?? "";
+        expect(mergeWait.includes("Waits for the merge")).toBe(merges);
         const wait = within(shown).queryByTestId("layer-wait");
-        if (layer.wait === null || (merges && layer.wait.reason === "operator_merge")) {
-          expect(wait).toBeNull();
-        } else expect(wait).toHaveAttribute("data-reason", layer.wait.reason);
+        const reason =
+          layer.wait === null || (merges && layer.wait.reason === "operator_merge")
+            ? null
+            : layer.wait.reason;
+        expect(wait === null).toBe(reason === null);
+        expect(wait?.getAttribute("data-reason") ?? null).toBe(reason);
       }
     }
 

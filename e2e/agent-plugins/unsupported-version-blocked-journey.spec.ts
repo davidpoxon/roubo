@@ -8,6 +8,7 @@ import {
   enablePlugin,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { waitUntil } from "./_support/tolerated-wait.js";
 import { CURSOR_BUILDS, clearCursorBuild, setCursorBuild } from "./_support/cursor-version.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -305,9 +306,11 @@ test(
     // --- S002: the AI Agents screen shows the version and the floor verdict ---
     await page.goto(SETTINGS_PATH);
     const line = page.getByTestId(`agent-compatibility-${PLUGIN_ID}`);
-    await expect(line)
-      .toContainText(`${BELOW_VERSION} detected`, { timeout: 15_000 })
-      .catch(() => {});
+    await waitUntil(
+      async () =>
+        ((await line.textContent({ timeout: 1_000 })) ?? "").includes(`${BELOW_VERSION} detected`),
+      15_000,
+    );
     const lineText = (await line.textContent().catch(() => null)) ?? "";
     const lineStatus = await line.getAttribute("data-status").catch(() => null);
 

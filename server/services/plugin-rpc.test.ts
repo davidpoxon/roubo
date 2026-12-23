@@ -60,7 +60,7 @@ describe("plugin-rpc", () => {
     const conn = createConnection(proc);
     const closed = new Promise<void>((resolve) => conn.onClose(resolve));
     proc.kill("SIGTERM");
-    await closed;
+    await expect(closed).resolves.toBeUndefined();
     conn.dispose();
   });
 

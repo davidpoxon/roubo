@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
@@ -401,19 +401,18 @@ describe("the Spec Bench's TestBench host", () => {
     for (const purpose of ["gate", "read"] as const) {
       const resolved = resolveTestbenchHost(bench, purpose, repo);
       expect(resolved.ok, purpose).toBe(true);
-      if (resolved.ok) {
-        expect(resolved.host.rootPath).toBe(bench.workspacePath);
-        expect(resolved.host.slug).toBe("fixture-spec");
-        expect(resolved.host.refocusable).toBe(false);
-      }
+      assert(resolved.ok);
+      expect(resolved.host.rootPath).toBe(bench.workspacePath);
+      expect(resolved.host.slug).toBe("fixture-spec");
+      expect(resolved.host.refocusable).toBe(false);
     }
     // And the "focus" purpose refuses it.
     const focus = resolveTestbenchHost(bench, "focus");
     expect(focus.ok).toBe(false);
-    if (!focus.ok) {
-      expect(focus.status).toBe(400);
-      expect(focus.code).toBe("NOT_TESTBENCH");
-    }
+    assert(!focus.ok);
+    expect(focus.status).toBe(400);
+    expect(focus.code).toBe("NOT_TESTBENCH");
+
     expect(getTestbenchHostProvider("specbench")?.refocusable).toBe(false);
   });
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
 import { checkContractCompatibility, type JsonSchema } from "../scripts/contract-compatibility.js";
 import {
@@ -162,15 +162,14 @@ describe("state recipe contract: validation", () => {
   it("accepts a recipe with one step of each of the four kinds", () => {
     const result = validateStateRecipe(recipe);
     expect(result).toEqual(expect.objectContaining({ ok: true }));
-    if (result.ok) {
-      expect(result.data.steps.map((s) => s.kind)).toEqual([
-        "command",
-        "copy-file",
-        "http",
-        "open-url",
-      ]);
-      expect(result.data.requires).toEqual(["node", "docker"]);
-    }
+    assert(result.ok);
+    expect(result.data.steps.map((s) => s.kind)).toEqual([
+      "command",
+      "copy-file",
+      "http",
+      "open-url",
+    ]);
+    expect(result.data.requires).toEqual(["node", "docker"]);
   });
 
   it("accepts an empty requires list and an empty steps list", () => {
@@ -185,12 +184,12 @@ describe("state recipe contract: validation", () => {
       observation: richObservation,
     });
     expect(result).toEqual(expect.objectContaining({ ok: true }));
-    if (result.ok) {
-      expect(result.data.steps[0]).toEqual(richCommandStep);
-      expect(result.data.steps[1]).toEqual(richCopyFileStep);
-      expect(result.data.steps[2]).toEqual(richHttpStep);
-      expect(result.data.observation).toEqual(richObservation);
-    }
+    assert(result.ok);
+    expect(result.data.steps[0]).toEqual(richCommandStep);
+    expect(result.data.steps[1]).toEqual(richCopyFileStep);
+    expect(result.data.steps[2]).toEqual(richHttpStep);
+    expect(result.data.observation).toEqual(richObservation);
+
     for (const mode of COPY_FILE_MODES) {
       const step = { ...copyFileStep, mode };
       expect(validateStateRecipe({ ...recipe, steps: [step] }).ok, mode).toBe(true);
@@ -213,10 +212,9 @@ describe("state recipe contract: validation", () => {
     for (const [step, prefix] of cases) {
       const result = validateStateRecipe({ ...recipe, steps: [step] });
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok) {
-        expect(result.errors).toHaveLength(1);
-        expect(result.errors[0].startsWith(prefix), result.errors[0]).toBe(true);
-      }
+      assert(!result.ok);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0].startsWith(prefix), result.errors[0]).toBe(true);
     }
   });
 
@@ -230,7 +228,8 @@ describe("state recipe contract: validation", () => {
     for (const [observation, prefix] of cases) {
       const result = validateStateRecipe({ ...recipe, observation });
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok) expect(result.errors).toEqual([expect.stringMatching(`^${prefix}`)]);
+      assert(!result.ok);
+      expect(result.errors).toEqual([expect.stringMatching(`^${prefix}`)]);
     }
   });
 
@@ -240,7 +239,8 @@ describe("state recipe contract: validation", () => {
       const broken = Object.fromEntries(Object.entries(recipe).filter(([k]) => k !== key));
       const result = validateStateRecipe(broken);
       expect(result.ok, key).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(`${key}:`))).toBe(true);
     }
   });
 
@@ -250,11 +250,10 @@ describe("state recipe contract: validation", () => {
       steps: [commandStep, copyFileStep, { kind: "wait", seconds: 2 }, openUrlStep],
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors).toEqual([
-        "steps.2.kind: unknown step kind: expected one of command, copy-file, http, open-url",
-      ]);
-    }
+    assert(!result.ok);
+    expect(result.errors).toEqual([
+      "steps.2.kind: unknown step kind: expected one of command, copy-file, http, open-url",
+    ]);
   });
 
   it("names every offending index when more than one step has an unknown kind", () => {
@@ -263,13 +262,12 @@ describe("state recipe contract: validation", () => {
       steps: [{ kind: "sleep" }, commandStep, { kind: "" }, { command: "no kind" }],
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors.map((e) => e.split(":")[0])).toEqual([
-        "steps.0.kind",
-        "steps.2.kind",
-        "steps.3.kind",
-      ]);
-    }
+    assert(!result.ok);
+    expect(result.errors.map((e) => e.split(":")[0])).toEqual([
+      "steps.0.kind",
+      "steps.2.kind",
+      "steps.3.kind",
+    ]);
   });
 
   it("rejects a step of a known kind that misses a field, at the step's index and field", () => {
@@ -283,7 +281,8 @@ describe("state recipe contract: validation", () => {
     for (const [step, prefix] of cases) {
       const result = validateStateRecipe({ ...recipe, steps: [step] });
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -296,7 +295,8 @@ describe("state recipe contract: validation", () => {
     for (const [broken, prefix] of cases) {
       const result = validateStateRecipe(broken);
       expect(result.ok, prefix).toBe(false);
-      if (!result.ok) expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
+      assert(!result.ok);
+      expect(result.errors.some((e) => e.startsWith(prefix))).toBe(true);
     }
   });
 
@@ -314,11 +314,10 @@ describe("state recipe contract: validation", () => {
       observation: { ...recipe.observation, note: "Scroll down when the list is long." },
     });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.recorded_at).toBe("2026-10-16T09:00:00Z");
-      expect(result.data.steps[0].retries).toBe(2);
-      expect(result.data.observation.note).toBe("Scroll down when the list is long.");
-    }
+    assert(result.ok);
+    expect(result.data.recorded_at).toBe("2026-10-16T09:00:00Z");
+    expect(result.data.steps[0].retries).toBe(2);
+    expect(result.data.observation.note).toBe("Scroll down when the list is long.");
   });
 
   it.each([[null], [undefined], ["recipe"], [7], [[]]])(

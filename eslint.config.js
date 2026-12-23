@@ -2,8 +2,80 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import vitest from "@vitest/eslint-plugin";
+import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
+
+// A call that counts as an assertion in a test file (#1845): `expect`,
+// `assert`, a method of `assert`, a method of `expect` that asserts (such as
+// `expect.poll` and `expect.soft`, and not a matcher such as `expect.any`), a
+// helper named `expect...` or `assert...`, and the observer of a journey
+// (`observe...`). In the name of a helper, no lower-case letter follows the
+// prefix: `expectRow` and `observe001` assert, and `expectedRows` does not.
+const ASSERTION =
+  ":matches(CallExpression[callee.name=/^(expect|assert|observe)([A-Z0-9]\\w*)?$/], CallExpression[callee.object.name='assert'], CallExpression[callee.object.name='expect'][callee.property.name=/^(soft|poll|element|unreachable|assert|fail)$/])";
+
+// The plugin rules on conditional assertions see only `expect`, and only in
+// the body of a test. These selectors also see a helper function, and a call
+// of a helper that asserts.
+const conditionalAssertion = [
+  ...[
+    `IfStatement > .consequent ${ASSERTION}`,
+    `IfStatement > .alternate ${ASSERTION}`,
+    `CatchClause ${ASSERTION}`,
+    `SwitchCase ${ASSERTION}`,
+    `ConditionalExpression > .consequent ${ASSERTION}`,
+    `ConditionalExpression > .alternate ${ASSERTION}`,
+    `ConditionalExpression > ${ASSERTION}:not(.test)`,
+    `LogicalExpression > .right ${ASSERTION}`,
+    `LogicalExpression > ${ASSERTION}.right`,
+    `CallExpression[callee.property.name='catch'] > :function ${ASSERTION}`,
+  ].map((selector) => ({
+    selector,
+    message:
+      "This assertion is under a condition, so it runs only on some runs. Work out what you expect and assert on every run (docs/development.md, Testing).",
+  })),
+];
+
+// The no-assertion rules take each call of a method of `expect` for an
+// assertion. A matcher such as `expect.any(String)` or
+// `expect.not.objectContaining({})` asserts nothing, so it is not a statement
+// of its own in a test file.
+const matcherAsStatement = [
+  {
+    selector:
+      "ExpressionStatement > CallExpression[callee.object.name='expect']:not([callee.property.name=/^(soft|poll|element|unreachable|assert|fail|assertions|hasAssertions|extend|addSnapshotSerializer|addEqualityTesters|setState|configure)$/])",
+    message:
+      "This call of a method of `expect` is a statement of its own and asserts nothing. Pass the matcher to an assertion (docs/development.md, Testing).",
+  },
+  {
+    selector:
+      "ExpressionStatement > CallExpression[callee.object.object.name='expect'][callee.object.property.name='not']",
+    message:
+      "This call of a method of `expect` is a statement of its own and asserts nothing. Pass the matcher to an assertion (docs/development.md, Testing).",
+  },
+];
+
+// One rule holds every restricted syntax of a file, and a later block
+// replaces the list of an earlier one. So a block that restricts the syntax
+// of a folder with test files adds `testFileSyntax` for those test files.
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement];
+
+// SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
+// HTML.
+const innerHtml = [
+  {
+    selector:
+      ":matches(JSXIdentifier[name='dangerouslySetInnerHTML'], Identifier[name='dangerouslySetInnerHTML'], Literal[value='dangerouslySetInnerHTML'])",
+    message: "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
+  },
+  {
+    selector:
+      ":matches(AssignmentExpression[left.property.name=/^(inner|outer)HTML$/], AssignmentExpression[left.property.value=/^(inner|outer)HTML$/])",
+    message: "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
+  },
+];
 
 export default tseslint.config(
   { ignores: ["**/dist", "**/node_modules", "**/coverage"] },
@@ -59,6 +131,43 @@ export default tseslint.config(
     },
   },
 
+  // Vitest files (#1845): a test must be able to fail. Each test has an
+  // assertion, no assertion is conditional, and no test is focused.
+  {
+    files: ["**/*.test.ts", "**/*.test.tsx"],
+    plugins: { vitest },
+    rules: {
+      // A helper that asserts is named `expect...` or `assert...`.
+      "vitest/expect-expect": [
+        "error",
+        { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },
+      ],
+      "vitest/no-conditional-expect": "error",
+      "no-restricted-syntax": ["error", ...testFileSyntax],
+      "vitest/no-focused-tests": "error",
+    },
+  },
+
+  // Playwright specs (#1845): the same three rules.
+  {
+    files: ["e2e/**/*.spec.ts"],
+    plugins: { playwright },
+    rules: {
+      // A journey reports each observation through `observe...` (the step
+      // runner of FR-020), which asserts. No lower-case letter follows the
+      // prefix, so a function named `expectedRows` is not an assertion.
+      "playwright/expect-expect": [
+        "error",
+        {
+          assertFunctionPatterns: ["^expect(?![a-z])", "^assert(?![a-z])", "^observe(?![a-z])"],
+        },
+      ],
+      "playwright/no-conditional-expect": "error",
+      "no-restricted-syntax": ["error", ...testFileSyntax],
+      "playwright/no-focused-test": "error",
+    },
+  },
+
   // Client: React + browser environment
   {
     files: ["client/src/**/*.tsx", "client/src/**/*.ts"],
@@ -83,21 +192,16 @@ export default tseslint.config(
       "client/src/components/delivery-v3/**/*.{ts,tsx}",
     ],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            ":matches(JSXIdentifier[name='dangerouslySetInnerHTML'], Identifier[name='dangerouslySetInnerHTML'], Literal[value='dangerouslySetInnerHTML'])",
-          message:
-            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
-        },
-        {
-          selector:
-            ":matches(AssignmentExpression[left.property.name=/^(inner|outer)HTML$/], AssignmentExpression[left.property.value=/^(inner|outer)HTML$/])",
-          message:
-            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...innerHtml],
+    },
+  },
+  {
+    files: [
+      "client/src/components/delivery/**/*.test.{ts,tsx}",
+      "client/src/components/delivery-v3/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...innerHtml, ...testFileSyntax],
     },
   },
 

@@ -156,9 +156,9 @@ describe("readSpecLifecycle", () => {
     const read = readSpecLifecycle(repo, "malformed");
     expect(read.lifecycle).toBeNull();
     expect(read.recordError).not.toBeNull();
-    if (field !== "") {
-      expect(read.recordError).toContain(field);
-    }
+    // The last record names no field: its `field` is empty, and every message
+    // contains the empty string.
+    expect(read.recordError).toContain(field);
   });
 
   it("treats an explicit null lifecycle as a malformed record, not as live", () => {

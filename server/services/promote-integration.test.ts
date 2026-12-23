@@ -7,6 +7,7 @@ import type { IntegrationConfig, RegisteredProject, RouboConfig } from "@roubo/s
 import { promoteIntegrationToCommitted, PromoteIntegrationError } from "./promote-integration.js";
 import * as projectRegistry from "./project-registry.js";
 import * as integrationOverrides from "./integration-overrides.js";
+import { thrownBy } from "../test/thrown.js";
 
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(),
@@ -65,17 +66,14 @@ describe("promoteIntegrationToCommitted", () => {
     expect(() => promoteIntegrationToCommitted("demo")).toThrow(/not found/i);
   });
 
-  it("throws NO_ACTIVE_PLUGIN when the effective config has no plugin", () => {
+  it("throws NO_ACTIVE_PLUGIN when the effective config has no plugin", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(baseConfig()));
     vi.mocked(integrationOverrides.getEffectiveWithGlobal).mockReturnValue({});
 
-    try {
-      promoteIntegrationToCommitted("demo");
-      expect.unreachable("should have thrown");
-    } catch (err) {
-      expect(err).toBeInstanceOf(PromoteIntegrationError);
-      expect((err as PromoteIntegrationError).code).toBe("NO_ACTIVE_PLUGIN");
-    }
+    const err = await thrownBy(() => promoteIntegrationToCommitted("demo"));
+    expect(err).toBeInstanceOf(PromoteIntegrationError);
+    expect((err as PromoteIntegrationError).code).toBe("NO_ACTIVE_PLUGIN");
+
     expect(fs.existsSync(path.join(tmpDir, ".roubo", "roubo.yaml"))).toBe(false);
   });
 

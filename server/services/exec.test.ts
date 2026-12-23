@@ -106,11 +106,9 @@ describe("runCommand", () => {
     });
 
     const expectSignal = (proc: ReturnType<typeof createMockChild>, sig: NodeJS.Signals) => {
-      if (posix) {
-        expect(killSpy).toHaveBeenCalledWith(-4321, sig);
-      } else {
-        expect(proc.kill).toHaveBeenCalledWith(sig);
-      }
+      expect(posix ? killSpy.mock.calls : vi.mocked(proc.kill).mock.calls).toContainEqual(
+        posix ? [-4321, sig] : [sig],
+      );
     };
 
     it("starts a timeout-limited command in its own process group", () => {
@@ -401,11 +399,9 @@ describe("runCommand", () => {
       });
       controller.abort();
 
-      if (posix) {
-        expect(killSpy).toHaveBeenCalledWith(-4321, "SIGTERM");
-      } else {
-        expect(proc.kill).toHaveBeenCalledWith("SIGTERM");
-      }
+      expect(posix ? killSpy.mock.calls : vi.mocked(proc.kill).mock.calls).toContainEqual(
+        posix ? [-4321, "SIGTERM"] : ["SIGTERM"],
+      );
 
       // The promise resolves only once the child has actually exited, so a
       // caller that awaits it never races a process still writing to disk.
@@ -434,11 +430,9 @@ describe("runCommand", () => {
       controller.abort();
       vi.advanceTimersByTime(5000);
 
-      if (posix) {
-        expect(killSpy).toHaveBeenCalledWith(-4321, "SIGKILL");
-      } else {
-        expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
-      }
+      expect(posix ? killSpy.mock.calls : vi.mocked(proc.kill).mock.calls).toContainEqual(
+        posix ? [-4321, "SIGKILL"] : ["SIGKILL"],
+      );
       proc.emit("close", null);
       await promise;
       killSpy.mockRestore();
