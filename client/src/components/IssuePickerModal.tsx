@@ -21,10 +21,10 @@ function IssueRow({
   const typeChip = issueTypeChip(issue.issueType);
 
   return (
-    <div className="w-full flex items-start gap-3 pr-4 rounded-control hover:bg-bg-hover transition-colors">
+    <div className="relative rounded-control hover:bg-bg-hover transition-colors">
       <Button
         onPress={() => onSelect(issue.externalId, issue.title)}
-        className="flex-1 min-w-0 pl-4 py-3 text-left rounded-control outline-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="block w-full pl-4 pr-12 py-3 text-left rounded-control outline-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <div className="flex items-center gap-2 mb-1">
           <span className="text-12 font-mono text-text-secondary shrink-0">{issue.externalId}</span>
@@ -78,7 +78,7 @@ function IssueRow({
         href={issue.externalUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="shrink-0 mt-3 p-1 rounded-control text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="absolute top-3 right-4 p-1 rounded-control text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <ExternalLink size={12} />
       </a>
