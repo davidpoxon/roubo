@@ -37,10 +37,11 @@ export function useSortFields(projectId: string | undefined, pluginId: string | 
 }
 
 /**
- * Lazy facet-option loader for `enum-async` facets. Disabled by default;
- * the consuming component sets `enabled` to true once the user opens the
- * facet section so the network call only fires on demand. Keyed separately
- * per `facetId` so two open dropdowns don't trample each other.
+ * Facet-option loader for `enum-async` facets. Disabled by default; the
+ * consuming component sets `enabled` to true for an `enum-async` facet.
+ * `usePrefetchFacetOptions` below usually fills the cache first, so this
+ * query then resolves from it. Keyed separately per `facetId` so two facets
+ * don't trample each other.
  */
 export function useFacetOptions(
   projectId: string | undefined,
