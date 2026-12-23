@@ -99,7 +99,7 @@ The manifest is validated by [`schema/roubo-plugin.schema.json`](../schema/roubo
 | `agentPermissionRuleTiers`      | string[]                                | Optional (agent plugins). Which tiers of the fine-grained permission rules your agent CLI's own rules format carries, drawn from `allow`, `ask` and `deny`. A tier you leave out is never written and the permissions screen offers no control for it. Rejected on a non-`agent` manifest. See [Which permission rule tiers you carry](#which-permission-rule-tiers-you-carry)                                                                                                                                                                                                                                                                   |
 | `agentInstallGuidance`          | object                                  | Optional (agent plugins). How a user installs your agent CLI and how they update it, `{ install?, update? }`, each step `{ command?, url? }`. A launch that fails because the CLI is missing names the install step, and a launch blocked below `minVersion` names the update step. The host shows each step and never runs it. Rejected on a non-`agent` manifest. See [How users install and update your agent CLI](#how-users-install-and-update-your-agent-cli)                                                                                                                                                                              |
 
-`host.fetch` to a host outside `network.hosts` is rejected with a structured error before any DNS lookup. `host.credentials.get/set` to a slot not declared in `permissions.credentials.slots` is rejected before the keyring is touched.
+`host.fetch` to a host outside `network.hosts` is rejected with a structured error before any DNS lookup, and so is a redirect to one. `host.credentials.get/set` to a slot not declared in `permissions.credentials.slots` is rejected before the keyring is touched.
 
 `roubo` is enforced twice, and the first check happens before anything is downloaded. The catalog build copies your declared range onto the published catalog entry, so a host outside it marks your **marketplace listing** incompatible, names the range you require, and offers no Install or Update action at all. The install API refuses the same entry with `incompatible-host` for a caller that skips the UI. The second check is the one that has always been there: the host re-reads the range off the real manifest after staging and refuses again, which is what still catches a plugin an older or stale catalog never marked. Keep the range as wide as your plugin genuinely supports; an unnecessarily narrow one now costs you the Install button on hosts that would have run you fine.
 
@@ -1101,6 +1101,8 @@ All helpers are accessible via the top-level `host` export. Calling them before 
 
 Performs an HTTP request through the host. Allowlist enforcement happens on the host before the request is dispatched. Out-of-allowlist URLs reject with a `network-denied` error (see [Error shape](#error-shape)).
 
+The host follows redirects itself, up to 20 of them, and checks each one as it checks the first URL. A redirect to a host outside the allowlist, or to a URL that is not `http` or `https`, rejects with `network-denied`, and the host does not request it. So list each host that an endpoint redirects to. A redirect to another origin does not carry the `Authorization`, `Cookie` or `Proxy-Authorization` header of the request.
+
 `init` accepts `{ method?, headers?, body?, allowSelfSignedTls? }`. `body` is a string (JSON, form-encoded, or plain text). Binary request bodies are not supported. `allowSelfSignedTls` (default `false`) opts this single request into a TLS agent with `rejectUnauthorized: false`; the flag is scoped to the call and does not mutate global Node TLS state. Reserve it for self-hosted integrations against test endpoints.
 
 `FetchResult` is `{ status, headers, body }`. Response headers are passed through verbatim (including `set-cookie` as an array, and `etag`, `retry-after`, `x-ratelimit-*` exposed for your own caching and backoff). `body` is the response text. `host.fetch` currently supports textual content types only (`text/*`, `application/json`, XML, form-encoded); non-textual responses reject with an `unsupported-response` error.
@@ -1133,13 +1135,13 @@ try {
 
 Discriminators:
 
-| `data.code`            | Source               | Meaning                                                                            |
-| ---------------------- | -------------------- | ---------------------------------------------------------------------------------- |
-| `permission-denied`    | `host.credentials.*` | Slot not declared in the manifest, or scope is read-only on a `set`                |
-| `network-denied`       | `host.fetch`         | Host not in `permissions.network.hosts`, or URL was invalid                        |
-| `unsupported-response` | `host.fetch`         | Response content type is not textual; `data.contentType` carries the rejected type |
-| `invalid-params`       | All host RPCs        | Required parameter missing or wrong type                                           |
-| `internal-error`       | All host RPCs        | Underlying call (keyring, network) failed; `message` carries the cause             |
+| `data.code`            | Source               | Meaning                                                                                           |
+| ---------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| `permission-denied`    | `host.credentials.*` | Slot not declared in the manifest, or scope is read-only on a `set`                               |
+| `network-denied`       | `host.fetch`         | Host not in `permissions.network.hosts`, URL was invalid, or a redirect led outside the allowlist |
+| `unsupported-response` | `host.fetch`         | Response content type is not textual; `data.contentType` carries the rejected type                |
+| `invalid-params`       | All host RPCs        | Required parameter missing or wrong type                                                          |
+| `internal-error`       | All host RPCs        | Underlying call (keyring, network) failed; `message` carries the cause                            |
 
 Errors are also written to the plugin's log with a stable identifier of the form `<pluginId>.<methodName>` (for example `example.host.credentials.get`). This is the line your error banner should reference when something goes wrong.
 

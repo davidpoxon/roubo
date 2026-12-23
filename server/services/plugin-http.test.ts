@@ -481,6 +481,170 @@ describe("createPluginFetcher: response surfacing", () => {
   });
 });
 
+describe("createPluginFetcher: redirects", () => {
+  // One server, reached as `localhost` and as `127.0.0.1`: two hosts for the
+  // allowlist, and two origins for the headers that belong to one origin.
+  let site: RunningServer<http.Server>;
+  let insideRequests = 0;
+  beforeAll(async () => {
+    site = await startHttpServer((req, res) => {
+      const path = req.url ?? "";
+      const json = (value: unknown): void => {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(value));
+      };
+      const redirect = (status: number, location: string): void => {
+        res.statusCode = status;
+        res.setHeader("Location", location);
+        res.end();
+      };
+      if (path === "/inside") {
+        insideRequests += 1;
+        json({ inside: true });
+      } else if (path === "/to-other-host") {
+        redirect(302, site.url("/inside"));
+      } else if (path === "/to-same-host") {
+        redirect(302, "/landed");
+      } else if (path === "/landed") {
+        json({ landed: true });
+      } else if (path === "/to-echo-on-other-host") {
+        redirect(302, site.url("/echo"));
+      } else if (path === "/to-echo-on-same-host") {
+        redirect(302, "/echo");
+      } else if (path.startsWith("/status-")) {
+        redirect(Number(path.slice("/status-".length)), "/echo");
+      } else if (path === "/echo") {
+        let body = "";
+        req.setEncoding("utf8");
+        req.on("data", (chunk: string) => (body += chunk));
+        req.on("end", () =>
+          json({
+            method: req.method ?? null,
+            authorization: req.headers.authorization ?? null,
+            cookie: req.headers.cookie ?? null,
+            contentType: req.headers["content-type"] ?? null,
+            accept: req.headers.accept ?? null,
+            body,
+          }),
+        );
+      } else if (path === "/loop") {
+        redirect(302, "/loop");
+      } else if (path === "/to-file") {
+        redirect(302, "file:///etc/hosts");
+      } else {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+  });
+  afterAll(async () => {
+    await closeServer(site.server);
+  });
+
+  it("refuses a redirect to a host that is not in network.hosts, and does not request it", async () => {
+    const logger = vi.fn<(line: PluginHttpLogLine) => void>();
+    const fetcher = createPluginFetcher(manifest(["localhost"]), { logger });
+    insideRequests = 0;
+
+    const error: unknown = await fetcher(site.url("/to-other-host", "localhost")).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(PluginPermissionDeniedError);
+    expect(error).toMatchObject({ host: "127.0.0.1", url: site.url("/inside") });
+    expect(insideRequests).toBe(0);
+    expect(logger.mock.calls[0]?.[0]).toMatchObject({ level: "warn", kind: "denied" });
+  });
+
+  it("follows a redirect to a host that is in network.hosts", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    const result = await fetcher(site.url("/to-same-host", "localhost"));
+    expect(result.status).toBe(200);
+    expect(JSON.parse(result.body)).toEqual({ landed: true });
+  });
+
+  it("refuses a redirect away from the configured instance host", async () => {
+    const fetcher = createPluginFetcher(manifest(["**"]), {
+      getInstanceHost: () => `localhost:${site.port}`,
+    });
+    insideRequests = 0;
+
+    const error: unknown = await fetcher(site.url("/to-other-host", "localhost")).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(PluginPermissionDeniedError);
+    expect(error).toMatchObject({ host: "127.0.0.1" });
+    expect((error as PluginPermissionDeniedError).reason).toContain(
+      "configured integration instance host",
+    );
+    expect(insideRequests).toBe(0);
+  });
+
+  it("refuses a redirect to a URL that is not http or https", async () => {
+    const fetcher = createPluginFetcher(manifest(["**"]));
+    await expect(fetcher(site.url("/to-file", "localhost"))).rejects.toBeInstanceOf(
+      PluginPermissionDeniedError,
+    );
+  });
+
+  it("keeps the headers of the request on a redirect to the same origin", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost", "127.0.0.1"]));
+    const result = await fetcher(site.url("/to-echo-on-same-host", "localhost"), {
+      headers: { Authorization: "Bearer one", Cookie: "session=1", Accept: "application/json" },
+    });
+    expect(JSON.parse(result.body)).toMatchObject({
+      authorization: "Bearer one",
+      cookie: "session=1",
+      accept: "application/json",
+    });
+  });
+
+  it("does not send the Authorization and Cookie headers to another origin", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost", "127.0.0.1"]));
+    const result = await fetcher(site.url("/to-echo-on-other-host", "localhost"), {
+      headers: { Authorization: "Bearer one", Cookie: "session=1", Accept: "application/json" },
+    });
+    expect(JSON.parse(result.body)).toMatchObject({
+      authorization: null,
+      cookie: null,
+      accept: "application/json",
+    });
+  });
+
+  it.each([301, 302, 303])(
+    "sends a GET with no body after a %i answer to a POST",
+    async (status) => {
+      const fetcher = createPluginFetcher(manifest(["localhost"]));
+      const result = await fetcher(site.url(`/status-${status}`, "localhost"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '{"a":1}',
+      });
+      expect(JSON.parse(result.body)).toMatchObject({ method: "GET", body: "", contentType: null });
+    },
+  );
+
+  it.each([307, 308])("sends the POST and its body again after a %i answer", async (status) => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    const result = await fetcher(site.url(`/status-${status}`, "localhost"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: '{"a":1}',
+    });
+    expect(JSON.parse(result.body)).toMatchObject({
+      method: "POST",
+      body: '{"a":1}',
+      contentType: "application/json",
+    });
+  });
+
+  it("stops when the redirects do not end", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    await expect(fetcher(site.url("/loop", "localhost"))).rejects.toThrow(/redirect/i);
+  });
+});
+
 describe("createPluginFetcher: self-signed TLS opt-in (TC-010)", () => {
   let tls: RunningServer<https.Server>;
   beforeAll(async () => {
