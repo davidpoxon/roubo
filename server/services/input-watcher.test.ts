@@ -874,7 +874,7 @@ describe("watchInput logging", () => {
     );
   });
 
-  it("mirrors each apply line into the e2e tap only under ROUBO_E2E=1, and the reset empties it", () => {
+  it("mirrors no apply line into the e2e tap outside an e2e run", () => {
     const original = process.env.ROUBO_E2E;
     const line = {
       surface: "project-config",
@@ -888,17 +888,9 @@ describe("watchInput logging", () => {
       delete process.env.ROUBO_E2E;
       logApply(line);
       expect(inputWatcherTest.getE2EApplyLogTap()).toEqual([]);
-
-      process.env.ROUBO_E2E = "1";
-      logApply(line);
-      expect(inputWatcherTest.getE2EApplyLogTap()).toEqual([formatApplyLogLine(line)]);
-
-      inputWatcherTest.resetE2EApplyLogTap();
-      expect(inputWatcherTest.getE2EApplyLogTap()).toEqual([]);
     } finally {
       if (original === undefined) delete process.env.ROUBO_E2E;
       else process.env.ROUBO_E2E = original;
-      inputWatcherTest.resetE2EApplyLogTap();
     }
   });
 

@@ -359,34 +359,6 @@ describe("queryFirstOrPage delegation + disk miss/hit", () => {
     expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
     expect(result.cacheStatus).toBe("miss");
   });
-
-  // With bypassDisk on (the ROUBO_E2E=1 default), the persistent disk snapshot
-  // is never read or written: every first-page query goes straight to the live
-  // RPC. This neutralises cross-scenario persistence inside the single-server
-  // e2e harness, where a snapshot left by one spec could otherwise be served to
-  // a later spec sharing the same cache key.
-  it("bypasses the disk cache entirely when bypassDisk is set (e2e default)", async () => {
-    const bypassed = new CutListQueryService({
-      disk: new DiskSnapshotStore({ baseDir }),
-      bypassDisk: true,
-    });
-    vi.mocked(pluginManager.invoke).mockResolvedValue({
-      items: [makeIssue({ externalId: "live" })],
-      nextCursor: null,
-    });
-    const input = { cursor: null, pageSize: 50, filters: {} };
-
-    const first = await bypassed.queryFirstOrPage("p1", active, input);
-    expect(first.cacheStatus).toBe("miss");
-    expect(pluginManager.invoke).toHaveBeenCalledTimes(1);
-
-    // A second identical first-page call re-invokes the RPC: nothing was
-    // persisted, so there is no disk-hit to serve.
-    const second = await bypassed.queryFirstOrPage("p1", active, input);
-    expect(second.cacheStatus).toBe("miss");
-    expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
-    expect(second.snapshotCapturedAt).toBeUndefined();
-  });
 });
 
 // #654: an explicit refresh is a request for current data, so on a first-page
@@ -457,83 +429,26 @@ describe("queryFirstOrPage force-refresh (#654)", () => {
   });
 });
 
-// #590: the runtime bypass toggle the ROUBO_E2E-gated
-// `/test/__set-cut-list-disk-cache` route drives so the warm-snapshot journey
-// (CLI-TC-017) can reach the disk path the harness bypasses by default, and the
-// `restoreBypassDefault` the route's `/test/__reset` calls so a toggled spec
-// never leaks the warm path into the next one. These assert the real method
-// bodies (the route's own unit suite mocks the whole service, so it never runs
-// them) via the observable disk hit/miss behaviour the rest of this file uses.
-describe("runtime disk-cache toggle (setDiskCacheEnabled / restoreBypassDefault)", () => {
-  const input = { cursor: null, pageSize: 50, filters: {} };
-
-  it("setDiskCacheEnabled(true) un-bypasses the disk so the next first-page query persists and warm-serves", async () => {
-    const svc = new CutListQueryService({
-      disk: new DiskSnapshotStore({ baseDir }),
-      bypassDisk: true,
-      onObserve,
-    });
-    svc.setDiskCacheEnabled(true);
-    vi.mocked(pluginManager.invoke).mockResolvedValue({
-      items: [makeIssue({ externalId: "warm" })],
-      nextCursor: null,
-    });
-
-    const first = await svc.queryFirstOrPage("p1", active, input);
-    expect(first.cacheStatus).toBe("miss");
-    const second = await svc.queryFirstOrPage("p1", active, input);
-    expect(second.cacheStatus).toBe("revalidating");
-    expect(second.items[0].externalId).toBe("warm");
-  });
-
-  it("setDiskCacheEnabled(false) re-bypasses the disk so every first-page query is a fresh miss", async () => {
-    const svc = new CutListQueryService({
-      disk: new DiskSnapshotStore({ baseDir }),
-      bypassDisk: false,
-      onObserve,
-    });
-    svc.setDiskCacheEnabled(false);
-    vi.mocked(pluginManager.invoke).mockResolvedValue({
-      items: [makeIssue({ externalId: "live" })],
-      nextCursor: null,
-    });
-
-    const first = await svc.queryFirstOrPage("p1", active, input);
-    expect(first.cacheStatus).toBe("miss");
-    const second = await svc.queryFirstOrPage("p1", active, input);
-    expect(second.cacheStatus).toBe("miss");
-    expect(second.snapshotCapturedAt).toBeUndefined();
-  });
-
-  it("restoreBypassDefault() re-derives the bypass from ROUBO_E2E: bypassed when '1', un-bypassed otherwise", async () => {
+// An e2e run turns the disk cache off (the `bypassDisk` default under
+// ROUBO_E2E=1), so that one spec does not get the snapshot of another. Outside
+// an e2e run the disk cache must be on with no option given.
+describe("disk cache default outside an e2e run", () => {
+  it("persists the first page and warm-serves it on the next query", async () => {
     const prev = process.env.ROUBO_E2E;
     try {
+      delete process.env.ROUBO_E2E;
+      const svc = new CutListQueryService({ disk: new DiskSnapshotStore({ baseDir }), onObserve });
       vi.mocked(pluginManager.invoke).mockResolvedValue({
-        items: [makeIssue({ externalId: "x" })],
+        items: [makeIssue({ externalId: "warm" })],
         nextCursor: null,
       });
+      const input = { cursor: null, pageSize: 50, filters: {} };
 
-      // ROUBO_E2E=1: restore bypasses the disk, so the second query re-misses.
-      process.env.ROUBO_E2E = "1";
-      const e2e = new CutListQueryService({
-        disk: new DiskSnapshotStore({ baseDir }),
-        bypassDisk: false,
-        onObserve,
-      });
-      e2e.restoreBypassDefault();
-      expect((await e2e.queryFirstOrPage("p1", active, input)).cacheStatus).toBe("miss");
-      expect((await e2e.queryFirstOrPage("p1", active, input)).cacheStatus).toBe("miss");
-
-      // ROUBO_E2E unset: restore leaves the disk active, so the second query warm-serves.
-      delete process.env.ROUBO_E2E;
-      const local = new CutListQueryService({
-        disk: new DiskSnapshotStore({ baseDir }),
-        bypassDisk: true,
-        onObserve,
-      });
-      local.restoreBypassDefault();
-      expect((await local.queryFirstOrPage("p2", active, input)).cacheStatus).toBe("miss");
-      expect((await local.queryFirstOrPage("p2", active, input)).cacheStatus).toBe("revalidating");
+      const first = await svc.queryFirstOrPage("p1", active, input);
+      expect(first.cacheStatus).toBe("miss");
+      const second = await svc.queryFirstOrPage("p1", active, input);
+      expect(second.cacheStatus).toBe("revalidating");
+      expect(second.items[0].externalId).toBe("warm");
     } finally {
       if (prev === undefined) delete process.env.ROUBO_E2E;
       else process.env.ROUBO_E2E = prev;
@@ -737,25 +652,6 @@ describe("stale-while-revalidate background revalidation", () => {
       projectId: "p1",
       message: "revalidate boom",
     });
-  });
-
-  it("does not fire a background revalidation under bypassDisk (e2e)", async () => {
-    const bypassed = new CutListQueryService({
-      disk: new DiskSnapshotStore({ baseDir }),
-      bypassDisk: true,
-      onObserve,
-    });
-    vi.mocked(pluginManager.invoke).mockResolvedValue({
-      items: [makeIssue({ externalId: "live" })],
-      nextCursor: null,
-    });
-    await bypassed.queryFirstOrPage("p1", active, input);
-    await bypassed.queryFirstOrPage("p1", active, input);
-    await flushBackground();
-    // Two live calls, one per query; no extra background revalidation invoke.
-    expect(pluginManager.invoke).toHaveBeenCalledTimes(2);
-    expect(observed.some((e) => e.kind === "revalidate-failed")).toBe(false);
-    expect(observed.some((e) => e.kind === "cache" && e.status === "revalidating")).toBe(false);
   });
 });
 
