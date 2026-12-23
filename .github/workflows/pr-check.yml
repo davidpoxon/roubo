@@ -245,6 +245,9 @@ jobs:
       # that a failed test still annotates the pull request with its file,
       # its line and its message.
       - run: npm run coverage:shard -- --shard=${{ matrix.shard }}/3 --reporter=github-actions
+      # Runs each file with a test over three times its time budget again, and
+      # fails when the test is over that limit both times (docs/testing.md).
+      - run: npm run test:limit
       - name: Upload the blob report of the shard
         uses: actions/upload-artifact@v7
         with:
@@ -304,8 +307,23 @@ jobs:
       # Merges the results and the coverage of the shards, prints the counts of
       # the whole suite, and applies the coverage thresholds of
       # vitest.config.ts to the merged coverage. The `github-actions` reporter
-      # writes the counts of the whole suite to the summary of the job.
+      # writes the counts of the whole suite to the summary of the job, and the
+      # reporter of scripts/test-time-reporter.mjs writes the time of the tests
+      # to it, with the change against the last runs of `main`. A pull request
+      # reads the times of `main` from the cache, and only `main` stores them.
+      - name: Read the test times of the last runs of main
+        uses: actions/cache/restore@v6
+        with:
+          path: .vitest/times/main.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
       - run: npm run coverage:merge -- --reporter=github-actions
+      - name: Store the test times of this run of main
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .vitest/times/main.json
+          key: test-times-${{ github.run_id }}
 
   e2e:
     uses: ./.github/workflows/e2e.yml
