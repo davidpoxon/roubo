@@ -131,7 +131,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
         { timeout: 15_000 },
       );
       await expect(
-        layer(page, "WU-001").getByTestId("waitTestId" in step ? step.waitTestId : "layer-wait"),
+        layer(page, "WU-001").getByTestId(step.waitTestId ?? "layer-wait"),
         BOARD,
       ).toHaveText(step.wait);
     }

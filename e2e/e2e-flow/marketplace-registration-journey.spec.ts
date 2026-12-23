@@ -149,8 +149,8 @@ const observe = makeObserve("CPHMTP-TC-002");
  * transition yet still route its pass/fail through the FR-020 observer rather
  * than throwing a bare Playwright error with no slice attribution.
  */
-async function toBool(assertion: Promise<unknown>): Promise<boolean> {
-  return assertion.then(
+async function toBool(assertion: () => Promise<unknown>): Promise<boolean> {
+  return assertion().then(
     () => true,
     () => false,
   );
@@ -208,7 +208,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
   // present and the candidate URL is not registered yet.
   await openMarketplacesSettings(page);
   const addButton = page.getByTestId("add-marketplace");
-  const addVisible = await toBool(expect(addButton).toBeVisible());
+  const addVisible = await toBool(() => expect(addButton).toBeVisible());
 
   const before = await fetchSources(request);
   const firstPartyPresent = before.some((s) => s.id === FIRST_PARTY_SOURCE_ID);
@@ -225,8 +225,8 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
   // consent-before-fetch sub-text.
   await addButton.click();
   const modal = page.getByTestId("marketplace-source-consent-modal");
-  const modalOpen = await toBool(expect(modal).toBeVisible());
-  const titleShown = await toBool(
+  const modalOpen = await toBool(() => expect(modal).toBeVisible());
+  const titleShown = await toBool(() =>
     expect(modal.getByText("Register a third-party marketplace", { exact: false })).toBeVisible(),
   );
   observe(
@@ -236,7 +236,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
     'clicking "Add marketplace…" opens the registration consent modal (title "Register a third-party marketplace")',
     `modal visible=${modalOpen}, title visible=${titleShown}`,
   );
-  const consentBeforeFetch = await toBool(
+  const consentBeforeFetch = await toBool(() =>
     expect(
       modal.getByText("nothing is requested from it until you register", { exact: false }),
     ).toBeVisible(),
@@ -248,7 +248,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
     "the modal sub-text states nothing is requested from the URL until you register (consent before fetch)",
     consentBeforeFetch ? "sub-text present" : "consent-before-fetch sub-text not found",
   );
-  const warningShown = await toBool(
+  const warningShown = await toBool(() =>
     expect(modal.getByTestId("marketplace-source-consent-warning")).toBeVisible(),
   );
   observe(
@@ -276,7 +276,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
     `the Marketplace URL field shows the raw candidate URL exactly ("${REGISTER_URL}", type=url)`,
     `type=${urlType}, value="${urlValue}"`,
   );
-  const hintShown = await toBool(
+  const hintShown = await toBool(() =>
     expect(modal.getByText("Shown exactly as it will be fetched.", { exact: false })).toBeVisible(),
   );
   observe(
@@ -300,7 +300,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
 
   // ---- S005: before acknowledging, Register is gated. CRITICAL: the control is
   // aria-disabled (NOT native disabled), so assert the attribute, never :disabled.
-  const gatedBefore = await toBool(expect(confirm).toHaveAttribute("aria-disabled", "true"));
+  const gatedBefore = await toBool(() => expect(confirm).toHaveAttribute("aria-disabled", "true"));
   observe(
     STEPS.S005,
     "O01",
@@ -311,7 +311,9 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
 
   // ---- S006: checking the arbitrary-code acknowledgement enables Register.
   await ack.click();
-  const enabledAfter = await toBool(expect(confirm).toHaveAttribute("aria-disabled", "false"));
+  const enabledAfter = await toBool(() =>
+    expect(confirm).toHaveAttribute("aria-disabled", "false"),
+  );
   observe(
     STEPS.S006,
     "O01",
@@ -324,7 +326,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
   // S007-O01 note above), the consent record is persisted, and registration is
   // a pure write (no catalog fetch, no error surfaced).
   await confirm.click();
-  const modalClosed = await toBool(expect(modal).toBeHidden());
+  const modalClosed = await toBool(() => expect(modal).toBeHidden());
   observe(
     STEPS.S007,
     "O01",
@@ -365,7 +367,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
   // URL, an "Unverified source" marker, and the registration meta.
   const sourceId = registered?.id ?? "";
   const row = page.locator(`[data-testid="marketplace-source-row"][data-source-id="${sourceId}"]`);
-  const rowVisible = await toBool(expect(row).toBeVisible());
+  const rowVisible = await toBool(() => expect(row).toBeVisible());
   const rowUrl = (await row.getByTestId("marketplace-source-url").textContent())?.trim();
   const pill = row.getByTestId("marketplace-source-pill");
   const pillVerified = await pill.getAttribute("data-verified");

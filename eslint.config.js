@@ -168,6 +168,28 @@ export default tseslint.config(
     },
   },
 
+  // The browser suite (#1935): a spec waits on a condition, and each call that
+  // returns a promise is awaited. A missing `await` lets an assertion fail after
+  // the test has passed. The rule on promises reads types, so each file needs a
+  // `tsconfig.json`. The build configuration of a stub plugin is in none.
+  {
+    files: ["e2e/**/*.ts"],
+    ignores: ["e2e/fixtures/*/tsup.config.ts"],
+    plugins: { playwright },
+    languageOptions: {
+      parserOptions: {
+        project: ["./e2e/tsconfig.json", "./e2e/fixtures/*/tsconfig.json"],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "playwright/no-wait-for-timeout": "error",
+      "playwright/no-networkidle": "error",
+      "playwright/missing-playwright-await": "error",
+      "@typescript-eslint/no-floating-promises": "error",
+    },
+  },
+
   // Client: React + browser environment
   {
     files: ["client/src/**/*.tsx", "client/src/**/*.ts"],

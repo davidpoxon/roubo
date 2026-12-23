@@ -497,6 +497,20 @@ const SCREEN_NAMES = fs
   .map((file) => file.slice(0, -".json".length))
   .sort();
 
+// What the dialog of a screen shows once it has read its data: before that, the
+// scan would miss its menus. A view shows a "Reading ..." line until then.
+const DIALOG_LOADED: Partial<Record<string, (page: Page) => Promise<void>>> = {
+  setup: async (page) => {
+    await expect(page.getByRole("button", { name: "Confirm" })).toBeEnabled({ timeout: 20_000 });
+  },
+  "relaunch-model": async (page) => {
+    const dialog = page.getByRole("dialog", { name: "Start the host again" });
+    await expect(dialog.getByRole("button", { name: "Start the host" })).toBeEnabled({
+      timeout: 20_000,
+    });
+  },
+};
+
 test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () => {
   test("DCB-TC-020 dcb_tc_020 each of the 28 screens has no violation of WCAG 2.1 AA in the dark and the light theme", async ({
     page,
@@ -507,10 +521,10 @@ test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () =
         const res = await page.goto(screenFixturePath(screen));
         expect(res?.status(), `${A11Y}: the path of ${screen} loads`).toBe(200);
         await expect(page.getByTestId("screen-fixture-bench")).toBeVisible({ timeout: 20_000 });
-        await expect(page.getByText(`Reading the fixture of ${screen}...`)).toHaveCount(0, {
-          timeout: 20_000,
-        });
-        await page.waitForLoadState("networkidle");
+        // The fixture, and then what the view reads: a timeline, a digest, the
+        // steps of a case.
+        await expect(page.getByText(/^Reading .+\.\.\.$/)).toHaveCount(0, { timeout: 20_000 });
+        await DIALOG_LOADED[screen]?.(page);
         await injectAxe(page);
         await expectNoWcagAaViolationsBothThemes(page, `${A11Y}: the ${screen} screen`);
       });
