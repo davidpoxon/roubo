@@ -647,15 +647,21 @@ describe("DeliveryGraph node drag", () => {
     const onOpen = vi.fn();
     renderGraph(layoutOf(fourUnitRecord()), { onMoveNode, onOpen });
     const node = screen.getByTestId("unit-node-B");
+    let pointerId = 0;
+    node.addEventListener("pointerdown", (event) => (pointerId = event.pointerId));
     const user = userEvent.setup();
     await user.pointer([
       { keys: "[TouchA>]", target: node, coords: { clientX: 10, clientY: 10 } },
       { pointerName: "TouchA", target: node, coords: { clientX: 70, clientY: 50 } },
     ]);
+    expect(node).toHaveAttribute("data-dragging", "true");
     // user-event has no cancel: the browser takes the touch over for a scroll.
-    fireEvent.pointerCancel(node);
+    fireEvent.pointerCancel(node, { pointerId });
+    expect(node).not.toHaveAttribute("data-dragging");
     expect(onMoveNode).not.toHaveBeenCalled();
-    await userEvent.click(node);
+    // The next click comes from the keyboard: a press would start the drag afresh.
+    act(() => node.focus());
+    await user.keyboard("{Enter}");
     expect(onOpen).toHaveBeenCalledWith({ kind: "unit", id: "B" });
   });
 

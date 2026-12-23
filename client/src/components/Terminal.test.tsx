@@ -872,8 +872,12 @@ describe("Terminal: clickable links", () => {
       const host = mockTerminalInstance.open.mock.calls[0]?.[0] as HTMLElement;
       expect(container.contains(host)).toBe(true);
       const screenEl = host.appendChild(document.createElement("div"));
-      const click = (release: MouseEventInit, press: MouseEventInit = release) => {
-        screenEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, ...press }));
+      const click = async (release: MouseEventInit, press: MouseEventInit = release) => {
+        const key = ["MouseLeft", "MouseMiddle", "MouseRight"][release.button ?? 0];
+        await userEvent.pointer([
+          { keys: `[${key}>]`, target: screenEl, coords: press },
+          { keys: `[/${key}]`, target: screenEl, coords: release },
+        ]);
         const event = new MouseEvent("mouseup", release);
         const range = { start: { x: 1, y: 1 }, end: { x: 6, y: 1 } };
         if (kind === "OSC 8 hyperlink") {
@@ -885,34 +889,34 @@ describe("Terminal: clickable links", () => {
       return { openSpy, click };
     }
 
-    it("opens on a primary click, allowing for a slight pointer movement", () => {
+    it("opens on a primary click, allowing for a slight pointer movement", async () => {
       const { openSpy, click } = setup();
-      click({ clientX: 52, clientY: 21, detail: 1 }, { clientX: 50, clientY: 20 });
+      await click({ clientX: 52, clientY: 21, detail: 1 }, { clientX: 50, clientY: 20 });
       expect(openSpy).toHaveBeenCalledTimes(1);
     });
 
     it.each([
       ["middle", 1],
       ["right", 2],
-    ])("does not open on a %s click", (_name, button) => {
+    ])("does not open on a %s click", async (_name, button) => {
       const { openSpy, click } = setup();
-      click({ button, detail: 1 });
+      await click({ button, detail: 1 });
       expect(openSpy).not.toHaveBeenCalled();
     });
 
-    it("does not open when a drag selects part of the link, and still opens on the next click", () => {
+    it("does not open when a drag selects part of the link, and still opens on the next click", async () => {
       const { openSpy, click } = setup();
-      click({ clientX: 120, clientY: 20, detail: 1 }, { clientX: 50, clientY: 20 });
+      await click({ clientX: 120, clientY: 20, detail: 1 }, { clientX: 50, clientY: 20 });
       expect(openSpy).not.toHaveBeenCalled();
 
-      click({ clientX: 120, clientY: 20, detail: 1 });
+      await click({ clientX: 120, clientY: 20, detail: 1 });
       expect(openSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("opens once on a double-click", () => {
+    it("opens once on a double-click", async () => {
       const { openSpy, click } = setup();
-      click({ detail: 1 });
-      click({ detail: 2 });
+      await click({ detail: 1 });
+      await click({ detail: 2 });
       expect(openSpy).toHaveBeenCalledTimes(1);
     });
   });

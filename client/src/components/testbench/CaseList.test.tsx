@@ -185,6 +185,11 @@ describe("CaseList keyboard navigation", () => {
     expect(focused).toHaveFocus();
   });
 
+  it("shows an empty list for a plan with no live case", () => {
+    render(<CaseList rows={[]} />);
+    expect(within(screen.getByRole("group")).queryAllByTestId("case-row")).toHaveLength(0);
+  });
+
   it("does not crash when the plan shrinks below the focused row", async () => {
     const big = rowsFor(60);
     const { rerender } = render(<CaseList rows={big} />);
