@@ -25,7 +25,7 @@
 // The only faked seam is the external integration plugin, supplied through the
 // gateway's existing injectable `invoke` hook plus the resolve / capability /
 // consent / audit deps. The gate and filer functions themselves are the real
-// production functions. No supertest / Express boot is used: the *-journey.e2e
+// production functions. No supertest / Express boot is used: the *.journey.test.ts
 // siblings call the services directly, and that is the "running system, not a mock"
 // the AC means (the gate logic is real; only the GitHub RPC and the plugin
 // install / consent / capability state are faked, unavoidable without a live

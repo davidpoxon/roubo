@@ -310,9 +310,13 @@ describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-1"
-        assignees={[{ externalId: "jane@acme.com", displayName: "Jane Doe" }]}
+        assignees={[jane]}
         capturedUserId={jane}
       />,
+    );
+    expect(screen.getByRole("button", { name: "Unassign me" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
     const results = await axe(container);
     expectNoAxeFindings(results);

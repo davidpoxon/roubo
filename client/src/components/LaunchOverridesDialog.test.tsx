@@ -628,6 +628,17 @@ describe("LaunchOverridesDialog: choice-probe states (#1365)", () => {
 // values). The modality semantics are asserted alongside, since React Aria omits
 // `aria-modal` and the dialog stamps it through a ref (see lib/aria-modal.ts).
 describe("LaunchOverridesDialog: accessibility", () => {
+  /** Lists no choices for `effort`, so the dialog also holds a free-text field. */
+  const CLAUDE_FREE_EFFORT: ProjectAgentState = {
+    ...CLAUDE,
+    configSchema: {
+      properties: {
+        model: { enum: ["opus", "sonnet", "haiku"] },
+        mode: { enum: ["plan", "auto"] },
+      },
+    },
+  };
+
   /** A selectable preset, so the preset picker (#1085) is part of the scan. */
   const PRESET: ResolvedAgentPreset = {
     id: "at-deep",
@@ -645,9 +656,9 @@ describe("LaunchOverridesDialog: accessibility", () => {
     return render(
       <LaunchOverridesDialog
         isOpen
-        agents={[CLAUDE]}
+        agents={[CLAUDE_FREE_EFFORT]}
         presets={[PRESET]}
-        resolveTarget={(preset) => resolveLaunchTarget(preset, [CLAUDE], undefined)}
+        resolveTarget={(preset) => resolveLaunchTarget(preset, [CLAUDE_FREE_EFFORT], undefined)}
         initialPresetId={PRESET.id}
         onCancel={vi.fn()}
         onLaunch={onLaunch}
@@ -744,9 +755,9 @@ describe("LaunchOverridesDialog: accessibility", () => {
           <button>Outside</button>
           <LaunchOverridesDialog
             isOpen
-            agents={[CLAUDE]}
+            agents={[CLAUDE_FREE_EFFORT]}
             presets={[PRESET]}
-            resolveTarget={(preset) => resolveLaunchTarget(preset, [CLAUDE], undefined)}
+            resolveTarget={(preset) => resolveLaunchTarget(preset, [CLAUDE_FREE_EFFORT], undefined)}
             initialPresetId={PRESET.id}
             onCancel={vi.fn()}
             onLaunch={vi.fn()}
