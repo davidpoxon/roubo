@@ -62,8 +62,8 @@
 // marketplace-journey-e2e.test.tsx, MarketplaceDrawer.test.tsx, ProvenanceBadge.test.tsx).
 // This is the same producer/consumer split the sibling CPHMTP-TC-049 journey drew and
 // documented, and the same in-process shape every other marketplace e2e_flow journey
-// in this repo uses (marketplace-install-312-journey, marketplace-tc014-journey,
-// marketplace-tc070-journey, marketplace-tamper-tc049-journey). Each render surface's
+// in this repo uses (marketplace-install-312-journey,
+// marketplace-tamper-tc049-journey). Each render surface's
 // provenance is DRIVEN by the server-side fact this journey pins: the install record
 // grades unverified (unverified === true, sourceId !== first-party), which
 // recordProvenance() maps to the one amber Unverified treatment across list, card, and

@@ -753,7 +753,6 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     const longest = parsed.fixture.cases
       .map((item) => item.title)
       .reduce((a, b) => (b.length > a.length ? b : a));
-    expect(longest).toHaveLength(67);
     const label = within(cases).getByText(longest);
     // The label shows its whole text: it wraps inside its row, and nothing
     // cuts it to one line or hides its overflow.

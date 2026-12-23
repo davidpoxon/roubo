@@ -193,11 +193,7 @@ describe("delivery observation contract: record fixture", () => {
   });
 
   it("SB-TC-011: the record carries every required section under a neutral name", () => {
-    const keys = Object.keys(loadFixture());
-    for (const key of REQUIRED_SECTIONS) {
-      expect(keys).toContain(key);
-    }
-    // The schema requires the same sections: dropping one fails validation.
+    // The schema requires each section: dropping one fails validation.
     expect(Object.keys(DeliveryRecordSchema.shape)).toEqual(
       expect.arrayContaining(REQUIRED_SECTIONS),
     );

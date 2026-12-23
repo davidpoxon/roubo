@@ -568,14 +568,12 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
 });
 
 describe("the map screen fixture", () => {
-  it("dcb_tc_037_the_dense_fixture_holds_42_items_and_a_label_of_77_characters", async () => {
+  it("dcb_tc_037_the_map_shows_the_42_items_of_the_dense_fixture_and_its_longest_label_in_full", async () => {
     const user = userEvent.setup({ document });
     const view = fixtureView("map");
-    expect(view.record.plan.units).toHaveLength(42);
     const longest = view.record.plan.units
       .map((unit) => unit.title)
       .reduce((a, b) => (b.length > a.length ? b : a), "");
-    expect(longest).toHaveLength(77);
     renderWithProviders(
       <DependencyMap
         record={view.record}

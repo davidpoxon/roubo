@@ -19,8 +19,7 @@ import { Agent, type Dispatcher, fetch as undiciFetch } from "undici";
 // while the hop origin equals the source origin, and a sticky left-source-origin
 // latch guarantees the credential is never re-attached once the chain has left
 // the source origin (even if a later hop returns to it). It does not, and must
-// not, re-implement undici's stripping. The standing platform tripwire
-// undici-authorization-redirect.test.ts pins that undici behaviour separately.
+// not, re-implement undici's stripping.
 
 /** Link-local + cloud-metadata: never reachable, consent cannot override. */
 export const HARD = "hard-blocked";
