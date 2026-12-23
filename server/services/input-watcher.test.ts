@@ -70,7 +70,8 @@ const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 // The timings that the tests below give their watch. A quiet follows them
 // (see ../test/watch-waits.ts). Each watch has a poll of 100 ms or less: the
 // poll backs up a file event that the system dropped, so with the default poll
-// of one second a test that lost an event waited that second.
+// of one second a test that lost an event waited that second. The two tests
+// of a rename within one poll are the exception: their poll is on a fake clock.
 const SETTLE = { settleMs: 50 };
 const SETTLE_AND_POLL = { settleMs: 50, pollMs: 100 };
 
@@ -80,6 +81,17 @@ const rearmedLines = () => lines.filter((l) => l.startsWith("[input-watcher] re-
 // before the watch is made, and vi.useRealTimers() after the test.
 function fakeLifecyclePoll(): void {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}
+
+// A check for waitFor, for a watch whose poll is on a fake clock: each look
+// that does not hold lets one poll pass. So the poll backs up a file event that
+// the system dropped, as it does with a real clock.
+function withPolls(check: () => boolean, passPoll: () => void): () => boolean {
+  return () => {
+    if (check()) return true;
+    passPoll();
+    return false;
+  };
 }
 
 /**
@@ -495,7 +507,10 @@ describe("watchInput lifecycle", () => {
       const added = path.join(plugins, "fresh");
       fs.mkdirSync(added);
       fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
-      await waitFor(() => seen.some((c) => c.path === added), 2_000);
+      await waitFor(
+        withPolls(() => seen.some((c) => c.path === added), passPoll),
+        2_000,
+      );
       // Two more polls: a re-arm must not repeat once the watch is healthy.
       passPoll();
       await quiet(SETTLE);
@@ -527,12 +542,16 @@ describe("watchInput lifecycle", () => {
       const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
       await w.ready;
 
-      await renameAwayAndBackUntilRearmed(dir, away, () => {
+      const passPoll = () => {
         vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
-      });
+      };
+      await renameAwayAndBackUntilRearmed(dir, away, passPoll);
 
       fs.writeFileSync(file, "name: two\n");
-      await waitFor(() => outcomeCount("applied") === 1, 2_000);
+      await waitFor(
+        withPolls(() => outcomeCount("applied") === 1, passPoll),
+        2_000,
+      );
       expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
       expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
         `[input-watcher] re-armed path=${dir}`,
