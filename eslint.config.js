@@ -86,18 +86,14 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         {
-          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          selector:
+            ":matches(JSXIdentifier[name='dangerouslySetInnerHTML'], Identifier[name='dangerouslySetInnerHTML'], Literal[value='dangerouslySetInnerHTML'])",
           message:
             "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
         },
         {
           selector:
-            ":matches(Property[key.name='dangerouslySetInnerHTML'], Property[key.value='dangerouslySetInnerHTML'])",
-          message:
-            "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
-        },
-        {
-          selector: "AssignmentExpression[left.property.name=/^(inner|outer)HTML$/]",
+            ":matches(AssignmentExpression[left.property.name=/^(inner|outer)HTML$/], AssignmentExpression[left.property.value=/^(inner|outer)HTML$/])",
           message:
             "The delivery feature renders session text as React text nodes only (SB-NFR-009).",
         },
@@ -136,6 +132,10 @@ export default tseslint.config(
         },
         {
           name: "globalThis",
+          message: "The lifecycle resolver reads no ambient state (SATCA-TC-032).",
+        },
+        {
+          name: "global",
           message: "The lifecycle resolver reads no ambient state (SATCA-TC-032).",
         },
         { name: "require", message: "The lifecycle resolver imports nothing (SATCA-TC-032)." },
