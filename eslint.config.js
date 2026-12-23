@@ -320,9 +320,10 @@ export default tseslint.config(
   },
 
   // The browser suite (#1935): a spec waits on a condition, and each call that
-  // returns a promise is awaited, or has a handler of its rejection. A missing
-  // `await` lets an assertion fail after the test has passed. `void` is not a way
-  // out. The rule on promises reads types, so each file needs a `tsconfig.json`.
+  // returns a promise is awaited. An action can have a handler of its rejection
+  // instead, but an assertion or a wait of Playwright cannot. A missing `await`
+  // lets an assertion fail after the test has passed. `void` is not a way out.
+  // The rule on promises reads types, so each file needs a `tsconfig.json`.
   // The build configuration of a stub plugin is in none.
   {
     files: ["e2e/**/*.ts"],

@@ -81,6 +81,8 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 
 A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise when it fires, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed, and so is a time limit that the code keeps in a variable to clear it.
 
+In a browser journey, `npm run lint` also refuses `waitForTimeout`, a wait for `networkidle`, and a promise that is not awaited, because an assertion without `await` can fail after its test has passed. Wait for something that the page shows. A `void` before the call does not count as an `await`. A handler of the rejection counts for an action, such as a click, but not for an assertion or for a wait such as `waitForResponse`.
+
 | The test waits for                                           | Use                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A result                                                     | `vi.waitFor`, `waitFor` of Testing Library, or `expect.poll` of Playwright                                                                                                                                                                            |
