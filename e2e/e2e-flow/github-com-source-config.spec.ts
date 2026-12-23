@@ -175,6 +175,13 @@ test("IP-TC-156: a new user signs in to GitHub, names a repository, sees its iss
 
   await test.step("The user names the repository, and Roubo derives the source", async () => {
     await dialog.getByLabel("Repository").fill(REPOSITORY);
+    // The line under the field is about the repository in the field. The
+    // repository is not saved yet.
+    await expect(
+      dialog.getByTestId("derived-sources-preview"),
+      `${CASE}: Roubo derives the source from the repository in the field`,
+    ).toHaveText(`Roubo will pull from ${REPOSITORY} · security alerts when enabled on the repo.`);
+
     await dialog.getByTestId("save-config").click();
     await expect(dialog).toBeHidden();
 
@@ -186,16 +193,6 @@ test("IP-TC-156: a new user signs in to GitHub, names a repository, sees its iss
       projects.find((project) => project.id === PROJECT_ID)?.config?.project?.repo,
       `${CASE}: the repository is saved in the config of the project`,
     ).toBe(REPOSITORY);
-
-    // The line under the field reads the saved repository, and not the field
-    // (#1878). So the journey reads it after Save, with the dialog open again.
-    await page.getByTestId("issue-source-primary-action").click();
-    await expect(
-      dialog.getByTestId("derived-sources-preview"),
-      `${CASE}: Roubo derives the source from the repository`,
-    ).toHaveText(`Roubo will pull from ${REPOSITORY} · security alerts when enabled on the repo.`);
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
     await expect(
       tile.getByTestId("connection-status-pill"),
       `${CASE}: the Source tile shows the connection`,

@@ -26,6 +26,7 @@ import {
   GITHUB_FAMILY_PLUGIN_IDS,
 } from "../services/derive-github-sources.js";
 import { sendGitHubErrorResponse } from "./github-error-handler.js";
+import { namesARepository } from "@roubo/shared/project-repo";
 import { sendPluginRpcError } from "./plugin-rpc-error.js";
 import type {
   RegisterProjectRequest,
@@ -453,9 +454,24 @@ router.put("/:projectId/integration/fields", async (req, res) => {
   }
 });
 
+// `repo` of the query is the Repository field of the Configure dialog as the
+// user has it, which may not be saved yet (#1878). With no `repo`, the sources
+// are those of the saved repository.
 router.get("/:projectId/integration/derived-sources", async (req, res) => {
+  const given = req.query.repo;
+  let repo: string | undefined;
+  if (given !== undefined) {
+    if (typeof given !== "string" || !namesARepository(given)) {
+      res.status(400).json({
+        error: "repo must be owner/name or the full URL of a repository",
+        code: "INVALID_REPO",
+      });
+      return;
+    }
+    repo = given.trim();
+  }
   try {
-    const derived = await deriveGithubSources(req.params.projectId);
+    const derived = await deriveGithubSources(req.params.projectId, { repo });
     res.json(derived.preview);
   } catch (err) {
     // Surface GitHub-domain failures (e.g. ORG_APPROVAL_REQUIRED when the repo's

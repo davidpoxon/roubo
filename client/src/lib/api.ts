@@ -1719,8 +1719,17 @@ export interface DerivedGithubSourcesPreview {
   alertsRequested: Array<"code-scanning" | "secret-scanning" | "dependabot">;
 }
 
-export function fetchDerivedGithubSources(projectId: string): Promise<DerivedGithubSourcesPreview> {
-  return request(`/projects/${projectId}/integration/derived-sources`);
+/**
+ * The sources that Roubo derives for a project. `repo` is the Repository field
+ * of the Configure dialog as the user has it, which may not be saved yet
+ * (#1878). With no `repo`, the sources are those of the saved repository.
+ */
+export function fetchDerivedGithubSources(
+  projectId: string,
+  repo?: string,
+): Promise<DerivedGithubSourcesPreview> {
+  const query = repo === undefined ? "" : `?repo=${encodeURIComponent(repo)}`;
+  return request(`/projects/${projectId}/integration/derived-sources${query}`);
 }
 
 // Declarative source picker (IP-FR-019). The host proxies the active plugin's

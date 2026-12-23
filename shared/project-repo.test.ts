@@ -7,6 +7,7 @@ import {
   PROJECT_REPO_FORMS,
   forgeHostOf,
   forgeOriginOf,
+  namesARepository,
   parseProjectRepo,
   projectRepoProblem,
   repoSlugOf,
@@ -110,5 +111,32 @@ describe("the forge origin and the owner/name of project.repo", () => {
     expect(forgeHostOf("https://ghe.example.com/")).toBeNull();
     expect(forgeHostOf("http://ghe.example.com")).toBeNull();
     expect(forgeHostOf("javascript:alert(1)")).toBeNull();
+  });
+});
+
+// #1878: the Configure dialog asks what Roubo will pull only for a value that
+// can name a repository, so a value that the user has not finished asks nothing.
+describe("a value that can name a repository", () => {
+  it.each([
+    "acme/widgets",
+    "  acme/widgets  ",
+    "group/subgroup/widgets",
+    "https://github.com/acme/widgets",
+    "https://ghe.example.com/group/subgroup/widgets",
+  ])("%s can", (value) => {
+    expect(namesARepository(value)).toBe(true);
+  });
+
+  it.each([
+    ["no value", undefined],
+    ["an empty value", ""],
+    ["an owner with no name", "acme"],
+    ["an owner and a slash", "acme/"],
+    ["a name with no owner", "/widgets"],
+    ["a part of dots", "acme/.."],
+    ["a part with a space", "acme/my widgets"],
+    ["an address that is no repository", "https://github.com/acme"],
+  ])("%s cannot", (_case, value) => {
+    expect(namesARepository(value)).toBe(false);
   });
 });

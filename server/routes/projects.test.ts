@@ -1180,6 +1180,54 @@ describe("GET /:projectId/integration/derived-sources", () => {
     });
   });
 
+  // #1878: the Configure dialog sends the repository of its field, which the
+  // user may not have saved yet.
+  describe("with the repository of the query", () => {
+    const preview = { repos: ["acme/other"], projects: [], alertsRequested: [] };
+
+    it("derives for that repository", async () => {
+      vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockResolvedValue({
+        sources: {},
+        preview,
+      });
+
+      const res = await request(app)
+        .get("/test/integration/derived-sources")
+        .query({ repo: " acme/other " });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(preview);
+      expect(deriveGithubSourcesService.deriveGithubSources).toHaveBeenCalledWith("test", {
+        repo: "acme/other",
+      });
+    });
+
+    it("derives for the saved repository when the query names none", async () => {
+      vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockResolvedValue({
+        sources: {},
+        preview,
+      });
+
+      await request(app).get("/test/integration/derived-sources");
+
+      expect(deriveGithubSourcesService.deriveGithubSources).toHaveBeenCalledWith("test", {
+        repo: undefined,
+      });
+    });
+
+    it.each([
+      ["a value that is no repository", "?repo=acme"],
+      ["an empty value", "?repo="],
+      ["two values", "?repo=acme/one&repo=acme/two"],
+    ])("refuses %s and derives nothing", async (_case, query) => {
+      const res = await request(app).get(`/test/integration/derived-sources${query}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_REPO");
+      expect(deriveGithubSourcesService.deriveGithubSources).not.toHaveBeenCalled();
+    });
+  });
+
   it("returns 500 with an UNKNOWN code when derivation throws a generic error", async () => {
     vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockRejectedValue(
       new Error("no project"),

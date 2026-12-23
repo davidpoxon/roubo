@@ -31,6 +31,7 @@ import type {
   ProjectIntegrationState,
   SourceSelection,
 } from "@roubo/shared";
+import { namesARepository } from "@roubo/shared/project-repo";
 import {
   ApiError,
   disconnectGithubPluginOauth,
@@ -53,6 +54,7 @@ import {
   useTestGlobalPluginIntegration,
 } from "../hooks/useGlobalPluginIntegration";
 import { useIntegrationFields, useSaveIntegrationFields } from "../hooks/useIntegrationFields";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useDerivedGithubSources } from "../hooks/useDerivedGithubSources";
 import { useConnectionStatus, useOpportunisticRecheckOnMount } from "../hooks/usePlugins";
 import GitHubErrorState from "./GitHubErrorState";
@@ -151,8 +153,7 @@ const STRINGS = {
   derivedSourcesNoRepo:
     "Set a repository above so Roubo knows where to pull issues, projects, and alerts from.",
   derivedSourcesPrefix: "Roubo will pull from ",
-  derivedSourcesNoRepos:
-    "Roubo did not find this repository. Check the owner and name in roubo.yaml.",
+  derivedSourcesNoRepos: "Roubo did not find this repository. Check the owner and name.",
   derivedSourcesUnknown: "Could not preview derived sources. Save will still try.",
   connectedAccountFallback: "GitHub",
   derivedSourcesProjectsLabel: (n: number) =>
@@ -700,7 +701,11 @@ function ConfigureFlow(props: ConfigureFlowProps) {
                   <Input placeholder={STRINGS.repositoryPlaceholder} className={INPUT} />
                 </TextField>
                 {mode === "project" && plugin.id === "github-com" && (
-                  <DerivedSourcesPreview projectId={props.projectId} repo={fields.repo} />
+                  <DerivedSourcesPreview
+                    projectId={props.projectId}
+                    repo={fields.repo}
+                    savedRepo={serverFields?.repo}
+                  />
                 )}
                 {isMetaRepo && (
                   <SubmodulesEditor
@@ -1234,22 +1239,43 @@ function SourcePickerSection({
   );
 }
 
+// How long the Repository field must stay the same before Roubo asks what it
+// will pull from its value. Each question goes to GitHub.
+const REPOSITORY_SETTLE_MS = 400;
+
+/**
+ * The line under the Repository field: what Roubo will pull from the
+ * repository that is in the field, saved or not (#1878). `repo` is the field
+ * and `savedRepo` is the repository of roubo.yaml.
+ */
 function DerivedSourcesPreview({
   projectId,
   repo,
+  savedRepo,
 }: {
   projectId: string;
   repo: string | undefined;
+  savedRepo: string | undefined;
 }) {
   const trimmedRepo = repo?.trim() ?? "";
-  const query = useDerivedGithubSources(trimmedRepo.length > 0 ? projectId : undefined);
+  const settledRepo = useDebouncedValue(trimmedRepo, REPOSITORY_SETTLE_MS);
+  // The user did not type the saved repository now, so it needs no wait.
+  const askedRepo = trimmedRepo === (savedRepo?.trim() ?? "") ? trimmedRepo : settledRepo;
+  const query = useDerivedGithubSources(
+    namesARepository(askedRepo) ? projectId : undefined,
+    askedRepo,
+  );
 
-  if (trimmedRepo.length === 0) {
+  // Nothing to ask about yet: no value, or a value that the user has not
+  // finished, such as an owner with no name.
+  if (!namesARepository(trimmedRepo)) {
     return (
       <p className="text-11 text-text-secondary leading-relaxed">{STRINGS.derivedSourcesNoRepo}</p>
     );
   }
-  if (query.isLoading) {
+  // While the user types, the answer in hand is about an earlier value. So no
+  // line shows until the answer is about the value in the field.
+  if (askedRepo !== trimmedRepo || query.isLoading) {
     return (
       <div className="flex items-center gap-2 text-11 text-text-secondary">
         <Spinner />

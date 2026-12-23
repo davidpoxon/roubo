@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Button, DialogTrigger } from "react-aria-components";
 import type { IntegrationConfig, ProjectIntegrationState } from "@roubo/shared";
@@ -886,6 +886,111 @@ describe("PluginConfigureDialog", () => {
 
       const preview = screen.getByTestId("derived-sources-preview");
       expect(preview).toHaveTextContent(/did not find this repository/i);
+    });
+
+    // #1878: the line is about the repository in the field, saved or not.
+    describe("the line follows the Repository field (#1878)", () => {
+      const KNOWN = ["acme/demo", "acme/new"];
+
+      // The answer of the server for each repository that the dialog asks about.
+      function answerFor(projectId: string | undefined, repo: string | undefined) {
+        const found = projectId !== undefined && repo !== undefined && KNOWN.includes(repo);
+        return {
+          data: found ? { repos: [repo], projects: [], alertsRequested: [] } : undefined,
+          isLoading: false,
+        } as unknown as ReturnType<typeof useDerivedGithubSources>;
+      }
+
+      function openDialog(savedRepo: string | undefined) {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        installMocks({ test: vi.fn(), save: vi.fn() });
+        mockedUseFields.mockReturnValue({
+          data: { repo: savedRepo, layoutType: "single-repo" },
+          isLoading: false,
+        } as unknown as ReturnType<typeof useIntegrationFields>);
+        mockedUseDerivedSources.mockImplementation(answerFor);
+        renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
+        return userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      }
+
+      // The typing has stopped for long enough: the dialog asks about the value.
+      async function typingStops() {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400);
+        });
+      }
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("says what Roubo will pull from a repository that the user typed and did not save", async () => {
+        const user = openDialog(undefined);
+
+        await user.type(screen.getByPlaceholderText("org/repo-name"), "acme/new");
+        await typingStops();
+
+        expect(screen.getByTestId("derived-sources-preview")).toHaveTextContent(
+          "Roubo will pull from acme/new",
+        );
+      });
+
+      it("stops naming the saved repository as soon as the field has another one", async () => {
+        const user = openDialog("acme/demo");
+        expect(screen.getByTestId("derived-sources-preview")).toHaveTextContent("acme/demo");
+
+        const field = screen.getByPlaceholderText("org/repo-name");
+        await user.clear(field);
+        await user.type(field, "acme/new");
+
+        // The typing has not stopped yet: no line, and a word that Roubo looks.
+        expect(screen.queryByTestId("derived-sources-preview")).not.toBeInTheDocument();
+        expect(screen.getByText(/Looking up what Roubo will pull/)).toBeInTheDocument();
+
+        await typingStops();
+
+        const line = screen.getByTestId("derived-sources-preview");
+        expect(line).toHaveTextContent("Roubo will pull from acme/new");
+        expect(line).not.toHaveTextContent("acme/demo");
+      });
+
+      it("asks about a value only when the typing stops", async () => {
+        const user = openDialog(undefined);
+
+        await user.type(screen.getByPlaceholderText("org/repo-name"), "acme/new");
+        await typingStops();
+
+        const asked = mockedUseDerivedSources.mock.calls
+          .filter(([projectId]) => projectId !== undefined)
+          .map(([, repo]) => repo);
+        expect(new Set(asked)).toEqual(new Set(["acme/new"]));
+      });
+
+      it("asks nothing about a value that cannot name a repository", async () => {
+        const user = openDialog(undefined);
+
+        await user.type(screen.getByPlaceholderText("org/repo-name"), "acme");
+        await typingStops();
+
+        expect(screen.queryByTestId("derived-sources-preview")).not.toBeInTheDocument();
+        expect(screen.getByText(/Set a repository above/)).toBeInTheDocument();
+        expect(
+          mockedUseDerivedSources.mock.calls.filter(([projectId]) => projectId !== undefined),
+        ).toEqual([]);
+      });
+
+      it("says the saved repository again with no wait when the field goes back to it", async () => {
+        const user = openDialog("acme/demo");
+        const field = screen.getByPlaceholderText("org/repo-name");
+        await user.type(field, "x");
+        expect(screen.queryByTestId("derived-sources-preview")).not.toBeInTheDocument();
+
+        await user.type(field, "{Backspace}");
+
+        expect(screen.getByTestId("derived-sources-preview")).toHaveTextContent(
+          "Roubo will pull from acme/demo",
+        );
+      });
     });
 
     it("renders an actionable card when the repo's org has not approved the app", () => {
