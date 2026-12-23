@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -530,7 +530,7 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     expect(screen.getByTestId("plan-confirm-note").textContent).toBe(
       "The confirmation is available after you take the new plan. Your budget, your mode and your model changes stay.",
     );
-    fireEvent.submit(screen.getByTestId("plan-soft-budget"));
+    await userEvent.type(screen.getByLabelText("Soft budget in USD"), "{Enter}");
     expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
     expect(screen.getByTestId("plan-accept-new").textContent).toBe("Use the new plan");
     await userEvent.click(screen.getByTestId("plan-accept-new"));
@@ -610,8 +610,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
     renderWithProviders(plan(viewOf(record())));
     const budget = screen.getByLabelText("Soft budget in USD");
     await userEvent.clear(budget);
-    await userEvent.type(budget, "60");
-    fireEvent.submit(budget);
+    await userEvent.type(budget, "60{Enter}");
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
   });
 });

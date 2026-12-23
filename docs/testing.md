@@ -72,6 +72,17 @@ A fixed sleep is too long on a fast machine and too short on a loaded one. `npm 
 | Time in the code under test, such as a debounce or a timeout | A fake clock: `vi.useFakeTimers()`, then advance it to just before the limit and just after it                                                                                                                                                        |
 | Nothing to happen                                            | Something that comes after it, such as a later event on the same stream. When there is none, `quiet()` of `server/test/waits.ts`, or `waitUntil()` of the browser journeys on the violation. The length comes from the timings of the code under test |
 
+## Act as a user does
+
+A client test clicks, types and presses keys with `userEvent`, and awaits each call. `userEvent` sends all the events of a real click or key, and it refuses a control that a user cannot reach. `npm run lint` refuses `fireEvent` for an event that `userEvent` can send, a `userEvent` or a `findBy` that is not awaited, and an action inside `waitFor`. `fireEvent` stays for an event that `userEvent` does not have, such as a wheel. A `*.perf.test.tsx` file can use it for each event, because `userEvent` adds its own events and pauses to the time that the test measures.
+
+| Case                                 | Use                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| A long text whose keys do not matter | `userEvent.paste`: typing 300 characters runs 300 updates                                                     |
+| A `<select>`                         | `userEvent.selectOptions`, which fails for an option that the user cannot see                                 |
+| Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                  |
+| A fake clock                         | `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`. Without it, the pauses of `userEvent` never end |
+
 ## Where a helper or a guard goes
 
 - A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).

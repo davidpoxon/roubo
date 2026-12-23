@@ -126,8 +126,11 @@ describe("CaseList keyboard navigation", () => {
     // Exactly one row is in the tab order at a time (roving tabindex).
     expect(focusable.length).toBe(1);
 
+    const rows = within(list).getAllByTestId("case-row");
     await press(list, "{ArrowDown}");
+    expect(rows[1]).toHaveFocus();
     await press(list, "{ArrowUp}");
+    expect(rows[0]).toHaveFocus();
     // After navigation there is still exactly one tab stop.
     const after = within(list)
       .getAllByTestId("case-row")

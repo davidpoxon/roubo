@@ -2,7 +2,7 @@
 // the round limit of a running delivery, each in a field, change with one
 // `settings.set` (DCB-TC-134), and a value below its least value names its
 // error and sends nothing (DCB-TC-135).
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -214,7 +214,7 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
     expect(
       within(panel()).getAllByText("Round limit: 1 or more. Roubo sends no change with 0."),
     ).toHaveLength(1);
-    fireEvent.submit(panel());
+    await userEvent.type(within(panel()).getByLabelText("Open cap"), "{Enter}");
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
   });
 
