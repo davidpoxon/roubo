@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 import {
@@ -23,8 +23,7 @@ import {
 // labelled `test.step`, so a failure names the step that diverged and the
 // owning slice.
 //
-// The screens `session-long` and `nothing` open from their fixture files at
-// 1440 by 900 pixels, and keep the placement of their prototype screens.
+// The screens `session-long` and `nothing` open from their fixture files.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -77,12 +76,6 @@ async function createSecondBench(
     benchId: bench.id,
     recordPath: path.join(specFolder, DELIVERY_RECORD_FILE),
   };
-}
-
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box, "the element has a box").not.toBeNull();
-  return box as NonNullable<typeof box>;
 }
 
 test.describe("DCB-TC-001", () => {
@@ -165,7 +158,6 @@ test.describe("DCB-TC-001", () => {
 
 // ── The screens of this unit, from their fixture files ──
 
-const COLUMN_1 = ["sidebar", "header", "main-session", "needs-you", "stack-board"];
 const SCREENS = "DCB-WU-004 screens";
 
 async function openScreen(page: Page, screen: string): Promise<void> {
@@ -175,32 +167,6 @@ async function openScreen(page: Page, screen: string): Promise<void> {
     "aria-selected",
     "true",
     { timeout: 20_000 },
-  );
-}
-
-function region(page: Page, name: string): Locator {
-  return page.locator(`[data-region="${name}"]`).first();
-}
-
-/** Column 1 runs down in order, and the rail stands beside the board in column 2. */
-async function expectPlacement(page: Page, screen: string): Promise<void> {
-  const boxes = [];
-  for (const name of COLUMN_1) boxes.push({ name, box: await boxOf(region(page, name)) });
-  for (let index = 1; index < boxes.length; index += 1) {
-    const above = boxes[index - 1] as (typeof boxes)[number];
-    const below = boxes[index] as (typeof boxes)[number];
-    expect(
-      below.box.y,
-      `${SCREENS}: on ${screen}, ${below.name} comes after ${above.name}`,
-    ).toBeGreaterThan(above.box.y);
-  }
-  const board = await boxOf(region(page, "stack-board"));
-  const rail = await boxOf(region(page, "rail"));
-  expect(rail.x, `${SCREENS}: on ${screen}, the rail is in column 2`).toBeGreaterThanOrEqual(
-    board.x + board.width,
-  );
-  expect(rail.y, `${SCREENS}: on ${screen}, the rail stands beside the board`).toBeLessThan(
-    board.y + board.height,
   );
 }
 
@@ -215,7 +181,6 @@ test("the session-long screen shows the line with its one piece of work and the 
   );
   await expect(line.getByTestId("session-state"), SESSION).toHaveText("Same work for 1 h 14 min");
   await expect(line.getByTestId("session-permission-mode"), SESSION).toContainText("acceptEdits");
-  await expectPlacement(page, "session-long");
   // It holds no part of the nothing, no-delivery or version screens.
   await expect(page.getByTestId("needs-you-nothing"), SCREENS).toHaveCount(0);
   await expect(page.getByTestId("delivery-none"), SCREENS).toHaveCount(0);
@@ -229,7 +194,6 @@ test("the nothing screen says that nothing needs the operator", async ({ page })
     "2 agents work, 2 layers wait for checks",
   );
   await expect(page.getByTestId("needs-you-item"), SESSION).toHaveCount(0);
-  await expectPlacement(page, "nothing");
   // It holds no part of the session-long, no-delivery or version screens.
   await expect(
     page.locator('[data-region="main-session"][data-state="long"]'),

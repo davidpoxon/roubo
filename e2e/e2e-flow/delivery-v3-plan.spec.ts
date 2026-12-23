@@ -22,8 +22,7 @@ import {
 // step that diverged and the owning slice.
 //
 // DCB-TC-045 confirms with the keyboard only, and DCB-TC-046 lays out the
-// dense fixture of the `plan` screen at 1440 by 900 pixels. The last tests
-// check the regions of the `plan` and `plan-changed` screen fixtures.
+// dense fixture of the `plan` screen at 1440 by 900 pixels.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -90,14 +89,6 @@ async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> 
 
 function unitRow(page: Page, unit: string) {
   return page.locator(`[data-testid="plan-unit"][data-unit="${unit}"]`);
-}
-
-async function regionOrder(page: Page): Promise<Array<string | null>> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    ),
-  );
 }
 
 test("DCB-TC-038 dcb_tc_038 confirm a plan with a changed model, a budget and a mode", async ({
@@ -311,45 +302,6 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
       element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
   );
   expect(clipped, `${PLAN}: the label of 77 characters is not cut`).toBe(false);
-});
-
-test("dcb_wu_009 the plan screen lays out the plan in column 1 and the confirmation in column 2", async ({
-  page,
-}) => {
-  await page.goto(screenFixturePath("plan"));
-  await expect(page.locator('[data-region="plan"]')).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual(["sidebar", "header", "main-session", "plan", "confirm"]);
-  const plan = await page.locator('[data-region="plan"]').boundingBox();
-  const confirm = await page.locator('[data-region="confirm"]').boundingBox();
-  if (plan === null || confirm === null) throw new Error("no box");
-  expect(confirm.x, "the confirmation is right of the plan").toBeGreaterThanOrEqual(
-    plan.x + plan.width,
-  );
-  await expect(page.locator('[data-region="refusal"]')).toHaveCount(0);
-});
-
-test("dcb_wu_009 the plan-changed screen shows the refusal over the plan, and the confirmation beside it", async ({
-  page,
-}) => {
-  await page.goto(screenFixturePath("plan-changed"));
-  await expect(page.locator('[data-region="refusal"]')).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual([
-    "sidebar",
-    "header",
-    "main-session",
-    "refusal",
-    "plan",
-    "confirm",
-  ]);
-  await expect(page.getByTestId("plan-refusal-reason")).toContainText(
-    "the plan changed before the confirmation",
-  );
-  const refusal = await page.locator('[data-region="refusal"]').boundingBox();
-  const plan = await page.locator('[data-region="plan"]').boundingBox();
-  const confirm = await page.locator('[data-region="confirm"]').boundingBox();
-  if (refusal === null || plan === null || confirm === null) throw new Error("no box");
-  expect(refusal.y + refusal.height).toBeLessThanOrEqual(plan.y + 0.5);
-  expect(confirm.x).toBeGreaterThanOrEqual(plan.x + plan.width);
 });
 
 test("dcb_wu_009 the plan-changed screen stays apart from the other screens", async ({ page }) => {

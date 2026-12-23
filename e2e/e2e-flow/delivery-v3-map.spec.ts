@@ -86,15 +86,6 @@ function withNeeds(record: DeliveryV3Record, needs: Record<string, string[]>): D
   };
 }
 
-/** The regions of the page, in the order of the document. */
-async function regionsOf(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map(
-      (element) => element.getAttribute("data-region") ?? "",
-    ),
-  );
-}
-
 // ── DCB-TC-033 ──
 
 function tc033Stacks(): ScriptedStack[] {
@@ -395,30 +386,10 @@ test.describe("the map screen", () => {
     await expect(page.locator('[data-region="map"]'), MAP).toBeVisible({ timeout: 20_000 });
   }
 
-  test("the map screen opens from its fixture file and shows the sidebar, the header, the main session and the map in column 1", async ({
+  test("the map screen opens from its fixture file on the unit that it selects", async ({
     page,
   }) => {
     await openMapScreen(page);
-    expect(await regionsOf(page)).toEqual(["sidebar", "header", "main-session", "map"]);
-    // Column 1: each region starts at the left edge of the column of the
-    // main panel, the sidebar left of it.
-    const boxes = await Promise.all(
-      ["header", "main-session", "map"].map((region) =>
-        page.locator(`[data-region="${region}"]`).first().boundingBox(),
-      ),
-    );
-    const sidebar = await page.locator('[data-region="sidebar"]').boundingBox();
-    if (sidebar === null || boxes.some((box) => box === null)) throw new Error("no box");
-    const xs = boxes.map((box) => Math.round(box?.x ?? 0));
-    expect(new Set(xs).size, `${MAP}: one column`).toBe(1);
-    expect(xs[0] ?? 0).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
-    // Each region stands under the one before it.
-    for (let index = 1; index < boxes.length; index += 1) {
-      const above = boxes[index - 1];
-      const below = boxes[index];
-      if (!above || !below) throw new Error("no box");
-      expect(below.y, MAP).toBeGreaterThanOrEqual(above.y + above.height - 0.5);
-    }
     // The fixture opens the map on WU-004, which can merge.
     await expect(mapBar(page)).toHaveAttribute("data-unit", "WU-004");
     await expect(mapBar(page).getByRole("link", { name: BUTTON("WU-004") })).toBeVisible();

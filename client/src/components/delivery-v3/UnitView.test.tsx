@@ -278,7 +278,7 @@ describe("the unit view", () => {
     const labels = [...screen.getByTestId("unit-facts").querySelectorAll("dt")].map(
       (term) => term.textContent,
     );
-    // The panel UNIT holds the eight facts of the prototype and no other.
+    // The panel UNIT holds these eight facts and no other.
     expect(labels).toEqual([
       "State",
       "Waits for",

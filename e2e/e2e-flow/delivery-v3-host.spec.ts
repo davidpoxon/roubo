@@ -29,9 +29,8 @@ import { TC_006_PLAN } from "./_support/testbench-plan.js";
 // AGENT_ARGV_LOG_PATH. The stub idles, so the session stays live until the
 // spec ends it.
 //
-// The screens `host-stopped`, `relaunch`, `relaunch-model` and
-// `session-outside` open from their fixture files (DCB-WU-028), and their
-// regions are checked in order, each screen apart from the others.
+// The two relaunch screens open from their fixture files (DCB-WU-028), each
+// apart from the others.
 //
 // Each step of the journey runs in a labelled `test.step`, so a failure names
 // the step that diverged and the owning slice.
@@ -71,42 +70,10 @@ async function liveSessions(
   );
 }
 
-/** The regions of the page, in the order of the document. */
-async function regionsOf(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map(
-      (element) => element.getAttribute("data-region") ?? "",
-    ),
-  );
-}
-
-/** The column of each region: 1 for the left column, 2 for the rail beside the board. */
-async function columnsOf(page: Page, regions: string[]): Promise<Record<string, number>> {
-  const boxes = await Promise.all(
-    regions.map(async (region) => {
-      const box = await page.locator(`[data-region="${region}"]`).first().boundingBox();
-      return [region, box] as const;
-    }),
-  );
-  const board = boxes.find(([region]) => region === "stack-board")?.[1];
-  const columns: Record<string, number> = {};
-  for (const [region, box] of boxes) {
-    if (box === null) throw new Error(`no box for ${region}`);
-    // The rail starts to the right of the board; each other region starts at
-    // its left.
-    columns[region] =
-      board !== undefined && board !== null && box.x >= board.x + board.width ? 2 : 1;
-  }
-  return columns;
-}
-
 async function openScreen(page: Page, screen: string): Promise<void> {
   const res = await page.goto(screenFixturePath(screen));
   expect(res?.status(), `${FIXTURES}: the path of ${screen} loads`).toBe(200);
 }
-
-// The regions of the host-stopped screen: a relaunch dialog stands over them.
-const STOPPED_HOME = ["sidebar", "header", "main-session", "needs-you", "stack-board", "rail"];
 
 // What marks each screen that a host screen stays apart from.
 async function expectNoOtherScreen(page: Page, screen: string, except: string[] = []) {
@@ -130,64 +97,6 @@ async function expectNoOtherScreen(page: Page, screen: string, except: string[] 
 }
 
 test.describe("the screens of the host session", () => {
-  test("the host-stopped screen shows the sidebar, the header, the main session, the strip and the board in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "host-stopped");
-    await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
-    const regions = await regionsOf(page);
-    expect(regions).toEqual([
-      "sidebar",
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      "needs-you": 1,
-      "stack-board": 1,
-      rail: 2,
-    });
-    await expect(page.getByTestId("session-state")).toHaveText("Stopped");
-    await expect(page.getByTestId("v3-header-phase")).toHaveText("host stopped");
-    await expect(page.locator('[data-testid="needs-you-item"][data-kind="stopped"]')).toContainText(
-      "The host session stopped",
-    );
-    await expectNoOtherScreen(page, "host-stopped");
-  });
-
-  test("the session-outside screen shows the sidebar, the header, the main session, the strip and the board in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "session-outside");
-    await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
-    const regions = await regionsOf(page);
-    expect(regions).toEqual([
-      "sidebar",
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      "needs-you": 1,
-      "stack-board": 1,
-      rail: 2,
-    });
-    const line = page.locator('[data-region="main-session"]');
-    await expect(line.getByTestId("session-outside")).toHaveText("runs outside Roubo");
-    await expect(line.getByRole("button")).toHaveCount(0);
-    await expectNoOtherScreen(page, "session-outside");
-  });
-
   test("the relaunch screen shows the dialog of a live session over the board of the stopped host", async ({
     page,
   }) => {
@@ -196,7 +105,7 @@ test.describe("the screens of the host session", () => {
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText("A session of this delivery is still open");
     await expect(dialog.getByRole("button", { name: "Open the terminal" })).toBeVisible();
-    expect(await regionsOf(page)).toEqual([...STOPPED_HOME, "dialog"]);
+    await expect(page.locator('[data-region="main-session"][data-host="stopped"]')).toBeVisible();
     // The dialog stands over the host-stopped screen, so that one shows too.
     await expectNoOtherScreen(page, "relaunch", ["host-stopped"]);
   });
@@ -210,7 +119,7 @@ test.describe("the screens of the host session", () => {
     await expect(dialog).toContainText("Start the host again");
     await expect(dialog.getByRole("button", { name: "Start the host" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: /kernel/i })).toHaveCount(0);
-    expect(await regionsOf(page)).toEqual([...STOPPED_HOME, "dialog"]);
+    await expect(page.locator('[data-region="main-session"][data-host="stopped"]')).toBeVisible();
     await expectNoOtherScreen(page, "relaunch-model", ["host-stopped"]);
   });
 

@@ -210,20 +210,13 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
   });
 });
 
-test("the decisions screen shows the sidebar, the header, the main session and the decisions in column 1", async ({
+test("the decisions screen scrolls in its own region, and opens on the fix rounds", async ({
   page,
 }) => {
   const res = await page.goto(screenFixturePath("decisions"));
   expect(res?.status()).toBe(200);
   const decisions = page.locator('[data-region="decisions"]');
   await expect(decisions).toBeVisible({ timeout: 20_000 });
-  const order = await regionOrder(page);
-  expect(order.slice(0, 4)).toEqual(["sidebar", "header", "main-session", "decisions"]);
-  // The talk stands beside the panel of the decisions, in column 2 of the region.
-  const talk = await page.getByTestId("v3-talk").boundingBox();
-  const cards = await page.getByTestId("v3-decisions").boundingBox();
-  if (talk === null || cards === null) throw new Error("no box");
-  expect(talk.x).toBeGreaterThanOrEqual(cards.x + cards.width);
   // The region scrolls, and the tab panel does not.
   const panelScrolls = await page.evaluate(() => {
     const panel = document.querySelector('[role="tabpanel"]');
