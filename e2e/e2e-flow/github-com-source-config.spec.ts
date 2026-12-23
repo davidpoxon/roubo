@@ -21,9 +21,11 @@ import { registerFixtureProject, resetWithScenario } from "./_support/scenario.j
 // IP-TC-156 (IP-US-001, IP-FR-001/005/019/021/034/039): a new user makes
 // github.com the issue source of a project and starts a bench from an issue.
 //
-// The case, in one step: "User opens project, clicks GitHub tab > Connect,
-// completes OAuth (stubbed), picks two repos in source picker, sees issues in
-// cut list, creates a bench from an issue."
+// The case, in one step: "User opens a project, makes github.com its issue
+// source in the Source tile of the project settings, clicks Connect and
+// completes the GitHub device flow (a local fake stands in for GitHub), enters
+// one repository in the Repository field and saves, sees the source that Roubo
+// derives and the issues in the cut list, creates a bench from an issue."
 //
 // The sign-in runs the device flow of the app from end to end: the Connect
 // button, the code on the screen, the approval on the page that GitHub would
@@ -33,14 +35,9 @@ import { registerFixtureProject, resetWithScenario } from "./_support/scenario.j
 // github.com plugin is its e2e overlay, and it reports a connection only while
 // the host holds a token in its slot.
 //
-// Three notes on the wording of the case, which is older than the app:
-//   - There is no GitHub tab. The sign-in is in the Source tile of the
-//     settings of the project.
-//   - github.com has no source picker. The user enters one repository, and
-//     Roubo derives the sources from it.
-//   - The stub gives every issue of its scenario whatever the sources are. So
-//     the journey reads the saved repository and the derived source, and does
-//     not show that the cut list is narrowed to them.
+// One limit of the journey: the stub gives every issue of its scenario
+// whatever the sources are. So the journey reads the saved repository and the
+// derived source, and does not show that the cut list is narrowed to them.
 
 const CASE = "IP-TC-156";
 const SCENARIO = "github-com-first-run";

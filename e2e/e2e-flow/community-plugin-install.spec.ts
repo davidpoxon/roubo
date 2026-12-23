@@ -11,19 +11,18 @@ import { registerFixtureProject, resetWithScenario } from "./_support/scenario.j
 // a community plugin from a git URL, configures it and uses it.
 //
 // The case, in one step: "User opens Settings > Plugins, clicks Install > git
-// URL, accepts permissions dialog (allowlist, credential slot), enables,
-// configures with a PAT, picks sources, sees issues."
+// URL, accepts the permissions dialog (allowlist, credential slot) with Install
+// and enable, sees the plugin enabled, chooses it as the source of a project in
+// the Source tile, configures it with a PAT, picks sources, sees issues."
 //
 // The plugin is a repository that `git daemon` serves on the loopback address
 // (see _support/plugin-repo.ts). The app clones it, shows the permissions of
 // its manifest, and installs it. Its process runs the e2e stub, so the
 // `community-plugin-install` scenario gives its sources and its issues.
 //
-// Two notes on the wording of the case:
-//   - The button of the permissions dialog is "Install and enable", so "enables"
-//     is not a step of its own. The journey reads the switch of the plugin card.
-//   - The sources of a plugin belong to a project, so the journey configures
-//     the plugin from the Source tile of a project.
+// The journey reads that the plugin is enabled from the switch of its card.
+// The sources of a plugin belong to a project, so the journey configures the
+// plugin from the Source tile of a project.
 
 const SCENARIO = "community-plugin-install";
 const NOW = "2026-05-24T10:00:00.000Z";

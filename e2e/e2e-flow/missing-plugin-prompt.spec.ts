@@ -14,17 +14,15 @@ import { resetWithScenario } from "./_support/scenario.js";
 // that is not installed.
 //
 // The case, in one step: "Open a project whose roubo.yaml references plugin
-// "acme-custom" not installed; the Missing-plugin prompt offers Install from URL
-// or Cancel; user installs from URL; project loads."
+// "acme-custom" not installed; the Missing-plugin prompt offers Install from
+// URL, Skip for now and Use a different source; user installs from URL; project
+// loads."
 //
 // The project is a directory that the spec writes, with a committed
 // `integration` block that names the plugin, its git URL and one source. The
 // git URL is of a repository that `git daemon` serves on the loopback address
 // (see _support/plugin-repo.ts). After the install the process of the plugin
 // runs the e2e stub, so the `missing-plugin-prompt` scenario gives its issues.
-//
-// One note on the wording of the case: the prompt has no "Cancel". Its other
-// buttons are "Skip for now" and "Use a different source".
 
 const SCENARIO = "missing-plugin-prompt";
 const NOW = "2026-05-24T11:00:00.000Z";

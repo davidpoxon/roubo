@@ -11,10 +11,11 @@ import {
 // IP-TC-158 (IP-US-003, IP-FR-026/027/028): the migration of a legacy
 // github.com user at the first start.
 //
-// The case, in one step: "Pre-populate ~/.roubo with auth.json + legacy
-// project; start Roubo build with plugin runtime; observe migration banner,
-// keyring writeback, deletion of auth.json, bench snapshot tagged github-com,
-// no double-prompts on second start."
+// The case, in one step: "Pre-populate the state directory of the server with
+// auth.json, one legacy project and one bench; start the built server two
+// times; observe the migration banner, the token in the credential slot of the
+// plugin, the deletion of auth.json, the bench snapshot tagged github-com, and
+// no migration, banner or prompt on the second start."
 //
 // The spec owns its server (see _support/owned-server.ts). It writes the state
 // of an earlier Roubo to a home directory of its own: the GitHub token in
@@ -22,15 +23,14 @@ import {
 // with an issue that has only a number and a title. Then it starts the built
 // server on that home, two times.
 //
-// Three notes on the wording of the case:
-//   - The state directory is that of a server which is not the released app,
-//     under the home directory of the spec, and not ~/.roubo.
-//   - The keyring of an e2e run is in memory. The journey reads that the slot
-//     of the plugin holds a value after the first start. It cannot show that
-//     the value outlives a restart.
-//   - The spec does not call /test/__reset, which clears the state that the
-//     journey is about. The github.com plugin is its e2e overlay with the
-//     default scenario of the stub.
+// The state directory is that of a server which is not the released app, under
+// the home directory of the spec. The spec does not call /test/__reset, which
+// clears the state that the journey is about. The github.com plugin is its e2e
+// overlay with the default scenario of the stub.
+//
+// One limit of the journey: the keyring of an e2e run is in memory. The journey
+// reads that the slot of the plugin holds a value after the first start. It
+// cannot show that the value outlives a restart.
 
 const CASE = "IP-TC-158";
 const PROJECT_ID = "ip-tc-158-legacy";
