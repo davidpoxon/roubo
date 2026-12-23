@@ -17,9 +17,9 @@ jobs:
   # `npm ci` has hung after printing its final output in about 1 install in
   # 800, in schema-drift and in e2e. The process does not exit, and the hang
   # does not reproduce on a rerun. Each limit is several times the job's
-  # slowest successful run (about 2 minutes for the short jobs, about 8.5 for
-  # test). The e2e job sets its own limit in e2e.yml, because a job that calls
-  # a reusable workflow cannot set timeout-minutes.
+  # slowest successful run (about 2 minutes for the short jobs, about 4 for a
+  # shard of test). The e2e job sets its own limit in e2e.yml, because a job
+  # that calls a reusable workflow cannot set timeout-minutes.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -198,9 +198,22 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  test:
+  # #1909: the Vitest suite runs in three shards, each on its own runner.
+  # Vitest splits the test files, so each file runs in one shard and none is
+  # left out. A shard alone covers about 57% of the code, so a shard applies
+  # no coverage threshold: it writes its results and its coverage to a blob
+  # report, and the `test` job below merges the three reports and applies the
+  # thresholds to the merged coverage.
+  test-shard:
+    name: test shard ${{ matrix.shard }} of 3
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      # A failed shard does not stop the others: the pull request then shows
+      # every failed test of the suite, not only the first shard to fail.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     permissions:
       contents: read
       packages: read
@@ -220,7 +233,68 @@ jobs:
       # exec-timeout-zsh.e2e.test.ts drives a real interactive zsh and skips
       # when none is on PATH, so install one to make it run here (#1488).
       - run: sudo apt-get update && sudo apt-get install -y zsh
-      - run: npm run coverage
+      # A reporter on the command line replaces the default reporters of
+      # Vitest, and `github-actions` is one of them on a runner. Name it, so
+      # that a failed test still annotates the pull request with its file,
+      # its line and its message.
+      - run: npm run coverage:shard -- --shard=${{ matrix.shard }}/3 --reporter=github-actions
+      - name: Upload the blob report of the shard
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: .vitest/blob/
+          # The folder name starts with a dot, and the action leaves such a
+          # folder out unless this is set.
+          include-hidden-files: true
+          if-no-files-found: error
+          # "Re-run failed jobs" runs only the failed shard and the `test`
+          # job, which then reads the reports of the other shards from the
+          # first attempt. Keep them long enough for a re-run after a weekend.
+          retention-days: 7
+
+  # The check that a pull request waits for, so its name stays. It needs every
+  # shard, and it gives the one coverage verdict of the suite.
+  test:
+    needs: test-shard
+    # Also after a failed shard, so that this job fails. A job that is skipped
+    # because a job it needs failed would count as a check that passed.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Fail unless every shard passed
+        if: ${{ needs.test-shard.result != 'success' }}
+        run: |
+          echo "::error::A shard of the Vitest suite did not pass (${{ needs.test-shard.result }})."
+          exit 1
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - name: Download the blob reports of the shards
+        uses: actions/download-artifact@v8
+        with:
+          path: .vitest/blob
+          pattern: vitest-blob-*
+          merge-multiple: true
+      - name: Fail unless each of the three shards gave a report
+        run: |
+          count=$(find .vitest/blob -name 'blob-*.json' | wc -l)
+          echo "Blob reports: ${count}"
+          if [ "$count" -ne 3 ]; then
+            echo "::error::Expected 3 blob reports, found ${count}. If this is a re-run of an old run, its reports have expired: re-run all jobs."
+            exit 1
+          fi
+      # Merges the results and the coverage of the shards, prints the counts of
+      # the whole suite, and applies the coverage thresholds of
+      # vitest.config.ts to the merged coverage. The `github-actions` reporter
+      # writes the counts of the whole suite to the summary of the job.
+      - run: npm run coverage:merge -- --reporter=github-actions
 
   e2e:
     uses: ./.github/workflows/e2e.yml

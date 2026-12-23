@@ -1,10 +1,19 @@
 name: e2e
 
-# Reusable workflow: runs the Playwright e2e suite once and publishes the
-# wall-clock duration of `npx playwright test` as both a job output and a
-# named artifact. Called by:
+# Reusable workflow: runs the Playwright e2e suite once, in four shards, and
+# publishes the duration of the suite as both a job output and a named
+# artifact. Called by:
 #   - pr-check.yml (single call per PR)
 #   - e2e-reliability.yml (ten calls per run, aggregated for IP-TC-148 / IP-NFR-018)
+#
+# Each shard runs on its own runner with its own server (#1909). Playwright
+# splits the suite by test count, so each test runs in one shard and no test
+# is left out. The `e2e` job needs every shard: it fails when one shard fails,
+# and it is the check that a pull request waits for, so its name stays.
+#
+# The duration is the sum of the `npx playwright test` steps of the shards. It
+# is the time of the suite, not the wait for the result, which is about the
+# time of the slowest shard.
 #
 # Each caller passes a unique `run_index` so artifact names don't collide
 # when the reliability workflow uploads ten of them in one run.
@@ -18,22 +27,34 @@ on:
         type: string
     outputs:
       duration_seconds:
-        description: "Wall-clock seconds for the `npx playwright test` step. Excludes checkout, install, and build."
+        description: "Seconds of the `npx playwright test` steps of the four shards, added up. Excludes checkout, install, and build."
         value: ${{ jobs.e2e.outputs.duration_seconds }}
 
 jobs:
-  e2e:
+  shard:
+    name: shard ${{ matrix.shard }} of 4
     runs-on: ubuntu-latest
-    # #1448: several minutes over the slowest successful run (about 8.5
-    # minutes), so a hang fails the job but a slow, healthy run does not.
+    # #1448: several times the slowest successful shard, so a hang fails the
+    # job but a slow, healthy run does not.
     timeout-minutes: 15
+    strategy:
+      # A failed shard does not stop the others: the pull request then shows
+      # every failed test of the suite, not only the first shard to fail.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
       packages: read
     env:
       ROUBO_E2E: '1'
+    # One output for each shard. A matrix job writes only the output of its
+    # own shard, so no shard overwrites the value of another.
     outputs:
-      duration_seconds: ${{ steps.run-playwright.outputs.duration_seconds }}
+      duration_1: ${{ steps.run-playwright.outputs.duration_1 }}
+      duration_2: ${{ steps.run-playwright.outputs.duration_2 }}
+      duration_3: ${{ steps.run-playwright.outputs.duration_3 }}
+      duration_4: ${{ steps.run-playwright.outputs.duration_4 }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -53,20 +74,61 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsecret-tools gnome-keyring dbus-user-session
       - run: npm run build
-      - name: Run Playwright suite (timed)
+      - name: Run Playwright shard (timed)
         id: run-playwright
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -e
           start=$(date +%s)
-          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test'
+          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --shard="$SHARD/4"'
           end=$(date +%s)
           duration=$((end - start))
-          echo "Playwright suite ran in ${duration}s"
+          echo "Playwright shard ${SHARD} of 4 ran in ${duration}s"
+          echo "duration_${SHARD}=${duration}" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: shard
+    # Also after a failed shard, so that this job fails. A job that is skipped
+    # because a job it needs failed would count as a check that passed.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      duration_seconds: ${{ steps.total.outputs.duration_seconds }}
+    steps:
+      - name: Fail unless every shard passed
+        if: ${{ needs.shard.result != 'success' }}
+        run: |
+          echo "::error::A shard of the Playwright suite did not pass (${{ needs.shard.result }})."
+          exit 1
+      - name: Add up the durations of the shards
+        id: total
+        env:
+          D1: ${{ needs.shard.outputs.duration_1 }}
+          D2: ${{ needs.shard.outputs.duration_2 }}
+          D3: ${{ needs.shard.outputs.duration_3 }}
+          D4: ${{ needs.shard.outputs.duration_4 }}
+          RUN_INDEX: ${{ inputs.run_index }}
+        run: |
+          set -e
+          for d in "$D1" "$D2" "$D3" "$D4"; do
+            case "$d" in
+              ''|*[!0-9]*)
+                echo "::error::A shard reported no duration."
+                exit 1
+                ;;
+            esac
+          done
+          duration=$((D1 + D2 + D3 + D4))
+          echo "Playwright suite ran in ${duration}s over four shards (${D1}s, ${D2}s, ${D3}s, ${D4}s)"
           echo "duration_seconds=${duration}" >> "$GITHUB_OUTPUT"
           mkdir -p e2e-duration
           printf '{"duration_seconds": %d, "run_index": "%s"}\n' \
-            "$duration" "${{ inputs.run_index }}" \
-            > "e2e-duration/e2e-duration-${{ inputs.run_index }}.json"
+            "$duration" "$RUN_INDEX" \
+            > "e2e-duration/e2e-duration-${RUN_INDEX}.json"
       - name: Upload duration artifact
         uses: actions/upload-artifact@v7
         with:
