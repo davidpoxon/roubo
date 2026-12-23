@@ -507,6 +507,8 @@ describe("createPluginFetcher: redirects", () => {
         redirect(302, site.url("/inside"));
       } else if (path === "/to-same-host") {
         redirect(302, "/landed");
+      } else if (path === "/to-other-host-in-two-hops") {
+        redirect(302, "/to-other-host");
       } else if (path === "/landed") {
         json({ landed: true });
       } else if (path === "/to-echo-on-other-host") {
@@ -573,6 +575,19 @@ describe("createPluginFetcher: redirects", () => {
     expect(error).toMatchObject({ host: "127.0.0.1", url: site.url("/inside") });
     expect(insideRequests).toBe(0);
     expect(logger.mock.calls[0]?.[0]).toMatchObject({ level: "warn", kind: "denied" });
+  });
+
+  it("refuses the second redirect of a chain when it leaves network.hosts", async () => {
+    const fetcher = createPluginFetcher(manifest(["localhost"]));
+    insideRequests = 0;
+
+    const error: unknown = await fetcher(site.url("/to-other-host-in-two-hops", "localhost")).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(PluginPermissionDeniedError);
+    expect(error).toMatchObject({ host: "127.0.0.1" });
+    expect(insideRequests).toBe(0);
   });
 
   it("follows a redirect to a host that is in network.hosts", async () => {

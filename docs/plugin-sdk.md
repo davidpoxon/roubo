@@ -1101,7 +1101,7 @@ All helpers are accessible via the top-level `host` export. Calling them before 
 
 Performs an HTTP request through the host. Allowlist enforcement happens on the host before the request is dispatched. Out-of-allowlist URLs reject with a `network-denied` error (see [Error shape](#error-shape)).
 
-The host follows redirects itself, up to 20 of them, and checks each one as it checks the first URL. A redirect to a host outside the allowlist, or to a URL that is not `http` or `https`, rejects with `network-denied`, and the host does not request it. So does a redirect to a URL that does not parse, and the 21st redirect of a chain: read `data.reason` to tell them apart. So list each host that an endpoint redirects to. A redirect to another origin does not carry the `Authorization`, `Cookie` or `Proxy-Authorization` header of the request.
+The host follows redirects itself, up to 20 of them, and checks each one as it checks the first URL. A redirect to a host outside the allowlist, or to a URL that is not `http` or `https`, rejects with `network-denied`, and the host does not request it. So does a redirect to a URL that does not parse, and the 21st redirect of a chain: read `data.reason` to tell them apart. So list each host that an endpoint redirects to. For an integration plugin with a configured instance, the first URL and each redirect must also stay on the host and port of that instance, whatever `network.hosts` lists. A redirect to another origin does not carry the `Authorization`, `Cookie` or `Proxy-Authorization` header of the request.
 
 `init` accepts `{ method?, headers?, body?, allowSelfSignedTls? }`. `body` is a string (JSON, form-encoded, or plain text). Binary request bodies are not supported. `allowSelfSignedTls` (default `false`) opts this single request into a TLS agent with `rejectUnauthorized: false`; the flag is scoped to the call and does not mutate global Node TLS state. Reserve it for self-hosted integrations against test endpoints.
 
@@ -1135,13 +1135,13 @@ try {
 
 Discriminators:
 
-| `data.code`            | Source               | Meaning                                                                                                                                       |
-| ---------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `permission-denied`    | `host.credentials.*` | Slot not declared in the manifest, or scope is read-only on a `set`                                                                           |
-| `network-denied`       | `host.fetch`         | Host not in `permissions.network.hosts`, URL was invalid, or a redirect led outside the allowlist, to an invalid URL, or past the limit of 20 |
-| `unsupported-response` | `host.fetch`         | Response content type is not textual; `data.contentType` carries the rejected type                                                            |
-| `invalid-params`       | All host RPCs        | Required parameter missing or wrong type                                                                                                      |
-| `internal-error`       | All host RPCs        | Underlying call (keyring, network) failed; `message` carries the cause                                                                        |
+| `data.code`            | Source               | Meaning                                                                                                                                                                         |
+| ---------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission-denied`    | `host.credentials.*` | Slot not declared in the manifest, or scope is read-only on a `set`                                                                                                             |
+| `network-denied`       | `host.fetch`         | Host not in `permissions.network.hosts` or not the configured instance host, URL was invalid, or a redirect led outside those hosts, to an invalid URL, or past the limit of 20 |
+| `unsupported-response` | `host.fetch`         | Response content type is not textual; `data.contentType` carries the rejected type                                                                                              |
+| `invalid-params`       | All host RPCs        | Required parameter missing or wrong type                                                                                                                                        |
+| `internal-error`       | All host RPCs        | Underlying call (keyring, network) failed; `message` carries the cause                                                                                                          |
 
 Errors are also written to the plugin's log with a stable identifier of the form `<pluginId>.<methodName>` (for example `example.host.credentials.get`). This is the line your error banner should reference when something goes wrong.
 
