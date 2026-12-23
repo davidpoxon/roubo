@@ -66,7 +66,7 @@ jobs:
       # `--only-shell` leaves out the download of the full browser. Not
       # `--with-deps`: the runner has the libraries that the shell needs, and
       # what that option adds here is fonts, from a mirror that can be slow
-      # (#1961).
+      # (#1943).
       - run: npx playwright install --only-shell chromium
       # The marketplace-registration e2e (CPHMTP-TC-002) POSTs a credential that
       # the server writes to the OS keyring via credential-store (secret-tool on

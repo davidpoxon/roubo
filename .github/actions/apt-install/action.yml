@@ -1,9 +1,10 @@
 name: Install Ubuntu packages
 description: >-
-  Installs packages from the Ubuntu mirror for a job of this repository, and
-  leaves out the packages that they only recommend. A slow mirror does not hold
-  the job: an attempt ends after a minute, and the next one goes on with the
-  part that it has. Each job that needs a package uses this action (#1961).
+  Installs Ubuntu packages for a test job, without the packages that they only
+  recommend. It keeps the package files in the cache of GitHub, one entry for
+  each version of the runner image. A job reads the Ubuntu mirror only when the
+  cache has no entry: the image is new, or GitHub deleted the entry to make
+  room. A slow mirror then holds the job for 90 seconds at most (#1943).
 inputs:
   packages:
     description: The names of the packages, with a space between them.
@@ -11,25 +12,55 @@ inputs:
 runs:
   using: composite
   steps:
-    - shell: bash
+    # The files fit one version of the image only: they are the packages that
+    # this image does not have yet.
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: echo "key=apt-${ImageOS}-${ImageVersion}-${PACKAGES// /-}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}
+    - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
       run: |
-        # `apt-get` keeps the part of a file that it has, so a new attempt goes
-        # on from there with a new connection. Only the download has a time
-        # limit: an install that stops halfway leaves a package half configured.
-        read -ra packages <<< "$PACKAGES"
+        # Two attempts of 45 seconds. A new attempt has a new connection, and
+        # goes on with the part of a file that the first one left. `apt-get
+        # update` ends well when it could not read an index, unless its error
+        # mode is `any`. The second attempt must know, so that it reads the
+        # index again.
+        read -ra names <<< "$PACKAGES"
+        folder="$HOME/apt-packages"
+        mkdir -p "$folder/partial"
         fetch() {
-          sudo timeout 60 apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=15 &&
-            sudo timeout 60 apt-get install -y --no-install-recommends --download-only \
-              -o Acquire::Retries=2 -o Acquire::http::Timeout=15 "${packages[@]}"
+          sudo timeout 45 bash -c '
+            folder="$1"; shift
+            if [ ! -e "$folder/updated" ]; then
+              if apt-get update -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15; then
+                touch "$folder/updated"
+              fi
+            fi
+            apt-get install -y --no-install-recommends --download-only \
+              -o Acquire::http::Timeout=15 -o Dir::Cache::archives="$folder" "$@"
+          ' fetch "$folder" "${names[@]}"
         }
-        for attempt in 1 2 3; do
-          if fetch; then
-            sudo apt-get install -y --no-install-recommends --no-download "${packages[@]}"
-            exit 0
+        if ! fetch; then
+          echo "::warning::The download of ${PACKAGES} failed or took more than 45 seconds. Trying again."
+          if ! fetch; then
+            echo "::error::Could not download ${PACKAGES} from the Ubuntu mirror. Run the failed jobs again."
+            exit 1
           fi
-          echo "::warning::The download of ${PACKAGES} did not end in time or failed (attempt ${attempt} of 3)."
-        done
-        echo "::error::No attempt could download ${PACKAGES} from the Ubuntu mirror."
-        exit 1
+        fi
+        sudo rm -rf "$folder/partial" "$folder/lock" "$folder/updated"
+    - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ~/apt-packages
+        key: ${{ steps.key.outputs.key }}
+    - shell: bash
+      run: sudo apt-get install -y --no-install-recommends "$HOME"/apt-packages/*.deb

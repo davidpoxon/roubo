@@ -185,9 +185,7 @@ jobs:
 
       - name: Install squashfs-tools for AppImage packaging
         if: runner.os == 'Linux'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: squashfs-tools
+        run: sudo apt-get install -y squashfs-tools
 
       - name: Package Electron app
         if: runner.os == 'Linux'
