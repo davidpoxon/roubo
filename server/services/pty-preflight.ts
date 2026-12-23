@@ -13,9 +13,9 @@ import path from "node:path";
 // on the spawn paths in terminal.ts, which would otherwise tell the user to
 // reinstall Roubo.
 //
-// `scripts/fix-node-pty-spawn-helper.mjs` repairs the bit on install. This is
-// the diagnostic half, for a tree that install never touched (a packaged app,
-// a copied node_modules) or a repair that could not be applied.
+// `scripts/postinstall/fix-node-pty-spawn-helper.mjs` repairs the bit on
+// install. This is the diagnostic half, for a tree that install never touched
+// (a packaged app, a copied node_modules) or a repair that could not be applied.
 
 /** Owner/group/other execute bits: what `chmod +x` sets. */
 const EXEC_BITS = 0o111;

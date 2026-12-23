@@ -1,4 +1,5 @@
 import cp from "node:child_process";
+import dgram from "node:dgram";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
@@ -17,9 +18,14 @@ import { afterAll, afterEach, expect } from "vitest";
 //   journey, and its name says so.
 //
 // Each call is caught where Node makes it, and not in the text of the test file,
-// because most of these calls come from the code that a test calls. What a child
-// process writes is not seen.
+// because most of these calls come from the code that a test calls. Not seen:
+// what a child process writes, and a write through a link that points to a path
+// that does not exist.
 const calls: string[] = [];
+
+// Set after the last hook of the file. What Vitest then writes itself, the
+// coverage of the file or a snapshot, is not a call of a test.
+let fileDone = false;
 
 function refuse(
   target: object,
@@ -27,13 +33,16 @@ function refuse(
   // What the call does, or null for a call that the test may make.
   what: (args: unknown[]) => string | null,
 ): void {
-  const real = Reflect.get(target, key) as (...args: unknown[]) => unknown;
+  const real = Reflect.get(target, key) as ((...args: unknown[]) => unknown) | undefined;
+  // Not each function has a form with a callback, one that blocks and one with a
+  // promise.
+  if (real === undefined) return;
   const guarded = function (this: unknown, ...args: unknown[]) {
-    const call = what(args);
+    const call = fileDone ? null : what(args);
     if (call === null) return Reflect.apply(real, this, args);
     calls.push(call);
     const error = new Error(`A test does not do this: ${call}`);
-    if (target === fs.promises) return Promise.reject(error);
+    if (target === fs.promises && key !== "watch") return Promise.reject(error);
     throw error;
   };
   // `util.promisify` finds the promise form of a function on the function.
@@ -41,20 +50,51 @@ function refuse(
   Object.defineProperty(target, key, { configurable: true, writable: true, value: guarded });
 }
 
-const WRITABLE = [os.tmpdir(), fs.realpathSync(os.tmpdir())];
+const realPath = fs.realpathSync.native;
+const TEMP = realPath(os.tmpdir());
 
-function outside(target: unknown): boolean {
-  // A number is a file that is open already.
-  if (typeof target === "number") return false;
-  const name = String(target);
-  const file = path.resolve(name.startsWith("file:") ? fileURLToPath(name) : name);
-  return file !== os.devNull && !WRITABLE.some((dir) => file.startsWith(dir + path.sep));
+/** The path with its links followed, as far as the path exists. */
+function followed(file: string): string {
+  try {
+    return realPath(file);
+  } catch {
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(followed(parent), path.basename(file));
+  }
 }
 
+// Vitest runs no hook in a file whose tests are all skipped, and writes the
+// coverage of that file too.
+const COVERAGE = path.join(followed(path.resolve("coverage")), ".tmp");
+
+type Outside = (target: unknown) => boolean;
+
+function outside(where: (file: string) => string, tempItself: boolean): Outside {
+  return (target) => {
+    // Anything else is a file that is open already, and `open` was the check.
+    if (typeof target !== "string" && !Buffer.isBuffer(target) && !(target instanceof URL)) {
+      return false;
+    }
+    const name = String(target);
+    const file = where(path.resolve(name.startsWith("file:") ? fileURLToPath(name) : name));
+    if (file === TEMP) return !tempItself;
+    return ![TEMP + path.sep, COVERAGE, os.devNull].some((allowed) => file.startsWith(allowed));
+  };
+}
+
+const parentFollowed = (file: string) =>
+  path.join(followed(path.dirname(file)), path.basename(file));
+
+// A call that changes what a path points to follows a link at the end of the
+// path. A call that makes or removes the entry itself does not.
+const content = outside(followed, false);
+const newEntry = outside((file) => (followed(file) === TEMP ? TEMP : parentFollowed(file)), true);
+const oldEntry = outside(parentFollowed, false);
+
 const writes =
-  (...positions: number[]) =>
+  (isOutside: Outside, ...positions: number[]) =>
   (args: unknown[]) => {
-    const target = positions.map((position) => args[position]).find(outside);
+    const target = positions.map((position) => args[position]).find(isOutside);
     return target === undefined ? null : `writes ${String(target)}, outside the temp directory`;
   };
 
@@ -64,21 +104,25 @@ const opensToWrite = (flags: unknown) =>
     : typeof flags === "number" &&
       (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT)) !== 0;
 
-const ONE_PATH = ["writeFile", "appendFile", "mkdir", "mkdtemp", "rm", "rmdir", "unlink"];
-const COPY = ["copyFile", "cp", "symlink", "link"];
+const CONTENT = ["writeFile", "appendFile", "truncate", "utimes", "chmod", "chown"];
+const NEW_ENTRY = ["mkdir", "mkdtemp", "mkdtempDisposable"];
+const OLD_ENTRY = ["rm", "rmdir", "unlink", "lutimes", "lchmod", "lchown"];
 for (const [target, suffix] of [
   [fs, "Sync"],
   [fs, ""],
   [fs.promises, ""],
 ] as const) {
-  for (const key of [...ONE_PATH, "truncate", "utimes", "chmod"]) {
-    refuse(target, key + suffix, writes(0));
-  }
-  for (const key of COPY) refuse(target, key + suffix, writes(1));
-  refuse(target, `rename${suffix}`, writes(0, 1));
-  refuse(target, `open${suffix}`, (args) => (opensToWrite(args[1]) ? writes(0)(args) : null));
+  for (const key of CONTENT) refuse(target, key + suffix, writes(content, 0));
+  for (const key of NEW_ENTRY) refuse(target, key + suffix, writes(newEntry, 0));
+  for (const key of OLD_ENTRY) refuse(target, key + suffix, writes(oldEntry, 0));
+  for (const key of ["copyFile", "cp"]) refuse(target, key + suffix, writes(content, 1));
+  for (const key of ["symlink", "link"]) refuse(target, key + suffix, writes(newEntry, 1));
+  refuse(target, `rename${suffix}`, writes(oldEntry, 0, 1));
+  refuse(target, `open${suffix}`, (args) =>
+    opensToWrite(args[1]) ? writes(content, 0)(args) : null,
+  );
 }
-refuse(fs, "createWriteStream", writes(0));
+refuse(fs, "createWriteStream", writes(content, 0));
 
 // The eight `*-live.test.tsx` files start a server too. They are older than the
 // names of the levels, and no new file gets that name.
@@ -94,9 +138,13 @@ if (!MAY_REACH_OUT.test(expect.getState().testPath ?? "")) {
   for (const key of ["spawnSync", "execFileSync", "execSync"]) refuse(cp, key, starts);
   refuse(net.Server.prototype, "listen", () => `opens a server socket, ${rule}`);
   refuse(net.Socket.prototype, "connect", () => `opens a client socket, ${rule}`);
-  for (const key of ["watch", "watchFile"]) {
-    refuse(fs, key, (args) => `watches ${String(args[0])}, ${rule}`);
+  for (const key of ["bind", "connect", "send"]) {
+    refuse(dgram.Socket.prototype, key, () => `opens a datagram socket, ${rule}`);
   }
+  const watches = (args: unknown[]) => `watches ${String(args[0])}, ${rule}`;
+  refuse(fs, "watch", watches);
+  refuse(fs, "watchFile", watches);
+  refuse(fs.promises, "watch", watches);
   // `node-pty` starts its process in a native module, so the guard goes on that
   // module when it loads. To load it is not to start one: a test may import code
   // that imports `node-pty`.
@@ -119,4 +167,9 @@ function failOnCall(when: string): void {
   );
 }
 afterEach(() => failOnCall("This test"));
-afterAll(() => failOnCall("This test file, outside its tests,"));
+// Vitest runs the `afterAll` hooks from the last to the first, so this one runs
+// after each hook of the test file.
+afterAll(() => {
+  fileDone = true;
+  failOnCall("This test file, outside its tests,");
+});

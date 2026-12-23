@@ -10,7 +10,7 @@
 // This runs as `postinstall`, so it must never fail an install: every arm
 // returns a status instead of throwing, and main() always exits 0.
 //
-// Run with: node scripts/fix-node-pty-spawn-helper.mjs
+// Run with: node scripts/postinstall/fix-node-pty-spawn-helper.mjs
 
 import { chmodSync, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -17,7 +17,7 @@ The name of a test file says its level, and the projects of `vitest.config.ts` s
 The times are aims. No check enforces them yet (#1936).
 
 - When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name. The setup of the suite fails a unit test and a DOM test that does one of them, also when the code under test does it.
-- No test writes outside the temp directory. The setup of the suite fails a test that does, at every level.
+- No test writes outside the temp directory. The setup of the Vitest suite fails a test that does.
 - A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older: give no new test that name.
 - A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX. One that needs none is a `.test.ts` file. Do not set an environment in the file.
 - The base name has no other dot. A hyphen separates the topic when one subject has more than one file: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern.
@@ -43,7 +43,7 @@ A test is about production code: what a user gets. That is the server, the clien
 | The stylesheet, or contrast that is computed from the colour tokens              | 109 contrast tests (#1896)                                                          | Check the contrast of a rendered surface in a browser, with `axe-contrast.ts` of `e2e/e2e-flow/_support/` |
 | Code that only an e2e run reaches                                                | What the `/test` routes do (#1852)                                                  | Test only that the code does nothing outside an e2e run                                                   |
 
-`npm run lint` refuses a Vitest file that imports a script, a build configuration or a file of `e2e/`, and one that is in `scripts/`, in `e2e/` or in a `test/` folder. The exceptions, with the reason of each, are in `eslint.config.js`.
+`npm run lint` refuses a Vitest file that imports a script, a build configuration or a file of `e2e/`, also with `import()` or `vi.mock`, and one that is in `e2e/` or in a `scripts/` or `test/` folder. The exceptions, with the reason of each, are in `eslint.config.js`.
 
 A test may use a helper or a fixture, but each of its assertions is about production code. It may read a file of the repository only as input for production code, or as the output that production code must give.
 
