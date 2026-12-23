@@ -1,0 +1,1 @@
+Scratch layer of a stack demonstration. It is never merged.
