@@ -171,6 +171,22 @@ test("TC-007: re-point a TestBench to a different spec, preserving each spec's r
   const benchId = Number(new URL(page.url()).pathname.split("/").pop());
   expect(Number.isInteger(benchId), "resolved a numeric bench id from the detail URL").toBe(true);
 
+  // The create flow answers before the workspace of the bench exists, and each
+  // mark below reads the spec files in that workspace. A mark that comes before
+  // the workspace answers 404, which a local run on macOS showed (#1839).
+  await test.step("Precondition: the workspace of the TestBench is ready", async () => {
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`/api/projects/${PROJECT_ID}/benches`);
+          const list = (await res.json()) as Array<{ id: number; status: string }>;
+          return list.find((b) => b.id === benchId)?.status;
+        },
+        { message: `${OWNING_SLICES_TC007.createBinding}: the bench finishes preparing` },
+      )
+      .toBe("idle");
+  });
+
   // ── Precondition: record at least one result against spec-A ──────────────────
   await test.step("Precondition: record a result against spec-A (mark an observation pass)", async () => {
     const res = await request.put(
