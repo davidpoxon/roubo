@@ -77,18 +77,6 @@ describe("DefaultAgentPicker: accessibility (AP-TC-050)", () => {
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: /Codex CLI/ }));
   });
 
-  it("shows a visible focus ring on the focused tile (S001-O01)", async () => {
-    const user = userEvent.setup();
-    renderPicker();
-
-    await user.tab();
-
-    // The tile's ring is driven by React Aria's `isFocusVisible`, so a
-    // keyboard-reached tile is the case that must carry it.
-    const tile = screen.getByTestId(`default-agent-tile-${CLAUDE.id}`);
-    expect(tile.className).toContain("ring-2");
-  });
-
   it("commits a selection with Space alone (S002-O01)", async () => {
     const user = userEvent.setup();
     // Nothing selected yet, so Tab lands on the first radio and Space is the

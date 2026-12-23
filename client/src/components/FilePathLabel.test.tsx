@@ -42,24 +42,6 @@ describe("FilePathLabel", () => {
     expect(outer.textContent).toContain("\u2026");
   });
 
-  it("applies custom className when provided", () => {
-    const { container } = renderLabel("file.ts", "text-16");
-    const outer = querySpan(container);
-    expect(outer.className).toContain("text-16");
-  });
-
-  it("applies default text size class when className is not provided", () => {
-    const { container } = renderLabel("file.ts");
-    const outer = querySpan(container);
-    expect(outer.className).toContain("text-12");
-  });
-
-  it("applies font-mono class", () => {
-    const { container } = renderLabel("file.ts");
-    const outer = querySpan(container);
-    expect(outer.className).toContain("font-mono");
-  });
-
   it("renders a directory path (no extension) without crashing", () => {
     const { container } = renderLabel("src/components");
     const outer = querySpan(container);

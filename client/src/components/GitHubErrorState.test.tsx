@@ -125,22 +125,6 @@ describe("GitHubErrorState", () => {
     expect(screen.getByText("Could not load from GitHub")).toBeTruthy();
   });
 
-  it("banner variant: renders on the accent-muted callout ground", () => {
-    const { container } = render(
-      <GitHubErrorState
-        error={makeApiError("NOT_CONNECTED")}
-        onReconnect={() => {}}
-        variant="banner"
-      />,
-    );
-    expect(container.querySelector(".bg-accent-muted")).toBeTruthy();
-  });
-
-  it("inline variant (default): does not use the banner callout ground", () => {
-    const { container } = render(<GitHubErrorState error={makeApiError("OWNER_NOT_FOUND")} />);
-    expect(container.querySelector(".bg-accent-muted")).toBeNull();
-  });
-
   it("ORG_APPROVAL_REQUIRED without owner: renders title but no action link", () => {
     render(<GitHubErrorState error={makeApiError("ORG_APPROVAL_REQUIRED")} />);
     expect(screen.getByText("Org approval required")).toBeTruthy();

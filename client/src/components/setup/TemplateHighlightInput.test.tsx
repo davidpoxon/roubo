@@ -32,12 +32,6 @@ describe("TemplateHighlightInput", () => {
     const backdrop = container.querySelector('[aria-hidden="true"]');
     expect(backdrop).not.toBeInTheDocument();
   });
-
-  it("renders inner variant without standalone padding", () => {
-    const { container } = render(<TemplateHighlightInput value="{{x}}" variant="inner" />);
-    const wrapper = container.firstChild as HTMLElement;
-    expect(wrapper.className).toContain("flex-1");
-  });
 });
 
 describe("TemplateValidationError", () => {

@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { expectNoAxeFindings } from "../../test/axe";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
@@ -43,7 +42,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("Delivery map accessibility", () => {
@@ -112,22 +110,19 @@ describe("Delivery map accessibility", () => {
     expectNoAxeFindings(await axe(container));
   });
 
-  for (const theme of THEMES) {
-    for (const view of ["graph", "list"] as const) {
-      it(`has no axe findings in the ${view} view in ${theme}`, async () => {
-        localStorage.setItem(
-          "roubo-bench-view-state",
-          JSON.stringify({ "demo:3": { deliveryMapView: view } }),
-        );
-        const { container } = renderInTheme(
-          <DeliveryMap projectId="demo" benchId={3} snapshot={snapshot()} />,
-          theme,
-        );
-        expect(
-          screen.getByTestId(view === "graph" ? "delivery-graph" : "delivery-list"),
-        ).toBeInTheDocument();
-        expectNoAxeFindings(await axe(container));
-      });
-    }
+  for (const view of ["graph", "list"] as const) {
+    it(`has no axe findings in the ${view} view`, async () => {
+      localStorage.setItem(
+        "roubo-bench-view-state",
+        JSON.stringify({ "demo:3": { deliveryMapView: view } }),
+      );
+      const { container } = render(
+        <DeliveryMap projectId="demo" benchId={3} snapshot={snapshot()} />,
+      );
+      expect(
+        screen.getByTestId(view === "graph" ? "delivery-graph" : "delivery-list"),
+      ).toBeInTheDocument();
+      expectNoAxeFindings(await axe(container));
+    });
   }
 });

@@ -277,20 +277,5 @@ describe("ProjectDefaultJigTile", () => {
 
       expect(screen.getByText("Failed to save. Please try again.")).toBeInTheDocument();
     });
-
-    it("applies disabled styling while mutation is pending in uncontrolled mode", () => {
-      mockedUseUpdateProjectDefaultJig.mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: vi.fn(),
-        isPending: true,
-        isError: false,
-      } as unknown as ReturnType<typeof useUpdateProjectDefaultJig>);
-
-      renderWithProviders(<ProjectDefaultJigTile project={baseProject} />);
-
-      const picker = screen.getByRole("radiogroup");
-      expect(picker.className).toContain("opacity-60");
-      expect(picker.className).toContain("pointer-events-none");
-    });
   });
 });

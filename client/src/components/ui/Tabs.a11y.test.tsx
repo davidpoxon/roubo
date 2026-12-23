@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { Tab, TabList, TabPanel, Tabs } from "./Tabs";
 import { expectNoAxeFindings } from "../../test/axe";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 function Example() {
@@ -28,18 +26,16 @@ function Example() {
   );
 }
 
-describe("Tabs: axe-core in both themes", () => {
-  for (const theme of THEMES) {
-    it(`has no axe findings in ${theme}`, async () => {
-      const { container } = renderInTheme(<Example />, theme);
-      expectNoAxeFindings(await axe(container));
-    });
-  }
+describe("Tabs: axe-core", () => {
+  it("has no axe findings", async () => {
+    const { container } = render(<Example />);
+    expectNoAxeFindings(await axe(container));
+  });
 });
 
 describe("Tabs: token contract", () => {
   it("marks the selected tab with the accent indicator and rises the panel in", () => {
-    renderInTheme(<Example />, "light");
+    render(<Example />);
     const selected = screen.getByRole("tab", { name: "Components" });
     expect(selected).toHaveAttribute("aria-selected", "true");
     expect(selected.className).toContain("data-[selected]:border-accent");

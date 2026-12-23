@@ -640,24 +640,6 @@ describe("SpecPickerModal", () => {
       await userEvent.click(screen.getByRole("button", { name: /Create TestBench/ }));
       expect(onCreate).toHaveBeenCalledWith("/repo/.specifications/manual/test-cases.json");
     });
-
-    it("de-emphasized all-passed rows keep the per-theme AA text floor (AC4)", async () => {
-      mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
-      );
-      renderModal();
-      await userEvent.click(screen.getByRole("button", { name: /All passed/ }));
-      const slug = screen.getByText("shipped-alpha");
-      // The muted slug and path hold the AA text floor in BOTH themes through the
-      // text-secondary role, which semantic-dark.css switches per theme (#943).
-      // Dark-theme jsdom cannot execute the axe color-contrast
-      // rule, so the real-rendering check lives in the Playwright spec
-      // e2e/e2e-flow/spec-picker-contrast.spec.ts (#943).
-      expect(slug).toHaveClass("text-text-secondary");
-      const path = screen.getByText("/repo/.specifications/shipped-alpha/test-cases.json");
-      expect(path).toHaveClass("text-text-secondary");
-      expect(`${slug.className} ${path.className}`).not.toMatch(/dark:/);
-    });
   });
 
   describe("archived specs (#1162, SATCA-FR-015/FR-016)", () => {

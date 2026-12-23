@@ -351,26 +351,22 @@ describe("ProjectSettingsTab", () => {
     expect(screen.getByText("Project not found.")).toBeInTheDocument();
   });
 
-  it("save bar is hidden when no unsaved changes", () => {
+  it("hides the save bar from assistive technology when there are no unsaved changes", () => {
     mockedUseSettingsOverviewDraft.mockReturnValue({
       ...defaultDraft,
       hasAnyDirty: false,
     } as unknown as ReturnType<typeof useSettingsOverviewDraft>);
     renderTab();
-    const bar = screen.getByTestId("settings-save-bar");
-    expect(bar).toHaveClass("h-0", "overflow-hidden", "opacity-0");
-    expect(bar).not.toHaveClass("translate-y-full");
+    expect(screen.getByTestId("settings-save-bar")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("save bar is visible when there are unsaved changes", () => {
+  it("shows the save bar when there are unsaved changes", () => {
     mockedUseSettingsOverviewDraft.mockReturnValue({
       ...defaultDraft,
       hasAnyDirty: true,
     } as unknown as ReturnType<typeof useSettingsOverviewDraft>);
     renderTab();
-    const bar = screen.getByTestId("settings-save-bar");
-    expect(bar).toHaveClass("opacity-100");
-    expect(bar).not.toHaveClass("h-0", "opacity-0");
+    expect(screen.getByTestId("settings-save-bar")).toHaveAttribute("aria-hidden", "false");
   });
 
   it("clicking Save calls save and addToast on success", async () => {

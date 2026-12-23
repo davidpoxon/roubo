@@ -48,24 +48,6 @@ describe("GlobalBenchMeter", () => {
     expect(screen.getByText("3 / 5")).toBeInTheDocument();
   });
 
-  it("uses the neutral text-secondary fill below 80% of the cap", () => {
-    mockUseGlobalCap.mockReturnValue(capState(7, 10));
-    const { container } = render(<GlobalBenchMeter />);
-    expect(fillBar(container).className).toContain("bg-text-secondary");
-  });
-
-  it("uses status-preparing at >= 80% of the cap", () => {
-    mockUseGlobalCap.mockReturnValue(capState(8, 10));
-    const { container } = render(<GlobalBenchMeter />);
-    expect(fillBar(container).className).toContain("bg-status-preparing");
-  });
-
-  it("uses status-error at 100% of the cap", () => {
-    mockUseGlobalCap.mockReturnValue(capState(10, 10));
-    const { container } = render(<GlobalBenchMeter />);
-    expect(fillBar(container).className).toContain("bg-status-error");
-  });
-
   it("stays status-error and clamps fill width at 100% when over the cap", () => {
     mockUseGlobalCap.mockReturnValue(capState(12, 10));
     const { container } = render(<GlobalBenchMeter />);

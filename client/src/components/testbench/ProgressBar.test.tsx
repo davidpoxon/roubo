@@ -40,13 +40,22 @@ describe("ProgressBar", () => {
     expect(screen.getByText("3/4")).toBeTruthy();
   });
 
-  it("renders segments for each non-zero bucket", () => {
-    const { container } = render(
-      <ProgressBar counts={counts({ total: 3, passed: 1, failed: 1, in_progress: 1 })} label="x" />,
+  it("draws one segment for each bucket that has cases, as wide as its share", () => {
+    render(
+      <ProgressBar counts={counts({ total: 4, passed: 2, failed: 1, in_progress: 1 })} label="x" />,
     );
-    expect(container.querySelector(".bg-status-active")).toBeTruthy();
-    expect(container.querySelector(".bg-status-error")).toBeTruthy();
-    expect(container.querySelector(".bg-status-preparing")).toBeTruthy();
+    const widths = [...screen.getByRole("img").children].map(
+      (segment) => (segment as HTMLElement).style.width,
+    );
+    expect(widths).toEqual(["50%", "25%", "25%"]);
+  });
+
+  it("draws no segment for a bucket with no case", () => {
+    render(<ProgressBar counts={counts({ total: 4, failed: 1, not_started: 3 })} label="x" />);
+    const widths = [...screen.getByRole("img").children].map(
+      (segment) => (segment as HTMLElement).style.width,
+    );
+    expect(widths).toEqual(["25%"]);
   });
 
   it("dims to the empty state when the group has no cases", () => {

@@ -71,15 +71,6 @@ describe("DeliveryStatStrip", () => {
     expect(strip.children).toHaveLength(3);
   });
 
-  it("gives a single cell one column", () => {
-    render(
-      <DeliveryStatStrip testId="strip">
-        <DeliveryStat testId="a" eyebrow="Spent" value="1.00" note="of 2.00" />
-      </DeliveryStatStrip>,
-    );
-    expect(screen.getByTestId("strip").className).toContain("grid-cols-1");
-  });
-
   it("does not count a false child as a cell", () => {
     const showJams = false;
     render(

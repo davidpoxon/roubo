@@ -555,13 +555,6 @@ describe("IssueQueuePanel", () => {
     expect(screen.getAllByTestId("issue-card")).toHaveLength(2);
   });
 
-  it("scroll container has overflow-x-hidden to prevent drag-induced layout shift", () => {
-    const { container } = renderWithProviders(
-      <IssueQueuePanel projectId="proj-1" benches={noBenches} projectConfig={config} />,
-    );
-    expect(container.querySelector(".overflow-x-hidden")).toBeInTheDocument();
-  });
-
   describe("GitHub reconnect", () => {
     function setupErrorWithGithubPlugin() {
       mockedUseIssues.mockReturnValue(

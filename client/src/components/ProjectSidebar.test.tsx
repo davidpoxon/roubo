@@ -137,15 +137,6 @@ describe("ProjectSidebar", () => {
       expect(screen.getByRole("button", { name: "Projects" })).not.toHaveAttribute("aria-current");
     });
 
-    it("keeps the section-header type role", () => {
-      stubNoData();
-      renderSidebar();
-      const label = screen.getByText("Projects");
-      expect(label.className).toContain("text-11");
-      expect(label.className).toContain("uppercase");
-      expect(label.className).toContain("tracking-label");
-    });
-
     it("renders even when no projects are registered", () => {
       mockedUseProjects.mockReturnValue({ data: [] } as unknown as UseQueryResult<
         RegisteredProject[]
@@ -155,26 +146,6 @@ describe("ProjectSidebar", () => {
       expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Register project")).not.toBeInTheDocument();
     });
-  });
-
-  it("renders an inactive All Benches link in the text-body token for both themes (#1275)", () => {
-    stubNoData();
-    renderSidebar("/settings");
-    const link = screen.getByText("All Benches").closest("button");
-    // DESIGN.md Nav item: an unselected label is text-body, one utility for both themes.
-    expect(link?.className).toContain("text-text-body");
-    expect(link?.className).not.toMatch(/dark:/);
-  });
-
-  it("renders the active Settings item in medium-weight accent-text on accent-muted (#1276)", () => {
-    stubNoData();
-    renderSidebar("/settings");
-    const settings = screen.getByText("Settings").closest("button");
-    // The old amber text on the amber wash was 2.83:1 in light; accent-text clears 4.5:1 in both themes.
-    expect(settings?.className).toContain("bg-accent-muted");
-    expect(settings?.className).toContain("text-accent-text");
-    expect(settings?.className).toContain("font-medium");
-    expect(settings?.className).not.toMatch(/\bamber\b|-amber-/);
   });
 
   it("renders project displayName when available", () => {
@@ -226,72 +197,30 @@ describe("ProjectSidebar", () => {
     expect(screen.getByText("feat/my-feature")).toBeInTheDocument();
   });
 
-  it("renders status dot with the status-active token for active bench", () => {
-    mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
-      RegisteredProject[]
-    >);
-    mockedUseAllBenches.mockReturnValue({
-      data: [makeBench({ status: "active" })],
-    } as unknown as UseQueryResult<Bench[]>);
-    const { container } = renderSidebar();
-    expect(container.querySelector(".bg-status-active")).not.toBeNull();
-  });
-
-  it("renders status dot with the status-error token for error bench", () => {
-    mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
-      RegisteredProject[]
-    >);
-    mockedUseAllBenches.mockReturnValue({
-      data: [makeBench({ status: "error" })],
-    } as unknown as UseQueryResult<Bench[]>);
-    const { container } = renderSidebar();
-    expect(container.querySelector(".bg-status-error")).not.toBeNull();
-  });
-
-  it("renders status dot with the status-idle token for idle bench", () => {
-    mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
-      RegisteredProject[]
-    >);
-    mockedUseAllBenches.mockReturnValue({
-      data: [makeBench({ status: "idle" })],
-    } as unknown as UseQueryResult<Bench[]>);
-    const { container } = renderSidebar();
-    expect(container.querySelector(".bg-status-idle")).not.toBeNull();
-  });
-
-  it("renders status dot with the status-preparing token for preparing bench", () => {
+  it("names the status of a bench on its dot", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
     mockedUseAllBenches.mockReturnValue({
       data: [makeBench({ status: "preparing" })],
     } as unknown as UseQueryResult<Bench[]>);
-    const { container } = renderSidebar();
-    expect(container.querySelector(".bg-status-preparing")).not.toBeNull();
+    renderSidebar();
+    expect(screen.getByRole("img", { name: "preparing" })).toBeInTheDocument();
   });
 
-  it("renders status dot with the status-preparing token for clearing bench", () => {
-    mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
-      RegisteredProject[]
-    >);
-    mockedUseAllBenches.mockReturnValue({
-      data: [makeBench({ status: "clearing" })],
-    } as unknown as UseQueryResult<Bench[]>);
-    const { container } = renderSidebar();
-    expect(container.querySelector(".bg-status-preparing")).not.toBeNull();
-  });
-
-  it("marks project active on exact path match", () => {
+  it("marks the project as the current page on its own path", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
     mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
     renderSidebar("/projects/proj-1");
-    const projectButton = screen.getByText("My Project").closest("button");
-    expect(projectButton?.className).toContain("text-accent-text");
+    expect(screen.getByText("My Project").closest("button")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
-  it("does not mark project active when on a bench sub-path", () => {
+  it("does not mark the project as current on the path of one of its benches", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
@@ -299,23 +228,10 @@ describe("ProjectSidebar", () => {
       data: [makeBench({ id: 1 })],
     } as unknown as UseQueryResult<Bench[]>);
     renderSidebar("/projects/proj-1/benches/1");
-    const projectButton = screen.getByText("My Project").closest("button");
-    expect(projectButton?.className).not.toContain("text-accent-text");
+    expect(screen.getByText("My Project").closest("button")).not.toHaveAttribute("aria-current");
   });
 
-  it("marks bench active when on bench path", () => {
-    mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
-      RegisteredProject[]
-    >);
-    mockedUseAllBenches.mockReturnValue({
-      data: [makeBench({ id: 1, branch: "feat/my-feature" })],
-    } as unknown as UseQueryResult<Bench[]>);
-    renderSidebar("/projects/proj-1/benches/1");
-    const benchButton = screen.getByText("feat/my-feature").closest("button");
-    expect(benchButton?.className).toContain("text-accent-text");
-  });
-
-  it("does not mark bench active when on a different bench path", () => {
+  it("marks the bench as the current page on its own path, and no other bench", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
@@ -325,9 +241,12 @@ describe("ProjectSidebar", () => {
         makeBench({ id: 2, branch: "feat/other" }),
       ],
     } as unknown as UseQueryResult<Bench[]>);
-    renderSidebar("/projects/proj-1/benches/2");
-    const benchButton = screen.getByText("feat/my-feature").closest("button");
-    expect(benchButton?.className).not.toContain("text-accent-text");
+    renderSidebar("/projects/proj-1/benches/1");
+    expect(screen.getByText("feat/my-feature").closest("button")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("feat/other").closest("button")).not.toHaveAttribute("aria-current");
   });
 
   it("does not render benches from one project under another project", () => {

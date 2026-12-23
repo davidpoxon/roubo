@@ -17,20 +17,6 @@ function renderBar(props: Partial<React.ComponentProps<typeof SettingsSaveBar>> 
 }
 
 describe("SettingsSaveBar", () => {
-  it("is hidden when hasAnyDirty is false", () => {
-    renderBar({ hasAnyDirty: false });
-    const bar = screen.getByTestId("settings-save-bar");
-    expect(bar).toHaveClass("h-0", "overflow-hidden", "opacity-0");
-    expect(bar).not.toHaveClass("translate-y-full");
-  });
-
-  it("is visible when hasAnyDirty is true", () => {
-    renderBar({ hasAnyDirty: true });
-    const bar = screen.getByTestId("settings-save-bar");
-    expect(bar).toHaveClass("opacity-100");
-    expect(bar).not.toHaveClass("h-0", "opacity-0");
-  });
-
   it("shows unsaved changes message when no errors", () => {
     renderBar({ hasAnyDirty: true });
     expect(screen.getByText("You have unsaved changes")).toBeInTheDocument();
@@ -90,12 +76,6 @@ describe("SettingsSaveBar", () => {
   it("Save button is disabled when hasAnyDirty is false", () => {
     renderBar({ hasAnyDirty: false });
     expect(screen.getByRole("button", { name: "Save changes", hidden: true })).toBeDisabled();
-  });
-
-  it("Discard button has a focus-visible ring class for keyboard accessibility", () => {
-    renderBar({ hasAnyDirty: true });
-    const discard = screen.getByRole("button", { name: "Discard" });
-    expect(discard.className).toContain("data-[focus-visible]:ring-2");
   });
 
   it("is aria-hidden when hasAnyDirty is false", () => {

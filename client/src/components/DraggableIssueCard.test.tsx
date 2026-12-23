@@ -283,12 +283,16 @@ describe("DraggableIssueCard", () => {
     expect(getByText(/^\+\d+ more$/)).toBeInTheDocument();
   });
 
-  it("renders with cursor-not-allowed style when issue is blocked", () => {
+  it("marks the card as disabled when the issue is blocked", () => {
     const { container } = render(
       <DraggableIssueCard issue={makeIssue({ blockedBy: ["other#99"] })} />,
     );
-    const card = container.firstElementChild as HTMLElement;
-    expect(card.className).toContain("cursor-not-allowed");
+    expect(container.firstElementChild).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not mark the card as disabled when nothing blocks the issue", () => {
+    const { container } = render(<DraggableIssueCard issue={makeIssue()} />);
+    expect(container.firstElementChild).not.toHaveAttribute("aria-disabled");
   });
 
   it("does not render blocked label when blockedBy is empty", () => {

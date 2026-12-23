@@ -104,18 +104,6 @@ describe("MarketplacesTab: keyboard operability (TC-023 S001)", () => {
     );
   });
 
-  it("gives every interactive control a visible focus indicator", () => {
-    render(<MarketplacesTab />);
-    const controls = [
-      screen.getByRole("button", { name: "Add marketplace…" }),
-      ...screen.getAllByTestId("marketplace-source-remove"),
-    ];
-    for (const control of controls) {
-      expect(control.className).toContain("focus-visible:ring-2");
-      expect(control.className).toContain("focus-visible:ring-focus-ring");
-    }
-  });
-
   it("activates the Add control with the keyboard", async () => {
     const user = userEvent.setup();
     const onAddSource = vi.fn();

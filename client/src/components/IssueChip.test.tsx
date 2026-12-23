@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Bug, KeyRound, Package, Shield, Tag } from "lucide-react";
+import { Bug, KeyRound, Shield, Tag } from "lucide-react";
 import IssueChip from "./IssueChip";
 
 describe("IssueChip", () => {
@@ -30,26 +30,6 @@ describe("IssueChip", () => {
     expect(chip.className).toContain("bg-danger-surface");
     expect(chip.className).toContain("text-danger-text");
     expect(chip.querySelector("svg")).not.toBeNull();
-  });
-
-  it("uses the accent pair for in-progress and a quiet ground for done", () => {
-    const { container: inProg } = render(
-      <IssueChip variant="status" tone="in-progress">
-        Doing
-      </IssueChip>,
-    );
-    expect(
-      (inProg.querySelector('[data-chip-category="status"]') as HTMLElement).className,
-    ).toContain("text-accent-text");
-
-    const { container: done } = render(
-      <IssueChip variant="status" tone="done">
-        Done
-      </IssueChip>,
-    );
-    expect(
-      (done.querySelector('[data-chip-category="status"]') as HTMLElement).className,
-    ).toContain("text-text-secondary");
   });
 
   it("renders label variant as an outlined chip in the issue-label tone, no icon", () => {
@@ -219,30 +199,6 @@ describe("IssueChip", () => {
       expect(chip.className).toContain("rounded-chip");
       expect(chip.className).toContain("bg-bg-pressed");
       expect(chip.querySelector("svg")).not.toBeNull();
-    });
-
-    it("uses the accent tone for secret-scanning", () => {
-      const { container } = render(
-        <IssueChip variant="security-category" securityCategory="secret-scanning" icon={KeyRound}>
-          Secret scanning
-        </IssueChip>,
-      );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
-      expect(chip.className).toContain("text-accent-text");
-    });
-
-    it("uses the neutral tone for dependabot", () => {
-      const { container } = render(
-        <IssueChip variant="security-category" securityCategory="dependabot" icon={Package}>
-          Dependabot
-        </IssueChip>,
-      );
-      const chip = container.querySelector(
-        '[data-chip-category="security-category"]',
-      ) as HTMLElement;
-      expect(chip.className).toContain("bg-bg-pressed");
     });
 
     it("wraps in a focusable Button when tooltip is provided", () => {

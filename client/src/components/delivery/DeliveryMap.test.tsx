@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
-import { createDeliveryReducer, foldDelivery } from "@roubo/shared/delivery-reducer";
+import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import { cycleRecord, fourUnitRecord, unitChanged } from "../../test/delivery-fixtures";
 
@@ -355,23 +355,6 @@ describe("Delivery map", () => {
     expect(within(drillIn).getByTestId("unit-chip-gate-gate-after-c")).toHaveTextContent(
       "gate gate-after-c · passed",
     );
-  });
-
-  it("highlights the edges of the node under focus in the accent", async () => {
-    const reducer = createDeliveryReducer();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      reducer.fold({ record: fourUnitRecord(), events: [] }),
-    );
-    renderWithProviders(<DeliveryTabPanel bench={bench} />);
-    const graph = await screen.findByTestId("delivery-graph");
-    const edge = (from: string, to: string) =>
-      graph.querySelector(`[data-edge-from="${from}"][data-edge-to="${to}"]`);
-    expect(edge("unit:A", "unit:B")).toHaveClass("stroke-border-strong");
-
-    act(() => screen.getByTestId("unit-node-B").focus());
-    expect(edge("unit:A", "unit:B")).toHaveClass("stroke-accent");
-    expect(edge("unit:B", "unit:C")).toHaveClass("stroke-accent");
-    expect(edge("gate:gate-after-c", "unit:C")).toHaveClass("stroke-status-error");
   });
 
   it("SB-TC-047 marks a jammed unit on the map and on the health chip, and clears both when the unit resumes", async () => {

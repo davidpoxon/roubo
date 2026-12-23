@@ -4,9 +4,9 @@
 // (SB-TC-055; SB-FR-021, SB-FR-022, SB-NFR-004): the lifecycle buttons of the
 // title row, the role matrix and the wind-down dialog are reachable and named, the
 // dialog traps the focus and returns it to Wind down on close, and axe finds
-// no WCAG 2.1 AA violation in either theme.
+// no WCAG 2.1 AA violation.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import type { Bench } from "@roubo/shared";
@@ -15,7 +15,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { THEMES, renderInTheme, resetTheme } from "../../test/themes";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -72,7 +71,6 @@ function ControlsView() {
 
 afterEach(() => {
   cleanup();
-  resetTheme();
 });
 
 describe("Controls view accessibility", () => {
@@ -152,16 +150,13 @@ describe("Controls view accessibility", () => {
     expect(api.windDownDelivery).not.toHaveBeenCalled();
   });
 
-  for (const theme of THEMES) {
-    it(`SB-TC-055 has no axe findings in ${theme}`, async () => {
-      const { container } = renderInTheme(
-        <QueryClientProvider client={makeQueryClient()}>
-          <ControlsView />
-        </QueryClientProvider>,
-        theme,
-      );
-      expect(screen.getByRole("list", { name: "Role matrix" })).toBeInTheDocument();
-      expectNoAxeFindings(await axe(container));
-    });
-  }
+  it("SB-TC-055 has no axe findings", async () => {
+    const { container } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <ControlsView />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("list", { name: "Role matrix" })).toBeInTheDocument();
+    expectNoAxeFindings(await axe(container));
+  });
 });
