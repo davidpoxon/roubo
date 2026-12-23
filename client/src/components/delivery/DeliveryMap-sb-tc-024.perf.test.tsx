@@ -10,7 +10,8 @@
  * The map is rendered straight from a folded snapshot, so the measured cost is
  * the dependency order, the layout and the graph's render. The clock stops when
  * render() returns (it is act()-wrapped, so the commit is complete); the check
- * that every node painted runs after the sample, with a plain selector. The
+ * that every node painted runs after the sample, by role and without the
+ * visibility check. The
  * budget assertion is gated behind RUN_PERF_HARNESS=1, the repo's perf
  * convention (`npm run test:perf`), like the other perf files: WARMUP_ITERATIONS
  * unmeasured renders, then measured iterations, inline median and p95, a

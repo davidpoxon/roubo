@@ -11,8 +11,8 @@
  * The pile is rendered straight from the folded snapshot, so the measured cost
  * is the pile's selectors and its render (one live top card and 99 title bars).
  * The clock stops when render() returns (it is act()-wrapped, so the commit is
- * complete); the check that every card painted runs after the sample, with a
- * plain selector. WARMUP_ITERATIONS unmeasured renders come first, then the
+ * complete); the check that every card painted runs after the sample, by
+ * role and without the visibility check. WARMUP_ITERATIONS unmeasured renders come first, then the
  * measured iterations, an inline median and p95, and the budget assertion.
  *
  * Unlike the repo's other budget harnesses, the budget assertion runs in the
