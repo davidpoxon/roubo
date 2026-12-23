@@ -321,6 +321,16 @@ test("CPHMTP-TC-073: fresh-clone teammate consents to a declared source and reac
       `${createRes.status()}; owning slice ${SLICE.resolution}`,
   ).toBe(201);
   const bench = (await createRes.json()) as { id: number };
+  // A start is refused until the workspace of the bench exists.
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${bench.id}`);
+        return ((await res.json()) as { status?: string }).status;
+      },
+      { message: "S007 precondition: the bench finishes setting up", timeout: 30_000 },
+    )
+    .toBe("idle");
 
   const startRes = await request.post(
     `/api/projects/${PROJECT_ID}/benches/${bench.id}/components/${COMPONENT}/start`,

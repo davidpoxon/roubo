@@ -3496,8 +3496,12 @@ async function provisionComponent(
         },
       });
     } catch (err) {
-      componentStatus.status = "error";
-      componentStatus.error = (err as Error).message;
+      // `translate` can push a status before it throws, and a push REPLACES
+      // bench.components[name], so the failure goes on the live entry (#1922).
+      const failed = bench.components[componentName] ?? componentStatus;
+      failed.status = "error";
+      failed.error = (err as Error).message;
+      failed.startedAt = undefined;
       notificationService.createNotification(bench, "component-error");
       updateBenchStatus(bench);
       return;
@@ -3588,8 +3592,13 @@ async function provisionImperativeComponent(
   try {
     await pluginManager.invoke(pluginId, "start", benchContext);
   } catch (err) {
-    componentStatus.status = "error";
-    componentStatus.error = (err as Error).message;
+    // The hook can push a status before it throws, and a push REPLACES
+    // bench.components[name], so the failure goes on the live entry: written to
+    // the stale local, it left the component `starting` for good (#1922).
+    const failed = bench.components[componentName] ?? componentStatus;
+    failed.status = "error";
+    failed.error = (err as Error).message;
+    failed.startedAt = undefined;
     notificationService.createNotification(bench, "component-error");
     updateBenchStatus(bench);
     return;
@@ -3672,9 +3681,19 @@ async function waitForPluginSwap(
 // so they neither run setup/launch commands against the server's own cwd
 // (path.resolve("", dir) / path.join("", envFile) both root there) nor clear the
 // bench's error state.
+//
+// A bench whose workspace is still being created is refused too (#1922): a
+// component starts in that directory, so its command fails with ENOENT until
+// `git worktree add` has made it. The client offers no Start in that state.
 function assertStartableWorkspace(bench: Bench): void {
   if (!isBenchOperable(bench)) {
     throw new BenchError(benchNotOperableMessage("be started"), "INVALID_STATE");
+  }
+  if (workspaceReady.has(benchKey(bench.projectId, bench.id))) {
+    throw new BenchError(
+      `Bench ${bench.id} cannot be started yet: its workspace is still being created`,
+      "INVALID_STATE",
+    );
   }
 }
 
@@ -3737,6 +3756,21 @@ function benchHasLiveComponentOnPlugin(
   return false;
 }
 
+/**
+ * Write the stopped state to a component entry. A hook or a process that is
+ * stopping can push a status, and a push REPLACES bench.components[name], so a
+ * caller passes the entry that is live after the teardown (#1922).
+ */
+function markComponentStopped(component: ComponentStatus): void {
+  component.status = "stopped";
+  component.pid = undefined;
+  component.containerId = undefined;
+  component.error = undefined;
+  component.statusDetail = undefined;
+  component.statusDetailStartedAt = undefined;
+  component.startedAt = undefined;
+}
+
 export async function stopComponent(
   projectId: string,
   benchId: number,
@@ -3768,13 +3802,7 @@ export async function stopComponent(
     await stopImperativeComponent(projectId, benchId, componentName, binding.pluginId, bench);
     // `url` is deliberately left alone: a reported URL outlives a stop (#1206),
     // so restarting a bench does not lose the access point it minted.
-    componentStatus.status = "stopped";
-    componentStatus.pid = undefined;
-    componentStatus.containerId = undefined;
-    componentStatus.error = undefined;
-    componentStatus.statusDetail = undefined;
-    componentStatus.statusDetailStartedAt = undefined;
-    componentStatus.startedAt = undefined;
+    markComponentStopped(bench.components[componentName] ?? componentStatus);
     updateBenchStatus(bench);
     return;
   }
@@ -3805,13 +3833,7 @@ export async function stopComponent(
   // before this refactor's id scheme is cleaned up.
   await processManager.stopProcess(processId(projectId, benchId, componentName));
   // As above, a reported `url` survives the stop (#1206).
-  componentStatus.status = "stopped";
-  componentStatus.pid = undefined;
-  componentStatus.containerId = undefined;
-  componentStatus.error = undefined;
-  componentStatus.statusDetail = undefined;
-  componentStatus.statusDetailStartedAt = undefined;
-  componentStatus.startedAt = undefined;
+  markComponentStopped(bench.components[componentName] ?? componentStatus);
 
   // Drop this component's own resource-ownership rows so a normal stop leaves no
   // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
@@ -4677,6 +4699,9 @@ async function refreshImperativeComponentStatus(
       "health",
       buildBenchContext(bench.projectId, bench.id, componentName, root, tplCtx.ports, resolvedEnv),
     );
+    // A push replaces the entry, and a status pushed while the query ran is newer
+    // than its answer. So the pushed one stays (#1922).
+    if (bench.components[componentName] !== componentStatus) return;
     const status = (health as { status?: unknown } | undefined)?.status;
     if (isComponentStatusValue(status)) {
       componentStatus.status = status;
