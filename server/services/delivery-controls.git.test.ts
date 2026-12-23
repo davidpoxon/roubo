@@ -45,6 +45,8 @@ vi.mock("./state.js", async (importOriginal) => {
   return {
     ...actual,
     loadState: vi.fn(() => ({ benches: hoisted.persisted })),
+    // The real one writes state.json under the home directory (#1838).
+    saveState: vi.fn(),
     addBench: vi.fn(),
     updateBench: vi.fn(),
     removeBench: vi.fn(),
