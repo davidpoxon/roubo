@@ -230,6 +230,16 @@ async function until(check: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`);
 }
 
+// Resolves once the check holds. It waits on turns of the event loop and on no
+// timer, so it also works while the timers of the test are on a fake clock.
+async function untilTurn(check: () => boolean, what: string): Promise<void> {
+  const deadline = performance.now() + 5_000;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 // Starts a control read with a wait, and resolves once the bench holds it.
 async function holdRead(
   bench: Bench,
@@ -986,15 +996,24 @@ describe("The controls endpoint", () => {
     expect((await answer(bench, OPEN_DECISION)).status).toBe(202);
 
     // Step 1: a wait of 5,000 ms with no new control stays open, then returns
-    // 200 with an empty list and the latest sequence number.
-    const started = performance.now();
-    const quiet = await holdRead(bench, token, 1, 5000);
-    const timedOut = await quiet.reply;
+    // 200 with an empty list and the latest sequence number. The wait passes on
+    // a fake clock, so the test does not wait for it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let timedOut: HeldReply;
+    try {
+      const quiet = startRead(bench, token, 1, 5000);
+      await untilTurn(() => hasDeliveryControlWaiter(bench), "the read to be held");
+      vi.advanceTimersByTime(4_999);
+      expect(hasDeliveryControlWaiter(bench)).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(hasDeliveryControlWaiter(bench)).toBe(false);
+      timedOut = await quiet;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(timedOut.status).toBe(200);
     expect(timedOut.body).toEqual({ controls: [], latestSeq: 1 });
     expect(validateDeliveryControlReadResponse(timedOut.body).ok).toBe(true);
-    expect(timedOut.at - started).toBeGreaterThanOrEqual(4900);
-    expect(hasDeliveryControlWaiter(bench)).toBe(false);
 
     // Step 2: the same read again returns a thread message from the bench
     // before its wait ends.

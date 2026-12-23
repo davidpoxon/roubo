@@ -111,8 +111,24 @@ beforeEach(() => {
 
 afterEach(() => {
   _resetRecordServiceForTest();
+  vi.useRealTimers();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+// Puts the interval of the watch on a fake clock, so a test runs a poll with
+// no wait for POLL_INTERVAL_MS. Call it before the first read of the bench,
+// which starts the watch. Only the interval is fake: files and
+// performance.now() are real.
+function fakeWatchInterval(): void {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}
+
+// Lets one interval of the watch pass, and gives the time that its poll took.
+function passOneInterval(): number {
+  const started = performance.now();
+  vi.advanceTimersByTime(POLL_INTERVAL_MS);
+  return performance.now() - started;
+}
 
 describe("the reader of the record file", () => {
   it("gives none with no record file, old for the old contract and unknown for major 4", () => {
@@ -355,38 +371,43 @@ describe("the watch", () => {
     }
   });
 
-  it("polls nothing while no client is connected to the stream", async () => {
+  it("polls nothing while no client is connected to the stream", () => {
+    fakeWatchInterval();
     vi.mocked(getClientCount).mockReturnValue(0);
     writeRecord(v3Record());
     readBenchDeliveryView(bench);
     const polls = recordServiceCounters().polls;
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS + 200));
+    passOneInterval();
+    passOneInterval();
     expect(recordServiceCounters().polls).toBe(polls);
+  });
+
+  it("polls once each POLL_INTERVAL_MS while a client is connected", () => {
+    fakeWatchInterval();
+    writeRecord(v3Record());
+    readBenchDeliveryView(bench);
+    const polls = recordServiceCounters().polls;
+    vi.advanceTimersByTime(POLL_INTERVAL_MS - 1);
+    expect(recordServiceCounters().polls).toBe(polls);
+    vi.advanceTimersByTime(1);
+    expect(recordServiceCounters().polls).toBe(polls + 1);
+    passOneInterval();
+    expect(recordServiceCounters().polls).toBe(polls + 2);
   });
 });
 
-// Resolves when the watch sends the next record frame for the bench, with the
-// time it took.
-function nextRecordFrame(): Promise<number> {
-  const started = performance.now();
-  return new Promise((resolve, reject) => {
-    const deadline = setTimeout(() => {
-      clearInterval(check);
-      reject(new Error("no record frame within 5 s"));
-    }, 5_000);
-    const calls = vi.mocked(broadcastDeliveryFrame).mock.calls.length;
-    const check = setInterval(() => {
-      if (vi.mocked(broadcastDeliveryFrame).mock.calls.length > calls) {
-        clearInterval(check);
-        clearTimeout(deadline);
-        resolve(performance.now() - started);
-      }
-    }, 5);
-  });
+// A change waits at most one interval for the next poll. So its time to the
+// view is at most POLL_INTERVAL_MS and the time of the poll that sends it.
+function timeToViewOfNextPoll(): number {
+  const frames = vi.mocked(broadcastDeliveryFrame).mock.calls.length;
+  const pollMs = passOneInterval();
+  expect(vi.mocked(broadcastDeliveryFrame).mock.calls.length).toBeGreaterThan(frames);
+  return POLL_INTERVAL_MS + pollMs;
 }
 
 describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", () => {
-  it("dcb_tc_012 with 50 units in 10 stacks, 20 changes of one layer state each reach the view in at most 2 s", async () => {
+  it("dcb_tc_012 with 50 units in 10 stacks, 20 changes of one layer state each reach the view in at most 2 s", () => {
+    fakeWatchInterval();
     let record = denseRecord(50, 10);
     writeRecord(record);
     readBenchDeliveryView(bench);
@@ -395,9 +416,8 @@ describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", ()
       record = structuredClone(record);
       const layer = at(at(record.stacks, run % 10).layers, 0);
       layer.state = layer.state === "open" ? "published" : "open";
-      const frame = nextRecordFrame();
       writeRecord(record);
-      const elapsed = await frame;
+      const elapsed = timeToViewOfNextPoll();
       const view = readBenchDeliveryView(bench);
       expect(view.contract === "v3" && at(at(view.record.stacks, run % 10).layers, 0).state).toBe(
         layer.state,
@@ -406,18 +426,18 @@ describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", ()
     }
     expect(times).toHaveLength(20);
     for (const time of times) expect(time).toBeLessThanOrEqual(2_000);
-  }, 60_000);
+  });
 
-  it("dcb_tc_012 a change of host.run_seen_at alone, with no event, reaches the view in at most 2 s", async () => {
+  it("dcb_tc_012 a change of host.run_seen_at alone, with no event, reaches the view in at most 2 s", () => {
+    fakeWatchInterval();
     const record = denseRecord(50, 10);
     writeRecord(record);
     readBenchDeliveryView(bench);
-    const frame = nextRecordFrame();
     writeRecord({ ...record, host: { ...record.host, run_seen_at: "2026-12-15T09:41:07Z" } });
-    expect(await frame).toBeLessThanOrEqual(2_000);
+    expect(timeToViewOfNextPoll()).toBeLessThanOrEqual(2_000);
     const view = readBenchDeliveryView(bench);
     expect(view.contract === "v3" && view.record.host.run_seen_at).toBe("2026-12-15T09:41:07Z");
-  }, 10_000);
+  });
 });
 
 describe("the set-up summary of a committed v3 record", () => {

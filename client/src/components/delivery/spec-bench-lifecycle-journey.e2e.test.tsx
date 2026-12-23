@@ -66,7 +66,7 @@ import { join, resolve } from "node:path";
 import express from "express";
 import request from "supertest";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -983,6 +983,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
   // The scratch folder goes below, and no refresh of the cross-check may run
   // git in a folder that is gone: wait for each refresh, then disarm.
   await Promise.all(
@@ -1004,7 +1005,13 @@ expectCrossCheckWithoutGit();
 
 describe("Spec Bench lifecycle journey", () => {
   it("SB-TC-057: Operator controls models and lifecycle without the terminal", async () => {
-    const user = userEvent.setup();
+    // Fake timers that advance with real time, so the next read of the
+    // terminal list on its interval can be reached without a wait for it.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      shouldAdvanceTime: true,
+    });
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
     const tooling = new FakeDeliveryTooling();
     server.setLaunchExecutor((descriptor, pty) => tooling.launched(descriptor, pty));
     const bench = await setUpLaunchModeSpecBench(tooling);
@@ -1169,9 +1176,12 @@ describe("Spec Bench lifecycle journey", () => {
       "the real resume route relaunches the session with the record's resume argument, and the chip returns to active once the session's lifecycle.changed arrives",
       owners(["lifecycle", "controls"], ["launcher", "ingest"]),
       async () => {
-        // The bench's terminal list is read again on its interval, so Resume
+        // The bench's terminal list is read again every 5 seconds, so Resume
         // is enabled once it shows the wound-down session ended.
-        await waitFor(() => expect(lifecycleButton("Resume")).toBeEnabled(), { timeout: 8000 });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        await waitFor(() => expect(lifecycleButton("Resume")).toBeEnabled(), { timeout: 3000 });
         await user.click(lifecycleButton("Resume"));
         await requestAnswered(bench.id, "POST", "resume", 202);
 

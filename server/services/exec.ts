@@ -126,6 +126,11 @@ export interface RunCommandOptions {
    * the command in its own process group on POSIX.
    */
   idleTimeoutMs?: number;
+  /**
+   * How long a stopped command (an abort, an idle timeout, or `timeoutMs`) gets
+   * to exit on SIGTERM before it is sent SIGKILL. Default: 5 seconds.
+   */
+  killGraceMs?: number;
 }
 
 export interface RunCommandResult {
@@ -149,7 +154,7 @@ export function runCommand(
   stdin?: string,
   options: RunCommandOptions = {},
 ): Promise<RunCommandResult> {
-  const { signal, idleTimeoutMs } = options;
+  const { signal, idleTimeoutMs, killGraceMs = ABORT_KILL_GRACE_MS } = options;
   const idleLimited = idleTimeoutMs !== undefined && idleTimeoutMs > 0;
   const timeLimited = timeoutMs !== undefined && timeoutMs > 0;
   const stoppable = signal !== undefined || idleLimited || timeLimited;
@@ -185,7 +190,7 @@ export function runCommand(
     };
     const stopGroup = () => {
       signalGroup("SIGTERM");
-      killTimer ??= setTimeout(() => signalGroup("SIGKILL"), ABORT_KILL_GRACE_MS);
+      killTimer ??= setTimeout(() => signalGroup("SIGKILL"), killGraceMs);
     };
     const onAbort = () => {
       aborted = true;
