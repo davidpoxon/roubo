@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within, render } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
@@ -402,11 +402,11 @@ describe("Delivery map", () => {
       "true",
     );
 
-    act(() => {
-      fireEvent.pointerDown(node, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
-      fireEvent.pointerMove(node, { pointerId: 1, clientX: 610, clientY: 10 });
-      fireEvent.pointerUp(node, { pointerId: 1, clientX: 610, clientY: 10 });
-    });
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: node, coords: { clientX: 10, clientY: 10 } },
+      { target: node, coords: { clientX: 610, clientY: 10 } },
+      { keys: "[/MouseLeft]", target: node, coords: { clientX: 610, clientY: 10 } },
+    ]);
     const kept = JSON.parse(localStorage.getItem("roubo-bench-view-state") ?? "{}") as Record<
       string,
       { deliveryGraphLayout?: { positions: Record<string, unknown>; pinned: string[] } }

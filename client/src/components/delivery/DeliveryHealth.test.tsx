@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
@@ -33,8 +34,8 @@ function deliveryEvent(seq: number, type: string, payload: Record<string, unknow
 }
 
 describe("Delivery rail", () => {
-  it("SB-TC-053 turns the chip stale 2 minutes after the last event with the record's age, and the next event clears it", () => {
-    vi.useFakeTimers({ now: Date.parse(LAST_EVENT) });
+  it("SB-TC-053 turns the chip stale 2 minutes after the last event with the record's age, and the next event clears it", async () => {
+    vi.useFakeTimers({ now: Date.parse(LAST_EVENT), shouldAdvanceTime: true });
     const record = fourUnitRecord();
     const events = [unitChanged(8, "B", "running")];
     const { rerender } = render(<DeliveryRail snapshot={foldDelivery({ record, events })} />);
@@ -50,7 +51,8 @@ describe("Delivery rail", () => {
     expect(chip()).toHaveTextContent("stale");
     // The record was last written at 09:30, 32 minutes before the clock.
     expect(screen.getByTestId("delivery-record-age")).toHaveTextContent("record 32m old");
-    fireEvent.click(chip());
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    await user.click(chip());
     expect(chip()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("delivery-health-reason")).toHaveTextContent(
       "No event for 2 minutes",

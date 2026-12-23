@@ -2,7 +2,8 @@
 // message goes to the kernel as a thread.message, shows as sent until the
 // kernel handles it, and the reply of the record shows under it, with the
 // name of the decision that the talk is about.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -52,10 +53,8 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("test_dcb_tc_095_a_message_sends_thread_message_with_a_target_of_null_and_shows_that_it_arrives_at_the_next_yield", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message"), {
-      target: { value: QUESTION },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , c]) => c)).toEqual([
         { kind: "thread.message", target: null, data: { text: QUESTION } },
@@ -77,10 +76,8 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("test_dcb_tc_095_the_reply_of_the_record_shows_under_the_message", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const { rerender } = renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message"), {
-      target: { value: QUESTION },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
     rerender(
       talk(
@@ -120,15 +117,15 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
       <V3DeliveryTab view={viewOf(rec)} projectId="demo" benchId={4} countOn={false} />,
     );
     // Open the decision from the rail, and ask about it.
-    fireEvent.click(screen.getByTestId("v3-open-decisions"));
-    fireEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
+    await userEvent.click(screen.getByTestId("v3-open-decisions"));
+    await userEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
     const field = screen.getByLabelText(/^Message about D-1 · /);
     // The talk names the decision above the field.
     expect(screen.getByTestId("talk-target")).toHaveTextContent(
       "About D-1 · Where does the bench show the reason of a refused control?",
     );
-    fireEvent.change(field, { target: { value: "Why not in the talk?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.type(field, "Why not in the talk?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , c]) => c)).toEqual([
         { kind: "thread.message", target: "D-1", data: { text: "Why not in the talk?" } },
@@ -175,12 +172,10 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     const { rerender } = renderWithProviders(
       <V3DeliveryTab view={viewOf(base)} projectId="demo" benchId={4} countOn={false} />,
     );
-    fireEvent.change(screen.getByLabelText("Message"), {
-      target: { value: QUESTION },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.type(screen.getByLabelText("Message"), QUESTION);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
-    fireEvent.click(screen.getByTestId("v3-open-decisions"));
+    await userEvent.click(screen.getByTestId("v3-open-decisions"));
     // The kernel refuses the message while the decisions screen is open.
     rerender(
       <V3DeliveryTab
@@ -214,10 +209,8 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("sends no control for an empty message", async () => {
     renderWithProviders(talk(record()));
-    fireEvent.change(screen.getByLabelText("Message"), {
-      target: { value: "   " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.type(screen.getByLabelText("Message"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByTestId("talk-error")).toHaveTextContent("Write a message first.");
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
   });

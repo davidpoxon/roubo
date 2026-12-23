@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import SetupSidebar, { type PortConflict } from "./SetupSidebar";
 import type { ValidationStatus, ValidationError } from "./SetupValidationPanel";
 import type { RouboConfig, Bench } from "@roubo/shared";
@@ -78,7 +79,7 @@ describe("SetupSidebar", () => {
         onOutlineSectionClick,
       });
       await act(async () => {});
-      fireEvent.click(screen.getByRole("button", { name: /benches/ }));
+      await userEvent.click(screen.getByRole("button", { name: /benches/ }));
       expect(onOutlineSectionClick).toHaveBeenCalledWith("benches", 3);
     });
   });
@@ -154,10 +155,10 @@ describe("SetupSidebar", () => {
       expect(screen.getByText("disk full")).toBeInTheDocument();
     });
 
-    it("Check button calls onValidate", () => {
+    it("Check button calls onValidate", async () => {
       const onValidate = vi.fn();
       renderSidebar("guided", { onValidate });
-      fireEvent.click(screen.getByRole("button", { name: /check/i }));
+      await userEvent.click(screen.getByRole("button", { name: /check/i }));
       expect(onValidate).toHaveBeenCalledTimes(1);
     });
   });

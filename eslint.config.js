@@ -4,6 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import vitest from "@vitest/eslint-plugin";
 import playwright from "eslint-plugin-playwright";
+import testingLibrary from "eslint-plugin-testing-library";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
@@ -230,6 +231,32 @@ export default tseslint.config(
     ignores: ["**/test/waits.ts"],
     plugins: { "test-wait": testWait },
     rules: { "test-wait/no-fixed-sleep": "error" },
+  },
+
+  // Client tests act and wait as a user does (#1935). `userEvent` sends each event
+  // of a real click or key, and refuses a control that a user cannot reach.
+  // `fireEvent` stays for what it has no equal for, such as a wheel.
+  {
+    files: ["client/src/**/*.test.{ts,tsx}", "client/src/test/**/*.{ts,tsx}"],
+    plugins: { "testing-library": testingLibrary },
+    rules: {
+      "testing-library/await-async-events": "error",
+      "testing-library/await-async-queries": "error",
+      "testing-library/await-async-utils": "error",
+      "testing-library/no-await-sync-events": "error",
+      "testing-library/no-await-sync-queries": "error",
+      "testing-library/no-debugging-utils": "error",
+      "testing-library/no-promise-in-fire-event": "error",
+      "testing-library/no-wait-for-side-effects": "error",
+      "testing-library/no-wait-for-snapshot": "error",
+      "testing-library/prefer-user-event": "error",
+    },
+  },
+  // A performance test measures the work of the app for one event. `userEvent`
+  // adds its own events and pauses to that time.
+  {
+    files: ["client/src/**/*.perf.test.tsx"],
+    rules: { "testing-library/prefer-user-event": "off" },
   },
 
   // Playwright specs (#1845): the same three rules.

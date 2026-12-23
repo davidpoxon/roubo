@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { InputChangedEvent } from "@roubo/shared";
 import InputChangeNotices from "./InputChangeNotices";
 import {
@@ -57,13 +58,14 @@ afterEach(() => {
 });
 
 describe("InputChangeNotices", () => {
-  it("HR-TC-037 a visible applied notice does not block a click on Set up bench and remains after it", () => {
+  it("HR-TC-037 a visible applied notice does not block a click on Set up bench and remains after it", async () => {
+    vi.useRealTimers();
     const onSetUp = vi.fn();
     render(<Screen onSetUp={onSetUp} />);
     act(() => publishInputChanged(applied()));
     expect(screen.getByText("Project config applied to 2 benches")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Set up bench" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set up bench" }));
 
     expect(onSetUp).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Project config applied to 2 benches")).toBeInTheDocument();
@@ -99,13 +101,14 @@ describe("InputChangeNotices", () => {
     expect(notices()).toHaveLength(0);
   });
 
-  it("HR-TC-037 a rejected notice is still there after 8 s and goes on dismiss", () => {
+  it("HR-TC-037 a rejected notice is still there after 8 s and goes on dismiss", async () => {
     render(<Screen onSetUp={vi.fn()} />);
     act(() => publishInputChanged(rejected()));
     act(() => vi.advanceTimersByTime(INPUT_NOTICE_TIMEOUT_MS * 4));
     expect(notices()).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    vi.useRealTimers();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(notices()).toHaveLength(0);
   });
 

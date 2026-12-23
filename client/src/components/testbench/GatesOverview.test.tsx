@@ -4,7 +4,8 @@
 // pass). Opening a card invokes onOpenGate. axe-clean.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import GatesOverview from "./GatesOverview";
@@ -150,7 +151,7 @@ describe("GatesOverview", () => {
     await waitFor(() => expect(screen.getByTestId("gate-card")).toBeTruthy());
     // The whole-card open trigger is the absolute overlay Button (#807); it
     // covers the card body and the decorative chevron alike.
-    fireEvent.click(screen.getByTestId("gate-open"));
+    await userEvent.click(screen.getByTestId("gate-open"));
     expect(onOpen).toHaveBeenCalledWith("WU-099");
   });
 
@@ -159,7 +160,7 @@ describe("GatesOverview", () => {
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("gate-split-trigger"));
+    await userEvent.click(screen.getByTestId("gate-split-trigger"));
     await waitFor(() => expect(screen.getByTestId("split-confirm")).toBeTruthy());
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -170,7 +171,7 @@ describe("GatesOverview", () => {
     mockedApi.fetchGates.mockResolvedValue(gatesData([bigPhase]) as never);
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("gate-split-trigger"));
+    await userEvent.click(screen.getByTestId("gate-split-trigger"));
     await waitFor(() => expect(screen.getByTestId("split-confirm")).toBeTruthy());
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
   });
@@ -180,9 +181,9 @@ describe("GatesOverview", () => {
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("merge-mode-trigger"));
+    await userEvent.click(screen.getByTestId("merge-mode-trigger"));
     const checkbox = within(screen.getAllByTestId("gate-merge-checkbox")[0]).getByRole("checkbox");
-    fireEvent.click(checkbox);
+    await userEvent.click(checkbox);
     // Selection reflected on the card; the gate did not open.
     await waitFor(() =>
       expect(screen.getAllByTestId("gate-card")[0].dataset.selected).toBe("true"),
@@ -195,8 +196,8 @@ describe("GatesOverview", () => {
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("merge-mode-trigger"));
-    fireEvent.click(screen.getAllByTestId("gate-open")[0]);
+    await userEvent.click(screen.getByTestId("merge-mode-trigger"));
+    await userEvent.click(screen.getAllByTestId("gate-open")[0]);
     await waitFor(() =>
       expect(screen.getAllByTestId("gate-card")[0].dataset.selected).toBe("true"),
     );
@@ -303,11 +304,11 @@ describe("GatesOverview - operator merge (VG-TC-022)", () => {
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId("merge-mode-trigger"));
+    await userEvent.click(screen.getByTestId("merge-mode-trigger"));
     const checkboxes = screen.getAllByTestId("gate-merge-checkbox");
-    fireEvent.click(within(checkboxes[0]).getByRole("checkbox"));
-    fireEvent.click(within(checkboxes[1]).getByRole("checkbox"));
-    fireEvent.click(screen.getByTestId("merge-confirm"));
+    await userEvent.click(within(checkboxes[0]).getByRole("checkbox"));
+    await userEvent.click(within(checkboxes[1]).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("merge-confirm"));
 
     await waitFor(() =>
       expect(mockedApi.mergeGates).toHaveBeenCalledWith("p1", ["PHASE-2", "PHASE-3"]),
@@ -325,11 +326,11 @@ describe("GatesOverview - operator merge (VG-TC-022)", () => {
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId("merge-mode-trigger"));
+    await userEvent.click(screen.getByTestId("merge-mode-trigger"));
     const checkboxes = screen.getAllByTestId("gate-merge-checkbox");
-    fireEvent.click(within(checkboxes[0]).getByRole("checkbox"));
-    fireEvent.click(within(checkboxes[1]).getByRole("checkbox"));
-    fireEvent.click(screen.getByTestId("merge-confirm"));
+    await userEvent.click(within(checkboxes[0]).getByRole("checkbox"));
+    await userEvent.click(within(checkboxes[1]).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("merge-confirm"));
 
     await waitFor(() =>
       expect(screen.getByTestId("overview-error").textContent).toMatch(/signed off/i),
@@ -367,10 +368,10 @@ describe("GatesOverview - operator split (VG-TC-023)", () => {
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId("gate-split-trigger"));
+    await userEvent.click(screen.getByTestId("gate-split-trigger"));
     // Default seed already partitions A/B; confirm directly.
     await waitFor(() => expect(screen.getByTestId("split-confirm")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("split-confirm"));
+    await userEvent.click(screen.getByTestId("split-confirm"));
 
     await waitFor(() =>
       expect(mockedApi.splitGate).toHaveBeenCalledWith("p1", "PHASE-2", [
@@ -387,11 +388,11 @@ describe("GatesOverview - operator split (VG-TC-023)", () => {
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId("gate-split-trigger"));
+    await userEvent.click(screen.getByTestId("gate-split-trigger"));
     await waitFor(() => expect(screen.getByTestId("split-confirm")).toBeTruthy());
     // Move every unit to A: part B empty, confirm disabled.
     for (const wu of bigPhase.coveringUnitIds) {
-      fireEvent.click(screen.getByTestId(`split-assign-${wu}-A`));
+      await userEvent.click(screen.getByTestId(`split-assign-${wu}-A`));
     }
     expect((screen.getByTestId("split-confirm") as HTMLButtonElement).disabled).toBe(true);
   });

@@ -3,7 +3,8 @@
 // visible focus, and has zero axe violations.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within, fireEvent } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import type { Case } from "@roubo/shared/testbench-contracts";
 import { buildRollup, flattenRollup } from "./rollup";
@@ -106,8 +107,17 @@ describe("CaseList virtualisation", () => {
   });
 });
 
+/** Press a key while the row with the tab stop has the focus. */
+async function press(list: HTMLElement, key: string) {
+  const tabStop = within(list)
+    .getAllByTestId("case-row")
+    .find((row) => row.getAttribute("tabindex") === "0");
+  act(() => tabStop?.focus());
+  await userEvent.keyboard(key);
+}
+
 describe("CaseList keyboard navigation", () => {
-  it("exposes a single roving tab stop and moves focus with ArrowDown/ArrowUp", () => {
+  it("exposes a single roving tab stop and moves focus with ArrowDown/ArrowUp", async () => {
     render(<CaseList rows={rowsFor(20)} />);
     const list = screen.getByRole("group");
     const focusable = within(list)
@@ -116,8 +126,11 @@ describe("CaseList keyboard navigation", () => {
     // Exactly one row is in the tab order at a time (roving tabindex).
     expect(focusable.length).toBe(1);
 
-    fireEvent.keyDown(list, { key: "ArrowDown" });
-    fireEvent.keyDown(list, { key: "ArrowUp" });
+    const rows = within(list).getAllByTestId("case-row");
+    await press(list, "{ArrowDown}");
+    expect(rows[1]).toHaveFocus();
+    await press(list, "{ArrowUp}");
+    expect(rows[0]).toHaveFocus();
     // After navigation there is still exactly one tab stop.
     const after = within(list)
       .getAllByTestId("case-row")
@@ -125,15 +138,15 @@ describe("CaseList keyboard navigation", () => {
     expect(after.length).toBe(1);
   });
 
-  it("jumps to the last case on End and scrolls it into view", () => {
+  it("jumps to the last case on End and scrolls it into view", async () => {
     render(<CaseList rows={rowsFor(60)} />);
     const list = screen.getByRole("group");
-    fireEvent.keyDown(list, { key: "End" });
+    await press(list, "{End}");
     // End scrolls the container so the final case is mounted near the bottom.
     const afterEnd = list.scrollTop;
     expect(afterEnd).toBeGreaterThan(0);
 
-    fireEvent.keyDown(list, { key: "Home" });
+    await press(list, "{Home}");
     // Home scrolls back toward the top (never further down than End).
     expect(list.scrollTop).toBeLessThanOrEqual(afterEnd);
     // Exactly one row remains the tab stop after navigating.
@@ -143,7 +156,7 @@ describe("CaseList keyboard navigation", () => {
     expect(focusable.length).toBe(1);
   });
 
-  it("lands DOM focus on the last case row on End, even when it starts outside the window", () => {
+  it("lands DOM focus on the last case row on End, even when it starts outside the window", async () => {
     const rows = rowsFor(60);
     render(<CaseList rows={rows} />);
     const list = screen.getByRole("group");
@@ -151,7 +164,7 @@ describe("CaseList keyboard navigation", () => {
     // The final flat row is a case row (the last case of the last group).
     expect(rows[lastIndex].kind).toBe("case");
 
-    fireEvent.keyDown(list, { key: "End" });
+    await press(list, "{End}");
 
     // Focus actually moved onto the last case row, not silently lost: the row is
     // mounted even though it began outside the scroll window, and it both holds
@@ -161,22 +174,29 @@ describe("CaseList keyboard navigation", () => {
     expect(active?.getAttribute("tabindex")).toBe("0");
   });
 
-  it("ignores keystrokes when there are no cases", () => {
-    render(<CaseList rows={[]} />);
-    const list = screen.getByRole("group");
-    // No throw, no case rows.
-    fireEvent.keyDown(list, { key: "ArrowDown" });
-    fireEvent.keyDown(list, { key: "End" });
-    expect(within(list).queryAllByTestId("case-row").length).toBe(0);
+  it("ignores the arrow keys while every level is collapsed", async () => {
+    render(<CaseList rows={rowsFor(3)} />);
+    for (const toggle of screen.getAllByRole("button", { name: /^Collapse Level/ })) {
+      await userEvent.click(toggle);
+    }
+    const focused = document.activeElement;
+    await userEvent.keyboard("{ArrowDown}{End}");
+    expect(within(screen.getByRole("group")).queryAllByTestId("case-row")).toHaveLength(0);
+    expect(focused).toHaveFocus();
   });
 
-  it("does not crash when the plan shrinks below the focused row", () => {
+  it("shows an empty list for a plan with no live case", () => {
+    render(<CaseList rows={[]} />);
+    expect(within(screen.getByRole("group")).queryAllByTestId("case-row")).toHaveLength(0);
+  });
+
+  it("does not crash when the plan shrinks below the focused row", async () => {
     const big = rowsFor(60);
     const { rerender } = render(<CaseList rows={big} />);
     const list = screen.getByRole("group");
     // Move focus deep into the list, then shrink the plan under it: the stored
     // focus index now points past the new (shorter) case list.
-    fireEvent.keyDown(list, { key: "End" });
+    await press(list, "{End}");
     const small = rowsFor(3);
     expect(() => rerender(<CaseList rows={small} />)).not.toThrow();
     // The tab stop is re-clamped to a row that still exists (exactly one stop).
@@ -188,17 +208,17 @@ describe("CaseList keyboard navigation", () => {
 });
 
 describe("CaseList selection (#471)", () => {
-  it("lifts the activated case id to onSelect on click and on Enter", () => {
+  it("lifts the activated case id to onSelect on click and on Enter", async () => {
     const onSelect = vi.fn();
     render(<CaseList rows={rowsFor(20)} onSelect={onSelect} />);
     const list = screen.getByRole("group");
 
     // Click activates the case under the row.
-    fireEvent.click(within(list).getAllByTestId("case-row")[0]);
+    await userEvent.click(within(list).getAllByTestId("case-row")[0]);
     expect(onSelect).toHaveBeenCalledTimes(1);
 
     // Enter on the focused row also activates it.
-    fireEvent.keyDown(list, { key: "Enter" });
+    await press(list, "{Enter}");
     expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
@@ -215,7 +235,7 @@ describe("CaseList selection (#471)", () => {
 });
 
 describe("CaseList level collapse (#510)", () => {
-  it("toggles a level via a focusable header, hiding then restoring its case rows", () => {
+  it("toggles a level via a focusable header, hiding then restoring its case rows", async () => {
     // Cases across three levels; collapsing Level 1 must hide its cases while
     // leaving the other levels' cases mounted.
     render(<CaseList rows={rowsFor(30)} />);
@@ -223,7 +243,7 @@ describe("CaseList level collapse (#510)", () => {
     expect(level1Toggle).toHaveAttribute("aria-expanded", "true");
 
     const before = screen.getAllByTestId("case-row").length;
-    fireEvent.click(level1Toggle);
+    await userEvent.click(level1Toggle);
 
     // Header flips to the expand affordance and reports collapsed.
     const expandToggle = screen.getByRole("button", { name: "Expand Level 1" });
@@ -233,19 +253,19 @@ describe("CaseList level collapse (#510)", () => {
     expect(after).toBeLessThan(before);
 
     // Re-expanding restores the rows.
-    fireEvent.click(expandToggle);
+    await userEvent.click(expandToggle);
     expect(screen.getByRole("button", { name: "Collapse Level 1" })).toBeInTheDocument();
     expect(screen.getAllByTestId("case-row").length).toBe(before);
   });
 
   it("keeps the level headers reachable and has no axe violations while collapsed", async () => {
     const { container } = render(<CaseList rows={rowsFor(30)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Level 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Level 1" }));
     const results = await axe(container);
     expectNoAxeFindings(results);
   });
 
-  it("keeps the roving tab stop on the same case when a level above it collapses (corr-1)", () => {
+  it("keeps the roving tab stop on the same case when a level above it collapses (corr-1)", async () => {
     // Cases span three levels. Focus a case below Level 1, then collapse Level 1:
     // its rows are filtered out, shifting every lower row to a new array index.
     // The single roving tab stop must follow the SAME case (resolved by id), not
@@ -254,7 +274,7 @@ describe("CaseList level collapse (#510)", () => {
     const list = screen.getByRole("group");
 
     // End focuses the last case, which lives in a level below Level 1.
-    fireEvent.keyDown(list, { key: "End" });
+    await press(list, "{End}");
     const focusedBefore = within(list)
       .getAllByTestId("case-row")
       .find((el) => el.getAttribute("tabindex") === "0");
@@ -262,7 +282,7 @@ describe("CaseList level collapse (#510)", () => {
     const identityBefore = focusedBefore?.textContent;
     expect(identityBefore).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Level 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Level 1" }));
 
     const focusedAfter = within(screen.getByRole("group"))
       .getAllByTestId("case-row")

@@ -9,7 +9,7 @@
 // #1162 (or a bench with no manifest at all) reads live and shows no label.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 // The spec picker this panel opens uses a react-query mutation (#1166), so the
 // panel must render inside a QueryClientProvider.
 import { renderWithProviders as render } from "../../test/renderWithProviders";
@@ -294,7 +294,7 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
     expect(screen.getAllByTestId("case-row").length).toBeGreaterThan(0);
   });
 
-  it("keeps the live list's roving tab stop and arrow keys working alongside it", () => {
+  it("keeps the live list's roving tab stop and arrow keys working alongside it", async () => {
     setPlan({ plan: plan([retired("TC-A", LONG_REASON), makeCase("TC-B"), makeCase("TC-C")]) });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
@@ -319,8 +319,9 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
       ["End", "TC-C"],
       ["Home", "TC-B"],
     ];
+    act(() => activeRow().focus());
     for (const [key, caseId] of expected) {
-      fireEvent.keyDown(list, { key });
+      await userEvent.keyboard(`{${key}}`);
       expect(tabStops()).toHaveLength(1);
       expect(activeRow()).toHaveTextContent(caseId);
       expect(activeRow()).toHaveFocus();

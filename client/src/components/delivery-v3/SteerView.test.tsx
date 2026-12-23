@@ -3,7 +3,8 @@
 // or for each unit with an empty `units`, and each note shows the directive
 // that the kernel wrote from it.
 import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -73,22 +74,23 @@ function boxOf(unit: string): HTMLElement {
   return within(choice as HTMLElement).getByRole("checkbox");
 }
 
-function chooseUnit(unit: string) {
-  fireEvent.click(boxOf(unit));
+async function chooseUnit(unit: string) {
+  await userEvent.click(boxOf(unit));
 }
 
 // The checkbox "Each unit" has the value `*` in the group of the units.
 const EACH = "*";
 
 async function sendNote(note: string, units: string[]) {
-  fireEvent.change(screen.getByLabelText("Note"), { target: { value: note } });
-  for (const unit of units) chooseUnit(unit);
-  fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
+  await userEvent.click(screen.getByLabelText("Note"));
+  await userEvent.paste(note);
+  for (const unit of units) await chooseUnit(unit);
+  await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
   await waitFor(() => expect(screen.getByLabelText("Note")).toHaveValue(""));
 }
 
 describe("the directive of a note of another day", () => {
-  it("names the day of the note, from the time of the view", () => {
+  it("names the day of the note, from the time of the view", async () => {
     // Built from local calendar parts, so the case holds in any time zone.
     const sentAt = new Date(2026, 11, 16, 9, 20).toISOString();
     const viewAt = new Date(2026, 11, 18, 8, 0).toISOString();
@@ -113,7 +115,7 @@ describe("the directive of a note of another day", () => {
         ),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByTestId("steer-directive-from")).toHaveTextContent(
       "from your note of 16 Dec, 09:20, WU-003",
     );
@@ -124,7 +126,7 @@ describe("the steer view (the demonstration)", () => {
   it("dcb_wu_012_the_steer_view_of_a_running_record_sends_a_note_to_wu_003_and_shows_the_directive_with_its_note", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const { rerender } = renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = document.querySelector('[data-region="steer"]');
     expect(region).not.toBeNull();
     // The units that a note can reach: WU-001 is merged, so the row has no
@@ -185,9 +187,9 @@ describe("the steer view (the demonstration)", () => {
     expect(sentControl).toHaveAttribute("data-control-status", "applied");
   });
 
-  it("puts the control that goes back above the panels of the screen, in two columns", () => {
+  it("puts the control that goes back above the panels of the screen, in two columns", async () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = screen.getByRole("region", { name: "Steer and control" });
     expect(region.firstElementChild).toContainElement(
       within(region).getByRole("button", { name: "Back to the board" }),
@@ -202,18 +204,18 @@ describe("the steer view (the demonstration)", () => {
     );
   });
 
-  it("has Each unit on with no unit chosen, off with a chosen unit, and a press on it drops the chosen units", () => {
+  it("has Each unit on with no unit chosen, off with a chosen unit, and a press on it drops the chosen units", async () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(boxOf(EACH)).toBeChecked();
-    chooseUnit("WU-003");
+    await chooseUnit("WU-003");
     expect(boxOf(EACH)).not.toBeChecked();
     expect(boxOf("WU-003")).toBeChecked();
-    chooseUnit(EACH);
+    await chooseUnit(EACH);
     expect(boxOf(EACH)).toBeChecked();
     expect(boxOf("WU-003")).not.toBeChecked();
     // With no unit chosen, a press on Each unit leaves it on.
-    chooseUnit(EACH);
+    await chooseUnit(EACH);
     expect(boxOf(EACH)).toBeChecked();
   });
 });
@@ -223,9 +225,9 @@ describe("a chosen unit that a note cannot reach any more", () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
     const before = record();
     const { rerender } = renderWithProviders(tab(viewOf(before)));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
-    chooseUnit("WU-003");
-    chooseUnit("WU-004");
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await chooseUnit("WU-003");
+    await chooseUnit("WU-004");
     expect(boxOf(EACH)).not.toBeChecked();
 
     // WU-003 merges on the next frame of the record: its box goes, and
@@ -245,8 +247,8 @@ describe("a chosen unit that a note cannot reach any more", () => {
     // note names no unit that the kernel would refuse.
     rerender(tab(viewOf(merged(["WU-003", "WU-004"]))));
     expect(boxOf(EACH)).toBeChecked();
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Name each layer" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    await userEvent.type(screen.getByLabelText("Note"), "Name each layer");
+    await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
     await waitFor(() => expect(sentRequests()).toHaveLength(1));
     expect(sentRequests()[0]).toEqual({
       kind: "steering.note",
@@ -262,7 +264,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
       .mockResolvedValueOnce({ control_seq: 1 })
       .mockResolvedValueOnce({ control_seq: 2 });
     const { rerender } = renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
 
     // 1. A note to WU-003 and WU-004.
     await sendNote("Share the layer component", ["WU-003", "WU-004"]);
@@ -338,14 +340,14 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
 
   it("dcb_wu_012_an_empty_note_sends_no_control", async () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "   " } });
-    fireEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.type(screen.getByLabelText("Note"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
     expect(await screen.findByTestId("steer-error")).toHaveTextContent("Write a note first.");
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
   });
 
-  it("dcb_wu_012_a_refused_note_shows_the_reason_of_the_kernel", () => {
+  it("dcb_wu_012_a_refused_note_shows_the_reason_of_the_kernel", async () => {
     renderWithProviders(
       tab(
         viewOf(
@@ -367,7 +369,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
         ),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const [entry] = screen.getAllByTestId("steer-entry");
     expect(entry).toHaveAttribute("data-status", "refused");
     expect(within(entry as HTMLElement).getByTestId("steer-entry-state")).toHaveTextContent(
@@ -385,7 +387,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     expect(within(entry as HTMLElement).queryByTestId("steer-directive")).toBeNull();
   });
 
-  it("dcb_wu_012_a_directive_of_the_session_shows_on_its_own", () => {
+  it("dcb_wu_012_a_directive_of_the_session_shows_on_its_own", async () => {
     renderWithProviders(
       tab(
         viewOf(
@@ -404,7 +406,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
         ),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByTestId("steer-directive-only")).toHaveTextContent("Keep each layer small.");
     expect(screen.getByTestId("steer-directive-only")).toHaveTextContent(
       "from the session, each unit",
@@ -412,10 +414,10 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     expect(screen.queryByTestId("steer-entry")).toBeNull();
   });
 
-  it("dcb_wu_012_the_back_button_returns_to_the_board", () => {
+  it("dcb_wu_012_the_back_button_returns_to_the_board", async () => {
     renderWithProviders(tab(viewOf(record())));
-    fireEvent.click(screen.getByRole("button", { name: "Steer and control" }));
-    fireEvent.click(screen.getByTestId("v3-steer-back"));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.click(screen.getByTestId("v3-steer-back"));
     expect(document.querySelector('[data-region="steer"]')).toBeNull();
     expect(document.querySelector('[data-region="stack-board"]')).not.toBeNull();
   });

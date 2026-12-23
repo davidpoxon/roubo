@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, act, fireEvent, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { Button, MenuTrigger } from "react-aria-components";
 import type { ProjectAgentState, ResolvedAgentPreset } from "@roubo/shared";
 import { renderWithProviders } from "../test/renderWithProviders";
@@ -106,7 +106,7 @@ const onLaunchPreset = vi.fn();
 const onLaunchAgent = vi.fn();
 const onLaunchWithOverrides = vi.fn();
 
-function open({
+async function open({
   presets = [BUILTIN_AGENT, BUILTIN_PLAN, APP_TOOL, BROKEN_PROJECT_TOOL],
   agents = [CLAUDE, CODEX_CONFIGURED],
 }: { presets?: ResolvedAgentPreset[]; agents?: ProjectAgentState[] } = {}) {
@@ -125,9 +125,7 @@ function open({
       />
     </MenuTrigger>,
   );
-  act(() => {
-    fireEvent.click(screen.getByRole("button", { name: "Choose launch option" }));
-  });
+  await userEvent.click(screen.getByRole("button", { name: "Choose launch option" }));
 }
 
 /** The menu's visible text, so section order can be read as written. */
@@ -142,8 +140,8 @@ describe("AgentLaunchMenu", () => {
     onLaunchWithOverrides.mockClear();
   });
 
-  it("renders the three groups in order with the overrides action below them (AP-TC-043)", () => {
-    open();
+  it("renders the three groups in order with the overrides action below them (AP-TC-043)", async () => {
+    await open();
 
     const text = menuText();
     const builtin = text.indexOf("Built-in · default agent");
@@ -157,8 +155,8 @@ describe("AgentLaunchMenu", () => {
     expect(overrides).toBeGreaterThan(all);
   });
 
-  it("puts only items of its kind in each group (AP-TC-043 S001-O02)", () => {
-    open();
+  it("puts only items of its kind in each group (AP-TC-043 S001-O02)", async () => {
+    await open();
 
     const groups = screen.getAllByRole("group");
     const names = groups.map((group) =>
@@ -176,8 +174,8 @@ describe("AgentLaunchMenu", () => {
   // parameterised preset never said which agent it would really start. It now
   // holds both, which is what makes AP-TC-027 S001-O01 true of every built-in
   // rather than only of the parameterless one.
-  it("names the resolved agent alongside a preset's params (AP-TC-027 S001-O01)", () => {
-    open();
+  it("names the resolved agent alongside a preset's params (AP-TC-027 S001-O01)", async () => {
+    await open();
 
     const summaryOf = (name: RegExp) =>
       screen.getByRole("menuitem", { name }).querySelector('[data-testid="launch-preset-summary"]')
@@ -188,8 +186,8 @@ describe("AgentLaunchMenu", () => {
     expect(summaryOf(/^Fast Codex:/)).toBe("low → Codex CLI");
   });
 
-  it("offers one launchable entry per configured agent with its param summary (AP-TC-023)", () => {
-    open();
+  it("offers one launchable entry per configured agent with its param summary (AP-TC-023)", async () => {
+    await open();
 
     const entries = screen.getAllByTestId("launch-agent-item");
     expect(entries).toHaveLength(2);
@@ -198,26 +196,22 @@ describe("AgentLaunchMenu", () => {
     expect(entries[1].textContent).toContain("medium");
   });
 
-  it("launches the agent an All-agents entry names", () => {
-    open();
+  it("launches the agent an All-agents entry names", async () => {
+    await open();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Claude Code:/ }));
-    });
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Claude Code:/ }));
 
     expect(onLaunchAgent).toHaveBeenCalledWith(CLAUDE);
   });
 
-  it("does not offer an installed-but-unconfigured agent as launchable (AP-TC-038)", () => {
-    open({ agents: [CLAUDE, CODEX_UNCONFIGURED] });
+  it("does not offer an installed-but-unconfigured agent as launchable (AP-TC-038)", async () => {
+    await open({ agents: [CLAUDE, CODEX_UNCONFIGURED] });
 
     const codex = screen.getByRole("menuitem", { name: /^Codex CLI:/ });
     expect(codex.getAttribute("aria-disabled")).toBe("true");
     expect(codex.textContent).toContain("configure first");
 
-    act(() => {
-      fireEvent.click(codex);
-    });
+    await userEvent.click(codex);
     expect(onLaunchAgent).not.toHaveBeenCalled();
 
     // The configured agent beside it is still offered (AP-TC-038 S001-O01).
@@ -230,16 +224,14 @@ describe("AgentLaunchMenu", () => {
   // the keys a preset actually sets, so nothing upstream marks it unresolved
   // when the agent behind it is unconfigured. The menu has to gate on the agent
   // itself or AP-TC-038 holds for the All-agents row and leaks via the preset.
-  it("disables a preset whose agent is installed but unconfigured (AP-TC-038)", () => {
-    open({ agents: [CLAUDE_UNCONFIGURED, CODEX_CONFIGURED] });
+  it("disables a preset whose agent is installed but unconfigured (AP-TC-038)", async () => {
+    await open({ agents: [CLAUDE_UNCONFIGURED, CODEX_CONFIGURED] });
 
     const builtin = screen.getByRole("menuitem", { name: /^Agent:/ });
     expect(builtin.getAttribute("aria-disabled")).toBe("true");
     expect(builtin.textContent).toContain("configure first");
 
-    act(() => {
-      fireEvent.click(builtin);
-    });
+    await userEvent.click(builtin);
     expect(onLaunchPreset).not.toHaveBeenCalled();
 
     // A preset bound to a configured agent is untouched by its neighbour.
@@ -250,8 +242,8 @@ describe("AgentLaunchMenu", () => {
 
   // #1080: the degrade is advisory. The row must say the preset will not
   // do what its name promises, and must still launch when picked.
-  it("notes a degraded preset's dropped params while leaving it selectable", () => {
-    open({ presets: [BUILTIN_AGENT, BUILTIN_PLAN_DEGRADED] });
+  it("notes a degraded preset's dropped params while leaving it selectable", async () => {
+    await open({ presets: [BUILTIN_AGENT, BUILTIN_PLAN_DEGRADED] });
 
     const plan = screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ });
     expect(plan.getAttribute("aria-disabled")).not.toBe("true");
@@ -267,57 +259,47 @@ describe("AgentLaunchMenu", () => {
         .querySelector('[data-testid="preset-degraded-notice"]'),
     ).toBeNull();
 
-    act(() => {
-      fireEvent.click(plan);
-    });
+    await userEvent.click(plan);
     expect(onLaunchPreset).toHaveBeenCalledWith(BUILTIN_PLAN_DEGRADED);
   });
 
-  it("disables an unresolved preset rather than launching it", () => {
-    open();
+  it("disables an unresolved preset rather than launching it", async () => {
+    await open();
 
     const ghost = screen.getByRole("menuitem", { name: /^Ghost:/ });
     expect(ghost.getAttribute("aria-disabled")).toBe("true");
 
-    act(() => {
-      fireEvent.click(ghost);
-    });
+    await userEvent.click(ghost);
     expect(onLaunchPreset).not.toHaveBeenCalled();
   });
 
-  it("launches the preset a built-in entry names", () => {
-    open();
+  it("launches the preset a built-in entry names", async () => {
+    await open();
 
-    act(() => {
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
-    });
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Agent \(Plan\):/ }));
 
     expect(onLaunchPreset).toHaveBeenCalledWith(BUILTIN_PLAN);
   });
 
-  it("opens the per-launch override dialog from the overrides action (#1072)", () => {
-    open();
+  it("opens the per-launch override dialog from the overrides action (#1072)", async () => {
+    await open();
 
     const overrides = screen.getByRole("menuitem", { name: /Launch with overrides/ });
     expect(overrides.getAttribute("aria-disabled")).not.toBe("true");
 
-    act(() => {
-      fireEvent.click(overrides);
-    });
+    await userEvent.click(overrides);
     expect(onLaunchWithOverrides).toHaveBeenCalledTimes(1);
   });
 
   // The dialog can only offer launchable agents, so with none of them launchable
   // the action would open onto an empty picker (AP-TC-038).
-  it("disables the overrides action when no agent can launch", () => {
-    open({ agents: [CLAUDE_UNCONFIGURED, CODEX_UNCONFIGURED] });
+  it("disables the overrides action when no agent can launch", async () => {
+    await open({ agents: [CLAUDE_UNCONFIGURED, CODEX_UNCONFIGURED] });
 
     const overrides = screen.getByRole("menuitem", { name: /Launch with overrides/ });
     expect(overrides.getAttribute("aria-disabled")).toBe("true");
 
-    act(() => {
-      fireEvent.click(overrides);
-    });
+    await userEvent.click(overrides);
     expect(onLaunchWithOverrides).not.toHaveBeenCalled();
   });
 });

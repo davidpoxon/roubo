@@ -7,7 +7,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { usdText } from "@roubo/shared/delivery-v3/selectors/cost-time";
@@ -47,7 +48,7 @@ function viewOf(record: DeliveryV3Record): DeliveryV3View {
 }
 
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
-  it("test_dcb_tc_002_each_stack_layer_state_wait_reason_decision_and_cost_equals_the_record", () => {
+  it("test_dcb_tc_002_each_stack_layer_state_wait_reason_decision_and_cost_equals_the_record", async () => {
     const record = feedRecord();
     renderWithProviders(
       <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
@@ -99,7 +100,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         .map((element) => element.getAttribute("data-decision"))
         .sort(),
     ).toEqual([...open].sort());
-    fireEvent.click(screen.getByTestId("v3-open-decisions"));
+    await userEvent.click(screen.getByTestId("v3-open-decisions"));
     const cards = screen.getAllByTestId("decision-card");
     expect(
       cards
@@ -108,12 +109,12 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     ).toEqual(record.decisions.map((decision) => [decision.id, decision.status]).sort());
   });
 
-  it("test_dcb_tc_002_the_map_has_a_lane_for_each_stack_and_a_node_for_each_unit_of_the_plan", () => {
+  it("test_dcb_tc_002_the_map_has_a_lane_for_each_stack_and_a_node_for_each_unit_of_the_plan", async () => {
     const record = feedRecord();
     renderWithProviders(
       <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const lanes = screen.getAllByTestId("map-lane").map((lane) => lane.getAttribute("data-lane"));
     for (const stack of record.stacks) expect(lanes).toContain(stack.id);
     // Each unit of the plan is a node, or a unit of a fold.

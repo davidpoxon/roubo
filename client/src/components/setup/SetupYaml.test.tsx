@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { forwardRef, useImperativeHandle } from "react";
 import SetupYaml from "./SetupYaml";
 import type { SetupYamlEditorRef } from "./SetupYamlEditor";
@@ -50,7 +51,7 @@ describe("SetupYaml", () => {
     expect(screen.getByText(/Fix YAML errors before formatting/)).toBeInTheDocument();
   });
 
-  it("clicking Format calls onFormatErrorChange(null) and then attempts format", () => {
+  it("clicking Format calls onFormatErrorChange(null) and then attempts format", async () => {
     const onFormatErrorChange = vi.fn();
     render(
       <SetupYaml
@@ -60,11 +61,11 @@ describe("SetupYaml", () => {
         onFormatErrorChange={onFormatErrorChange}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Format" }));
+    await userEvent.click(screen.getByRole("button", { name: "Format" }));
     expect(onFormatErrorChange).toHaveBeenCalledWith(null);
   });
 
-  it("clicking Format on invalid YAML calls onFormatErrorChange with error message", () => {
+  it("clicking Format on invalid YAML calls onFormatErrorChange with error message", async () => {
     const onFormatErrorChange = vi.fn();
     render(
       <SetupYaml
@@ -74,7 +75,7 @@ describe("SetupYaml", () => {
         onFormatErrorChange={onFormatErrorChange}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Format" }));
+    await userEvent.click(screen.getByRole("button", { name: "Format" }));
     expect(onFormatErrorChange).toHaveBeenCalledWith("Fix YAML errors before formatting.");
   });
 

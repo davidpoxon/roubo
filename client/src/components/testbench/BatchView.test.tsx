@@ -9,7 +9,8 @@
 // "Reopen") after navigating away and back. A signed-off gate can be reopened.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import BatchView from "./BatchView";
 
@@ -208,7 +209,7 @@ describe("BatchView", () => {
     const signOff = screen.getByRole("button", { name: "Sign off batch" });
     expect(signOff.getAttribute("data-disabled")).not.toBeNull();
     // Even if fired (stale UI), no server call is made for a non-passed gate.
-    fireEvent.click(signOff);
+    await userEvent.click(signOff);
     expect(mockedApi.signOffGate).not.toHaveBeenCalled();
   });
 
@@ -241,7 +242,7 @@ describe("BatchView", () => {
     await screen.findByText(/no gating cases/i);
     const signOff = screen.getByRole("button", { name: "Sign off batch" });
     expect(signOff.getAttribute("data-disabled")).toBeNull();
-    fireEvent.click(signOff);
+    await userEvent.click(signOff);
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy());
     expect(mockedApi.signOffGate).toHaveBeenCalledWith("p1", "WU-099");
@@ -261,7 +262,7 @@ describe("BatchView", () => {
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     const reopen = await screen.findByRole("button", { name: "Reopen" });
     expect(reopen.getAttribute("data-disabled")).toBeNull();
-    fireEvent.click(reopen);
+    await userEvent.click(reopen);
     await waitFor(() => expect(mockedApi.reopenGate).toHaveBeenCalledWith("p1", "WU-099"));
   });
 
@@ -277,7 +278,7 @@ describe("BatchView", () => {
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await screen.findByText(/no gating cases/i);
     const signOff = screen.getByRole("button", { name: "Sign off batch" });
-    fireEvent.click(signOff);
+    await userEvent.click(signOff);
     expect(await screen.findByText(/no tracker issue/)).toBeInTheDocument();
   });
 
@@ -291,7 +292,7 @@ describe("BatchView", () => {
     // Select the failed gating case; the fix-issue panel opens with the notes +
     // file action (AC1).
     const row = await screen.findByTestId("case-row");
-    fireEvent.click(row);
+    await userEvent.click(row);
     expect(await screen.findByRole("button", { name: /File fix issue & block gate/ })).toBeTruthy();
   });
 
@@ -308,7 +309,7 @@ describe("BatchView", () => {
     expect(within(row).getByText("Stale")).toBeTruthy();
     // The gate state panel also reads "Stale"; the open case adds one more label.
     const before = screen.getAllByText("Stale").length;
-    fireEvent.click(row);
+    await userEvent.click(row);
     await waitFor(() => expect(screen.getAllByText("Stale")).toHaveLength(before + 1));
   });
 
@@ -320,7 +321,7 @@ describe("BatchView", () => {
     } as never);
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
-    fireEvent.click(await screen.findByTestId("case-row"));
+    await userEvent.click(await screen.findByTestId("case-row"));
     await waitFor(() => expect(screen.getAllByText("A gating case")).toHaveLength(2));
     expect(screen.queryByText("Stale")).toBeNull();
   });
@@ -332,11 +333,11 @@ describe("BatchView", () => {
     mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithCaseStatus("failed") as never);
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
-    fireEvent.click(await screen.findByTestId("case-row"));
+    await userEvent.click(await screen.findByTestId("case-row"));
     // All three candidate actions are on screen together. jsdom measures the
     // pane at zero width, so the notes sit in the bottom drawer; open it.
     await screen.findByRole("button", { name: /File fix issue & block gate/ });
-    fireEvent.click(screen.getByRole("button", { name: /Notes \(\d+\)/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Notes \(\d+\)/ }));
     await screen.findByRole("button", { name: "Add note" });
     screen.getByRole("button", { name: "Sign off batch" });
 
@@ -356,7 +357,7 @@ describe("BatchView", () => {
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     const row = await screen.findByTestId("case-row");
-    fireEvent.click(row);
+    await userEvent.click(row);
     // The case detail opens, but a passed case offers no fix-issue action.
     await screen.findByRole("button", { name: "Close case detail" });
     expect(screen.queryByRole("button", { name: /File fix issue & block gate/ })).toBeNull();
@@ -368,7 +369,7 @@ describe("BatchView", () => {
     const onBack = vi.fn();
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={onBack} />);
     const back = await screen.findByRole("button", { name: /Back to batches/ });
-    fireEvent.click(back);
+    await userEvent.click(back);
     expect(onBack).toHaveBeenCalled();
   });
 });

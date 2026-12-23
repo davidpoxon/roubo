@@ -5,7 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   V3_LAYER_STATES,
@@ -141,7 +142,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(nth(lines, 1)).toBe("WU-004: Which name does the strip use?");
   });
 
-  it("numbers each item, and gives the first item alone the accent rule and the primary button", () => {
+  it("numbers each item, and gives the first item alone the accent rule and the primary button", async () => {
     const live = urgentRecord();
     const opened: string[] = [];
     render(
@@ -170,9 +171,9 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(primaries.map((control) => control.textContent)).toEqual(["Review the change"]);
     expect(within(strip).getByTestId("merge-button")).toHaveAttribute("data-variant", "secondary");
 
-    fireEvent.click(within(strip).getByRole("button", { name: "Review the change" }));
+    await userEvent.click(within(strip).getByRole("button", { name: "Review the change" }));
     // The decision item opens the card of its oldest decision.
-    fireEvent.click(within(strip).getByRole("button", { name: "Answer decision D-1" }));
+    await userEvent.click(within(strip).getByRole("button", { name: "Answer decision D-1" }));
     expect(opened).toEqual(["ledger", "D-1"]);
   });
 
@@ -247,7 +248,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
 });
 
 describe("the actions of the stopped host and of the permission request", () => {
-  it("offers the terminal for a permission request, and the relaunch with the change of the model for a stopped host", () => {
+  it("offers the terminal for a permission request, and the relaunch with the change of the model for a stopped host", async () => {
     const pressed: string[] = [];
     render(
       <NeedsYouStrip
@@ -258,13 +259,15 @@ describe("the actions of the stopped host and of the permission request", () => 
         relaunchError="The host did not start"
       />,
     );
-    fireEvent.click(within(nth(items(), 0)).getByRole("button", { name: "Open the terminal" }));
+    await userEvent.click(
+      within(nth(items(), 0)).getByRole("button", { name: "Open the terminal" }),
+    );
     const stopped = nth(items(), 1);
     expect(stopped).toHaveTextContent(
       "No sign of life for 5 minutes. Controls wait until a host runs again. You can still merge a layer on the forge.",
     );
-    fireEvent.click(within(stopped).getByRole("button", { name: "Change model" }));
-    fireEvent.click(within(stopped).getByRole("button", { name: "Start the host again" }));
+    await userEvent.click(within(stopped).getByRole("button", { name: "Change model" }));
+    await userEvent.click(within(stopped).getByRole("button", { name: "Start the host again" }));
     expect(pressed).toEqual(["terminal", "model", "relaunch"]);
     expect(within(stopped).getByRole("alert")).toHaveTextContent("The host did not start");
   });
@@ -324,7 +327,7 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
     expect(paused).toHaveTextContent("The delivery is paused");
     expect(paused).toHaveTextContent("No new work starts until you resume it.");
     expect(within(paused).queryByRole("button", { name: "Change model" })).toBeNull();
-    fireEvent.click(within(paused).getByRole("button", { name: "Resume" }));
+    await userEvent.click(within(paused).getByRole("button", { name: "Resume" }));
     await waitFor(() =>
       expect(within(paused).getByTestId("needs-you-resume-state")).toHaveAttribute(
         "data-control-status",
@@ -338,7 +341,7 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
     expect(within(paused).getByRole("button", { name: "Resume" })).toBeDisabled();
   });
 
-  it("dcb_tc_105_a_wound_down_delivery_has_the_resume_that_starts_the_host_with_the_change_of_the_model", () => {
+  it("dcb_tc_105_a_wound_down_delivery_has_the_resume_that_starts_the_host_with_the_change_of_the_model", async () => {
     const pressed: string[] = [];
     benchStrip({ ...v3FixtureRecord(), phase: "wound_down" }, () => pressed.push("model"));
     const wound = nth(items(), 0);
@@ -348,7 +351,7 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
       "A resume writes the control and starts the host session again.",
     );
     expect(within(wound).getByRole("button", { name: "Resume and start the host" })).toBeEnabled();
-    fireEvent.click(within(wound).getByRole("button", { name: "Change model" }));
+    await userEvent.click(within(wound).getByRole("button", { name: "Change model" }));
     expect(pressed).toEqual(["model"]);
   });
 
