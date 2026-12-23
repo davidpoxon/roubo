@@ -1,0 +1,9 @@
+{
+  "name": "roubo-mutation-sample",
+  "private": true,
+  "description": "The mutation tool of the quarterly sample (docs/testing.md). It has its own install, so that the install of the repository does not hold it.",
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1"
+  }
+}

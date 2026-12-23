@@ -13,6 +13,6 @@
 ## Checklist
 
 - [ ] `npm run lint`, `npm run format:check`, `npm run typecheck`, and `npm test` pass locally
-- [ ] New or modified behaviour has tests
+- [ ] New or modified behaviour has tests, and each new test passes the three questions of `docs/testing.md`
 - [ ] User-facing text uses the Roubo vocabulary (see `docs/brand.md`)
 - [ ] Every commit is signed off (`git commit -s`; see `CONTRIBUTING.md`)

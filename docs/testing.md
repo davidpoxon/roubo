@@ -54,6 +54,14 @@ A test is about production code: what a user gets. That is the server, the clien
 
 A test may use a helper or a fixture, but each of its assertions is about production code. It may read a file of the repository only as input for production code, or as the output that production code must give.
 
+## Three questions for a new test
+
+Ask them of each new test before you push, and in the review. A test that fails one of them is changed or dropped.
+
+1. **If I break the behaviour, does this test fail?** Break it by hand once, and see the test go red.
+2. **Can a lower level see the same break?** Then the test belongs there.
+3. **Does another test already fail for that break?** Then this one adds time and no safety.
+
 ## One owning test for each spec case
 
 A new spec case gets one owning test, at the lowest level that can see the behaviour, with the id of the case in its title. Another test may name the id in a comment. Before you add a test for a case, search for its id.
@@ -72,6 +80,8 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 ## Wait on a condition, not for a time
 
 A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise when it fires, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed, and so is a time limit that the code keeps in a variable to clear it.
+
+In a browser journey, `npm run lint` also refuses `waitForTimeout`, a wait for `networkidle`, and a promise that is not awaited, because an assertion without `await` can fail after its test has passed. Wait for something that the page shows. A `void` before the call does not count as an `await`. A handler of the rejection counts for an action, such as a click, but not for an assertion or for a wait such as `waitForResponse`.
 
 | The test waits for                                           | Use                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,6 +116,22 @@ A client test clicks, types and presses keys with `userEvent`, and awaits each c
 - A test is not disabled without a reason that someone can follow. Correct it or delete it. While it waits for a fix, its title or its reason names the open issue: `it.skip("... (#123)")`. The rule reads the text of the call, so write the number there. For a platform or a run that a test does not apply to, use `it.skipIf` or `it.runIf`, and in a browser journey `test.skip(condition, "reason")`.
 - Two tests of one `describe` do not have the same title, because a failure report then does not say which one failed.
 - An `expect` is inside a test, a hook or a helper. One that runs while the file loads belongs to no test. The rule knows a helper that is a function declaration, or a function in a variable or a property.
+
+## A test that fails now and then
+
+A test that fails on one run and passes on the next one hides a defect, in the app or in the test. It gets no retry: `npm run lint` refuses `retry` and `retries` in a test file.
+
+1. File an issue with the failure: the test, the message and a link to the run.
+2. Correct the cause. In most cases the test waits for a time and not for a [condition](#wait-on-a-condition-not-for-a-time), or two tests share state.
+3. When the correction cannot come at once, skip the test with the number of the issue, for 14 days at most. After that, correct it or delete it.
+
+## A sample of mutations each quarter
+
+Once a quarter, the `mutation-sample` workflow breaks eight modules in small ways, one break at a time, and runs the tests that cover the broken line. A break that every test passes with is a hole in the tests. The workflow opens an issue that lists these breaks, and it fails nothing. The name of the quarter picks the modules, from those that have a unit test or a DOM test beside them, so each quarter has another sample. A module can come again.
+
+For each break in the issue, decide one of these: write the missing test, delete code that nobody needs, or leave a break that changes nothing for a user.
+
+`npm run test:mutation` runs the sample of this quarter on your machine, and `MUTATION_SAMPLE=server/services/github-error.ts npm run test:mutation` runs one module. The tool is [Stryker](https://stryker-mutator.io). It has its own install in `scripts/mutation/`, so no other job installs it.
 
 ## Where a helper or a guard goes
 

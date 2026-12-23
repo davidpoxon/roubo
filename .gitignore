@@ -1,5 +1,6 @@
 coverage
 .vitest
+.stryker
 
 node_modules
 client/.vite

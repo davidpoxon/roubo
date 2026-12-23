@@ -1,0 +1,83 @@
+name: mutation-sample
+
+# Once a quarter, breaks eight modules in small ways, runs the tests that cover
+# each broken line, and opens an issue with the breaks that no test failed for
+# (#1937, docs/testing.md). A low score fails nothing: a person decides which
+# breaks need a test.
+#
+# A pull request that changes the sample itself runs it too. Its report is in
+# the summary of the job, and it opens no issue.
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  schedule:
+    # 09:00 UTC on the second day of January, April, July and October.
+    - cron: '0 9 2 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: 'A quarter such as 2027-Q1, or module paths with commas. Empty: this quarter.'
+        required: false
+  pull_request:
+    paths:
+      - 'scripts/mutation/**'
+      - '.github/workflows/mutation-sample.yml'
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: ./.github/actions/npm-ci
+      # Stryker runs Vitest once for each break. On a runner, each of those runs
+      # would add its own report to the summary of the job, so Vitest must not
+      # see that it is on one.
+      - run: env -u GITHUB_ACTIONS npm run test:mutation
+        env:
+          MUTATION_SAMPLE: ${{ inputs.sample }}
+      - name: Write the report
+        run: |
+          node scripts/mutation/report.mjs > .stryker/report.md
+          cat .stryker/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: |
+            .stryker/report.json
+            .stryker/report.md
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+  # A job of its own, so that the job that runs the code of the repository and
+  # its dependencies cannot write to the issues.
+  issue:
+    needs: sample
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mutation-report
+      - name: Open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '\nThe full report is in the artifact of [this run](%s).\n' "$RUN_URL" >> report.md
+          gh issue create --title "Mutation sample of $(date -u +%Y-%m-%d): the breaks that no test caught" --label tests --label task --body-file report.md
