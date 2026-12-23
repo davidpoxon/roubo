@@ -1450,18 +1450,26 @@ describe("PluginConfigureDialog (global scope)", () => {
     });
 
     it("stops polling when the sign-in is cancelled", async () => {
-      startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status: "pending", interval: 0 });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+        const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+        startDisconnected();
+        mockPollGithubDeviceFlow.mockResolvedValue({ status: "pending", interval: 5 });
 
-      await userEvent.click(screen.getByTestId("github-connect"));
-      await waitFor(() => expect(mockPollGithubDeviceFlow).toHaveBeenCalled());
-      await userEvent.click(screen.getByTestId("github-device-cancel"));
-      const callsAtCancel = mockPollGithubDeviceFlow.mock.calls.length;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+        await user.click(screen.getByTestId("github-connect"));
+        await pass(20_000);
+        const callsAtCancel = mockPollGithubDeviceFlow.mock.calls.length;
+        expect(callsAtCancel).toBeGreaterThan(1);
+        await user.click(screen.getByTestId("github-device-cancel"));
+        await pass(60_000);
 
-      expect(mockPollGithubDeviceFlow.mock.calls.length).toBe(callsAtCancel);
-      expect(screen.getByTestId("github-connect")).toBeInTheDocument();
-      expect(screen.queryByTestId("github-device-code")).not.toBeInTheDocument();
+        expect(mockPollGithubDeviceFlow.mock.calls.length).toBe(callsAtCancel);
+        expect(screen.getByTestId("github-connect")).toBeInTheDocument();
+        expect(screen.queryByTestId("github-device-code")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("calls the disconnect endpoint when the Disconnect link is clicked", async () => {

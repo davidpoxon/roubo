@@ -17,6 +17,7 @@ import { benchRefusedNotice } from "./state-dir-watch.js";
 import type { ResolvedTemplateContext } from "./config-parser.js";
 import { hashDefinitions, takeComponentSnapshot } from "../lib/bench-config.js";
 import { thrownBy } from "../test/thrown.js";
+import { oneTurn } from "../test/waits.js";
 
 // Bench setup is the only runCommand call routed through a login shell, so the
 // shell flag is what identifies it in the mock call list. Resolve it the same
@@ -1209,7 +1210,7 @@ describe("background provisioning", () => {
 
     benchManager.teardownBench("test-project", 1);
     await vi.waitFor(() => expect(benchManager.isBenchLive("test-project", 1)).toBe(false));
-    await new Promise((r) => setTimeout(r, 0));
+    await oneTurn();
 
     expect(stateService.addBench).not.toHaveBeenCalled();
   });
@@ -1627,7 +1628,7 @@ describe("background provisioning", () => {
       void benchManager.whenWorkspaceProvisioned("test-project", 1).then(() => {
         resolved = true;
       });
-      await new Promise((r) => setTimeout(r, 0));
+      await oneTurn();
       expect(resolved).toBe(false);
 
       releaseWorktreeAdd();
@@ -2379,7 +2380,7 @@ describe("background provisioning", () => {
 
       // Flush microtasks so runCreateBenchBackground sees the "clearing" status
       // and bails before chaining into runComponentsInOrder.
-      await new Promise((r) => setTimeout(r, 0));
+      await oneTurn();
 
       expect(processManager.startProcess).not.toHaveBeenCalled();
       const runCommandCalls = vi.mocked(execModule.runCommand).mock.calls;
@@ -3435,9 +3436,6 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
 });
 
 describe("teardownBench", () => {
-  // Helper to flush the background teardown promise chain
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
-
   it("returns bench with teardownSteps and status stopping", () => {
     setupExistingBench();
     setupProcessMocks();
@@ -3461,7 +3459,7 @@ describe("teardownBench", () => {
     expect(benchManager.isBenchLive("test-project", 1)).toBe(true);
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
     expect(benchManager.isBenchLive("test-project", 1)).toBe(false);
@@ -3491,7 +3489,7 @@ describe("teardownBench", () => {
     await benchManager.startComponent("test-project", 1, "backend");
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:1:db");
     expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
@@ -3514,7 +3512,7 @@ describe("teardownBench", () => {
     });
 
     benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(execModule.runCommand).toHaveBeenCalledWith(
       "git",
@@ -3538,7 +3536,7 @@ describe("teardownBench", () => {
     });
 
     benchManager.teardownBench("test-project", 1, false);
-    await flushBackground();
+    await oneTurn();
 
     const calls = vi.mocked(execModule.runCommand).mock.calls;
     const workspaceRemoveCalls = calls.filter(
@@ -3552,7 +3550,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
@@ -3563,7 +3561,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
 
     const bench = benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     // Bench is removed from memory but we still hold a reference
     for (const step of bench.teardownSteps) {
@@ -3608,7 +3606,7 @@ describe("teardownBench", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     // Bench should be removed
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
@@ -3642,7 +3640,7 @@ describe("teardownBench", () => {
     });
 
     benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(execModule.runCommand).toHaveBeenCalledWith(
       "git",
@@ -3748,7 +3746,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).toBe("error");
     expect(bench.error).toMatch(/Teardown failed/);
@@ -3808,7 +3806,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).toBe("error");
     expect(bench.error).toMatch(/Teardown failed/);
@@ -3848,7 +3846,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).toBe("error");
     expect(bench.error).not.toContain("workspace directory");
@@ -3878,7 +3876,7 @@ describe("teardownBench", () => {
     });
 
     benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     // notificationService.createNotification persists a repeat bench-error only
     // when its metadata changed, so teardown persists and broadcasts itself to
@@ -3887,7 +3885,7 @@ describe("teardownBench", () => {
     vi.mocked(sseService.broadcastBenchStatus).mockClear();
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).toBe("error");
     expect(stateService.updateBench).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
@@ -3915,7 +3913,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     // Teardown should complete, not get stuck
     expect(bench.status).not.toBe("error");
@@ -3960,7 +3958,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     // "branch not found" is tolerated: teardown completes without logging an error
     expect(bench.status).not.toBe("error");
@@ -3990,7 +3988,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).not.toBe("error");
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
@@ -4032,7 +4030,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).toBe("error");
     // Both representations still agree (#1205, AC1)
@@ -4069,7 +4067,7 @@ describe("teardownBench", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).not.toBe("error");
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
@@ -4086,7 +4084,6 @@ describe("teardownBench", () => {
 });
 
 describe("a cleared bench leaves nothing behind (#1433)", () => {
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
   const workspacePath = "/home/.roubo/workspaces/test-project/bench-1";
   // The state dir sits behind a symlink: git records the real path.
   const realWorkspacePath = "/Volumes/data/roubo/workspaces/test-project/bench-1";
@@ -4110,7 +4107,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1, true);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.status).not.toBe("error");
     expect(execModule.runCommand).toHaveBeenCalledWith(
@@ -4350,7 +4347,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       );
       hold.release();
       await removal;
-      await flushBackground();
+      await oneTurn();
 
       expect(worktreeAdds()).toHaveLength(0);
     });
@@ -4371,7 +4368,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
       await expect(retry).rejects.toThrow(/being unregistered/);
       await removal;
-      await flushBackground();
+      await oneTurn();
 
       expect(worktreeAdds()).toHaveLength(0);
     });
@@ -4795,7 +4792,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     bench.error = "workspace error";
 
     await benchManager.cleanupAndRetryBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     const calls = vi.mocked(execModule.runCommand).mock.calls;
     expect(calls.filter((c) => c[1][0] === "worktree" && c[1][1] === "prune")).toHaveLength(0);
@@ -4873,8 +4870,6 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 });
 
 describe("extractWorkspacePermissions via teardown", () => {
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
-
   it("merges extracted permissions into project master list", async () => {
     setupExistingBench();
     setupProcessMocks();
@@ -4888,7 +4883,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).toHaveBeenCalledWith("test-project", {
       allow: ["Read", "Bash(npm:*)"],
@@ -4913,7 +4908,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).toHaveBeenCalledWith(
       "test-project",
@@ -4938,7 +4933,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).toHaveBeenCalledWith(
       "test-project",
@@ -4957,7 +4952,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).not.toHaveBeenCalled();
   });
@@ -4968,7 +4963,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     vi.mocked(fs.default.readFileSync).mockReturnValue("not valid json{{");
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).not.toHaveBeenCalled();
   });
@@ -4986,7 +4981,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).toHaveBeenCalledWith("test-project", {
       allow: ["Read", "Write", "Bash(npm:*)"],
@@ -5010,7 +5005,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).toHaveBeenCalledWith("test-project", {
       allow: ["Read"],
@@ -5027,7 +5022,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     );
 
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(stateService.setProjectPermissions).not.toHaveBeenCalled();
   });
@@ -5048,7 +5043,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(bench.error).toBeUndefined();
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
@@ -5071,7 +5066,7 @@ describe("extractWorkspacePermissions via teardown", () => {
     });
 
     const bench = benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(warnSpy).toHaveBeenCalledWith(
       "[bench-manager] extractWorkspacePermissions failed:",
@@ -6797,14 +6792,13 @@ describe("startAllComponents / stopAllComponents", () => {
   // assigned container so it cannot re-cache an assignment-omitting descriptor that
   // the next start would then trust.
   it("drops the descriptor cache on teardown so a reused bench id re-translates (CP-TC-002)", async () => {
-    const flushBackground = () => new Promise((r) => setTimeout(r, 0));
     setupExistingBench();
     setupProcessMocks();
     vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
 
     await benchManager.startComponent("test-project", 1, "backend");
     benchManager.teardownBench("test-project", 1, false);
-    await flushBackground();
+    await oneTurn();
 
     // A new bench reusing id 1 (findNextBenchNumber returns the lowest free id) must
     // NOT inherit the cleared bench's cached descriptor: re-establish bench 1, start
@@ -7734,7 +7728,7 @@ describe("cleanupAndRetryBench", () => {
     void benchManager.whenWorkspaceProvisioned("test-project", 1).then(() => {
       resolved = true;
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await oneTurn();
     expect(resolved).toBe(false);
 
     releaseWorktreeAdd();
@@ -9010,10 +9004,6 @@ describe("createBench global cap", () => {
   // another spec's id_code (the "ap" of "cap" spells AP-) manufactures that prefix
   // and gets read as that spec's case. See #1099.
 
-  // Flushes the void create/teardown background promise chains so seeded benches
-  // settle and torn-down benches leave the Map before the next assertion.
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
-
   // Builds a settings object with the given global cap. Pass undefined for unlimited.
   function setCap(maxGlobal?: number) {
     vi.mocked(stateService.loadSettings).mockReturnValue({
@@ -9180,7 +9170,7 @@ describe("createBench global cap", () => {
     // Clearing is never gated by the cap.
     const clearing = benchManager.teardownBench("test-project", 1);
     expect(clearing.status).toBe("clearing");
-    await flushBackground();
+    await oneTurn();
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
     expect(benchManager.getBenches()).toHaveLength(2);
 
@@ -9359,10 +9349,10 @@ describe("createBench global cap", () => {
 
     for (let i = 0; i < 100; i++) {
       benchManager.teardownBench("test-project", 1);
-      await flushBackground();
+      await oneTurn();
       const bench = benchManager.createBench("test-project");
       expect(bench.status).toBe("preparing");
-      await flushBackground();
+      await oneTurn();
     }
 
     const all = benchManager.getBenches();
@@ -10161,7 +10151,7 @@ describe("handleComponentPluginSwapped", () => {
       const stop = benchManager.stopComponent("test-project", 1, "backend").finally(() => {
         settled = true;
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await oneTurn();
       expect(settled).toBe(false);
       expect(componentRegistry.resolveBinding).not.toHaveBeenCalled();
 
@@ -10252,8 +10242,6 @@ describe("sweepOrphanedComposeProjects", () => {
 });
 
 describe("teardown clears the ledger (#657)", () => {
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
-
   it("clears every ledger entry for the torn-down bench after resources stop (AC1)", async () => {
     setupExistingBench();
     setupProcessMocks();
@@ -10277,7 +10265,7 @@ describe("teardown clears the ledger (#657)", () => {
     ]);
 
     benchManager.teardownBench("test-project", 1, false);
-    await flushBackground();
+    await oneTurn();
 
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
     expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("process", "test-project", 2);
@@ -10307,7 +10295,7 @@ describe("teardown clears the ledger (#657)", () => {
     ]);
 
     benchManager.teardownBench("test-project", 1, false);
-    await flushBackground();
+    await oneTurn();
 
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("database", "test-project", 1);
     expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("database", "other-project", 1);
@@ -10322,7 +10310,7 @@ describe("teardown clears the ledger (#657)", () => {
     ]);
 
     benchManager.teardownBench("test-project", 1, false);
-    await flushBackground();
+    await oneTurn();
 
     expect(ledgerService.clearEntry).not.toHaveBeenCalled();
   });
@@ -10383,8 +10371,6 @@ describe("per-bench audit log registry (#680)", () => {
 });
 
 describe("per-bench BrokerContext wiring on provision/teardown (#686)", () => {
-  const flushBackground = () => new Promise((r) => setTimeout(r, 0));
-
   beforeEach(() => {
     benchManager._resetAuditLogsForTest();
     // Default: no record (so hasPermission denies everything) unless a test
@@ -10456,7 +10442,7 @@ describe("per-bench BrokerContext wiring on provision/teardown (#686)", () => {
 
     await benchManager.startComponent("test-project", 1, "backend");
     benchManager.teardownBench("test-project", 1);
-    await flushBackground();
+    await oneTurn();
 
     expect(pluginManager.unregisterBrokerContext).toHaveBeenCalledWith(
       "process",
@@ -10719,13 +10705,13 @@ describe("imperative component dispatch (#887)", () => {
     vi.mocked(pluginManager.invoke).mockResolvedValue(undefined);
 
     benchManager.startAllComponents("test-project", 1);
-    // Let the background launch loop run (app throws-and-continues, deploy starts).
-    await new Promise((r) => setTimeout(r, 20));
-
-    expect(pluginManager.invoke).toHaveBeenCalledWith(
-      "clasp-deploy-stub",
-      "start",
-      expect.objectContaining({ componentName: "deploy" }),
+    // The launch loop runs in the background: app throws, and deploy starts.
+    await vi.waitFor(() =>
+      expect(pluginManager.invoke).toHaveBeenCalledWith(
+        "clasp-deploy-stub",
+        "start",
+        expect.objectContaining({ componentName: "deploy" }),
+      ),
     );
     const bench = benchManager.getBench("test-project", 1);
     expect(bench?.components.app.status).toBe("error");

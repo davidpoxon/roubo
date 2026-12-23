@@ -7,6 +7,7 @@ import playwright from "eslint-plugin-playwright";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 import testReach from "./scripts/lib/test-reach-rules.mjs";
+import testWait from "./scripts/lib/test-wait-rule.mjs";
 
 // A call that counts as an assertion in a test file (#1845): `expect`,
 // `assert`, a method of `assert`, a method of `expect` that asserts (such as
@@ -217,6 +218,18 @@ export default tseslint.config(
     files: ["**/*.test.{ts,tsx}"],
     ignores: ["e2e/**", "**/*.{int,journey}.test.{ts,tsx}", "**/*-live.test.tsx"],
     rules: { "test-reach/level": "error" },
+  },
+
+  // A test waits on a condition or on a fake clock, and does not sleep (#1935).
+  // The same holds for a helper of a test. The exception is the `waits.ts` of a
+  // package, which has its shared waits. An assertion that nothing happened has
+  // no condition to wait on, and its helper there takes the length of the wait
+  // from the timings of the code under test.
+  {
+    files: ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}", "e2e/**/*.ts"],
+    ignores: ["**/test/waits.ts"],
+    plugins: { "test-wait": testWait },
+    rules: { "test-wait/no-fixed-sleep": "error" },
   },
 
   // Playwright specs (#1845): the same three rules.

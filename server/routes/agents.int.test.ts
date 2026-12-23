@@ -427,16 +427,22 @@ describe("GET /api/agents compatibility block (AP-TC-113, AP-TC-114)", () => {
         probe: { command: "/bin/echo", args: ["9.9.9"], parse: "semver" as const },
       },
     } as PluginManifest;
-    vi.mocked(registry.listAgents).mockReturnValue([manifest]);
-    vi.mocked(registry.resolveAgent).mockReturnValue({
-      reason: "not-consented",
-      pluginId: "claude-code",
-    } as ReturnType<typeof registry.resolveAgent>);
+    // An agent with the same probe that the host may run, listed after it: once
+    // this one has its version, a probe of the refused one would have landed too.
+    const allowed = { ...manifest, id: "allowed-agent" } as PluginManifest;
+    vi.mocked(registry.listAgents).mockReturnValue([manifest, allowed]);
+    const resolveAny = vi.mocked(registry.resolveAgent).getMockImplementation();
+    vi.mocked(registry.resolveAgent).mockImplementation((id) =>
+      id === "claude-code"
+        ? ({ reason: "not-consented", pluginId: id } as ReturnType<typeof registry.resolveAgent>)
+        : (resolveAny?.(id) as ReturnType<typeof registry.resolveAgent>),
+    );
 
-    await request(app()).get("/api/agents");
-    // Give any (incorrectly) scheduled warm a chance to land before asserting.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const res = await request(app()).get("/api/agents");
+    const res = await vi.waitFor(async () => {
+      const read = await request(app()).get("/api/agents");
+      expect(read.body.agents[1].compatibility).toMatchObject({ detectedVersion: "9.9.9" });
+      return read;
+    });
 
     expect(res.body.agents[0].unavailable).toMatchObject({ reason: "not-consented" });
     // The declared floor still renders; only the detection is withheld.

@@ -62,6 +62,16 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 | [gate-merge.journey.test.ts](../server/services/gate-merge.journey.test.ts)               | Journey in the test process. The production modules of the verify gate run together, the only fake is the plugin at the edge, and each step asserts on what production code returned or asked the plugin for. |
 | [config-flow.spec.ts](../e2e/e2e-flow/config-flow.spec.ts)                                | Journey in a browser. One spec case in one test, each step on the page as a user takes it, and then the saved state.                                                                                          |
 
+## Wait on a condition, not for a time
+
+A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise when it fires, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed, and so is a time limit that the code keeps in a variable to clear it.
+
+| The test waits for                                           | Use                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A result                                                     | `vi.waitFor`, `waitFor` of Testing Library, or `expect.poll` of Playwright                                                                                                                                                                            |
+| Time in the code under test, such as a debounce or a timeout | A fake clock: `vi.useFakeTimers()`, then advance it to just before the limit and just after it                                                                                                                                                        |
+| Nothing to happen                                            | Something that comes after it, such as a later event on the same stream. When there is none, `quiet()` of `server/test/waits.ts`, or `waitUntil()` of the browser journeys on the violation. The length comes from the timings of the code under test |
+
 ## Where a helper or a guard goes
 
 - A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).

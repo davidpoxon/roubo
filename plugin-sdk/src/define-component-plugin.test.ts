@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PassThrough } from "node:stream";
 import {
   createMessageConnection,
@@ -501,8 +501,8 @@ describe("defineComponentPlugin", () => {
     );
 
     await hostConnection.sendRequest("start", benchContext);
-    // Notifications race the response; give the reader a tick.
-    await new Promise((r) => setTimeout(r, 10));
+    // Notifications race the response.
+    await vi.waitFor(() => expect(events).toHaveLength(2));
 
     // The SDK stamps the in-flight lifecycle call's routing onto both
     // notifications (#687): projectId and benchId on each (#1499), and

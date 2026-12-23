@@ -11,6 +11,7 @@ import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
+import { answerAfter } from "../test/waits.js";
 import { DELIVERY_EVENT_HOOK_PATH, DELIVERY_EVENT_SPILL_FILE } from "@roubo/shared/delivery-bench";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
@@ -150,7 +151,7 @@ async function postEvents(firstSeq: number, count: number): Promise<void> {
 }
 
 async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
-  if (githubDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, githubDelayMs));
+  await answerAfter(githubDelayMs);
   if (githubDown) throw new TypeError("fetch failed");
   const url = new URL(String(input));
   if (url.pathname.endsWith("/stacks")) {

@@ -118,7 +118,7 @@ import {
   updatedNotice,
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
-import { makeWaitFor, quiet } from "../test/watch-waits.js";
+import { makeWaitFor, quiet } from "../test/waits.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -146,7 +146,7 @@ let stopSetListener: () => void;
 
 // The timings of the watch under test. A run of the watch is one settle
 // window and then the completeness gate, which looks twice, one poll apart. A
-// quiet follows both (see ../test/watch-waits.ts).
+// quiet follows both (see ../test/waits.ts).
 const WATCH = { settleMs: 100, pollMs: 150, rearmPollMs: 200 };
 const QUIET = { settleMs: WATCH.settleMs, pollMs: WATCH.pollMs };
 

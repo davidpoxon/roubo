@@ -14,7 +14,7 @@ import request from "supertest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makeWaitFor, quiet } from "../test/watch-waits.js";
+import { makeWaitFor, quiet } from "../test/waits.js";
 import type {
   InputChangedEvent,
   PersistedBench,
@@ -109,7 +109,7 @@ let pluginManager: typeof import("./plugin-manager.js");
 let benchManager: typeof import("./bench-manager.js");
 
 // The settle window of the watch under test. A quiet follows it (see
-// ../test/watch-waits.ts).
+// ../test/waits.ts).
 const SETTLE = { settleMs: 50 };
 
 const waitFor = makeWaitFor(

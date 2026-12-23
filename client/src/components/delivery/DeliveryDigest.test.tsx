@@ -307,7 +307,6 @@ describe("Since-you-left digest", () => {
     // switch from the map does not move it elsewhere.
     expect(screen.getByRole("region", { name: "Decisions and steering" })).toBeVisible();
     expect(screen.getByTestId("delivery-view-map")).not.toBeVisible();
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByTestId("review-card-decision-5")).toHaveFocus();
   });
 

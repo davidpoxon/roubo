@@ -51,7 +51,7 @@ import {
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
 import { addClient, _resetClientsForTest } from "./sse.js";
-import { makeWaitFor, quiet, waitUntil } from "../test/watch-waits.js";
+import { makeWaitFor, quiet, waitUntil } from "../test/waits.js";
 import type { Response } from "express";
 import type { InputChangedEvent } from "@roubo/shared";
 
@@ -68,7 +68,7 @@ let watches: Disposable[];
 const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
 
 // The timings that the tests below give their watch. A quiet follows them
-// (see ../test/watch-waits.ts). Each watch has a poll of 100 ms or less: the
+// (see ../test/waits.ts). Each watch has a poll of 100 ms or less: the
 // poll backs up a file event that the system dropped, so with the default poll
 // of one second a test that lost an event waited that second. The two tests
 // of a rename within one poll are the exception: their poll is on a fake clock.

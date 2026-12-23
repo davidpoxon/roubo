@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ResponseError } from "vscode-jsonrpc/node";
+import { oneTurn } from "../test/waits.js";
 import { createConnection, CancellationTokenSource } from "./plugin-rpc.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -123,14 +124,13 @@ describe("plugin-rpc", () => {
         .sendRequest("echo", { hello: "world" }, tokenSource.token)
         .catch(() => undefined);
 
-      // Let any escaping rejection surface on the task queue.
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // The host survives: no unhandled rejection escaped the failed write.
-      expect(unhandled).toEqual([]);
       // The transport error is still routed to onError, so the failure degrades
       // to this plugin's errored/crashed handling instead of killing the host.
-      expect(rpcErrors.length).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(rpcErrors.length).toBeGreaterThan(0));
+      // Node reports a rejection that nothing handles in the same turn of the
+      // event loop. The host survives: none escaped the failed write.
+      await oneTurn();
+      expect(unhandled).toEqual([]);
 
       conn.dispose();
       await pending;

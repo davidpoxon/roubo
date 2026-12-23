@@ -10,6 +10,7 @@ import type {
   PluginRecord,
 } from "@roubo/shared";
 import type { ConnectionStatus } from "@roubo/plugin-sdk";
+import { oneTurn, quiet } from "../test/waits.js";
 
 vi.mock("./project-registry.js", () => ({
   getProjects: vi.fn(() => []),
@@ -1357,7 +1358,7 @@ describe("component-plugin crash hooks (#657)", () => {
     await waitForProcessGone(oldPid);
     // Wait past the first restart backoff, so a respawn scheduled by a misread
     // exit would have landed before the assertions below.
-    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
+    await quiet({ settleMs: FAST_TIMINGS.restartBackoffMs[0] });
 
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
@@ -1399,7 +1400,7 @@ describe("component-plugin crash hooks (#657)", () => {
     process.kill(oldPid, "SIGKILL");
     await waitForProcessGone(oldPid);
     // Wait past the first restart backoff, as above.
-    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
+    await quiet({ settleMs: FAST_TIMINGS.restartBackoffMs[0] });
 
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
@@ -2115,7 +2116,7 @@ describe("restart budget (IP-TC-015)", () => {
 
     await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid === null, 8_000);
     // Outlast the first restart backoff so a wrongly scheduled respawn shows.
-    await new Promise((r) => setTimeout(r, FAST_TIMINGS.restartBackoffMs[0] + 250));
+    await quiet({ settleMs: FAST_TIMINGS.restartBackoffMs[0] });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.status).toBe("errored");
     expect(rec.lastError?.code).toBe("rpc-init-failed");
@@ -4115,7 +4116,7 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
           stopped = true;
         });
         await waitFor(() => removals.length === 1);
-        await new Promise((r) => setTimeout(r, 50));
+        await oneTurn();
         expect(stopped).toBe(false);
         finishRemoval();
         await stop;
@@ -4311,8 +4312,10 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
           ...a: Parameters<SpawnFn>
         ) => ReturnType<SpawnFn>;
         // Always fail docker spawns with the mount-unshared message.
+        let dockerSpawns = 0;
         childProcessControl.override = ((...args: Parameters<SpawnFn>) => {
           if (args[0] === "docker") {
+            dockerSpawns += 1;
             throw new Error("Mounts denied: path is not shared from the host");
           }
           return realSpawn(...args);
@@ -4321,14 +4324,14 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
         sandbox = await makeSandbox({ bundled: ["echo"] });
         mgr = await loadManager();
         await mgr.initialize();
+        expect(dockerSpawns).toBe(1);
 
         const recAfterFirst = findRecord(mgr.listInstalled(), "echo");
         expect(recAfterFirst.isolationNotices).toHaveLength(1);
 
         // Simulate a second spawn (e.g. manual restart) for the same plugin dir.
         await mgr.restart("echo");
-        // Allow the spawn attempt to settle.
-        await new Promise((r) => setTimeout(r, 100));
+        expect(dockerSpawns).toBe(2);
 
         const recAfterSecond = findRecord(mgr.listInstalled(), "echo");
         // Still exactly one notice; dedup prevented a second entry.

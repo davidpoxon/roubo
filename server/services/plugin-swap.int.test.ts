@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PluginEnableState, PluginManifest, ResourceOwnershipEntry } from "@roubo/shared";
+import { quiet } from "../test/waits.js";
 
 // Plugin process swap (HR-FR-009) and removal while in use (HR-FR-010), driven
 // through the real plugin-manager with real child processes. The ownership
@@ -161,7 +162,7 @@ const RESTART_BACKOFF_MS = [20, 40, 80] as const;
  * fired the pre-restart teardown and landed its respawn by then.
  */
 function pastFirstRestartBackoff(): Promise<void> {
-  return new Promise((r) => setTimeout(r, RESTART_BACKOFF_MS[0] + 250));
+  return quiet({ settleMs: RESTART_BACKOFF_MS[0] });
 }
 
 async function startDatabase(opts: ManifestOptions = {}): Promise<number> {

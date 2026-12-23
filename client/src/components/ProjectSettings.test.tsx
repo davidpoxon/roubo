@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, act, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test/renderWithProviders";
 import ProjectSettings from "./ProjectSettings";
@@ -919,12 +919,7 @@ describe("ProjectSettings", () => {
       } as unknown as ReturnType<typeof useDuplicateGlobalJig>);
 
       const user = await openJigsTab();
-      // Wrap click + macrotask flush in a single act so that microtasks from
-      // mutateAsync resolution fire within the React update boundary.
-      await act(async () => {
-        await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
-        await new Promise((r) => setTimeout(r, 0));
-      });
+      await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
 
       expect(mutateAsync).toHaveBeenCalledWith({ id: "feature-dev" });
     });
@@ -948,12 +943,9 @@ describe("ProjectSettings", () => {
       } as unknown as ReturnType<typeof useDuplicateGlobalJig>);
 
       const user = await openJigsTab();
-      await act(async () => {
-        await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
-        await new Promise((r) => setTimeout(r, 0));
-      });
+      await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
 
-      expect(navigate).toHaveBeenCalledWith("/jigs/edit/feature-dev-copy");
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/jigs/edit/feature-dev-copy"));
     });
 
     it("shows a toast and does not navigate when duplication fails with ApiError", async () => {
@@ -970,12 +962,9 @@ describe("ProjectSettings", () => {
       } as unknown as ReturnType<typeof useDuplicateGlobalJig>);
 
       const user = await openJigsTab();
-      await act(async () => {
-        await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
-        await new Promise((r) => setTimeout(r, 0));
-      });
+      await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
 
-      expect(addToast).toHaveBeenCalledWith("Name already exists");
+      await waitFor(() => expect(addToast).toHaveBeenCalledWith("Name already exists"));
       expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -989,12 +978,9 @@ describe("ProjectSettings", () => {
       } as unknown as ReturnType<typeof useDuplicateGlobalJig>);
 
       const user = await openJigsTab();
-      await act(async () => {
-        await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
-        await new Promise((r) => setTimeout(r, 0));
-      });
+      await user.click(screen.getByRole("button", { name: "Duplicate Feature Dev" }));
 
-      expect(addToast).toHaveBeenCalledWith("Failed to duplicate jig.");
+      await waitFor(() => expect(addToast).toHaveBeenCalledWith("Failed to duplicate jig."));
     });
 
     it("disables Duplicate buttons while a duplication is in progress", async () => {
