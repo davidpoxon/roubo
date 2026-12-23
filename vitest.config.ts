@@ -1,18 +1,12 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
-// The name of a test file sets its project, and so its environment. A
-// `.test.tsx` file runs in jsdom, and a `.test.ts` file runs in Node.
+// The name of a test file says its level, and sets its project and so its
+// environment (docs/development.md): `.test.ts`, `.test.tsx`, `.int.test.ts` or
+// `.journey.test.ts(x)`. A `.tsx` file runs in jsdom, and a `.ts` file in Node.
 const ROOTS = "{server,client/src,scripts,shared,electron,plugin-sdk/src}";
 
-// The names of the slow `.test.ts` files: a test that starts a process, runs
-// git or walks a journey. #1933 gives them one name.
-const INTEGRATION = [
-  `${ROOTS}/**/*.e2e.test.ts`,
-  `${ROOTS}/**/*-e2e.test.ts`,
-  `${ROOTS}/**/*.git.test.ts`,
-  `${ROOTS}/**/*-live.test.ts`,
-];
+const INTEGRATION = `${ROOTS}/**/*.{int,journey}.test.ts`;
 
 export default defineConfig({
   plugins: [react()],
@@ -32,7 +26,7 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: [`${ROOTS}/**/*.test.ts`],
-          exclude: [...configDefaults.exclude, ...INTEGRATION],
+          exclude: [...configDefaults.exclude, INTEGRATION],
         },
       },
       {
@@ -49,7 +43,7 @@ export default defineConfig({
         test: {
           name: "int",
           environment: "node",
-          include: INTEGRATION,
+          include: [INTEGRATION],
         },
       },
     ],
@@ -71,7 +65,7 @@ export default defineConfig({
         "e2e/**",
         // The /test router is mounted in every build, and each of its handlers
         // answers 404 unless ROUBO_E2E is "1". That gate is production
-        // behaviour and server/routes/test.test.ts tests it for each route.
+        // behaviour and server/routes/test.int.test.ts tests it for each route.
         // What a handler does in an e2e run is test support, so no test has it
         // as its subject, and the module stays out of the coverage figures.
         // The same holds for the check that the reset handler makes of the

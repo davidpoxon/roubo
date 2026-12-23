@@ -27,7 +27,7 @@
 //     source.type) and the REAL plugin installer (previewFromRelease -> commit).
 //
 // Stood in, at the process boundaries only, exactly as the sibling
-// marketplace-agent-kind-journey.e2e.test.ts stands them in: the catalog fetch
+// marketplace-agent-kind.int.test.ts stands them in: the catalog fetch
 // (catalog-client), the network download (undici.fetch streams a REAL gzipped
 // tarball built on disk), the plugin registry/runtime (plugin-manager), the
 // provenance ledger's file IO (plugin-provenance-state), the registered-source
@@ -74,7 +74,7 @@
 //
 // The S005/S006 RENDERED surface (the agent card, its compatibility line, and the
 // Install affordance driving preview -> consent -> confirm) is guarded in
-// client/src/components/marketplace/marketplace-tc118-publish-journey.e2e.test.tsx,
+// client/src/components/marketplace/marketplace-tc118-publish.journey.test.tsx,
 // where it is observable.
 //
 // Failure-output contract (AP-FR-020): every assertion carries an expected-vs-actual

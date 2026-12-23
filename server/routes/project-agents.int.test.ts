@@ -29,7 +29,7 @@ vi.mock("../services/agent-project-overrides.js", async () => {
   };
 });
 
-// The choice probe is mocked at its two route-facing calls, as in agents.test.ts,
+// The choice probe is mocked at its two route-facing calls, as in agents.int.test.ts,
 // so a case can set each field's cached outcome directly and assert the warm
 // without spawning.
 vi.mock("../services/agent-probe-runner.js", async (importOriginal) => {

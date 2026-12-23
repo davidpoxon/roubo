@@ -46,7 +46,7 @@ import {
 //      chip), so the `warm` badge + rendered rows are the integrated proof that
 //      first meaningful paint came from the snapshot, not a cold network
 //      round-trip. The literal <200ms p95 budget stays owned by the perf unit
-//      test client/src/components/cut-list-warm-paint.perf.tc-011.test.tsx
+//      test client/src/components/cut-list-warm-paint-tc-011.perf.test.tsx
 //      (CLI-TC-011 / CLI-NFR-002). #597 reconciled S001-O04's spec wording to
 //      this proxy (the audit trail for why the proxy stands in for the literal
 //      budget).

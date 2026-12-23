@@ -10,7 +10,7 @@
  * feature code (out of scope per the issue): it drives the already-shipped
  * broker + PermissionEnforcer + AuditLog + PluginIsolationSandbox surfaces
  * in-process, mirroring the established e2e pattern in
- * component-kind-coexistence.e2e.test.ts (which drives plugin-manager / the
+ * component-kind-coexistence.journey.test.ts (which drives plugin-manager / the
  * broker directly rather than over HTTP). This honours the issue's out-of-scope
  * guard: it asserts the integrated path, it does not add production wiring.
  *
@@ -182,7 +182,7 @@ async function makeSandbox(bundled: string[]): Promise<Sandbox> {
   await mkdir(userDir, { recursive: true });
   // Symlink (not copy) so the fixture's `require("vscode-jsonrpc/node")`
   // resolves via the project's node_modules through the realpath walk, exactly
-  // as plugin-manager.test.ts and component-kind-coexistence.e2e.test.ts do.
+  // as plugin-manager.int.test.ts and component-kind-coexistence.journey.test.ts do.
   for (const id of bundled) {
     await symlink(path.join(FIXTURES_ROOT, id), path.join(bundledDir, id), "dir");
   }

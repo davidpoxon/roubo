@@ -67,8 +67,8 @@
 // unit + a11y tests: ProvenanceBadge.test.tsx pins the Unverified pill for a third-party
 // (sourceId !== first-party) listing, that a hostile listing injecting `verified: true`
 // still renders Unverified, and (CPHMTP-TC-041) that there is NO dismiss/hide/close
-// affordance and the badge re-renders identically; Marketplace.a11y.test.tsx,
-// MarketplaceDrawer.test.tsx, and marketplace-journey-e2e.test.tsx assert the same badge
+// affordance and the badge re-renders identically; Marketplace.test.tsx,
+// MarketplaceDrawer.test.tsx, and marketplace.journey.test.tsx assert the same badge
 // across the list, card, and drawer surfaces. This is the same producer/consumer split
 // the sibling CPHMTP-TC-027 and CPHMTP-TC-049 journeys drew and documented. Each render
 // surface's badge is DRIVEN by the single server-side fact this journey pins: the install
@@ -557,8 +557,8 @@ describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog r
     // into a server-side driver and a render observation. The plugin running (enabled
     // record, on-disk dist/) and the unverified provenance row are asserted above. Whether
     // the same non-dismissible badge renders across the list, card, and drawer surfaces is a
-    // web-client observation owned by #977: ProvenanceBadge.test.tsx, Marketplace.a11y.test
-    // .tsx, MarketplaceDrawer.test.tsx, and marketplace-journey-e2e.test.tsx assert it. All
+    // web-client observation owned by #977: ProvenanceBadge.test.tsx, Marketplace.test.tsx,
+    // MarketplaceDrawer.test.tsx, and marketplace.journey.test.tsx assert it. All
     // three surfaces route through one trust derivation (trustTreatmentOf) keyed on exactly
     // the stored row this journey pins, so a change that let one surface diverge would first
     // show up as this row changing.

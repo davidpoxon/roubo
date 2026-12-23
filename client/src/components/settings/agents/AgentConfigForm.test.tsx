@@ -331,7 +331,7 @@ describe("AgentConfigForm", () => {
 // config form, driven by keyboard alone. The AI Agents screen's whole point is
 // this form, so the model / effort / mode selects and the free-text extra CLI
 // arguments field are exercised here rather than only scanned in place by
-// `AgentsTab.a11y.test.tsx`.
+// `AgentsTab.test.tsx`.
 //
 // Coverage gap (#1111): contrast, the second half of S003-O01, is undecidable in
 // jsdom, which computes no layout, so axe reports zero contrast violations even

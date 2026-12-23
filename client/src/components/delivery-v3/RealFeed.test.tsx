@@ -2,7 +2,7 @@
 // delivery of the new core (DCB-WU-010). Each stack, layer state, wait reason,
 // decision and cost equals the record. The feed is the recorded feed of the
 // delivery 20261215-8e1f (DCB-WU-020). The reader and the endpoint half of the
-// case runs in server/routes/delivery-v3-real-feed.test.ts, which also says
+// case runs in server/routes/delivery-v3-real-feed.int.test.ts, which also says
 // how the feed was recorded.
 import fs from "node:fs";
 import path from "node:path";

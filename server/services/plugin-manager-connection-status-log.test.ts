@@ -50,7 +50,7 @@ function stringifyArgs(args: unknown[]): string {
     .join(" ");
 }
 
-// Modelled on plugin-enable-state.telemetry.test.ts (TC-149). Scoped to the
+// Modelled on plugin-enable-state-telemetry.int.test.ts (TC-149). Scoped to the
 // action so the vitest reporter's own writes between tests are not captured
 // and not suppressed; forwarding stdout/stderr to the originals keeps the
 // reporter functional during the action too.

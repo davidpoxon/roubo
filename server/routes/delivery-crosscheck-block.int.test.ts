@@ -53,7 +53,7 @@ vi.mock("../services/git-helpers.js", () => ({
 }));
 // The workspace here is no git checkout: the gate pin service records the
 // sitting alone, as it does once the pin is in place. Its git sequence runs
-// against a real repository in delivery-gate-pin.test.ts.
+// against a real repository in delivery-gate-pin.int.test.ts.
 vi.mock("../services/gate-pin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/gate-pin.js")>()),
   openGatePin: vi.fn(async (target: Bench, input: { gateId: string }) => {

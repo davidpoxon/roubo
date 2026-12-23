@@ -16,7 +16,7 @@
 // diverging label, the expected-vs-actual, and the owning slice(s) from the
 // issue's "Blocked by" set.
 //
-// Hermetic by construction (matching the marketplace-journey-e2e.test.tsx
+// Hermetic by construction (matching the marketplace.journey.test.tsx
 // precedent): a real QueryClientProvider, the REAL Marketplace / MarketplaceCard /
 // MarketplaceDrawer / MarketplaceConsentModal / ProvenanceBadge components, and the
 // REAL useMarketplace React Query hooks (catalog query, install-preview mutation,

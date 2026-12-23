@@ -18,7 +18,7 @@ import { setInstanceHost, clearInstanceRegistry } from "./plugin-instance-regist
 import { classifyError } from "./integration-test.js";
 import { thrownBy } from "../test/thrown.js";
 
-// Self-signed cert for localhost, duplicated from plugin-http.test.ts (the
+// Self-signed cert for localhost, duplicated from plugin-http.int.test.ts (the
 // canonical source). Embedded so the host.fetch TLS test stays hermetic.
 const SELF_SIGNED_CERT = `-----BEGIN CERTIFICATE-----
 MIIDJTCCAg2gAwIBAgIUPosJdCuLfd6fl3LABFNVrtdH/qEwDQYJKoZIhvcNAQEL

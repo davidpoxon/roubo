@@ -313,7 +313,7 @@ describe("resolveGitIdentity", () => {
   });
 });
 
-// The real-git cases live in git-helpers.fast-forward.git.test.ts. These cover
+// The real-git cases live in git-helpers-fast-forward.int.test.ts. These cover
 // a second bench moving the branch between the read and the write, which a
 // real repository cannot be made to interleave on demand.
 describe("fastForwardLocalBranch: a concurrent write to the branch", () => {

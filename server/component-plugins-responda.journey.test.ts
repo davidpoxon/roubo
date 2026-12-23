@@ -6,8 +6,8 @@
 // database component plus a dependent process component) step by step (issue
 // #669).
 //
-// This is the journey's drift guard, mirroring server/component-plugins-e2e.test.ts
-// (the CP-TC-027 / #661 guard) and shared/testbench-e2e.test.ts (the TC-056 /
+// This is the journey's drift guard, mirroring server/component-plugins.journey.test.ts
+// (the CP-TC-027 / #661 guard) and shared/testbench.journey.test.ts (the TC-056 /
 // #455 guard): it exercises the integrated journey through the already-pure,
 // importable seams of the slices it spans, rather than re-testing any single
 // slice. The slices owned by this work unit are #634, #633, #644, #648, #650,
@@ -18,7 +18,7 @@
 // OWNING_SLICES below (FR-020).
 //
 // Hermetic by construction (matching the lifecycle-engine.test.ts,
-// component-plugins-e2e, and testbench-e2e precedents): no real server, no real
+// component-plugins.journey, and testbench.journey precedents): no real server, no real
 // Docker daemon, no real SSE EventSource, and no spawned plugin child process.
 // The journey's host-side effects are driven through their pure seams:
 //   - "translate() -> descriptor -> running" -> the LifecycleEngine runDescriptor
@@ -128,7 +128,7 @@ afterAll(() => {
 // migrated to plugin declarations. We model the descriptors each component's
 // translate() emits after the host hands it its bound config + the allocated
 // port, exactly as the host feeds them to the LifecycleEngine after the RPC
-// round-trip (the component-plugins-e2e precedent models translate() the same
+// round-trip (the component-plugins.journey precedent models translate() the same
 // way). The contract under test is the descriptor + the engine's execution of
 // it, not the plugin's JS.
 

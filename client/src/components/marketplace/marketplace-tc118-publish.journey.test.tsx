@@ -6,11 +6,11 @@
 // The server-side half of the same journey (S001-S006: the published SDK surface,
 // the authored manifest, the packaged digest, the catalog acceptance, and the real
 // install -> integrity verify -> commit) is guarded in
-// server/services/marketplace-third-party-publish-tc118-journey.e2e.test.ts. This
+// server/services/marketplace-third-party-publish-tc118.journey.test.ts. This
 // file exists because S005 and S006's Install button name a RENDERED surface, and
 // a projection the card never renders is not a journey a user can walk.
 //
-// Hermetic by construction, matching the marketplace-tc047-trust-journey.e2e.test.tsx
+// Hermetic by construction, matching the marketplace-tc047-trust.journey.test.tsx
 // precedent: a real QueryClientProvider, the REAL Marketplace / MarketplaceCard /
 // MarketplaceConsentModal / ProvenanceBadge components and the REAL useMarketplace
 // React Query hooks (catalog query, install-preview mutation, and the confirm
@@ -34,7 +34,7 @@
 // renders the fallback when the projection is null. Both fixtures are hand-built
 // listings, so neither exercises the server projection; what pins the shipped
 // release-entry projection is the server half,
-// server/services/marketplace-third-party-publish-tc118-journey.e2e.test.ts
+// server/services/marketplace-third-party-publish-tc118.journey.test.ts
 // ("S005-O02"), which drives the real `listCatalog()`.
 //
 // Failure-output contract (AP-FR-020): every assertion carries an

@@ -10,7 +10,7 @@
  *   - Mount the status chip repeatedly in a perf harness
  *   - p95 < 50ms from mount to first paint of the status chip (IP-NFR-017)
  *
- * Pattern mirrors IP-TC-151 (cut-list-filter-recompute.perf.ip-tc-151.test.tsx) and
+ * Pattern mirrors IP-TC-151 (cut-list-filter-recompute-ip-tc-151.perf.test.tsx) and
  * IP-TC-098 (roubo-plugins plugins/github-com/.../list-issues.perf.ip-tc-098.test.ts):
  * RUN_PERF_HARNESS=1 gates the latency assertion, an inline p95 helper, warmup
  * mounts plus measured iterations, and a structured perf-evidence JSON log.

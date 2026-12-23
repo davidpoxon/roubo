@@ -26,7 +26,7 @@
  * tests below stay hermetic in both arms. The mock records the call either way,
  * so those tests read the same argv whichever spawn ran.
  *
- * Gated behind RUN_PERF_HARNESS=1 (the cut-list-cache-overhead.perf.tc-012
+ * Gated behind RUN_PERF_HARNESS=1 (the cut-list-cache-overhead-tc-012.perf
  * shape), plus non-gated structural tests pinning the ordering the budget
  * rests on.
  *

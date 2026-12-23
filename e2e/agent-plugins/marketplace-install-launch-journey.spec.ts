@@ -78,7 +78,7 @@ const observe = makeObserve("AP-TC-115");
 //          artifact verification).
 //      The real download-verify-consent-commit composition for an AGENT-kind
 //      marketplace entry is covered in-process by
-//      server/services/marketplace-agent-kind-journey.e2e.test.ts (AP-TC-117,
+//      server/services/marketplace-agent-kind.int.test.ts (AP-TC-117,
 //      AP-TC-120, AP-TC-122), against a gemini-cli fixture of its own. This
 //      guard deliberately does not restate it.
 //

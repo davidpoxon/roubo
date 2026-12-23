@@ -33,7 +33,7 @@ vi.mock("../../hooks/useTestbenchPlan", () => ({
   caseLifecycleErrorMessage: () => null,
 }));
 // Keep the real pure helpers the spec-picker imports; only the two fetching
-// hooks are stubbed (mirrors TestBenchPanel.reconcile.test.tsx).
+// hooks are stubbed (mirrors TestBenchPanel-reconcile.test.tsx).
 vi.mock("../../hooks/useTestbenchSpecs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../hooks/useTestbenchSpecs")>();
   return {

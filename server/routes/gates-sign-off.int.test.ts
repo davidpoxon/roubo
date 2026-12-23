@@ -1,8 +1,8 @@
 // Sign-off / reopen route tests for the verify gate (#833, VG-FR-007/VG-FR-008,
-// VG-US-005, VG-NFR-001, VG-NFR-005). Kept in a separate file from gates.test.ts so this
+// VG-US-005, VG-NFR-001, VG-NFR-005). Kept in a separate file from gates.int.test.ts so this
 // router instance (and its module-level rate limiters) is fresh under Vitest's
 // per-file isolation: the sign-off / reopen write requests here have their own
-// rate-limit budget and never accumulate against gates.test.ts's writes.
+// rate-limit budget and never accumulate against gates.int.test.ts's writes.
 //
 // closeGate / reopenGate are mocked: the privileged tracker close is exercised in
 // tracker-action-gateway.test.ts and gate-lifecycle-coordinator.test.ts. Here we
@@ -19,7 +19,7 @@ import request from "supertest";
 // merged + split + fix-issue write-path tests would otherwise push past the cap
 // and flip a later test to 429. Wrap the real limiter with a high cap so the
 // draft-7 RateLimit headers are still attached while removing the shared-budget
-// fragility (mirrors gates.test.ts). No test in this file asserts a 429.
+// fragility (mirrors gates.int.test.ts). No test in this file asserts a 429.
 vi.mock("express-rate-limit", async () => {
   const actual = await vi.importActual<typeof import("express-rate-limit")>("express-rate-limit");
   const realRateLimit = actual.default;

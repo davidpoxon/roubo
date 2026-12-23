@@ -4,7 +4,7 @@ import request from "supertest";
 import type { PluginManifest } from "@roubo/shared";
 
 // The choice probe end to end through GET /api/agents (APCC-TC-024).
-// agents.test.ts mocks the runner's route-facing calls for the whole file, so the
+// agents.int.test.ts mocks the runner's route-facing calls for the whole file, so the
 // sequence that needs the REAL warm, cache and read lives here. Only the spawn is
 // stubbed, so each case decides what the CLI prints without running one.
 

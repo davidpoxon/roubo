@@ -2,12 +2,12 @@
 // opens the batches overview, picks Phase 2, verifies its subset, and signs off;
 // Phase 2 reads passed/closed and Phase 3 unblocks.
 //
-// Sibling to gate-journey.e2e.test.ts (which does this for VG-TC-040). The "running
+// Sibling to gate.journey.test.ts (which does this for VG-TC-040). The "running
 // system" here is the REAL, already-merged batch stack composed as one continuous
 // journey, not a mock of the gate logic (AC-1):
 //   - S001 + S004 (overview cards) read the gate state through the REAL gates-route
 //     projection (#725, server/routes/gates.ts: evaluateLoadedGate / effectiveGates),
-//     driven over HTTP with supertest exactly as gates.test.ts exercises it. The
+//     driven over HTTP with supertest exactly as gates.int.test.ts exercises it. The
 //     projection wraps the REAL evaluateGate (#720, server/lib/gate-evaluator.ts).
 //     We do NOT hand-roll a divergent card mapping: the card status IS the route's
 //     GateState.status, with passed->passed and pending->verifying.
@@ -26,7 +26,7 @@
 // The only faked seams are external to the gate logic: the integration plugin
 // (supplied through onGatePassed's injectable GateLifecycleDeps.invoke/recordAudit/
 // now) and the on-disk plan/results/work-units the gates route reads (supplied
-// through the same module mocks gates.test.ts uses: readPlanAndResults,
+// through the same module mocks gates.int.test.ts uses: readPlanAndResults,
 // loadVerifyUnits, gateOverrideStore). The gate functions themselves and the route
 // projection are the real production code.
 //
@@ -52,7 +52,7 @@ import express from "express";
 import request from "supertest";
 
 // ── Disk seams the gates route reads, faked at the module boundary exactly as
-// gates.test.ts does, so the REAL route projection (evaluateLoadedGate /
+// gates.int.test.ts does, so the REAL route projection (evaluateLoadedGate /
 // effectiveGates, #725) runs over an in-memory world. ──
 vi.mock("../services/project-registry.js", () => ({
   getProject: vi.fn(),
@@ -159,7 +159,7 @@ const PHASE3_REF = "owner/repo#460";
 
 // ── Fixture builders (reuse the exact shapes from the three modules' unit tests:
 // VerifyUnit / LoadedVerifyUnit, GateResults/CaseResult, NormalizedIssue,
-// GateAuditEntry, the gates.test.ts plan/results helpers). ──
+// GateAuditEntry, the gates.int.test.ts plan/results helpers). ──
 
 function gate(
   id: string,
@@ -195,7 +195,7 @@ function caseResult(derivedStatus: CaseStatus): CaseResult {
 
 // The disk view the gates route reads for one gate: a plan whose cases match the
 // gate's gating set, plus the recorded results for those cases. Mirrors
-// gates.test.ts planAndResults; here it is keyed by slug+gateId so the three gate
+// gates.int.test.ts planAndResults; here it is keyed by slug+gateId so the three gate
 // cards each resolve their own recorded state from the shared world.
 function planAndResults(cases: Case[], caseResults: Record<string, CaseResult> | null) {
   return {

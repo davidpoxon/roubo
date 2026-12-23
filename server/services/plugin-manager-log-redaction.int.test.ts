@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 // covered by log-redaction.test.ts).
 //
 // plugin-manager keeps module-level singletons, so each test reloads it via
-// vi.resetModules + dynamic import, mirroring plugin-manager.test.ts.
+// vi.resetModules + dynamic import, mirroring plugin-manager.int.test.ts.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLED_FIXTURES = path.join(HERE, "__fixtures__", "plugins");
 
@@ -41,7 +41,7 @@ afterEach(async () => {
   if (mgr) await mgr.__test.flushLogs();
   mgr = undefined;
   // Static deletes (not a dynamic loop) keep the @typescript-eslint/no-dynamic-delete rule happy
-  // and match the cleanup convention in plugin-manager.test.ts.
+  // and match the cleanup convention in plugin-manager.int.test.ts.
   delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
   delete process.env.ROUBO_USER_PLUGINS_DIR;
   if (sandboxRoot) {

@@ -48,7 +48,7 @@ import { makeObserve, type JourneyStep } from "../component-plugins/_support/ste
 //     source persisted as an untouched unsigned row. The full-fidelity backend
 //     assertions (keyring `set` called, catalog fetch-count 0, unsigned row
 //     persisted) live in the in-process vitest journey
-//     server/services/marketplace-tamper-tc049-journey.e2e.test.ts.
+//     server/services/marketplace-tamper-tc049.journey.test.ts.
 //   - S008-O02: TC-002 expects the row meta to read "credential attached
 //     (Authorization)". The shipped row renders "· credential attached" (no
 //     "(Authorization)" suffix). This guard asserts the shipped copy.
@@ -352,7 +352,7 @@ test("CPHMTP-TC-002: register a third-party marketplace end to end (S001-S008 dr
   // failed pure-write, so modal-closed + a persisted unsigned row is the
   // achievable proxy for "registration succeeded with no fetch and no error
   // surfaced". Full-fidelity fetch-count/keyring assertions:
-  // server/services/marketplace-tamper-tc049-journey.e2e.test.ts.
+  // server/services/marketplace-tamper-tc049.journey.test.ts.
   observe(
     STEPS.S007,
     "O03",

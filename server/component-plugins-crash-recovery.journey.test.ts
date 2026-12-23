@@ -5,7 +5,7 @@
 // auto-recovers to running, all observable via status, ledger, SSE, and logs.
 //
 // This is the journey's drift guard for CP-TC-061, mirroring the
-// component-plugins-e2e.test.ts (CP-TC-027) precedent: it exercises the
+// component-plugins.journey.test.ts (CP-TC-027) precedent: it exercises the
 // integrated journey through the REAL production seams of the slices it spans,
 // rather than re-testing any single slice. The journey owned by this work unit
 // spans #634, #648, #650, #647, #657, #658, #672; a failing step is localised

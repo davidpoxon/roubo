@@ -45,9 +45,9 @@ import {
 //   - S002/S004/S005 name RENDERED UI surfaces (the offer banner's copy + actions,
 //     the consent modal's raw-URL field, the disabled Register button, the
 //     "not signed by Roubo" acknowledgement that enables it). Those surfaces are
-//     built and asserted by the React unit + a11y tests
-//     (ProjectDeclaredSourceOffer.test.tsx / .a11y.test.tsx,
-//     MarketplaceSourceConsentModal.test.tsx / .a11y.test.tsx). This Playwright
+//     built and asserted by the React tests
+//     (ProjectDeclaredSourceOffer.test.tsx,
+//     MarketplaceSourceConsentModal.test.tsx). This Playwright
 //     guard verifies the INTEGRATED data contract those surfaces render from: the
 //     declared-but-unregistered comparison (config.marketplaces vs GET /sources)
 //     and the pure-write registration the consent modal's Register button posts.

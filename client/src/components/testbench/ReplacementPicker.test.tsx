@@ -346,7 +346,7 @@ describe("ReplacementPicker refuses an unresolvable choice", () => {
 // replacement picker is fully keyboard operable (arrow keys move the active
 // case, Enter confirms, Escape dismisses) and the open dialog has zero axe
 // violations. Focus restoration to the opening control is covered where the
-// opening control lives, in CaseDetail.a11y.test.tsx.
+// opening control lives, in CaseDetail.test.tsx.
 describe("ReplacementPicker: accessibility", () => {
   const PAYLOAD: ReplacementCandidatesResponse = {
     originSlug: "testbench",

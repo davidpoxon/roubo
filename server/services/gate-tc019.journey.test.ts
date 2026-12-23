@@ -45,7 +45,7 @@ const TRACKER_REF = "451"; // gate WU-040's tracker issue
 const COVERED_UNIT_IDS = ["WU-031", "WU-032", "WU-033"];
 const GATING_CASE_IDS = ["TC-019", "TC-020", "TC-024"];
 
-// ── Fixture builders (reuse the shapes from gate-journey.e2e.test.ts:
+// ── Fixture builders (reuse the shapes from gate.journey.test.ts:
 // VerifyUnit, GateResults/CaseResult) ──
 
 // VerifyUnit gate WU-040, covering WU-031/WU-032/WU-033 with the three gating cases

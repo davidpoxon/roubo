@@ -27,9 +27,9 @@
 // config parser, issue formatting) are fixture-mocked: they are Roubo host
 // surfaces that exist on both sides of the built-in/plugin swap, not Claude
 // Code integration behavior. State persistence (state.ts) is REAL, isolated
-// into a throwaway home dir (the component-plugins-e2e.test.ts precedent).
+// into a throwaway home dir (the component-plugins.journey.test.ts precedent).
 //
-// Run: npx vitest run server/claude-code-conformance.test.ts
+// Run: npx vitest run server/claude-code-conformance.int.test.ts
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import * as realOs from "node:os";

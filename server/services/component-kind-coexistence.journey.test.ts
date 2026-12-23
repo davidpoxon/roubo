@@ -33,7 +33,7 @@
  * NOTE on S002 contract: CP-TC-029 S002-O01's prose says the assign endpoint
  * "returns a 200 response with the expected assignment payload". The shipped
  * route contract (server/routes/issues.ts) is 204 No Content with no body (see
- * server/routes/issues.test.ts "returns 204 (TC-040)"). This drift guard
+ * server/routes/issues.int.test.ts "returns 204 (TC-040)"). This drift guard
  * asserts the *actual integrated contract* (204 + the assignIssue RPC invoked
  * with the expected payload), because asserting a 200-with-body the system never
  * returns would make the guard fail against a correct system. The "expected
@@ -135,7 +135,7 @@ async function makeSandbox(bundled: string[]): Promise<Sandbox> {
   await mkdir(userDir, { recursive: true });
   // Symlink (not copy) so the fixture's `require("vscode-jsonrpc/node")`
   // resolves via the project's node_modules through the realpath walk, exactly
-  // as plugin-manager.test.ts does.
+  // as plugin-manager.int.test.ts does.
   for (const id of bundled) {
     await symlink(path.join(FIXTURES_ROOT, id), path.join(bundledDir, id), "dir");
   }
@@ -228,7 +228,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
         // literal: the invariant CP-TC-029 guards is that the unchanged
         // integration manifest keeps validating as the host API grows (1.3.0
         // for the component kind, 1.4.0 for the agent kind: #1026). The exact
-        // value is pinned once, in plugin-manager.test.ts.
+        // value is pinned once, in plugin-manager.int.test.ts.
         expect(
           semver.satisfies(pluginManager.HOST_API_VERSION, parsed.manifest.roubo, {
             includePrerelease: false,
@@ -292,7 +292,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
   // --- S002 ----------------------------------------------------------------
   it("S002: POST /:projectId/issues/:externalId/assign drives the integration RPC flow with no component-kind error", async () => {
     // Reuse the issues route's supertest + mock harness shape (see
-    // server/routes/issues.test.ts). We mock the same module boundary so the
+    // server/routes/issues.int.test.ts). We mock the same module boundary so the
     // route runs against a stubbed integration plugin, not a live process.
     vi.doMock("./plugin-manager.js", () => ({ invoke: vi.fn(), getRecord: vi.fn() }));
     vi.doMock("./active-plugin.js", () => ({ resolveActivePlugin: vi.fn() }));
@@ -345,7 +345,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
 
     // CP-TC-029 S002-O01: the integration plugin handles the request and
     // returns the expected assignment outcome. The shipped contract is 204 No
-    // Content (see the route + issues.test.ts); the "expected assignment
+    // Content (see the route + issues.int.test.ts); the "expected assignment
     // payload" is the assignIssue RPC the route forwards to the plugin.
     expectStep(
       "S002",
@@ -380,7 +380,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
   // --- S003 ----------------------------------------------------------------
   it("S003: POST /device and /device/poll respond correctly with no component-kind-introduced errors", async () => {
     // Reuse the github-oauth route's mock harness shape (see
-    // server/routes/plugins-github-oauth.test.ts).
+    // server/routes/plugins-github-oauth.int.test.ts).
     const githubOauthMocks = {
       startDeviceFlow: vi.fn(),
       pollDeviceFlow: vi.fn(),

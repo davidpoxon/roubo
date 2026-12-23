@@ -3,7 +3,7 @@
 // notification arrives at the bench without quiescence being involved.
 //
 // Every unit around this is pinned elsewhere (terminal-agent-session.test.ts for
-// the launch half, hooks.test.ts for the route, agent-notifier.test.ts for the
+// the launch half, hooks.int.test.ts for the route, agent-notifier.int.test.ts for the
 // program). What only an integrated run can show is that the four agree on one
 // correlation token: the plugin declares a template, core resolves it into the
 // carrier argv AND into its own registry, the shipped program quotes back

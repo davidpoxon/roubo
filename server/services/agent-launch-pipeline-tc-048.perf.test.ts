@@ -3,7 +3,7 @@
  * defaults, project overrides, preset, per-launch) completes in at most 50ms.
  *
  * The budget assertion is gated behind RUN_PERF_HARNESS=1 (the
- * cut-list-cache-overhead.perf.tc-012 shape): it seeds real stored layers on
+ * cut-list-cache-overhead-tc-012.perf shape): it seeds real stored layers on
  * disk, warms up, resolves 1000 times, and emits a structured perf-evidence
  * line.
  *

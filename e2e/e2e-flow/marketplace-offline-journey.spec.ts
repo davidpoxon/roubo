@@ -47,8 +47,8 @@ import {
 //     #851): GET /api/marketplace/plugins surfaces the served catalog's `source`
 //     and `fetchedAt`, and the Plugins view renders the banner when
 //     `source !== "network"`. Its rendered copy (unreachable, last-verified shown,
-//     fetched-Nh-ago, installs paused) is asserted by the React unit + a11y tests
-//     (Marketplace.test.tsx / Marketplace.a11y.test.tsx). This Playwright leg
+//     fetched-Nh-ago, installs paused) is asserted by the React tests
+//     (Marketplace.test.tsx). This Playwright leg
 //     verifies S003 at the API data-contract boundary the banner renders from:
 //     the GET /plugins response degrades `source` to cache and carries a
 //     `fetchedAt`, which IS the "last verified catalog (fetched ...) shown" state.

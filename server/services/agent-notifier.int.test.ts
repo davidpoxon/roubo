@@ -123,7 +123,7 @@ describe("the notifier script itself", () => {
   });
 
   // Regression guard for the json_string pipeline (#1116). Only the
-  // double-quote rule was previously guarded (by spawned-notifier-e2e.test.ts,
+  // double-quote rule was previously guarded (by spawned-notifier.int.test.ts,
   // whose payload has no backslash and no newline), so deleting the
   // backslash-doubling rule or the newline rule left the suite green. Asserting
   // an exact round-trip against a real listener pins all three rules, plus the

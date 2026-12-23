@@ -27,7 +27,7 @@ const PLUGIN_ID = "google-clasp";
 // Isolate ~/.roubo into a throwaway HOME so the REAL consent persistence writes to a
 // temp dir, never the developer's home. state.ts freezes its dir from os.homedir()
 // at module load under ROUBO_PRODUCTION, so the homedir mock must be hoisted above
-// every import (the component-plugins-e2e precedent).
+// every import (the component-plugins.journey precedent).
 const isolation = vi.hoisted(() => {
   process.env.ROUBO_PRODUCTION = "1";
   return { tmpHome: "" };

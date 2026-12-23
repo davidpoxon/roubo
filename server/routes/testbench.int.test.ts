@@ -762,7 +762,7 @@ describe("PUT set status override", () => {
 
 // #1167 (SATCA-FR-019/FR-021): the case lifecycle write path. The store seam is
 // mocked here; the writer's own filesystem, path-safety, and conflict behaviour
-// is covered in server/lib/testbench-lifecycle-write.test.ts.
+// is covered in server/lib/testbench-lifecycle-write.int.test.ts.
 describe("PUT set case lifecycle", () => {
   const url = "/p1/benches/1/testbench/cases/TC-001/lifecycle";
   const FINGERPRINT = "a".repeat(64);

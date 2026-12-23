@@ -3721,7 +3721,7 @@ describe("e2e config argv propagation (IP-WU-063)", () => {
 // plugin-manager-side seam (tier resolution via injected probes and the
 // OS-attributed sandbox audit log) without a live daemon, so they are
 // deterministic. The pure sandbox model (egress derivation, spawn shape, tier
-// degradation) is covered in plugin-isolation-sandbox.test.ts.
+// degradation) is covered in plugin-isolation-sandbox.int.test.ts.
 describe("PluginIsolationSandbox wiring (#676)", () => {
   beforeEach(() => {
     pluginManager.__test.reset();

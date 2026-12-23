@@ -59,7 +59,7 @@
 // the "Not installed" affordance, and the SAME badge repeated in the plugin drawer,
 // S007) are web-client facts asserted by the React unit + a11y tests
 // (client/src/components/marketplace/Marketplace.test.tsx, MarketplaceCard.tsx via
-// marketplace-journey-e2e.test.tsx, MarketplaceDrawer.test.tsx, ProvenanceBadge.test.tsx).
+// marketplace.journey.test.tsx, MarketplaceDrawer.test.tsx, ProvenanceBadge.test.tsx).
 // This is the same producer/consumer split the sibling CPHMTP-TC-049 journey drew and
 // documented, and the same in-process shape every other marketplace e2e_flow journey
 // in this repo uses (marketplace-install-312-journey,
