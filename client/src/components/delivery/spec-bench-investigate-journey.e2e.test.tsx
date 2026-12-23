@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the journey "Operator investigates a failed
 // unit from timeline to diff" (SB-TC-034, SB-FR-013, SB-US-004). It asserts the
 // authoritative e2e_flow case SB-TC-034 step for step, so a divergence is

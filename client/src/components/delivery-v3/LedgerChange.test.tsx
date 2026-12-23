@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The changed ledger of the v3 Delivery tab (DCB-WU-030): the strip item opens
 // the change view, the view shows each change and sends the accept with the
 // digest it showed, a change with an error offers no accept, and the header

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // IP-WU-036 / IP-TC-099: zero serious axe violations on the Test Connection
 // per-category result rows. Renders each `CategoryRow` status variant inside
 // a `<ul>` (the parent ResultStrip renders an unordered list, so the row's

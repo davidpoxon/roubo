@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The Time panel (#1671): the delivery's elapsed time, or one unit's, split
 // into four states whose parts add up to the total, each value in words for
 // the screen reader, with keyboard and axe checks (SB-NFR-004).

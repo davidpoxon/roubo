@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // IP-WU-036 / IP-TC-099: zero serious axe violations on the issues-list
 // `security-category` chip variant across all three SecurityCategory values.
 // #1296: every chip tone, static and pressable.

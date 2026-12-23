@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Marketplace catalog view (CP-FR-020 / CP-US-010, #688): browse, search,
 // kind filter, install/update affordances, installed-state with no install
 // affordance, and the absence of any third-party submission affordance.

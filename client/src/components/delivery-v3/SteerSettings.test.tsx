@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The panel "Settings" of the `steer` screen (DCB-WU-031): the open cap and
 // the round limit of a running delivery, each in a field, change with one
 // `settings.set` (DCB-TC-134), and a value below its least value names its

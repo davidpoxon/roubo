@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-TC-050 / AP-NFR-005: the Settings, Jigs default-agent picker exposes a
 // radiogroup, moves selection with the arrow keys, commits with Space, and
 // scans clean.

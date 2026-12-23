@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The header of the v3 Delivery tab (DCB-FR-007): the demonstration of
 // DCB-WU-001 over the record fixture of contract 3.0.0.
 import { act, fireEvent, render, screen, within } from "@testing-library/react";

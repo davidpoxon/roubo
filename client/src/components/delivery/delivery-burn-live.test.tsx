@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The burn meter moves with a posted cost row, through the real ingest and
 // stream path (SB-TC-046, SB-FR-018, SB-US-007).
 //
@@ -16,9 +14,6 @@
 //
 // The bench manager is a stand-in that knows the one Spec Bench, and the
 // session launcher, the terminals and the notification store stay out.
-//
-// This file renders client components, so it calls createElement: the server
-// suite takes `.ts` test files only.
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,11 +21,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { declareIntegrationTest } from "../../client/src/test/integration-test";
+import { declareIntegrationTest } from "../../test/integration-test";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
@@ -40,42 +34,44 @@ import {
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
 
-vi.mock("../services/bench-manager.js", () => ({
+vi.mock("../../../../server/services/bench-manager.js", () => ({
   getBench: vi.fn(),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
-vi.mock("../services/delivery-session-launcher.js", () => ({
+vi.mock("../../../../server/services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
   handOutDeliveryToken: vi.fn(),
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
-vi.mock("../services/terminal.js", () => ({
+vi.mock("../../../../server/services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
-vi.mock("../services/notification.js", () => ({
+vi.mock("../../../../server/services/notification.js", () => ({
   createNotification: vi.fn(),
   dismissByKey: vi.fn(() => false),
   getNotifications: vi.fn(() => []),
 }));
 
-import * as benchManager from "../services/bench-manager.js";
-import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { _resetClientsForTest, getClientCount } from "../services/sse.js";
-import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
-import deliveryRouter from "./delivery.js";
-import notificationsRouter from "./notifications.js";
-import { useDelivery } from "../../client/src/hooks/useDelivery";
-import { useNotificationStream } from "../../client/src/hooks/useNotificationStream";
-import DeliveryBurn from "../../client/src/components/delivery/DeliveryBurn";
+import * as benchManager from "../../../../server/services/bench-manager.js";
+import { forgetDeliveryEventLog } from "../../../../server/services/delivery-event-log.js";
+import { hashDeliveryToken } from "../../../../server/services/delivery-token-registry.js";
+import { _resetClientsForTest, getClientCount } from "../../../../server/services/sse.js";
+import deliveryHooksRouter, {
+  deliveryEventBodyParser,
+} from "../../../../server/routes/delivery-hooks.js";
+import deliveryRouter from "../../../../server/routes/delivery.js";
+import notificationsRouter from "../../../../server/routes/notifications.js";
+import { useDelivery } from "../../hooks/useDelivery";
+import { useNotificationStream } from "../../hooks/useNotificationStream";
+import DeliveryBurn from "./DeliveryBurn";
 
 // The jsdom URL global is not the one fileURLToPath takes, so the path is
 // joined from this file's own path.
 const FIXTURE_RECORD = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../shared/__fixtures__/delivery-record.json",
+  "../../../../shared/__fixtures__/delivery-record.json",
 );
 
 const PROJECT_ID = "demo";
@@ -188,12 +184,12 @@ function clientFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
 
 function LiveBurn() {
   const delivery = useDelivery(PROJECT_ID, BENCH_ID);
-  return delivery.isSuccess ? createElement(DeliveryBurn, { snapshot: delivery.data }) : null;
+  return delivery.isSuccess ? <DeliveryBurn snapshot={delivery.data} /> : null;
 }
 
 function Harness() {
   useNotificationStream();
-  return createElement(LiveBurn);
+  return <LiveBurn />;
 }
 
 beforeEach(async () => {
@@ -256,7 +252,11 @@ declareIntegrationTest();
 describe("Burn meter over the live event path", () => {
   it("SB-TC-046 updates the burn meter and both breakdowns within 2 seconds of a posted budget.changed", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(createElement(QueryClientProvider, { client: queryClient }, createElement(Harness)));
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>,
+    );
 
     // Step 1: the view shows the spend and the soft budget from the record,
     // the cost per unit and the cost per role.

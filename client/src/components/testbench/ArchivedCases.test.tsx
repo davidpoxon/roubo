@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #487: the archived-cases section surfaces orphaned case results (a case removed
 // from the source plan whose results were retained, not deleted) so an authored
 // mark or note is never lost from the reviewer's view (NFR-003). It renders only

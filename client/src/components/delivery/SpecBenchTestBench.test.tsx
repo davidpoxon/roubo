@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The Test bench tab of a Spec Bench (SB-FR-026, SB-FR-027): the gate
 // sitting's banner for its phase, its stage control, and the Cases list beside
 // the Case panel, which shows the chosen case on the TestBench case surface,

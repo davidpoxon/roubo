@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the marketplace install/update journey: a
 // consumer browses the catalog, searches for Redis, installs it (with the
 // fetched package's integrity verified server-side against the signed catalog),

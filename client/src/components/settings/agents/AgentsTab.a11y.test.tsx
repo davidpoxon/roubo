@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-NFR-004: zero serious axe violations on the AI Agents settings screen,
 // in both of its states (the zero-plugin empty state and a populated list of
 // schema-driven config forms).

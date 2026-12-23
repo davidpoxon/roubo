@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #1169 (SATCA-TC-073..077 accessibility pass, SATCA-FR-028/FR-029): the
 // replacement picker is fully keyboard operable (arrow keys move the active
 // case, Enter confirms, Escape dismisses) and the open dialog has zero axe

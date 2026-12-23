@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The permission mode of the agents on the plan confirmation (DCB-TC-132,
 // DCB-TC-133).
 import { render, screen } from "@testing-library/react";

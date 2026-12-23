@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /// <reference types="node" />
 //
 // Integration-level E2E test for the journey "Operator catches up after time

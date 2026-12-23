@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The cost view of the Delivery tab (#1623): a title row with the lifecycle
 // badge and buttons, then the Burn, Time (#1671), Health, Role matrix,
 // Decision mode and Drift ledger panels, in that order. Each reads figures the

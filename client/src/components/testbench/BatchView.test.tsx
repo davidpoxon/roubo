@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #726 (VG-FR-008, AC2/AC3): the batch view fetches the plan filtered to the gate's
 // gating subset, elides a phase with no gating cases with a clear label (not an
 // unlabelled empty card), and guards sign-off (the action is disabled whenever the

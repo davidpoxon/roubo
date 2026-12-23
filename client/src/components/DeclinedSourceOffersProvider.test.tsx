@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // In-memory per-session decline memory (CPHMTP-FR-007, #982). These cover
 // the store's contract directly: a decline is remembered for the session
 // (CPHMTP-TC-078), scoped to the exact project+URL, and a fresh provider mount

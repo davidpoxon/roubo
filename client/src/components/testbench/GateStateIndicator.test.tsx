@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #726 (VG-NFR-004): every gate status renders a visible text label (never colour
 // alone) plus a decorative dot, across the full GateStatus set.
 

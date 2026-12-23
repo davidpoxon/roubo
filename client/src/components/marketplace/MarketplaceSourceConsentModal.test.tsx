@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Registration consent for a third-party marketplace source (CPHMTP-FR-002 /
 // CPHMTP-NFR-003, #975). The dialog is the only path to registering a
 // source, so these cover what the consumer is shown before trusting a URL

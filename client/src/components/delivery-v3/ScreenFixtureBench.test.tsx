@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The views of the Delivery tab, each drawn from the fixture file of its
 // screen through the bench `fixture` of the project `demo` (DCB-WU-028): the
 // path /projects/demo/benches/fixture?delivery-state=<screen> shows the tab

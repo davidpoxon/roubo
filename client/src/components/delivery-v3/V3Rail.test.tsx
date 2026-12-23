@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The rail of the v3 Delivery tab and the `digest` screen (DCB-WU-003): the
 // cost against the soft budget and the run time against the estimate in the
 // rail, and the screen of the cases, the time split and the digest (DCB-TC-017,

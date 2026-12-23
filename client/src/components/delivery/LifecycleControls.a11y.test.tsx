@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The controls view of the Delivery tab, by keyboard and screen reader
 // (SB-TC-055; SB-FR-021, SB-FR-022, SB-NFR-004): the lifecycle buttons of the
 // title row, the role matrix and the wind-down dialog are reachable and named, the

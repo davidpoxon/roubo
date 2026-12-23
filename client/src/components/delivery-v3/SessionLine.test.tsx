@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
 // the host session in one sentence, each piece of work as a chip with its
 // age, what the kernel waits for, the last sign of life and the permission

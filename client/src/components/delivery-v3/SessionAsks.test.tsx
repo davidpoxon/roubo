@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // What the host session asks of the operator, in the line "Main session" and
 // the strip of the v3 Delivery tab (DCB-FR-054; DCB-TC-101, DCB-TC-102), and
 // the regions of the `session-asks` screen (DCB-WU-027).

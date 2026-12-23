@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // davidpoxon/roubo#1307: axe-core's page-level `region` rule flagged the
 // TitleBar `h1` as "Some page content is not contained by landmarks" on
 // `/settings#ai-agents` and every other route, because App.tsx renders the

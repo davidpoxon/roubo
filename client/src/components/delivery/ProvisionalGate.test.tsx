@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // A provisional gate (SB-FR-038, SB-US-014, SB-US-009): on the map it keeps the
 // base ground and the default border with the preparing dot, its label and the
 // count to confirm, and holds the pull requests above it as drafts; its review

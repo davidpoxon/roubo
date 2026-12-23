@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // WU-036 / TC-099: zero serious axe violations on IssueAssignControl in its
 // enabled, disabled-with-tooltip, and disabled-bare states. The disabled
 // variant is the WU-033 "alert-backed bench" affordance.

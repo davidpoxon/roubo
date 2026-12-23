@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #466 NFR-002: the windowing hook mounts only the rows intersecting the
 // viewport, so a large list stays bounded in the DOM.
 

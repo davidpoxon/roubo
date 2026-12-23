@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Container wiring for the Marketplaces settings section. MarketplacesTab exposes
 // the Add and per-row Remove seams (#976); this container wires both.
 //

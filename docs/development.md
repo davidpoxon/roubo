@@ -105,7 +105,17 @@ npm run lint:recorded-feed
 
 ## Testing
 
-Roubo uses [Vitest](https://vitest.dev) with a single root config. Server tests run in Node; client tests run in jsdom, both auto-matched by file path. Test files live next to the code they test (`foo.ts` → `foo.test.ts`).
+Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.config.ts`. Test files live next to the code they test (`foo.ts` → `foo.test.ts`). The name of a test file puts it in one of three projects, and the project sets its environment:
+
+| Project | Files                                                               | Environment                                         |
+| ------- | ------------------------------------------------------------------- | --------------------------------------------------- |
+| `unit`  | `*.test.ts`, except the files of `int`                              | Node, with no DOM and no DOM matcher                |
+| `dom`   | `client/src/**/*.test.tsx`                                          | jsdom, with the setup of `client/src/test/setup.ts` |
+| `int`   | `*.e2e.test.ts`, `*-e2e.test.ts`, `*.git.test.ts`, `*-live.test.ts` | Node                                                |
+
+So a client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX (the test of a hook, for instance), and a client test that needs none is a `.test.ts` file. Do not set an environment in the test file (`// @vitest-environment`).
+
+The `*-live.test.tsx` files import the sources of the server, which the type check of the client does not allow: its root is `client/src`. So `client/tsconfig.json` leaves them out, and `npm run typecheck` does not cover them. Give no new test that name. Load the server with a specifier that is built at run time, as the `spec-bench-*-journey.e2e.test.tsx` files do, and the type check covers the test.
 
 ```bash
 npm test                    # run everything once
@@ -114,6 +124,7 @@ npx vitest server/          # server tests only
 npx vitest client/          # client tests only
 npm run coverage            # CI-parity run with v8 coverage
 npm run test:perf           # the performance harnesses, budget assertions on
+npx vitest run --project unit              # one project: unit, dom or int
 npx vitest run --disableConsoleIntercept   # verify a suite is genuinely silent
 ```
 
@@ -147,7 +158,7 @@ A React `act()` warning says that state changed while the test was not looking. 
 
 One kind of test cannot do that: a test file that renders the client against a server that runs in the test, such as the Spec Bench journeys and the live delivery tests. The page changes while the test waits on the server, so an `act()` warning there depends on timing. Such a file calls `declareIntegrationTest()` from `client/src/test/integration-test.ts`, which turns off the act environment of React for that file. Testing Library still wraps its own renders and events, and each other console call still fails the test. Do not call it in a component test.
 
-A client test must not reach the network. `client/src/test/setup.ts` replaces the global `fetch` for each test that has a `window` and for each test file under `client/src`: a call that the test did not mock fails the test, and the failure names the method and the URL. A test that mocks `lib/api` in part keeps the real function of each endpoint that it does not list, so name each endpoint that the rendered component reads, also the ones the test does not look at. A loopback URL and a `data:` URL are let through, for a test that starts its own server.
+A client test must not reach the network. `client/src/test/network-guard.ts` replaces the global `fetch` for each test file under `client/src`: a call that the test did not mock fails the test, and the failure names the method and the URL. A test that mocks `lib/api` in part keeps the real function of each endpoint that it does not list, so name each endpoint that the rendered component reads, also the ones the test does not look at. A loopback URL and a `data:` URL are let through, for a test that starts its own server.
 
 ## Project structure
 

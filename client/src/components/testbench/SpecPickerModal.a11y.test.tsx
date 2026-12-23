@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #939 TSPF-NFR-003 / TSPF-TC-015: the partitioned spec picker reports zero axe
 // violations in BOTH modes (create + repoint) and BOTH partition states (a mixed
 // needs-attention/all-passed list and the all-passed-only empty state), including

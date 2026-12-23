@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Removal consequences dialog for a third-party marketplace source
 // (CPHMTP-FR-009 / CPHMTP-US-006, #980). These cover what the operator is
 // shown before confirming a removal (CPHMTP-TC-011 S002-S003, CPHMTP-TC-012), that

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * A save on the project setup page in edit mode, against a real query client
  * and the real project and setup hooks. The save routes re-parse roubo.yaml on

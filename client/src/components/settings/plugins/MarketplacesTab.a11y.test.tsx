@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // CPHMTP-NFR-008 (WCAG 2.1 AA), verified by CPHMTP-TC-023 (#976): the
 // Marketplaces settings section must pass an axe-core scan, be keyboard
 // operable in a logical focus order, and announce each source row with its

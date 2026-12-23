@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The decision cards of the v3 Delivery tab (DCB-WU-010): the card of each
 // decision with its answer, its review and its overturn, the `decisions`
 // screen, and the open action of the strip and the rail (DCB-TC-081,

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The Role matrix row's two menus (SB-FR-021, #1615): the model and the effort,
 // saved together as one role change, with the pending badge naming both until
 // the read-back.

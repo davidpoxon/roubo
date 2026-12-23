@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The fixture of a screen of the Delivery tab (DCB-WU-028) is for development
 // and tests. These tests are about the app that a user gets: with no
 // `delivery-state`, or with a server that registered no fixture bench, the

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Regression guard for the "Use app default" jig-clear path. Clearing a
 // selected project default jig (jig id -> null) must not throw: the fix lives
 // in ProjectDefaultJigTile, which coerces the cleared value to INHERIT_JIG_ID

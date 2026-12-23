@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The merge of a layer on the forge (DCB-WU-029): the button "Merge on
 // GitHub" on the board, in the strip, in the merge view and in the unit view,
 // the forge facts and the note beside it, and the wait for the merge.

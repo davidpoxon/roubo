@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-NFR-004: zero serious axe violations on the Agent tools section, in each
 // of its states (built-ins only, a mixed list with an unresolved preset, and
 // the open editor modal).

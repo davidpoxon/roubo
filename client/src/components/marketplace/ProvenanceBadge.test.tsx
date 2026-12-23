@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The shared trust badge's rendering (CPHMTP-FR-006 / CPHMTP-NFR-001, issue
 // #977): which pills each trust treatment produces, that source provenance always
 // accompanies the badge, and that there is no dismiss affordance to find
