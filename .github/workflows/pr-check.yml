@@ -86,6 +86,14 @@ jobs:
       # members, or if the SDK barrel stops exporting a type of the agent
       # contract.
       - run: npm run lint:sdk-types
+      # #1892 (#1471, AP-TC-118): fail the build if the server bundle leaves a
+      # dependency external, if the SDK package is not publishable, or if a
+      # static packaging setting is wrong.
+      - run: npm run lint:build-config
+      # #1892 (DCB-TC-002): fail the build if the recorded feed of a delivery
+      # holds a home path, an e-mail address, a local host name or another
+      # owner than `demo`.
+      - run: npm run lint:recorded-feed
 
   format:
     runs-on: ubuntu-latest
@@ -144,6 +152,12 @@ jobs:
         # over all of schema/ means no drift. The hand-authored roubo-*.json
         # files are never touched by the generator, so they never trip this.
         run: git diff --exit-code -- schema/
+      # #1892 (#1436, #1442, DCB-TC-003, SB-TC-018, #800): the generator cannot
+      # see a file that restates a zod schema by hand. Fail the build if a
+      # hand-authored JSON Schema, the benches table of docs/configuration.md,
+      # a copied schema of the delivery contract or a committed work units
+      # file does not agree with the zod schemas.
+      - run: npm run lint:schema-agreement
 
   # #1018: prove docs/routes.md cannot drift from the handlers it documents.
   # The generator statically parses the mount table in server/index.ts and every

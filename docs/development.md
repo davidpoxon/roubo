@@ -80,6 +80,15 @@ npm run lint:sdk-docs
 
 # The SDK types agree with the schema in shared/, and the barrel exports the agent contract types
 npm run lint:sdk-types
+
+# The hand-written JSON Schemas, the benches docs, the copied delivery schemas and the committed work units agree with zod
+npm run lint:schema-agreement
+
+# The server bundle, the SDK package manifest and the static packaging settings
+npm run lint:build-config
+
+# The recorded feed of a delivery holds no private name
+npm run lint:recorded-feed
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, client, server, project build, plugin, and e2e fixture workspaces. The CI `typecheck` job only runs `client` and `server`, so the local command is the stricter gate: a green CI run does not mean the plugin and fixture workspaces type-check.
@@ -228,6 +237,9 @@ npm run lint:contract-baselines
 npm run lint:string-keys
 npm run lint:sdk-docs
 npm run lint:sdk-types
+npm run lint:schema-agreement
+npm run lint:build-config
+npm run lint:recorded-feed
 npm run typecheck
 npm test
 ```

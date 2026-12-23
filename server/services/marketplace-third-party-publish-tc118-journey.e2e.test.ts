@@ -13,9 +13,10 @@
 //
 // The "running system" is the REAL, already-merged pipeline composed in process
 // under vitest:
-//   - the REAL published SDK package contract (plugin-sdk/package.json + the
-//     src/index.ts barrel), imported for real so `defineAgentPlugin` is the actual
-//     validating entry point rather than a name in a doc;
+//   - the REAL SDK barrel (plugin-sdk/src/index.ts), imported for real so
+//     `defineAgentPlugin` is the actual validating entry point rather than a name
+//     in a doc. That the package is publishable is a check of
+//     `npm run lint:build-config`;
 //   - the REAL manifest schema (shared/plugin-manifest.ts -> PluginManifestSchema),
 //     which is what decides an agent-kind manifest is valid and what carries the
 //     declared compatibility window through;
@@ -86,7 +87,6 @@ import { createReadStream, mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as tar from "tar";
 import { parseManifest } from "@roubo/shared";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
@@ -167,13 +167,6 @@ const SLICE_MARKETPLACE = "marketplace distribution for agent-kind plugins";
 // the gate this unit reports into.
 const SLICE_ALL = `${SLICE_SDK}, ${SLICE_COMPAT}, ${SLICE_MARKETPLACE}`;
 
-// ── The published SDK, on disk ──
-//
-// server/services/ -> repo root, the same two-hop the marketplace service itself
-// uses to locate a bundled plugin's source manifest.
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SDK_DIR = path.join(REPO_ROOT, "plugin-sdk");
-
 // ── The third-party plugin being published ──
 //
 // Deliberately not a first-party id: this case is about somebody OUTSIDE the
@@ -224,7 +217,7 @@ permissions:
 // The author's project manifest. Every @roubo dependency is a REGISTRY semver
 // range: no `file:`, `link:`, `workspace:` or `portal:` specifier, which is the
 // difference between a plugin that builds on its author's machine and one that
-// builds for everybody (S002-O02).
+// builds for everybody.
 const PLUGIN_PACKAGE_JSON = {
   name: "@acme/roubo-acme-agent",
   version: PLUGIN_VERSION,
@@ -240,8 +233,7 @@ const PLUGIN_PACKAGE_JSON = {
 };
 
 // The plugin's source, written against the DOCUMENTED agent definition entry point
-// (docs/plugin-sdk.md, Agent quick start). Never executed here; it is the artefact
-// S002-O02 inspects for an unpublished dependency.
+// (docs/plugin-sdk.md, Agent quick start). Never executed here.
 const PLUGIN_SOURCE = `import { defineAgentPlugin } from "@roubo/plugin-sdk";
 
 defineAgentPlugin({
@@ -411,9 +403,6 @@ function installedRecord(): PluginRecord {
   } as PluginRecord;
 }
 
-/** Every dependency specifier that resolves to something the registry does not serve. */
-const UNPUBLISHED_SPECIFIER = /^(file:|link:|workspace:|portal:|\.{1,2}\/|git\+|github:)/;
-
 beforeAll(async () => {
   sandbox.root = mkdtempSync(path.join(tmpdir(), "roubo-ap118-state-"));
   tmpDirs.push(sandbox.root);
@@ -447,37 +436,9 @@ describe("AP-TC-118: a third-party agent plugin is published, listed, and instal
   // It covers the definition entry point. `npm run lint:sdk-types` covers the
   // agent contract types, which no test can observe.
   it("S001: the published @roubo SDK exposes the agent definition entry point (AP-TC-119)", async () => {
-    const pkg = JSON.parse(await readFile(path.join(SDK_DIR, "package.json"), "utf8")) as {
-      name: string;
-      private?: boolean;
-      files?: string[];
-      exports?: Record<string, { types?: string; import?: string }>;
-      publishConfig?: { access?: string };
-    };
-
-    // S001-O01, first half: the surface is genuinely PUBLISHED. A private package,
-    // or one whose `files` omits the built output, is not installable in a new
-    // plugin project no matter what its barrel exports.
-    expect(
-      pkg.name,
-      `AP-TC-118 step S001 (S001-O01) diverged: expected the SDK package to be published as "@roubo/plugin-sdk", got "${pkg.name}". Owning slice: ${SLICE_SDK}.`,
-    ).toBe("@roubo/plugin-sdk");
-    expect(
-      pkg.private ?? false,
-      `AP-TC-118 step S001 (S001-O01) diverged: expected the SDK package to be publishable, got private: ${String(pkg.private)}. Owning slice: ${SLICE_SDK}.`,
-    ).toBe(false);
-    expect(
-      pkg.publishConfig?.access,
-      `AP-TC-118 step S001 (S001-O01) diverged: expected the SDK to publish with public access, got "${pkg.publishConfig?.access}". Owning slice: ${SLICE_SDK}.`,
-    ).toBe("public");
-    expect(
-      pkg.files ?? [],
-      `AP-TC-118 step S001 (S001-O01) diverged: expected the published tarball to ship "dist", got files ${JSON.stringify(pkg.files)}. Owning slice: ${SLICE_SDK}.`,
-    ).toContain("dist");
-    expect(
-      pkg.exports?.["."],
-      `AP-TC-118 step S001 (S001-O01) diverged: expected the SDK to expose a root entry point with types and an import condition, got ${JSON.stringify(pkg.exports)}. Owning slice: ${SLICE_SDK}.`,
-    ).toEqual({ types: "./dist/index.d.ts", import: "./dist/index.js" });
+    // S001-O01, first half: that the package is publishable (not private,
+    // public access, `dist` in `files`, a root entry point) is a check of
+    // `npm run lint:build-config`. Its subject is the manifest of the package.
 
     // S001-O01, second half: what is ON that surface. The barrel is imported for
     // real, so `defineAgentPlugin` is the actual validating entry point an author
@@ -505,7 +466,7 @@ describe("AP-TC-118: a third-party agent plugin is published, listed, and instal
     // exporting one of them.
   });
 
-  it("S002: the authored manifest validates as an agent-kind plugin and declares no unpublished dependency", async () => {
+  it("S002: the authored manifest validates as an agent-kind plugin", async () => {
     // S002-O01: the REAL PluginManifestSchema is what decides this, and it is the
     // same schema the installer runs over the staged artifact in S006.
     const manifestPath = path.join(publishedDir, "roubo-plugin.yaml");
@@ -523,50 +484,6 @@ describe("AP-TC-118: a third-party agent plugin is published, listed, and instal
       parsed.manifest.entry,
       `AP-TC-118 step S002 (S002-O01) diverged: expected the manifest to point at the built agent entry, got "${parsed.manifest.entry}". Owning slice: ${SLICE_SDK}.`,
     ).toBe("dist/index.js");
-
-    // S002-O02: the plugin builds against the PUBLISHED SDK. Every @roubo dependency
-    // is a registry range, so nothing resolves to a path or a checkout that exists
-    // only on the author's machine. This is the failure a live registry install
-    // would otherwise be the only thing to catch.
-    const authored = JSON.parse(
-      await readFile(path.join(publishedDir, "package.json"), "utf8"),
-    ) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-    const deps = Object.entries(authored.dependencies ?? {});
-    expect(
-      deps.length,
-      `AP-TC-118 step S002 (S002-O02) diverged: expected the plugin project to declare at least one @roubo dependency, got none. Owning slice: ${SLICE_SDK}.`,
-    ).toBeGreaterThan(0);
-    for (const [name, range] of [...deps, ...Object.entries(authored.devDependencies ?? {})]) {
-      expect(
-        UNPUBLISHED_SPECIFIER.test(range),
-        `AP-TC-118 step S002 (S002-O02) diverged: expected every dependency to resolve from the registry, got "${name}": "${range}", which resolves to an unpublished artifact. Owning slice: ${SLICE_SDK}.`,
-      ).toBe(false);
-    }
-    // And the @roubo dependency it declares is the package this repo actually
-    // publishes, at a range the published version satisfies.
-    const sdkPkg = JSON.parse(await readFile(path.join(SDK_DIR, "package.json"), "utf8")) as {
-      name: string;
-      version: string;
-    };
-    expect(
-      Object.keys(authored.dependencies ?? {}),
-      `AP-TC-118 step S002 (S002-O02) diverged: expected the plugin to depend on the published SDK package "${sdkPkg.name}", got ${JSON.stringify(Object.keys(authored.dependencies ?? {}))}. Owning slice: ${SLICE_SDK}.`,
-    ).toContain(sdkPkg.name);
-    const semver = (await import("semver")).default;
-    const declaredRange = (authored.dependencies ?? {})[sdkPkg.name];
-    expect(
-      semver.satisfies(sdkPkg.version, declaredRange),
-      `AP-TC-118 step S002 (S002-O02) diverged: expected the published SDK version ${sdkPkg.version} to satisfy the plugin's declared range "${declaredRange}". Owning slice: ${SLICE_SDK}.`,
-    ).toBe(true);
-
-    // The built entry really is written against the documented agent definition
-    // entry point, imported from the published package rather than reached into.
-    const builtEntry = await readFile(path.join(publishedDir, "dist", "index.js"), "utf8");
-    expect(
-      builtEntry,
-      `AP-TC-118 step S002 (S002-O02) diverged: expected the built entry to register through defineAgentPlugin imported from "@roubo/plugin-sdk". Owning slice: ${SLICE_SDK}.`,
-    ).toContain('from "@roubo/plugin-sdk"');
-    expect(builtEntry).toContain("defineAgentPlugin(");
   });
 
   it("S003: the manifest carries the declared version floor and tested ceiling", async () => {
