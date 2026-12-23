@@ -157,6 +157,29 @@ describe("GET /:projectId/issues", () => {
     expect(cutListQueryService.queryFirstOrPage).not.toHaveBeenCalled();
   });
 
+  // #1874: a plugin that has config of its own is activated before each call.
+  // When the plugin does not run, the activation is what fails. The answer
+  // must say that the plugin does not run, with its status, and not that the
+  // activation failed, so that the cut list can give the right advice.
+  it.each(["errored", "disabled"])(
+    "answers plugin-not-enabled with the status when the activation finds that the plugin does not run (%s)",
+    async (pluginStatus) => {
+      vi.mocked(pluginActivation.ensurePluginActivated).mockRejectedValueOnce(
+        Object.assign(new Error("not running"), { code: "plugin-not-enabled", pluginStatus }),
+      );
+
+      const res = await request(app).get("/p1/issues");
+
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({
+        error: "not running",
+        code: "plugin-not-enabled",
+        params: { pluginStatus },
+      });
+      expect(cutListQueryService.queryFirstOrPage).not.toHaveBeenCalled();
+    },
+  );
+
   it("parses the query string and delegates to the cut-list service", async () => {
     vi.mocked(cutListQueryService.queryFirstOrPage).mockResolvedValue({
       items: [],
