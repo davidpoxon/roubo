@@ -4699,12 +4699,13 @@ async function refreshImperativeComponentStatus(
       "health",
       buildBenchContext(bench.projectId, bench.id, componentName, root, tplCtx.ports, resolvedEnv),
     );
+    // A push replaces the entry, and a status pushed while the query ran is newer
+    // than its answer. So the pushed one stays (#1922).
+    if (bench.components[componentName] !== componentStatus) return;
     const status = (health as { status?: unknown } | undefined)?.status;
     if (isComponentStatusValue(status)) {
-      // The hook can push a status too, which replaces the entry (#1922).
-      const liveStatus = bench.components[componentName] ?? componentStatus;
-      liveStatus.status = status;
-      if (status !== "error") liveStatus.error = undefined;
+      componentStatus.status = status;
+      if (status !== "error") componentStatus.error = undefined;
     }
   } catch {
     // Plugin not running / health failed: keep the last pushed status.

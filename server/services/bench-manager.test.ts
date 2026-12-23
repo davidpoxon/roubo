@@ -10595,7 +10595,7 @@ describe("imperative component dispatch (#887)", () => {
     expect(component?.error).toBeUndefined();
   });
 
-  it("takes the status that the health hook returns after it reported another one (#1922)", async () => {
+  it("keeps an error that the plugin reports while the health query runs (#1922)", async () => {
     setupExistingBench();
     setupProcessMocks();
     vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
@@ -10604,14 +10604,17 @@ describe("imperative component dispatch (#887)", () => {
       benchManager.buildReportStatus(
         "test-project",
         1,
-      )({ name: "backend", status: "running" } as ComponentStatus);
-      return { status: "completed" };
+      )({ name: "backend", status: "error", error: "Exited with code 1" } as ComponentStatus);
+      return { status: "running" };
     }) as typeof pluginManager.invoke);
 
     await benchManager.startComponent("test-project", 1, "backend");
     await benchManager.refreshComponentStatuses();
 
-    expect(benchManager.getBench("test-project", 1)?.components.backend.status).toBe("completed");
+    expect(benchManager.getBench("test-project", 1)?.components.backend).toMatchObject({
+      status: "error",
+      error: "Exited with code 1",
+    });
   });
 
   it("preserves an imperative plugin's error statusDetail rather than clearing it (#898, CP-TC-068 S004-O01)", async () => {
