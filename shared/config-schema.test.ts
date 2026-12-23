@@ -1,7 +1,4 @@
-import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import * as YAML from "yaml";
-import { z } from "zod";
 import { PROJECT_REPO_FORMS } from "./project-repo";
 import {
   RouboConfigSchema,
@@ -14,7 +11,6 @@ import {
   zodIssuesToFieldMap,
   type RouboConfig,
 } from "./config-schema.js";
-import { jsonSchemaKeyDiff } from "./test/json-schema-agreement.js";
 
 function makeConfig(overrides?: Partial<RouboConfig>): RouboConfig {
   return {
@@ -1191,60 +1187,12 @@ describe("layout.submoduleInit (#1434)", () => {
   });
 });
 
-// #1436: docs/configuration.md and the hand-authored JSON Schema kept
-// `benches.autoClear` after #498 removed it from the zod schema, so a
-// roubo.yaml copied from the docs failed validation. These pin all three
-// sources of the `benches` section to the same key set.
-describe("benches section agreement (#1436)", () => {
-  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
-  const zodKeys = Object.keys(BenchesConfigSchema.shape).sort();
-
-  // The docs section runs from its heading to the next horizontal rule.
-  const docsSection = (() => {
-    const docs = read("../docs/configuration.md");
-    const start = docs.indexOf("## `benches` (required)");
-    expect(start).toBeGreaterThan(-1);
-    const end = docs.indexOf("\n---\n", start);
-    return docs.slice(start, end === -1 ? undefined : end);
-  })();
-
-  it("the JSON Schema declares exactly the zod keys", () => {
-    const schema = JSON.parse(read("../schema/roubo-config.schema.json"));
-    expect(Object.keys(schema.properties.benches.properties).sort()).toEqual(zodKeys);
-  });
-
-  it("the docs field table lists exactly the zod keys", () => {
-    const rows = [...docsSection.matchAll(/^\| `([A-Za-z]+)` +\|/gm)].map((m) => m[1]);
-    expect(rows.sort()).toEqual(zodKeys);
-  });
-
-  it("the docs example parses", () => {
-    const example = /```yaml\n([\s\S]*?)```/.exec(docsSection)?.[1];
-    expect(example).toBeDefined();
-    const parsed = YAML.parse(example ?? "") as { benches: unknown };
-    expect(BenchesConfigSchema.safeParse(parsed.benches).error).toBeUndefined();
-  });
-
+// #1436: `benches.autoClear` was removed from the zod schema by #498. That the
+// docs and the hand-authored JSON Schema list the same keys is a check of
+// `npm run lint:schema-agreement`.
+describe("benches section (#1436)", () => {
   it("rejects the removed autoClear key", () => {
     expect(BenchesConfigSchema.safeParse({ max: 1, autoClear: true }).success).toBe(false);
-  });
-});
-
-// #1442: the hand-authored JSON Schema is the editor mirror of
-// RouboConfigSchema and sets `additionalProperties: false`, so a key it lacks
-// is flagged as an error in a valid roubo.yaml. These compare every section,
-// nested shapes and tool and login-step variants included.
-describe("roubo-config JSON Schema agreement (#1442)", () => {
-  // `io: "input"` so that keys with a zod default (components, ports) count as
-  // optional, which is what a roubo.yaml author sees.
-  const zodJson = () => z.toJSONSchema(RouboConfigSchema, { io: "input" }) as any;
-  const handJson = () =>
-    JSON.parse(
-      readFileSync(new URL("../schema/roubo-config.schema.json", import.meta.url), "utf8"),
-    ) as any;
-
-  it("accepts and requires the same keys as RouboConfigSchema in every section", () => {
-    expect(jsonSchemaKeyDiff(zodJson(), handJson())).toEqual([]);
   });
 });
 

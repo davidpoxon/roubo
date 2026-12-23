@@ -2,18 +2,15 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { z } from "zod";
 import {
   PluginManifestSchema,
   PluginDefaultIntegrationConfigSchema,
   ChoiceProbeParseModeSchema,
-  PermissionRuleTierSchema,
   isValidAgentInstallLocation,
   AGENT_CLI_COMMAND_MAX_LENGTH,
   type PluginManifest,
 } from "./plugin-manifest-schema.js";
 import { RouboConfigSchema, zodIssuesToValidationErrors } from "./config-schema.js";
-import { jsonSchemaKeyDiff } from "./test/json-schema-agreement.js";
 
 function makeManifest(overrides?: Partial<PluginManifest>): PluginManifest {
   return {
@@ -1221,203 +1218,11 @@ describe("PluginDefaultIntegrationConfigSchema excludedStatusCategories (JSS-FR-
   });
 });
 
-describe("schema/roubo-plugin.schema.json: JSON Schema artifact", () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const jsonSchemaPath = resolve(here, "..", "schema", "roubo-plugin.schema.json");
-  const jsonSchema = JSON.parse(readFileSync(jsonSchemaPath, "utf-8")) as Record<string, unknown>;
-
-  it("declares the expected top-level metadata", () => {
-    expect(jsonSchema.$schema).toBe("http://json-schema.org/draft-07/schema#");
-    expect(jsonSchema.title).toBe("Roubo Plugin Manifest");
-    expect(jsonSchema.type).toBe("object");
-    expect(jsonSchema.additionalProperties).toBe(false);
-  });
-
-  it("required list matches the zod schema's required top-level keys", () => {
-    expect(jsonSchema.required).toEqual([
-      "id",
-      "name",
-      "version",
-      "description",
-      "kind",
-      "roubo",
-      "entry",
-      "permissions",
-    ]);
-  });
-
-  it("permissions sub-tree requires all four categories", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    expect(properties.permissions.required).toEqual([
-      "network",
-      "credentials",
-      "filesystem",
-      "processes",
-    ]);
-    expect(properties.permissions.additionalProperties).toBe(true);
-  });
-
-  it("kind enum accepts integration, component and agent (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    expect(properties.kind.enum).toEqual(["integration", "component", "agent"]);
-  });
-
-  // This artifact is hand-authored and exempt from the schema-drift gate, so
-  // this suite is the only thing keeping the agent processes gate in lockstep
-  // with the superRefine on PluginManifestSchema (#1030).
-  it("declares the agent processes gate (lockstep with zod, #1030)", () => {
-    const allOf = jsonSchema.allOf as Array<Record<string, Record<string, unknown>>>;
-    expect(Array.isArray(allOf)).toBe(true);
-    const gate = allOf.find(
-      (entry) =>
-        (entry.if?.properties as Record<string, { const?: string }> | undefined)?.kind?.const ===
-        "agent",
-    );
-    expect(gate).toBeDefined();
-    expect(gate?.if.required).toContain("kind");
-    const thenPermissions = (gate?.then.properties as Record<string, Record<string, unknown>>)
-      .permissions;
-    expect((thenPermissions.properties as Record<string, unknown>).processes).toEqual({
-      const: false,
-    });
-  });
-
-  it("declares an optional agentCompatibility object with minVersion, testedCeiling and probe (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const agentCompatibility = properties.agentCompatibility as Record<string, unknown>;
-    expect(agentCompatibility.type).toBe("object");
-    expect(agentCompatibility.additionalProperties).toBe(false);
-    const compatProps = agentCompatibility.properties as Record<string, { type: string }>;
-    expect(Object.keys(compatProps).sort()).toEqual(["minVersion", "probe", "testedCeiling"]);
-    expect(compatProps.minVersion.type).toBe("string");
-    expect(compatProps.testedCeiling.type).toBe("string");
-    // agentCompatibility itself stays optional (zero new required fields).
-    expect((jsonSchema.required as string[]).includes("agentCompatibility")).toBe(false);
-  });
-
-  it("declares the agentCompatibility.probe directive with all three fields required (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const compatProps = (properties.agentCompatibility as Record<string, unknown>)
-      .properties as Record<string, Record<string, unknown>>;
-    const probe = compatProps.probe;
-    expect(probe.type).toBe("object");
-    expect(probe.additionalProperties).toBe(false);
-    expect(probe.required).toEqual(["command", "args", "parse"]);
-    const probeProps = probe.properties as Record<string, Record<string, unknown>>;
-    expect(Object.keys(probeProps).sort()).toEqual(["args", "command", "parse"]);
-    expect(probeProps.command.type).toBe("string");
-    expect(probeProps.args.type).toBe("array");
-    expect(probeProps.parse.const).toBe("semver");
-  });
-
-  it("declares an optional choiceProbes map of strict directives (lockstep with zod, #1263)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const choiceProbes = properties.choiceProbes;
-    expect(choiceProbes.type).toBe("object");
-    expect((jsonSchema.required as string[]).includes("choiceProbes")).toBe(false);
-    const probe = choiceProbes.additionalProperties as Record<string, unknown>;
-    expect(probe.type).toBe("object");
-    expect(probe.additionalProperties).toBe(false);
-    expect(probe.required).toEqual(["command", "args", "parse"]);
-    const probeProps = probe.properties as Record<string, Record<string, unknown>>;
-    expect(Object.keys(probeProps).sort()).toEqual(["args", "command", "parse"]);
-    expect(probeProps.command.type).toBe("string");
-    expect(probeProps.args.type).toBe("array");
-    expect(probeProps.parse.enum).toEqual(ChoiceProbeParseModeSchema.options);
-  });
-
-  // Same reason as the processes gate above: this artifact is hand-authored and
-  // exempt from schema-drift, so this suite is the only thing keeping the #1115
-  // field and its kind gate in lockstep with the zod schema.
-  // Same reason again: hand-authored and exempt from schema-drift, so this is
-  // the only thing keeping the #1345 field and its kind gate in lockstep.
-  it("declares an optional agentPermissionRuleTiers array gated to kind: agent (lockstep with zod, #1345)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const tiers = properties.agentPermissionRuleTiers;
-    expect(tiers.type).toBe("array");
-    expect(tiers.minItems).toBe(1);
-    expect(tiers.uniqueItems).toBe(true);
-    expect((tiers.items as Record<string, unknown>).enum).toEqual(PermissionRuleTierSchema.options);
-    expect((jsonSchema.required as string[]).includes("agentPermissionRuleTiers")).toBe(false);
-
-    const allOf = jsonSchema.allOf as Array<Record<string, Record<string, unknown>>>;
-    const gate = allOf.find((entry) =>
-      (entry.if?.required as string[] | undefined)?.includes("agentPermissionRuleTiers"),
-    );
-    expect(gate).toBeDefined();
-    expect((gate?.then.properties as Record<string, { const?: string }>).kind.const).toBe("agent");
-  });
-
-  // Hand-authored and exempt from schema-drift as well, so this keeps the agentInstallGuidance
-  // field, its step shape, and its kind gate in lockstep with the zod schema.
-  it("declares an optional agentInstallGuidance object gated to kind: agent (lockstep with zod, APCC-NFR-003)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const guidance = properties.agentInstallGuidance;
-    expect(guidance.type).toBe("object");
-    expect(guidance.additionalProperties).toBe(false);
-    expect(guidance.minProperties).toBe(1);
-    expect((jsonSchema.required as string[]).includes("agentInstallGuidance")).toBe(false);
-    const steps = guidance.properties as Record<string, Record<string, unknown>>;
-    expect(Object.keys(steps).sort()).toEqual(["install", "update"]);
-    for (const step of Object.values(steps)) {
-      expect(step.additionalProperties).toBe(false);
-      expect(step.minProperties).toBe(1);
-      const fields = step.properties as Record<string, Record<string, unknown>>;
-      expect(Object.keys(fields).sort()).toEqual(["command", "url"]);
-      expect(fields.command.maxLength).toBe(AGENT_CLI_COMMAND_MAX_LENGTH);
-      const commandPattern = new RegExp(fields.command.pattern as string);
-      expect(commandPattern.test("acme update")).toBe(true);
-      expect(commandPattern.test("acme update\nrm -rf ~")).toBe(false);
-      expect(commandPattern.test("   ")).toBe(false);
-      expect(commandPattern.test("\u2028acme install")).toBe(false);
-      const urlPattern = new RegExp(fields.url.pattern as string);
-      expect(urlPattern.test("https://example.com")).toBe(true);
-      expect(urlPattern.test("javascript:alert(1)")).toBe(false);
-      expect(urlPattern.test("http:")).toBe(false);
-      expect(urlPattern.test("http:example.com")).toBe(false);
-      expect(urlPattern.test("http://?")).toBe(false);
-      expect(urlPattern.test("http://:80")).toBe(false);
-    }
-
-    const allOf = jsonSchema.allOf as Array<Record<string, Record<string, unknown>>>;
-    const gate = allOf.find((entry) =>
-      (entry.if?.required as string[] | undefined)?.includes("agentInstallGuidance"),
-    );
-    expect(gate).toBeDefined();
-    expect((gate?.then.properties as Record<string, { const?: string }>).kind.const).toBe("agent");
-  });
-
-  it("declares an optional agentInstallLocations array gated to kind: agent (lockstep with zod, #1115)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const locations = properties.agentInstallLocations;
-    expect(locations.type).toBe("array");
-    expect(locations.minItems).toBe(1);
-    const items = locations.items as Record<string, unknown>;
-    expect(items.type).toBe("string");
-    expect((jsonSchema.required as string[]).includes("agentInstallLocations")).toBe(false);
-
-    const allOf = jsonSchema.allOf as Array<Record<string, Record<string, unknown>>>;
-    const gate = allOf.find((entry) =>
-      (entry.if?.required as string[] | undefined)?.includes("agentInstallLocations"),
-    );
-    expect(gate).toBeDefined();
-    expect((gate?.then.properties as Record<string, { const?: string }>).kind.const).toBe("agent");
-  });
-
-  // The pattern is pinned as a literal and the schema asserted to carry exactly
-  // it, rather than compiling whatever string the file happens to hold. Building
-  // a RegExp out of file contents is a regex-injection sink (CodeQL
-  // js/regex-injection), and pinning is the stricter lockstep check anyway: a
-  // rewritten pattern fails here even when it still accepts the sample paths.
-  const ITEM_PATTERN = "^(?!.*[{][{])(?!.*/[.][.](?:/|$))(?:~/|/).+$";
-
-  it("its item pattern accepts real install locations and rejects the shapes zod rejects", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const items = properties.agentInstallLocations.items as Record<string, string>;
-    expect(items.pattern).toBe(ITEM_PATTERN);
-    const pattern = new RegExp(ITEM_PATTERN, "u");
+// The same samples as the pattern of the hand-authored JSON Schema, which
+// `npm run lint:schema-agreement` checks.
+describe("isValidAgentInstallLocation", () => {
+  it("accepts real install locations and rejects a relative path, a traversal and a template", () => {
     for (const ok of ["~/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]) {
-      expect(pattern.test(ok)).toBe(true);
       expect(isValidAgentInstallLocation(ok)).toBe(true);
     }
     for (const bad of [
@@ -1428,83 +1233,8 @@ describe("schema/roubo-plugin.schema.json: JSON Schema artifact", () => {
       "{{workspace}}/bin/codex",
       "~codex",
     ]) {
-      expect(pattern.test(bad)).toBe(false);
       expect(isValidAgentInstallLocation(bad)).toBe(false);
     }
-  });
-
-  it("declares optional contractVersion and descriptorSchemaVersion integers (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    expect(properties.contractVersion).toMatchObject({ type: "integer", minimum: 1 });
-    expect(properties.descriptorSchemaVersion).toMatchObject({ type: "integer", minimum: 1 });
-    const required = jsonSchema.required as string[];
-    expect(required).not.toContain("contractVersion");
-    expect(required).not.toContain("descriptorSchemaVersion");
-  });
-
-  it("declares an optional lifecycle enum (lockstep with zod, #883)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    expect(properties.lifecycle).toMatchObject({
-      type: "string",
-      enum: ["long-running", "one-shot"],
-    });
-    expect((jsonSchema.required as string[]).includes("lifecycle")).toBe(false);
-  });
-
-  it("permissions sub-tree declares ports and docker categories (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const permProps = properties.permissions.properties as Record<string, unknown>;
-    expect(permProps.ports).toBeDefined();
-    expect(permProps.docker).toBeDefined();
-    // ports and docker are not required (optional component categories).
-    expect(properties.permissions.required).not.toContain("ports");
-    expect(properties.permissions.required).not.toContain("docker");
-  });
-
-  it("declares icon as an optional bounded string", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    expect(properties.icon).toMatchObject({
-      type: "string",
-      minLength: 1,
-      maxLength: 16384,
-    });
-    expect((jsonSchema.required as string[]).includes("icon")).toBe(false);
-  });
-
-  it("capabilities declares the tracker-action flags as optional booleans (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const capabilities = properties.capabilities as Record<string, unknown>;
-    expect(capabilities.additionalProperties).toBe(false);
-    const capProps = capabilities.properties as Record<string, { type: string }>;
-    expect(Object.keys(capProps).sort()).toEqual(["supportsBlockingLinks", "supportsCreateIssue"]);
-    expect(capProps.supportsCreateIssue.type).toBe("boolean");
-    expect(capProps.supportsBlockingLinks.type).toBe("boolean");
-    // capabilities itself stays optional.
-    expect((jsonSchema.required as string[]).includes("capabilities")).toBe(false);
-  });
-
-  it("defaultIntegrationConfig declares both excludedStatuses and excludedStatusCategories (lockstep with zod)", () => {
-    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
-    const defaults = properties.defaultIntegrationConfig as Record<string, unknown>;
-    expect(defaults.additionalProperties).toBe(false);
-    const defaultProps = defaults.properties as Record<string, unknown>;
-    expect(Object.keys(defaultProps).sort()).toEqual([
-      "excludedStatusCategories",
-      "excludedStatuses",
-    ]);
-  });
-});
-
-// #1442: the same key-agreement walk as roubo-config's, over every nested
-// manifest object. The kind gates in the root `allOf` are cross-field rules,
-// which the walk does not compare; the suite above pins those.
-describe("schema/roubo-plugin.schema.json: key agreement with PluginManifestSchema (#1442)", () => {
-  it("accepts and requires the same keys as the zod schema", () => {
-    const hand = JSON.parse(
-      readFileSync(new URL("../schema/roubo-plugin.schema.json", import.meta.url), "utf8"),
-    );
-    const zodJson = z.toJSONSchema(PluginManifestSchema, { io: "input" }) as object;
-    expect(jsonSchemaKeyDiff(zodJson, hand)).toEqual([]);
   });
 });
 

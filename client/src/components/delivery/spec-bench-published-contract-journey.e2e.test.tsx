@@ -505,50 +505,6 @@ function writeFromSchema(schema: JsonSchema, authored: Json): Json {
   return written;
 }
 
-// Every field name that some object of a schema requires, with its path.
-function requiredFields(schema: JsonSchema, at = "$"): string[] {
-  const found = (schema.required ?? []).map((key) => `${at}.${key}`);
-  for (const [key, child] of Object.entries(schema.properties ?? {})) {
-    found.push(...requiredFields(child, `${at}.${key}`));
-  }
-  if (schema.items) found.push(...requiredFields(schema.items, `${at}[]`));
-  if (typeof schema.additionalProperties === "object") {
-    found.push(...requiredFields(schema.additionalProperties, `${at}.*`));
-  }
-  for (const branch of schema.anyOf ?? []) found.push(...requiredFields(branch, at));
-  return found;
-}
-
-// A field name that ties a record to one agent, one vendor or one way of
-// running it.
-const AGENT_SPECIFIC = new Set([
-  "agent",
-  "agents",
-  "claude",
-  "anthropic",
-  "codex",
-  "openai",
-  "gpt",
-  "gemini",
-  "cursor",
-  "copilot",
-  "llm",
-  "model",
-  "prompt",
-  "session",
-  "terminal",
-  "transcript",
-  "cli",
-  "command",
-  "argv",
-  "pid",
-]);
-
-function agentSpecific(path: string): boolean {
-  const name = path.split(/[.[\]*]+/).pop() ?? "";
-  return name.split(/[_\-$]+|(?=[A-Z])/).some((word) => AGENT_SPECIFIC.has(word.toLowerCase()));
-}
-
 // What the author writes by hand: one delivery of one unit, in the field names
 // the record schema publishes. The script fills in the rest.
 function authoredRecord(): Json {
@@ -1045,20 +1001,15 @@ describe("Spec Bench published contract journey", { timeout: JOURNEY_TIMEOUT_MS 
     );
 
     await step(
-      "4. Check the record for any agent-specific field",
-      "no field the record schema requires names an agent, a vendor, a model or a way of running one",
+      "4. Read a record that holds only the fields that the schema requires",
+      "Roubo reads a record of the required fields alone, with nothing that an agent adds",
       owners(["contract"]),
       () => {
+        // That no required field of the two published schemas names an agent
+        // is a check of `npm run lint:schema-agreement`: its subject is the
+        // schema files. A record of the required fields alone, with nothing
+        // an agent adds, is one that Roubo reads.
         const recordSchema = readPublishedSchema("delivery-record.schema.json");
-        const eventSchema = readPublishedSchema("delivery-event.schema.json");
-        const required = [
-          ...requiredFields(recordSchema, "record"),
-          ...requiredFields(eventSchema, "event"),
-        ];
-        expect(required.length).toBeGreaterThan(0);
-        expect(required.filter(agentSpecific)).toEqual([]);
-        // A record of the required fields alone, with nothing an agent adds,
-        // is one that Roubo reads.
         const bare = fromSchema(recordSchema);
         expect(violations(recordSchema, bare)).toEqual([]);
         const checked = checkDeliveryRecord(bare);
