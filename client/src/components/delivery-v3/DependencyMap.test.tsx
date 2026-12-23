@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The dependency map of the v3 Delivery tab (DCB-WU-020): the link of the
 // header opens it, each stack has a lane, a selected unit shows its path in
 // text and the button "Merge on GitHub" when its layer can merge

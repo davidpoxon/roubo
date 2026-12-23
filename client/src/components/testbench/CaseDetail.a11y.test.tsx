@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #471 TC-019/TC-021/TC-022/TC-023/TC-024/TC-031/TC-036: the case detail pane
 // renders the case in full (metadata, preconditions, ordered steps, expected
 // observations), each observation carries a keyboard-operable segmented pass/fail

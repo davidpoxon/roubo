@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The steering composer and the boundary panel, through the real control,
 // ingest and stream path (SB-TC-039, SB-TC-040; SB-FR-016, SB-FR-017,
 // SB-US-006).
@@ -20,9 +18,6 @@
 // The bench manager is a stand-in that knows the one Spec Bench, the state
 // file write is a stand-in, the operator's git identity is fixed, and the
 // session launcher and terminals stay out.
-//
-// This file renders client components, so it calls createElement: the server
-// suite takes `.ts` test files only.
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,7 +25,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,58 +41,60 @@ import {
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
 
-vi.mock("../services/bench-manager.js", () => ({
+vi.mock("../../../../server/services/bench-manager.js", () => ({
   getBench: vi.fn(),
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
-vi.mock("../services/state.js", async (importOriginal) => ({
+vi.mock("../../../../server/services/state.js", async (importOriginal) => ({
   updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
+  toPersistedBench: (await importOriginal<typeof import("../../../../server/services/state.js")>())
     .toPersistedBench,
 }));
-vi.mock("../services/delivery-session-launcher.js", () => ({
+vi.mock("../../../../server/services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
   handOutDeliveryToken: vi.fn(),
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
-vi.mock("../services/terminal.js", () => ({
+vi.mock("../../../../server/services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
-vi.mock("../services/git-helpers.js", () => ({
+vi.mock("../../../../server/services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
 
-import * as benchManager from "../services/bench-manager.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
+import * as benchManager from "../../../../server/services/bench-manager.js";
+import { resolveGitIdentity } from "../../../../server/services/git-helpers.js";
 import {
   forgetDeliveryControlMemory,
   issueDeliveryControl,
-} from "../services/delivery-control-outbox.js";
+} from "../../../../server/services/delivery-control-outbox.js";
 import {
   forgetDeliveryCrossCheck,
   whenDeliveryCrossCheckIdle,
-} from "../services/delivery-cross-check-loader.js";
-import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { _resetClientsForTest, broadcastDeliveryFrame } from "../services/sse.js";
-import { makeBench } from "../test/fixtures.js";
-import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
-import deliveryRouter from "./delivery.js";
-import notificationsRouter from "./notifications.js";
-import { useNotificationStream } from "../../client/src/hooks/useNotificationStream";
-import DeliveryTabPanel from "../../client/src/components/delivery/DeliveryTabPanel";
-import { openDecisionsView } from "../../client/src/test/delivery-views";
-import { expectCrossCheckWithoutGit } from "../../client/src/test/cross-check-log";
-import { declareIntegrationTest } from "../../client/src/test/integration-test";
+} from "../../../../server/services/delivery-cross-check-loader.js";
+import { forgetDeliveryEventLog } from "../../../../server/services/delivery-event-log.js";
+import { hashDeliveryToken } from "../../../../server/services/delivery-token-registry.js";
+import { _resetClientsForTest, broadcastDeliveryFrame } from "../../../../server/services/sse.js";
+import { makeBench } from "../../../../server/test/fixtures.js";
+import deliveryHooksRouter, {
+  deliveryEventBodyParser,
+} from "../../../../server/routes/delivery-hooks.js";
+import deliveryRouter from "../../../../server/routes/delivery.js";
+import notificationsRouter from "../../../../server/routes/notifications.js";
+import { useNotificationStream } from "../../hooks/useNotificationStream";
+import DeliveryTabPanel from "./DeliveryTabPanel";
+import { openDecisionsView } from "../../test/delivery-views";
+import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
+import { declareIntegrationTest } from "../../test/integration-test";
 
 // The jsdom URL global is not the one fileURLToPath takes, so the path is
 // joined from this file's own path.
 const FIXTURE_RECORD = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../shared/__fixtures__/delivery-record.json",
+  "../../../../shared/__fixtures__/delivery-record.json",
 );
 
 const PROJECT_ID = "demo";
@@ -257,13 +253,15 @@ async function clientFetch(input: RequestInfo | URL, init?: RequestInit): Promis
 
 function Harness() {
   useNotificationStream();
-  return createElement(DeliveryTabPanel, { bench });
+  return <DeliveryTabPanel bench={bench} />;
 }
 
 function renderTab() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    createElement(QueryClientProvider, { client: queryClient }, createElement(Harness)),
+    <QueryClientProvider client={queryClient}>
+      <Harness />
+    </QueryClientProvider>,
   );
 }
 

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the review-UI journey: open a plan, mark
 // observations, verify derived/override status, append a note, verify the
 // progress rollup. It asserts the authoritative e2e_flow case TC-020 end to end

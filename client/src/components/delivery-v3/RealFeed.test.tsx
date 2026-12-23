@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // DCB-TC-002, step 3: the Delivery tab of the record of the feed of a real
 // delivery of the new core (DCB-WU-010). Each stack, layer state, wait reason,
 // decision and cost equals the record. The feed is the recorded feed of the

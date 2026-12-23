@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #1653: a read-only TestBench. A Spec Bench shows its spec's full TestBench
 // outside a gate sitting, where the server refuses every write, so the panel
 // shows the same surfaces with no write control: no Change focused spec, no

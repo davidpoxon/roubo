@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, act, fireEvent } from "@testing-library/react";
 import { Button, MenuTrigger } from "react-aria-components";

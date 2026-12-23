@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // CPHMTP-NFR-008 (WCAG 2.1 AA) / CPHMTP-TC-024, #975: the registration
 // consent dialog is the only path to trusting a third-party marketplace, so it
 // must be a properly announced modal that a keyboard-only consumer can read,

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The bench card and the Test bench tab read the tab switch before they select
 // a view (DCB-FR-002): a record of contract 3 never reaches the old reads.
 import { screen } from "@testing-library/react";

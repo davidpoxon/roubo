@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The talk with the host session of the v3 Delivery tab (DCB-WU-010, DCB-TC-095): a
 // message goes to the kernel as a thread.message, shows as sent until the
 // kernel handles it, and the reply of the record shows under it, with the

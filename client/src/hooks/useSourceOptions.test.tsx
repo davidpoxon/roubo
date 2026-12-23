@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { waitFor, act } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
@@ -102,5 +101,31 @@ describe("useSourceOptions", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it("exposes null durationMs before any page resolves", () => {
+    mockedFetch.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHookWithProviders(() =>
+      useSourceOptions({ projectId: "p1", category: "board", search: "scrum" }),
+    );
+    expect(result.current.durationMs).toBeNull();
+  });
+
+  it("exposes the measured round-trip latency of the resolved page (#451)", async () => {
+    // Drive a controlled clock that only advances while the fetch is in flight,
+    // so the measured delta is deterministic regardless of other `now()` reads.
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    mockedFetch.mockImplementation(async () => {
+      clock += 141.6;
+      return { items: [item("board:482")], nextCursor: null };
+    });
+
+    const { result } = renderHookWithProviders(() =>
+      useSourceOptions({ projectId: "p1", category: "board", search: "scrum" }),
+    );
+
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(result.current.durationMs).toBe(142);
   });
 });

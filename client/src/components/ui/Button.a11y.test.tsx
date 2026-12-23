@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, describe, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { axe } from "vitest-axe";

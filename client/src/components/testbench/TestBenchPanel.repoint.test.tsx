@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #472 TC-007/TC-011/TC-014 (FR-024, US-013): the TestBench header carries the
 // focused-spec identity and an explicit "Change focused spec" action that opens
 // the spec-picker in re-point mode. Confirming re-points via the mutation;

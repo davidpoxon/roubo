@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the journey "Operator checks health and cost
 // and reads the drift ledger" (SB-TC-056, SB-FR-018, SB-FR-019, SB-FR-020,
 // SB-US-007). It asserts the authoritative e2e_flow case SB-TC-056 step for

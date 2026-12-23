@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The panel "Delivery control" of the steer screen and the final approval of
 // the strip (DCB-WU-012): the switch of the mode, the pause, the resume, the
 // wind-down and the approval go to the kernel as one control each, show as

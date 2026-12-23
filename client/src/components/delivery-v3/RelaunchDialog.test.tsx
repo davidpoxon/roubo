@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The host session of the v3 Delivery tab and its relaunch (DCB-WU-011): the
 // stopped host in the line and in the strip, the host outside Roubo, the
 // dialog of a relaunch with a live session, and the dialog that changes the

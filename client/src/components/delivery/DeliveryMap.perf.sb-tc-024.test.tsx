@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /// <reference types="node" />
 // References node types for the `process.env` perf-harness gate below; the client
 // tsconfig pins `types: ["vite/client"]`, so @types/node is not otherwise in scope

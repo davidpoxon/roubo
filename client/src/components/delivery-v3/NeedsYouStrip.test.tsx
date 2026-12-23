@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The strip of what needs the operator (DCB-WU-004): its numbered items in
 // order of urgency (DCB-TC-014), the action of each, a text for each state of
 // the tab that holds with each color set to gray (DCB-TC-021), and the

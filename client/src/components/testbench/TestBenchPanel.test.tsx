@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #952: in Batches mode the panel must scope the gates overview to the bench's
 // focused spec, the way the Cases tab already scopes to `focusedSpecPath`, instead
 // of aggregating every spec's gates project-wide. This asserts the focused-spec

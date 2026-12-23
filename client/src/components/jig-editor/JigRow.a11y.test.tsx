@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-TC-051 / AP-NFR-005: the per-jig agent binding select is reachable by Tab,
 // carries a programmatic name that ties it to its own jig, is operable by
 // keyboard alone, and the Custom jigs list scans clean.

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The Delivery tab switch (DCB-FR-001, DCB-FR-002, DCB-FR-007): it reads the
 // view and shows the old tab, the v3 tab, the set-up or the version message
 // (DCB-TC-004, DCB-TC-005, DCB-TC-007, DCB-TC-008, DCB-TC-010, DCB-TC-011).

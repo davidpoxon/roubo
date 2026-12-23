@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * The raw roubo.yaml editor of the project setup page against a real query
  * client and the real notification stream hook: a project-config apply that

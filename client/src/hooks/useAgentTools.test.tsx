@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #1084: the app-scoped resolved-preset query the Settings agent tools
 // listing reads its advisory `degraded` field from. The cases here pin the one
 // thing a component test cannot, because it mocks this hook: that the query is

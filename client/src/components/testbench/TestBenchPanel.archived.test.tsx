@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #1162 (SATCA-FR-018, SATCA-TC-038/TC-042): a bench whose focused spec is
 // archived still works, and says so. The plan response carries the spec's
 // lifecycle state read from THIS bench's own workspace, so the panel labels the

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the journey "Operator reads where the delivery
 // stands from the map and progress" (SB-TC-026, SB-FR-010, SB-FR-011,
 // SB-US-003). It asserts the authoritative e2e_flow case SB-TC-026 step for

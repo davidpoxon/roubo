@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * AP-TC-049 / AP-NFR-002: the settings and preset UI interactions each complete
  * in under 200ms.

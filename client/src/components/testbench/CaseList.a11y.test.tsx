@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #466 TC-018/TC-029/TC-037: the virtualised case list windows the DOM (a
 // 500-case plan mounts far fewer than 500 case rows), is keyboard navigable with
 // visible focus, and has zero axe violations.

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #487: the TestBench panel mounts the staleness banner + reconcile dialog +
 // archived-cases surface (the #465 components, previously built standalone). This
 // covers the wiring: the amber banner renders only when the server reports the

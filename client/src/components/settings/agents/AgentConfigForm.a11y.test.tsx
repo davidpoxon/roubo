@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-TC-127 S001 / S002 / S003 and AP-NFR-005: one agent plugin's schema-driven
 // config form, driven by keyboard alone. The AI Agents screen's whole point is
 // this form, so the model / effort / mode selects and the free-text extra CLI

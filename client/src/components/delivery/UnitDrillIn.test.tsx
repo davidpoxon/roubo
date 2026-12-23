@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // A unit's drill-in on the Delivery tab (SB-FR-013, SB-NFR-003, SB-NFR-004,
 // SB-US-004): the timeline first, with the Diff and Verify tabs beside it and
 // no terminal (#1659), seams marked on the timeline, the events the record

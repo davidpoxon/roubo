@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // CP-NFR-007 (WCAG 2.1 AA): the marketplace catalog view and its install
 // consent dialog must pass an axe-core scan and be keyboard operable. We scan
 // the catalog grid and the gated consent modal (role=dialog, aria-modal, focus

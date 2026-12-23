@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The plan confirmation of the v3 Delivery tab (DCB-WU-009): the plan in full,
 // the settings read-only, the permission mode, the overrides of a unit, the
 // plan.edit of a role, the marks of a plan that changed and the refusal of a

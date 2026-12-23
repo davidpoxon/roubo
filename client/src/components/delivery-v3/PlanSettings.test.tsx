@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The settings of the record on the plan confirmation, read-only (DCB-TC-132).
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";

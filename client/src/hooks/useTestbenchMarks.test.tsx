@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #471 TC-019/TC-021/TC-022/TC-024: marking an observation and setting/clearing
 // a status override PUT to the #459 routes and reconcile with the authoritative
 // CaseResult, applying an optimistic cache update (< 150ms perceived) and a later

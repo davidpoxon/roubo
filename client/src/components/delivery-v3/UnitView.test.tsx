@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The unit view of the v3 Delivery tab (DCB-WU-002, the `unit` screen): a
 // pressed layer opens it with the timeline of the unit from GET
 // .../delivery/v3/timeline?unit=, the row "Owes" and the panel "Rounds".

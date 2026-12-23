@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #842: Batches is the first toggle option and the default view on first visit
 // (no remembered view), and the active Cases/Batches view is remembered per
 // bench so it restores after navigating away (another tab or another bench) and

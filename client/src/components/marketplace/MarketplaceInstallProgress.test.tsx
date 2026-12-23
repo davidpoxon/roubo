@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The 4-step install/update progress widget (#855, CPHM-TC-017 S002-O01).
 // It is purely presentational: given a per-stage status array it renders the
 // four labelled stages with the prototype's treatment (numbered badge -> check

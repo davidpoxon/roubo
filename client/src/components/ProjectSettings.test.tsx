@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, act, within } from "@testing-library/react";

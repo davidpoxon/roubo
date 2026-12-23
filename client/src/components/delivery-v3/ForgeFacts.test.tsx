@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The forge facts of a layer (DCB-WU-029, DCB-TC-125): the rows of the unit
 // view and the summary of the board.
 import { render, screen } from "@testing-library/react";

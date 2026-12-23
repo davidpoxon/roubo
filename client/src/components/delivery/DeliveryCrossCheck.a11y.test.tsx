@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The cross-check rail on the Delivery tab by keyboard and screen reader
 // (SB-FR-029, SB-NFR-004, SB-US-010): each disagreement is an entry in the Tab
 // order, announced with its class and whether it blocks; Enter on an entry

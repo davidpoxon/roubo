@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // DCB-TC-020: axe with the rules of WCAG 2.1 AA on each view and each dialog
 // of the v3 Delivery tab. Each of the 28
 // screens of the prototype has a fixture file in

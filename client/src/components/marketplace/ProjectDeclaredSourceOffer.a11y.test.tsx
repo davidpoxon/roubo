@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // CPHMTP-NFR-008 (WCAG 2.1 AA), #982: the project-open registration offer
 // is a warn banner a keyboard-only user must be able to read, act on, or decline.
 // We scan the banner (and the consent dialog it opens) for axe findings and assert

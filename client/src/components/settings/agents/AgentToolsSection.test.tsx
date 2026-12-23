@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The Agent tools section of Settings, Jigs (AP-FR-008, AP-FR-009, #1057).
 // Covers AP-TC-025 (a preset records its binding, params and jig behavior),
 // AP-TC-031 / AP-TC-039 / AP-TC-045 (default-bound presets re-resolve when the

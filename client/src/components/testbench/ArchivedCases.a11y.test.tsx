@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #1173 (SATCA-TC-019, SATCA-NFR-005): the accessibility contract of the archived
 // cases section. Its controls (Restore, and the "Replaced by" reveal) are
 // reachable and operable by keyboard alone, the section is a named landmark, the

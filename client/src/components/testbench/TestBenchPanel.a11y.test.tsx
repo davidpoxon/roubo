@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #466 TC-005/TC-029/TC-030/TC-035: the TestBench review panel renders the
 // grouped case list + rollup with zero axe violations, never serialises raw
 // JSON into the DOM, and handles loading / empty / error states.

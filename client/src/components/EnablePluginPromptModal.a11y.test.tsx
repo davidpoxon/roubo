@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // IP-TC-152 (WCAG 2.1 AA): the Enable-plugin prompt modal must pass an axe-core
 // scan. We render the idle state (initial focus on the Enable confirm button)
 // and the error state (after a failed enable attempt surfaces the inline

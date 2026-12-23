@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
@@ -20,7 +19,7 @@ const fetchMarketplaceCatalog = vi.mocked(api.fetchMarketplaceCatalog);
 // The Marketplaces settings section (#976) reads the registry through this
 // hook. Removing a source changes which listings the merged Browse catalog
 // serves, so the mutation must invalidate the catalog query too, not only the
-// source list. Registration is covered in useMarketplace.test.ts, next to the
+// source list. Registration is covered in useMarketplace.test.tsx, next to the
 // useRegisterMarketplaceSource hook that owns it (#975).
 
 const ACME: MarketplaceSourceSummary = {

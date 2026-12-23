@@ -1,22 +1,58 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+
+// The name of a test file sets its project, and so its environment. A
+// `.test.tsx` file runs in jsdom, and a `.test.ts` file runs in Node.
+const ROOTS = "{server,client/src,scripts,shared,electron,plugin-sdk/src}";
+
+// The names of the slow `.test.ts` files: a test that starts a process, runs
+// git or walks a journey. #1933 gives them one name.
+const INTEGRATION = [
+  `${ROOTS}/**/*.e2e.test.ts`,
+  `${ROOTS}/**/*-e2e.test.ts`,
+  `${ROOTS}/**/*.git.test.ts`,
+  `${ROOTS}/**/*-live.test.ts`,
+];
 
 export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
     restoreMocks: true,
-    include: [
-      "server/**/*.test.ts",
-      "client/src/**/*.test.{ts,tsx}",
-      "bin/**/*.test.ts",
-      "scripts/**/*.test.ts",
-      "shared/**/*.test.ts",
-      "electron/**/*.test.ts",
-      "plugin-sdk/src/**/*.test.ts",
+    // These run in each project, before the setup file that `dom` adds.
+    setupFiles: [
+      "./server/test/setup-home.ts",
+      "./client/src/test/console-guard.ts",
+      "./client/src/test/network-guard.ts",
     ],
-    environmentMatchGlobs: [["client/src/**", "jsdom"]],
-    setupFiles: ["./server/test/setup-home.ts", "./client/src/test/setup.ts"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          environment: "node",
+          include: [`${ROOTS}/**/*.test.ts`],
+          exclude: [...configDefaults.exclude, ...INTEGRATION],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: ["client/src/**/*.test.tsx"],
+          setupFiles: ["./client/src/test/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "int",
+          environment: "node",
+          include: INTEGRATION,
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       include: [

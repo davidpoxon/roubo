@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The prompt at the open cap (DCB-WU-016): the strip has one button for each
 // ready layer, from the lowest layer up, and the header counts the open
 // layers against the cap (DCB-TC-015, DCB-TC-016). The `ready-cap` screen

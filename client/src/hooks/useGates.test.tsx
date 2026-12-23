@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #726 (VG-FR-012): the gate-state hooks fetch project-level gate state, do not
 // retry on failure, gate the fetch on `enabled`, and expose an invalidation
 // helper the batch view uses to live-update after a mark (AC2).

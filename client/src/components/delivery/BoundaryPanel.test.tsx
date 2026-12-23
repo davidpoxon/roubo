@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The Steering panel of the decisions view (#1622): the composer and the
 // boundary it applies at, then the next-boundary line, then the notes, with a
 // meta that counts the notes by state.

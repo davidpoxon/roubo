@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-NFR-004: zero serious axe violations on the project Agent overrides
 // section, across its three states (populated with a mix of overridden and
 // inherited fields, the orphaned-override notice, and the no-plugins empty

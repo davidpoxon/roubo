@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Project-open registration offer for declared-but-unregistered marketplaces
 // (CPHMTP-FR-007 / CPHMTP-NFR-003 / CPHMTP-US-002, #982). These cover the
 // offer banner and its copy (CPHMTP-TC-074), that opening or ignoring the project

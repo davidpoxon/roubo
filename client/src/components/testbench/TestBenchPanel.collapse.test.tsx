@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #525: the test-case list can be collapsed once a case is selected, handing its
 // width to the case-detail pane while the selected case stays shown. The collapse
 // is persisted per bench via useBenchViewState (localStorage).

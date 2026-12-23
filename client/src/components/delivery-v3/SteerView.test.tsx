@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The `steer` screen of the v3 Delivery tab (DCB-WU-012, DCB-TC-086): a
 // steering note goes to the kernel as a `steering.note` for the chosen units,
 // or for each unit with an empty `units`, and each note shows the directive

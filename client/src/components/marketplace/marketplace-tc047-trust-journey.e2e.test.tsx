@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the trust-visibility + collision journey: a
 // consumer browses a merged multi-source catalog, sees third-party entries
 // rendered Unverified across the card and drawer surfaces while first-party is

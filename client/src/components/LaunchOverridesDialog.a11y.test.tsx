@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-NFR-005: zero serious axe violations on the per-launch override dialog, in
 // both the states the user can encounter (a fresh open, and after the draft has
 // been filled in so the Resolution panel carries superseded and emphasised

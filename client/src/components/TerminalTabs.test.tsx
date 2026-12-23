@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -1718,7 +1717,7 @@ describe("TerminalTabs: terminal session persistence", () => {
 });
 
 // The panel itself and the socket-side replay are covered elsewhere
-// (AgentLaunchFailurePanel.test.tsx, useTerminalConnection.test.ts). What only
+// (AgentLaunchFailurePanel.test.tsx, useTerminalConnection.test.tsx). What only
 // this component decides is whether a refused launch becomes a panel or a toast,
 // and which launch Retry replays, so that is what this block pins down.
 describe("TerminalTabs: launch-failure surface", () => {

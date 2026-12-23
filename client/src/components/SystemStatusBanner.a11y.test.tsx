@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The login-shell import banner (#1487) is an attention band a keyboard-only
 // user must be able to read and dismiss.
 

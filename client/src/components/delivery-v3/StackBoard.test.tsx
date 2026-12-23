@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The stack board of the v3 Delivery tab: the demonstration of DCB-WU-002
 // over the record fixture of contract 3.0.0, and the cases of the
 // board that a component can show (DCB-TC-006, DCB-TC-009, DCB-TC-026,

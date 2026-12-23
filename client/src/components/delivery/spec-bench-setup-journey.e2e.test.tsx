@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Integration-level E2E test for the journey "Operator sets up a Spec Bench from
 // a specification and sees the delivery appear" (SB-TC-006, SB-FR-001,
 // SB-FR-002, SB-FR-009, SB-US-001). It asserts the authoritative e2e_flow case

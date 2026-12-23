@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The mode switch of the delivery's controls, through the real control, ingest
 // and stream path (SB-TC-084; SB-FR-032, SB-US-013).
 //
@@ -19,9 +17,6 @@
 //
 // The bench manager is a stand-in that knows the one Spec Bench, the state
 // file write is a stand-in, and the operator's git identity is fixed.
-//
-// This file renders client components, so it calls createElement: the server
-// suite takes `.ts` test files only.
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -29,7 +24,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { createElement } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -46,57 +40,59 @@ import {
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
 
-vi.mock("../services/bench-manager.js", () => ({
+vi.mock("../../../../server/services/bench-manager.js", () => ({
   getBench: vi.fn(),
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
-vi.mock("../services/state.js", async (importOriginal) => ({
+vi.mock("../../../../server/services/state.js", async (importOriginal) => ({
   updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
+  toPersistedBench: (await importOriginal<typeof import("../../../../server/services/state.js")>())
     .toPersistedBench,
 }));
-vi.mock("../services/delivery-session-launcher.js", () => ({
+vi.mock("../../../../server/services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
   handOutDeliveryToken: vi.fn(),
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
-vi.mock("../services/terminal.js", () => ({
+vi.mock("../../../../server/services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
-vi.mock("../services/git-helpers.js", () => ({
+vi.mock("../../../../server/services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
 
-import * as benchManager from "../services/bench-manager.js";
-import * as stateService from "../services/state.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
-import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
+import * as benchManager from "../../../../server/services/bench-manager.js";
+import * as stateService from "../../../../server/services/state.js";
+import { resolveGitIdentity } from "../../../../server/services/git-helpers.js";
+import { forgetDeliveryControlMemory } from "../../../../server/services/delivery-control-outbox.js";
 import {
   forgetDeliveryCrossCheck,
   whenDeliveryCrossCheckIdle,
-} from "../services/delivery-cross-check-loader.js";
-import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { _resetClientsForTest } from "../services/sse.js";
-import { makeBench } from "../test/fixtures.js";
-import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
-import deliveryRouter from "./delivery.js";
-import notificationsRouter from "./notifications.js";
-import { useNotificationStream } from "../../client/src/hooks/useNotificationStream";
-import DeliveryTabPanel from "../../client/src/components/delivery/DeliveryTabPanel";
-import { openCostView } from "../../client/src/test/delivery-views";
-import { expectCrossCheckWithoutGit } from "../../client/src/test/cross-check-log";
-import { declareIntegrationTest } from "../../client/src/test/integration-test";
-import VariantBadge from "../../client/src/components/VariantBadge";
+} from "../../../../server/services/delivery-cross-check-loader.js";
+import { forgetDeliveryEventLog } from "../../../../server/services/delivery-event-log.js";
+import { hashDeliveryToken } from "../../../../server/services/delivery-token-registry.js";
+import { _resetClientsForTest } from "../../../../server/services/sse.js";
+import { makeBench } from "../../../../server/test/fixtures.js";
+import deliveryHooksRouter, {
+  deliveryEventBodyParser,
+} from "../../../../server/routes/delivery-hooks.js";
+import deliveryRouter from "../../../../server/routes/delivery.js";
+import notificationsRouter from "../../../../server/routes/notifications.js";
+import { useNotificationStream } from "../../hooks/useNotificationStream";
+import DeliveryTabPanel from "./DeliveryTabPanel";
+import { openCostView } from "../../test/delivery-views";
+import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
+import { declareIntegrationTest } from "../../test/integration-test";
+import VariantBadge from "../VariantBadge";
 
 // The jsdom URL global is not the one fileURLToPath takes, so the path is
 // joined from this file's own path.
 const FIXTURE_RECORD = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../shared/__fixtures__/delivery-record.json",
+  "../../../../shared/__fixtures__/delivery-record.json",
 );
 
 const PROJECT_ID = "demo";
@@ -267,19 +263,16 @@ function BenchCardBadge() {
   });
   const card = benches.data?.find((b) => b.projectId === PROJECT_ID && b.id === BENCH_ID);
   if (card === undefined) return null;
-  return createElement(VariantBadge, {
-    variant: card.variant,
-    decisionMode: card.deliveryDecisionMode,
-  });
+  return <VariantBadge variant={card.variant} decisionMode={card.deliveryDecisionMode} />;
 }
 
 function Harness() {
   useNotificationStream();
-  return createElement(
-    "div",
-    null,
-    createElement(BenchCardBadge),
-    createElement(DeliveryTabPanel, { bench }),
+  return (
+    <div>
+      <BenchCardBadge />
+      <DeliveryTabPanel bench={bench} />
+    </div>
   );
 }
 
@@ -287,7 +280,9 @@ function renderTab() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData<Bench[]>(["benches"], [{ ...bench }]);
   return render(
-    createElement(QueryClientProvider, { client: queryClient }, createElement(Harness)),
+    <QueryClientProvider client={queryClient}>
+      <Harness />
+    </QueryClientProvider>,
   );
 }
 

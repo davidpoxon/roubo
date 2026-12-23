@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // #726 (VG-FR-001/VG-FR-012, AC1, VG-TC-020/VG-TC-026): the overview lists one card per gate
 // with its status; a blocked (non-passed) card names its blocking unit and that
 // line is absent once the gate passes (the evaluator clears coveringUnitIds on

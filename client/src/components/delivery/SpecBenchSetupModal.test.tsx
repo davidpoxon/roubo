@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // The Set up Spec Bench dialog (#1625): Launch a delivery and Attach to a
 // record tabs over the Specification menu. The delivery line and attach note
 // (SB-FR-003, SB-TC-007 step 2): an attach names the progress and lifecycle

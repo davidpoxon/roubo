@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // The state of a control that the bench sent (DCB-WU-012, DCB-TC-093): sent
 // until `controls.handled_seq` reaches it, then applied, or refused with the
 // reason of `controls.refused`. The state comes from the record and the

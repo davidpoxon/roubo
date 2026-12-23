@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-TC-054 / AP-NFR-005: the Terminal split-button launch menu is opened,
 // walked, activated and dismissed with the keyboard alone, its three groups
 // carry names an assistive technology can announce, and the open menu scans

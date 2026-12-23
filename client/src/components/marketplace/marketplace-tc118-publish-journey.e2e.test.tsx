@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // AP-TC-118 S005/S006 (#1126, AP-WU-032), the RENDERED half: a user who has
 // never seen a newly published third-party agent plugin opens the Marketplace,
 // finds it as an agent-kind listing carrying its compatibility metadata, and
