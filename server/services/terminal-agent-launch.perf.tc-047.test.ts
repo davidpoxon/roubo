@@ -367,8 +367,8 @@ it.runIf(RUN)(
       const observedP95 = p95(samples);
       const worst = Math.max(...samples);
 
-      console.log(
-        JSON.stringify(
+      process.stdout.write(
+        `${JSON.stringify(
           {
             kind: "perf-evidence",
             tc: "AP-TC-047",
@@ -387,7 +387,7 @@ it.runIf(RUN)(
           },
           null,
           2,
-        ),
+        )}\n`,
       );
 
       expect(observedP95).toBeLessThanOrEqual(LAUNCH_BUDGET_MS); // S001-O01

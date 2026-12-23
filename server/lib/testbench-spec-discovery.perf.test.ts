@@ -327,8 +327,8 @@ it.runIf(RUN)(
     const baselineMs = withMs - deltaMs;
     const ratio = baselineMs > 0 ? deltaMs / baselineMs : Number.POSITIVE_INFINITY;
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "SATCA-TC-043",
@@ -344,7 +344,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(sink).toBeGreaterThan(0);
@@ -371,8 +371,8 @@ it.runIf(RUN)(
     const p95Ms = p95(samples);
     const maxMs = Math.max(...samples);
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "TSPF-TC-009",
@@ -384,7 +384,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(sink).toBeGreaterThan(0);

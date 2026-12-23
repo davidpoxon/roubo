@@ -85,8 +85,8 @@ it.runIf(RUN)(
     const sorted = [...samples].sort((a, b) => a - b);
     const worst = sorted[sorted.length - 1] ?? 0;
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "AP-TC-048",
@@ -98,7 +98,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     // AP-TC-048 S001-O01 is a per-resolution ceiling, not a percentile: assert

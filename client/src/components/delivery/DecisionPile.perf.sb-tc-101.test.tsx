@@ -119,8 +119,8 @@ function expectPileWithinBudget() {
   const medianMs = percentile(samples, 0.5);
   const p95Ms = percentile(samples, 0.95);
   if (LOG_EVIDENCE) {
-    console.log(
-      JSON.stringify({
+    process.stdout.write(
+      `${JSON.stringify({
         kind: "perf-evidence",
         tc: "SB-TC-101",
         cardCount: CARD_COUNT,
@@ -129,7 +129,7 @@ function expectPileWithinBudget() {
         medianMs,
         p95Ms,
         budgetMs: BUDGET_MS,
-      }),
+      })}\n`,
     );
   }
 

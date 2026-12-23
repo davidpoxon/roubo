@@ -108,8 +108,8 @@ it.runIf(RUN)(
     const writeP95 = p95(writeSamples);
     const readP95 = p95(readSamples);
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "CLI-TC-012",
@@ -120,7 +120,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(writeP95).toBeLessThan(OVERHEAD_BUDGET_MS);

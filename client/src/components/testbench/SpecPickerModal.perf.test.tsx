@@ -330,8 +330,8 @@ it.runIf(RUN)(
     const p95Ms = p95(samples);
     const maxMs = Math.max(...samples);
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "SATCA-TC-043",
@@ -346,7 +346,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(p95Ms).toBeLessThan(ARCHIVED_P95_BUDGET_MS);
@@ -375,8 +375,8 @@ it.runIf(RUN)(
     const p95Ms = p95(samples);
     const maxMs = Math.max(...samples);
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "TSPF-TC-016",
@@ -388,7 +388,7 @@ it.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(p95Ms).toBeLessThan(P95_BUDGET_MS);

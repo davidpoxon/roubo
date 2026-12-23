@@ -184,8 +184,8 @@ test.runIf(RUN)(
 
     // Surface the measurement so engineers running with RUN_PERF_HARNESS=1
     // can paste it into evidence comments (same shape as IP-TC-098).
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "IP-TC-151",
@@ -197,7 +197,7 @@ test.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(p95Ms).toBeLessThan(P95_BUDGET_MS);
