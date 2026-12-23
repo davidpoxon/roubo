@@ -7,8 +7,7 @@
 // #669).
 //
 // This is the journey's drift guard, mirroring server/component-plugins.journey.test.ts
-// (the CP-TC-027 / #661 guard) and shared/testbench.journey.test.ts (the TC-056 /
-// #455 guard): it exercises the integrated journey through the already-pure,
+// (the CP-TC-027 / #661 guard): it exercises the integrated journey through the already-pure,
 // importable seams of the slices it spans, rather than re-testing any single
 // slice. The slices owned by this work unit are #634, #633, #644, #648, #650,
 // #655, #659, #663, #664, and #665 (the manifest/descriptor contract, the
@@ -17,8 +16,8 @@
 // surface). A failing step is localised back to the owning slice(s) via
 // OWNING_SLICES below (FR-020).
 //
-// Hermetic by construction (matching the lifecycle-engine.test.ts,
-// component-plugins.journey, and testbench.journey precedents): no real server, no real
+// Hermetic by construction (matching the lifecycle-engine.test.ts and
+// component-plugins.journey precedents): no real server, no real
 // Docker daemon, no real SSE EventSource, and no spawned plugin child process.
 // The journey's host-side effects are driven through their pure seams:
 //   - "translate() -> descriptor -> running" -> the LifecycleEngine runDescriptor

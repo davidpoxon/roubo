@@ -16,6 +16,7 @@ export default defineConfig({
     // These run in each project, before the setup file that `dom` adds.
     setupFiles: [
       "./server/test/setup-home.ts",
+      "./server/test/reach-guard.ts",
       "./client/src/test/console-guard.ts",
       "./client/src/test/network-guard.ts",
     ],

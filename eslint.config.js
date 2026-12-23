@@ -148,6 +148,48 @@ export default tseslint.config(
     },
   },
 
+  // A Vitest file tests production code (#1935, docs/testing.md), so it imports
+  // no script that only CI or a maintainer runs, no build configuration and
+  // nothing of the browser suite. The two scripts that it may import do not
+  // decide what a user gets: with them, the contract tests of `shared/` render
+  // the production schemas and compare them with the published ones.
+  {
+    files: ["**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex:
+                "(^|/)scripts/(?!(generate-schema|contract-compatibility)\\.js$)|(^|/)e2e/|\\.config(\\.[jt]s)?$",
+              message:
+                "A test is about production code. Check a script, a configuration or the browser suite with a guard, or not at all (docs/testing.md).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // The folders of the scripts, of the shared test helpers and of the browser
+  // suite hold no Vitest file, because its subject would be one of them. The one
+  // exception is a script that runs on the machine of a user, at install.
+  {
+    files: ["scripts/**/*.test.ts", "e2e/**/*.test.{ts,tsx}", "**/test/**/*.test.{ts,tsx}"],
+    ignores: ["scripts/fix-node-pty-spawn-helper.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Program",
+          message:
+            "The subject of a test is production code, and not a script, a test helper or the browser suite (docs/testing.md).",
+        },
+      ],
+    },
+  },
+
   // Playwright specs (#1845): the same three rules.
   {
     files: ["e2e/**/*.spec.ts"],
