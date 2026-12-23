@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 // opposite: state that is on disk before the server starts, and a second start
 // on the same state. So the spec writes a home directory, starts the built
 // server on it, and starts it again.
+//
+// A journey that needs a server with a setting of its own (IP-TC-156, which
+// points the GitHub sign-in at a local fake) owns its server for that reason.
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SERVER_DIR = path.join(REPO_ROOT, "server");
@@ -59,8 +62,14 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Start the built server on `home`, and wait until it answers. */
-export async function startOwnedServer(owned: OwnedHome): Promise<OwnedServer> {
+/**
+ * Start the built server on `home`, and wait until it answers. `env` adds to
+ * the environment of the server.
+ */
+export async function startOwnedServer(
+  owned: OwnedHome,
+  env: Record<string, string> = {},
+): Promise<OwnedServer> {
   const port = await freePort();
   const baseUrl = `http://localhost:${port}`;
   const userPluginsDir = path.join(owned.home, "plugins");
@@ -81,6 +90,7 @@ export async function startOwnedServer(owned: OwnedHome): Promise<OwnedServer> {
       // A terminal of a released app can carry these (#877).
       ROUBO_PRODUCTION: "",
       ROUBO_SEED_DIR: "",
+      ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

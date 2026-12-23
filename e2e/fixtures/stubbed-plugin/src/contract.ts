@@ -29,6 +29,9 @@ interface BuildContractDeps {
   scenario: Scenario;
   clock: Clock;
   journal: Journal;
+  // Reads a credential slot of the host. Needed only by a scenario that sets
+  // `connectionCredentialSlot`.
+  readCredential?: (slot: string) => Promise<string | null>;
 }
 
 // VG-TC-032 (#724): the host's hard start-gate refuses a unit while its
@@ -103,7 +106,12 @@ function sortKept(
   return [...issues].sort((a, b) => dir * keyOf(a).localeCompare(keyOf(b)));
 }
 
-export function buildContract({ scenario, clock, journal }: BuildContractDeps): PluginContract {
+export function buildContract({
+  scenario,
+  clock,
+  journal,
+  readCredential,
+}: BuildContractDeps): PluginContract {
   const listSourceCandidates = (): SourceCandidatesResponse => scenario.sourceCandidates;
 
   // IP-WU-069: IP-TC-180 needs listIssues to surface a 401 warning on the first
@@ -235,7 +243,7 @@ export function buildContract({ scenario, clock, journal }: BuildContractDeps): 
   // mid-session. Otherwise fall back to the single static `connectionStatus`.
   const sequence = scenario.connectionStatusSequence;
   let sequenceIndex = 0;
-  const getConnectionStatus = (): ConnectionStatus => {
+  const scenarioConnectionStatus = (): ConnectionStatus => {
     if (sequence && sequence.length > 0) {
       const index = Math.min(sequenceIndex, sequence.length - 1);
       sequenceIndex += 1;
@@ -248,6 +256,32 @@ export function buildContract({ scenario, clock, journal }: BuildContractDeps): 
       ...scenario.connectionStatus,
       checkedAt: clock.nowIso(),
     };
+  };
+
+  // IP-TC-156: a scenario with `connectionCredentialSlot` is connected only
+  // while the host holds a value in that slot.
+  const credentialSlot = scenario.connectionCredentialSlot;
+  const getConnectionStatus = (): ConnectionStatus | Promise<ConnectionStatus> => {
+    if (!credentialSlot) return scenarioConnectionStatus();
+    if (!readCredential) {
+      throw new Error(
+        `The scenario sets connectionCredentialSlot "${credentialSlot}", and the stub has no way to read a credential.`,
+      );
+    }
+    return readCredential(credentialSlot).then(
+      (value) =>
+        value
+          ? scenarioConnectionStatus()
+          : {
+              state: "auth-problem",
+              detail: `No credential in the slot ${credentialSlot}`,
+              checkedAt: clock.nowIso(),
+            },
+      // The host refuses the read for a plugin whose manifest does not declare
+      // the slot. Every plugin that runs the stub gets the same scenario, and
+      // the rule is only for the one that owns the slot.
+      () => scenarioConnectionStatus(),
+    );
   };
 
   // IP-TC-167: walk `probeAlertCategoriesSequence` on each call (clamp at the

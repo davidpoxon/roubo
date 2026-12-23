@@ -322,3 +322,47 @@ describe("saveToken", () => {
     expect(credentialMocks.set).toHaveBeenCalledWith("github-com", "github-token", "ghp_x");
   });
 });
+
+describe("the GitHub addresses of the device flow", () => {
+  // An address that an e2e server accepts as its fake of GitHub.
+  const FAKE = "http://127.0.0.1:23817";
+  const TOKEN_RESPONSE = { access_token: "gho_fake", scope: "repo", token_type: "bearer" };
+
+  async function runFlow(): Promise<FetchMock> {
+    const fetchMock = stubFetch(DEVICE_CODE_RESPONSE, TOKEN_RESPONSE, { login: "octo" });
+    const { flowId } = await mod.startDeviceFlow();
+    // The first poll is due one interval after the start.
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + DEVICE_CODE_RESPONSE.interval * 1000);
+    await expect(mod.pollDeviceFlow(flowId)).resolves.toMatchObject({ status: "complete" });
+    await expect(mod.fetchGitHubUsername("gho_fake")).resolves.toBe("octo");
+    return fetchMock;
+  }
+
+  function requestedUrls(fetchMock: FetchMock): string[] {
+    return fetchMock.mock.calls.map(([url]) => url);
+  }
+
+  it("are those of GitHub", async () => {
+    const fetchMock = await runFlow();
+
+    expect(requestedUrls(fetchMock)).toEqual([
+      "https://github.com/login/device/code",
+      "https://github.com/login/oauth/access_token",
+      "https://api.github.com/user",
+    ]);
+  });
+
+  it("stay those of GitHub when the server is not an e2e server", async () => {
+    vi.stubEnv("ROUBO_E2E", undefined);
+    vi.stubEnv("ROUBO_E2E_GITHUB_ORIGIN", FAKE);
+
+    const fetchMock = await runFlow();
+
+    expect(requestedUrls(fetchMock)).toEqual([
+      "https://github.com/login/device/code",
+      "https://github.com/login/oauth/access_token",
+      "https://api.github.com/user",
+    ]);
+  });
+});

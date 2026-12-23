@@ -1,4 +1,4 @@
-import { definePlugin } from "@roubo/plugin-sdk";
+import { definePlugin, host } from "@roubo/plugin-sdk";
 import { parseArgs } from "./args.js";
 import { createClock } from "./clock.js";
 import { buildContract } from "./contract.js";
@@ -20,4 +20,11 @@ if (scenario.failOnStart) {
 const clock = createClock(now);
 const journal = createJournal();
 
-definePlugin(buildContract({ scenario, clock, journal }));
+definePlugin(
+  buildContract({
+    scenario,
+    clock,
+    journal,
+    readCredential: (slot) => host.credentials.get(slot),
+  }),
+);

@@ -29,8 +29,44 @@ export function githubClientId(): string {
 export const REQUIRED_SCOPES = ["repo", "read:org", "read:project", "security_events"] as const;
 const SCOPES = REQUIRED_SCOPES.join(" ");
 
-const DEVICE_CODE_URL = "https://github.com/login/device/code";
-const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
+const GITHUB_WEB_ORIGIN = "https://github.com";
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const DEVICE_CODE_PATH = "/login/device/code";
+const ACCESS_TOKEN_PATH = "/login/oauth/access_token";
+const E2E_ORIGIN_ENV = "ROUBO_E2E_GITHUB_ORIGIN";
+/**
+ * The only addresses where an e2e harness can serve its fake of GitHub. The
+ * fake (e2e/e2e-flow/_support/fake-github.ts) listens on the first of these
+ * ports that is free.
+ */
+const E2E_FAKE_ORIGINS = [
+  "http://127.0.0.1:23817",
+  "http://127.0.0.1:23818",
+  "http://127.0.0.1:23819",
+  "http://127.0.0.1:23820",
+] as const;
+
+/**
+ * The origins that this module sends its GitHub requests to.
+ *
+ * A server that the e2e harness owns (ROUBO_E2E=1, which never runs on
+ * production state: see server/index.ts) can name a local fake of GitHub in
+ * ROUBO_E2E_GITHUB_ORIGIN. A browser journey then runs the whole device flow
+ * through this module with no request to GitHub. The setting is read under
+ * ROUBO_E2E=1 only, and it only picks one of E2E_FAKE_ORIGINS: the last
+ * request of a sign-in carries the token, so no part of a request address
+ * comes from the environment.
+ */
+function githubOrigins(): { web: string; api: string } {
+  const named = process.env.ROUBO_E2E === "1" ? process.env[E2E_ORIGIN_ENV] : undefined;
+  if (!named) return { web: GITHUB_WEB_ORIGIN, api: GITHUB_API_ORIGIN };
+  const origin = E2E_FAKE_ORIGINS.find((candidate) => candidate === named);
+  if (!origin) {
+    throw new Error(`${E2E_ORIGIN_ENV} must be one of: ${E2E_FAKE_ORIGINS.join(", ")}`);
+  }
+  return { web: origin, api: origin };
+}
+
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 
 // GitHub's documented minimum poll interval, and the increment RFC 8628
@@ -109,7 +145,7 @@ export interface DeviceFlowStart {
 // renderer receives it directly from the route and shows it to the user.
 export async function startDeviceFlow(): Promise<DeviceFlowStart> {
   const clientId = githubClientId();
-  const data = (await postGitHub(DEVICE_CODE_URL, {
+  const data = (await postGitHub(`${githubOrigins().web}${DEVICE_CODE_PATH}`, {
     client_id: clientId,
     scope: SCOPES,
   })) as DeviceCodeResponse;
@@ -177,7 +213,7 @@ export async function pollDeviceFlow(flowId: string): Promise<DeviceFlowPoll> {
 
   let data: AccessTokenResponse;
   try {
-    data = (await postGitHub(ACCESS_TOKEN_URL, {
+    data = (await postGitHub(`${githubOrigins().web}${ACCESS_TOKEN_PATH}`, {
       client_id: flow.clientId,
       device_code: flow.deviceCode,
       grant_type: DEVICE_GRANT_TYPE,
@@ -223,7 +259,7 @@ export async function pollDeviceFlow(flowId: string): Promise<DeviceFlowPoll> {
 }
 
 export async function fetchGitHubUsername(token: string): Promise<string> {
-  const res = await fetch("https://api.github.com/user", {
+  const res = await fetch(`${githubOrigins().api}/user`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
   });
   if (!res.ok) {

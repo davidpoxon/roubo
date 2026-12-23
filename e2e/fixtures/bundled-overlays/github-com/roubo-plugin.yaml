@@ -28,8 +28,13 @@ configSchema:
 permissions:
   network:
     hosts: []
+  # The slot of the real github-com plugin. The host saves the token of a
+  # sign-in here, and a scenario with `connectionCredentialSlot` reads it.
   credentials:
-    slots: []
+    slots:
+      - slot: github-token
+        scope: read
+        description: Personal access token or OAuth token for GitHub.com
   filesystem:
     paths: []
   processes: false
