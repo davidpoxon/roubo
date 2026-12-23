@@ -502,20 +502,29 @@ const SCREEN_NAMES = fs
 const DIALOG_LOADED: Partial<Record<string, (page: Page) => Promise<void>>> = {
   setup: async (page) => {
     await expect(page.getByRole("button", { name: "Confirm" })).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByTestId("specbench-setup-agent-params")).toBeVisible({ timeout: 20_000 });
   },
   "relaunch-model": async (page) => {
     const dialog = page.getByRole("dialog", { name: "Start the host again" });
     await expect(dialog.getByRole("button", { name: "Start the host" })).toBeEnabled({
       timeout: 20_000,
     });
+    await expect(dialog.getByTestId("relaunch-agent-params")).toBeVisible({ timeout: 20_000 });
   },
 };
 
 test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () => {
   test("DCB-TC-020 dcb_tc_020 each of the 28 screens has no violation of WCAG 2.1 AA in the dark and the light theme", async ({
     page,
+    request,
   }) => {
     test.setTimeout(300_000);
+    // The two dialogs offer a model and an effort only when an agent plugin has
+    // a consent, which the reset does not give or take away.
+    const consent = await request.post("/api/plugins/claude-code/consent", {
+      data: { acknowledgedCategories: [] },
+    });
+    expect(consent.status(), `${A11Y}: consent the agent plugin of the harness`).toBe(200);
     for (const screen of SCREEN_NAMES) {
       await test.step(`the ${screen} screen`, async () => {
         const res = await page.goto(screenFixturePath(screen));

@@ -91,7 +91,7 @@ npm run lint:build-config
 npm run lint:recorded-feed
 ```
 
-> **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces and the Playwright specs, and the CI `typecheck` job runs the same command. The Vitest files of the server and the SDK are left out by their `tsconfig.json` files.
+> **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces and the Playwright specs, and the CI `typecheck` job runs the same command. It does not cover the Vitest files of the server, the SDK and `shared/`, nor `electron/`.
 
 ### Design-token gates
 
