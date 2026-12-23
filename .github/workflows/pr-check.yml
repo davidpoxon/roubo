@@ -254,10 +254,18 @@ jobs:
           # folder out unless this is set.
           include-hidden-files: true
           if-no-files-found: error
+          # A shard that failed at the step below has a report from its first
+          # attempt, and a re-run replaces it.
+          overwrite: true
           # "Re-run failed jobs" runs only the failed shard and the `test`
           # job, which then reads the reports of the other shards from the
           # first attempt. Keep them long enough for a re-run after a weekend.
           retention-days: 7
+      # Runs each file with a test over three times its time budget again, and
+      # fails when the test is over that limit both times (docs/testing.md).
+      # It comes after the upload, so that the `test` job still lists the slow
+      # tests of a run that fails here.
+      - run: npm run test:limit
 
   # The check that a pull request waits for, so its name stays. It needs every
   # shard, and it gives the one coverage verdict of the suite.
@@ -272,21 +280,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: Fail unless every shard passed
-        if: ${{ needs.test-shard.result != 'success' }}
-        run: |
-          echo "::error::A shard of the Vitest suite did not pass (${{ needs.test-shard.result }})."
-          exit 1
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: '24'
-          cache: 'npm'
-      # This job only merges reports: it loads no native module and does not
-      # run the app, so it skips the install scripts and their native builds.
-      - uses: ./.github/actions/npm-ci
-        with:
-          scripts: 'false'
       - name: Download the blob reports of the shards
         uses: actions/download-artifact@v8
         with:
@@ -298,14 +292,50 @@ jobs:
           count=$(find .vitest/blob -name 'blob-*.json' | wc -l)
           echo "Blob reports: ${count}"
           if [ "$count" -ne 3 ]; then
-            echo "::error::Expected 3 blob reports, found ${count}. If this is a re-run of an old run, its reports have expired: re-run all jobs."
+            echo "::error::Expected 3 blob reports, found ${count}. A shard ended before it gave its report (the shards: ${{ needs.test-shard.result }}), see its log. If this is a re-run of an old run, its reports have expired: re-run all jobs."
             exit 1
           fi
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      # This job only merges reports: it loads no native module and does not
+      # run the app, so it skips the install scripts and their native builds.
+      - uses: ./.github/actions/npm-ci
+        with:
+          scripts: 'false'
       # Merges the results and the coverage of the shards, prints the counts of
       # the whole suite, and applies the coverage thresholds of
       # vitest.config.ts to the merged coverage. The `github-actions` reporter
-      # writes the counts of the whole suite to the summary of the job.
+      # writes the counts of the whole suite to the summary of the job, and the
+      # reporter of scripts/test-time-reporter.mjs writes a file with the time of
+      # the tests, and the change against the last runs of `main`. The step after
+      # it adds that file to the summary. A pull request reads the times of
+      # `main` from the cache, and only `main` stores them.
+      - name: Read the test times of the last runs of main
+        uses: actions/cache/restore@v6
+        with:
+          path: .vitest/times/main.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
       - run: npm run coverage:merge -- --reporter=github-actions
+      # Also when the coverage is under its threshold.
+      - name: Add the test times to the summary
+        if: ${{ !cancelled() && hashFiles('.vitest/times/summary.md') != '' }}
+        run: cat .vitest/times/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Store the test times of this run of main
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .vitest/times/main.json
+          key: test-times-${{ github.run_id }}
+      # Last, so that the summary above is there when a shard gave its report
+      # and then failed because a test is over its time limit.
+      - name: Fail unless every shard passed
+        if: ${{ needs.test-shard.result != 'success' }}
+        run: |
+          echo "::error::A shard of the Vitest suite did not pass (${{ needs.test-shard.result }})."
+          exit 1
 
   e2e:
     uses: ./.github/workflows/e2e.yml

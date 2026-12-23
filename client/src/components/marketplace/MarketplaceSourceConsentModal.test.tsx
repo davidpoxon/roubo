@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import MarketplaceSourceConsentModal from "./MarketplaceSourceConsentModal";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
+import { pasteInto } from "../../test/paste";
 
 const CANDIDATE_URL = "https://marketplace.acme.example/catalog.json?ref=main";
 
@@ -239,7 +240,11 @@ describe("MarketplaceSourceConsentModal: confirm payload", () => {
   it("confirms with an edited URL rather than the one it opened with", async () => {
     const user = userEvent.setup();
     const { onConfirm } = renderModal({ initialUrl: "" });
-    await user.type(screen.getByLabelText("Marketplace URL"), "https://other.example/catalog.json");
+    await pasteInto(
+      user,
+      screen.getByLabelText("Marketplace URL"),
+      "https://other.example/catalog.json",
+    );
     await user.click(ackCheckbox());
     await user.click(confirmButton());
     expect(onConfirm).toHaveBeenCalledWith(

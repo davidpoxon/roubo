@@ -188,16 +188,16 @@ describe("DCB-TC-099 a yield open for more than 60 minutes shows a warning and n
 describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and never too early", () => {
   it("dcb_tc_100_beats_each_30_seconds_for_30_minutes_show_no_stopped_host", () => {
     const start = Date.parse(NOW);
-    let lastBeat = start;
-    let stopped = 0;
-    // The fake clock moves a second at a time, and the host beats each 30 s.
-    for (let second = 0; second <= 30 * 60; second += 1) {
-      const now = start + second * 1000;
-      if (second % 30 === 0) lastBeat = now;
-      const record = hostRecord(new Date(lastBeat).toISOString());
-      if (hostStopped(record, new Date(now).toISOString())) stopped += 1;
-    }
-    expect(stopped).toBe(0);
+    // The host beats each 30 s. The time at each beat, and the last second before
+    // the next one, are the two ends of what the bench can see.
+    const beats = Array.from({ length: 61 }, (_, index) => start + index * 30_000);
+    const stopped = beats.flatMap((beat) => {
+      const record = hostRecord(new Date(beat).toISOString());
+      return [beat, beat + 29_000].filter((now) =>
+        hostStopped(record, new Date(now).toISOString()),
+      );
+    });
+    expect(stopped).toEqual([]);
   });
 
   it("dcb_tc_100_119_seconds_after_the_last_beat_shows_no_stopped_host", () => {

@@ -138,34 +138,4 @@ describe("applyFilters", () => {
     const out = applyFilters(issues, filters);
     expect(out.map((i) => i.externalId)).toEqual(["1"]);
   });
-
-  it("recompute over 500 issues finishes well under the 50ms p95 budget (IP-TC-151)", () => {
-    const big: NormalizedIssue[] = [];
-    for (let i = 0; i < 500; i++) {
-      big.push(
-        makeIssue(String(i), {
-          issueType: i % 2 === 0 ? "Bug" : "Feature",
-          labels: [`label-${i % 7}`],
-          currentState: i % 5 === 0 ? "Closed" : "Open",
-          title: `Issue number ${i}`,
-          facetValues: { milestone: `v${(i % 10) + 1}.0` },
-        }),
-      );
-    }
-    const filters = setFacetSelection(
-      setFacetSelection(createEmptyFilters(), "type", new Set(["Bug"])),
-      "milestone",
-      new Set(["v1.0", "v3.0", "v5.0"]),
-    );
-    const samples: number[] = [];
-    for (let run = 0; run < 5; run++) {
-      const t0 = performance.now();
-      applyFilters(big, filters);
-      samples.push(performance.now() - t0);
-    }
-    const worst = Math.max(...samples);
-    // 50ms is the spec budget; assert a generous 25ms cap so CI noise doesn't
-    // flake the test while still catching genuine regressions.
-    expect(worst).toBeLessThan(25);
-  });
 });

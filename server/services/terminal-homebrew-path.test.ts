@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 
 // A bench session whose login-shell import failed started without Homebrew's
 // bin, so `gh` was not found. This drives the real chain end to end: the boot
@@ -72,6 +72,12 @@ function createMockPty() {
     onExit: () => ({ dispose: () => {} }),
   };
 }
+
+// The first import compiles the module and all that it imports, which is not the time
+// of one test.
+beforeAll(async () => {
+  await import("./terminal.js");
+});
 
 describe("bench terminal PATH after a failed login-shell import", () => {
   const originalPlatform = process.platform;

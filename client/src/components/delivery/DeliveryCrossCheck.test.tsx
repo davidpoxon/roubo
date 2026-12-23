@@ -306,7 +306,7 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     return screen.findByRole("region", { name: "Cross-check" });
   }
 
-  it("SB-TC-078 tabs to each of three entries, announced with its class and whether it blocks, and Enter focuses its unit or gate on the map", async () => {
+  it("SB-TC-078 tabs to each of three entries, announced with its class and whether it blocks", async () => {
     withDisagreements([HEAD_MOVED, GATE_DIFFERS, RECORD_STALE]);
     const user = userEvent.setup();
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
@@ -314,10 +314,11 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     const entries = within(region).getAllByRole("button");
     expect(entries).toHaveLength(3);
 
-    // Step 1: Tab reaches the rail, and each entry in turn.
-    for (let step = 0; step < 30 && document.activeElement !== entries[0]; step += 1) {
-      await user.tab();
-    }
+    // Tab reaches the rail from the control before it, and then each entry.
+    act(() => entries[0].focus());
+    await user.tab({ shift: true });
+    expect(region).not.toContainElement(document.activeElement as HTMLElement);
+    await user.tab();
     expect(entries[0]).toHaveFocus();
     expect(entries[0]).toHaveAccessibleName("head-commit-differs, blocking, A");
     await user.tab();
@@ -326,8 +327,14 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     await user.tab();
     expect(entries[2]).toHaveFocus();
     expect(entries[2]).toHaveAccessibleName("record-stale, shown only, B");
+  });
 
-    // Step 2: Enter on the gate entry focuses the gate on the map.
+  it("SB-TC-078 Enter on an entry focuses its unit or gate on the map", async () => {
+    withDisagreements([HEAD_MOVED, GATE_DIFFERS, RECORD_STALE]);
+    const user = userEvent.setup();
+    renderWithProviders(<DeliveryTabPanel bench={bench} />);
+    const entries = within(await rail()).getAllByRole("button");
+
     act(() => entries[1].focus());
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("gate-marker-gate-after-b")).toHaveFocus();

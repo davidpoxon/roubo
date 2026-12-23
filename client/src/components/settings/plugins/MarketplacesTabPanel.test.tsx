@@ -40,6 +40,7 @@ import { useRegisterMarketplaceSource as _useRegister } from "../../../hooks/use
 import { usePlugins as _usePlugins } from "../../../hooks/usePlugins";
 import { useToast as _useToast } from "../../../hooks/useToast";
 import MarketplacesTabPanel from "./MarketplacesTabPanel";
+import { pasteInto } from "../../../test/paste";
 
 const mockedSources = vi.mocked(_useSources);
 const mockedRemove = vi.mocked(_useRemove);
@@ -176,7 +177,7 @@ describe("MarketplacesTabPanel: confirming a registration (CPHMTP-FR-002)", () =
     render(<MarketplacesTabPanel />);
     await user.click(screen.getByTestId("add-marketplace"));
 
-    await user.type(screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
+    await pasteInto(user, screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
     await user.click(ackCheckbox());
     await user.click(screen.getByTestId("marketplace-source-consent-confirm"));
 
@@ -199,7 +200,7 @@ describe("MarketplacesTabPanel: declining the add dialog (CPHMTP-NFR-003)", () =
     await user.click(screen.getByTestId("add-marketplace"));
     // Type and acknowledge so a decline is proven to abandon a would-be
     // registration, not just an untouched dialog.
-    await user.type(screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
+    await pasteInto(user, screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
     await user.click(ackCheckbox());
   }
 
@@ -257,7 +258,7 @@ describe("MarketplacesTabPanel: registration refused by the server", () => {
     const user = userEvent.setup();
     render(<MarketplacesTabPanel />);
     await user.click(screen.getByTestId("add-marketplace"));
-    await user.type(screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
+    await pasteInto(user, screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
     await user.click(ackCheckbox());
 
     await user.click(screen.getByTestId("marketplace-source-consent-confirm"));
@@ -280,7 +281,7 @@ describe("MarketplacesTabPanel: registration refused by the server", () => {
     const user = userEvent.setup();
     render(<MarketplacesTabPanel />);
     await user.click(screen.getByTestId("add-marketplace"));
-    await user.type(screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
+    await pasteInto(user, screen.getByLabelText("Marketplace URL"), CANDIDATE_URL);
     await user.click(ackCheckbox());
 
     await user.click(screen.getByTestId("marketplace-source-consent-confirm"));

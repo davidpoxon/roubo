@@ -28,6 +28,7 @@ import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { region, shownRegions } from "../../test/regions";
+import { pasteInto } from "../../test/paste";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -263,7 +264,8 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     // The choice of the overturn shows once the operator asks for it.
     expect(screen.queryByTestId("decision-overturn-form")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Overturn" }));
-    await userEvent.type(
+    await pasteInto(
+      userEvent,
       screen.getByLabelText("Reason for the overturn, if any"),
       "The API says unit_id",
     );
@@ -418,7 +420,8 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
       "Not met needs a reason.",
     );
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
-    await userEvent.type(
+    await pasteInto(
+      userEvent,
       screen.getByLabelText("Reason, needed for Not met"),
       "The strip has no decision item",
     );
@@ -447,7 +450,7 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
       "Not met needs a reason.",
     );
     expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
-    await userEvent.type(reason, "The strip has no decision item");
+    await pasteInto(userEvent, reason, "The strip has no decision item");
     await userEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
     await waitFor(() =>
       expect(sent()).toEqual([

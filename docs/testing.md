@@ -6,22 +6,29 @@ Read this page before you write a test. It says at which level a behaviour is te
 
 The name of a test file says its level, and the projects of `vitest.config.ts` select files by that name.
 
-| Level                       | What it can see                                                                                              | Name                                      | Project                           | Aim for one test |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | --------------------------------- | ---------------- |
-| Unit                        | The result of a function or a module, with no process, git, file watch or socket                             | `*.test.ts`                               | `unit` (Node)                     | 100 ms           |
-| DOM                         | What a component or a hook shows, and what it does on a click or a key                                       | `*.test.tsx`, only in `client/src`        | `dom` (jsdom)                     | 300 ms           |
-| Integration                 | Code together with a real process, git, a file watch or a socket. A route test sends requests, so it is here | `*.int.test.ts`                           | `int` (Node)                      | 2 s              |
-| Journey in the test process | The steps of a spec case of the type `e2e_flow`, through several modules                                     | `*.journey.test.ts`, `*.journey.test.tsx` | `int`, or `dom` for a `.tsx` file | 5 s              |
-| Journey in a browser        | The built app: a page and its server, layout and navigation in a real browser                                | `e2e/**/*.spec.ts`                        | Playwright                        | 5 s              |
-
-The times are aims. No check enforces them yet (#1936).
+| Level                       | What it can see                                                                                              | Name                                      | Project                           | Budget of one test |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | --------------------------------- | ------------------ |
+| Unit                        | The result of a function or a module, with no process, git, file watch or socket                             | `*.test.ts`                               | `unit` (Node)                     | 100 ms             |
+| DOM                         | What a component or a hook shows, and what it does on a click or a key                                       | `*.test.tsx`, only in `client/src`        | `dom` (jsdom)                     | 300 ms             |
+| Integration                 | Code together with a real process, git, a file watch or a socket. A route test sends requests, so it is here | `*.int.test.ts`                           | `int` (Node)                      | 2 s                |
+| Journey in the test process | The steps of a spec case of the type `e2e_flow`, through several modules                                     | `*.journey.test.ts`, `*.journey.test.tsx` | `int`, or `dom` for a `.tsx` file | 5 s                |
+| Journey in a browser        | The built app: a page and its server, layout and navigation in a real browser                                | `e2e/**/*.spec.ts`                        | Playwright                        | 5 s                |
 
 - When one test of a file starts a process, runs git, watches files or opens a socket, the whole file is an integration test. A journey keeps its own name. `npm run lint` refuses a unit test and a DOM test that imports a module for one of them and does not replace what it uses with `vi.mock`. It does not see a call that the code under test makes, so the review asks about that.
 - No test writes outside the temp directory. `npm run lint` refuses a Vitest file that gives a write function of `node:fs` a path in the repository, or a path that is spelled out. The setup of the suite gives each test file its own home directory, so what the code writes there is in the temp directory too.
-- A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older: give no new test that name.
+- A client test that needs a real server is a `.journey.test.tsx` file. The eight `*-live.test.tsx` files are older, and they have the budget of a journey: give no new test that name.
 - A client test that needs a DOM is a `.test.tsx` file, also when it holds no JSX. One that needs none is a `.test.ts` file. Do not set an environment in the file.
 - The base name has no other dot. A hyphen separates the topic when one subject has more than one file: `bench-manager-variant-host.int.test.ts`. A performance harness has `.perf` before the pattern.
 - The keyboard, focus and axe checks of a component are in the test file of the component.
+
+### The time budget
+
+A test over its budget is slow for its level, and a test over three times its budget fails the job. `npx vitest run <file> --reporter=verbose` prints the time of each test. A CI runner takes two to three times as long as a developer machine.
+
+- **The limit.** Each Vitest shard of CI ends with `npm run test:limit`. One time does not judge a test, because on a CI runner the same test can take twice its usual time. So the shard runs the file of a test over the limit again, with no other file beside it and no coverage, and the test fails only when it is over the limit both times. The message names the test, its two times and its budget. The browser journeys and the performance files (`.perf.` in the name) have no such check.
+- **The summary.** The summary of the `test` job lists each test over its budget, the slowest for its level first. Under it is the test time of each project and of the whole run against `main`. The base is the median of the last 10 runs of `main`. The column **Change** does not count what all files have in common, which the line above the table gives: the speed of the runner, or a change that slows every file, such as one in a setup file. When that number stays high on a second run, look for such a change. A rise of more than 10% is a warning on the pull request that names the files that grew most. It does not fail the job.
+- **To correct a slow test,** check one behaviour in each test, use the smallest data that shows the behaviour, and put a long text in a field with `pasteInto`. When the first test of a file is slow because it compiles the module that it loads with `import()`, load the module once in `beforeAll`. When a test needs a real process, git, a file watch or a socket, it is at the wrong level: rename its file.
+- **No test asserts on its own time,** except against a limit of a spec case that is far above the usual time. A limit close to the usual time goes in a performance file.
 
 ## Pick the lowest level that can see the behaviour
 
@@ -86,7 +93,7 @@ A client test clicks, types and presses keys with `userEvent`, and awaits each c
 
 | Case                                 | Use                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A long text whose keys do not matter | `userEvent.paste`: typing 300 characters runs 300 updates                                                                                                                              |
+| A long text whose keys do not matter | `pasteInto(user, field, text)` of `client/src/test/paste.ts`: typing 300 characters runs 300 updates                                                                                   |
 | A `<select>`                         | `userEvent.selectOptions`, which fails for an option that the list does not have                                                                                                       |
 | Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                                                                                           |
 | A fake clock                         | `useFakeClock()` of `client/src/test/fake-clock.ts`, then `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`. On a clock that stands still, a call of `userEvent` never ends |

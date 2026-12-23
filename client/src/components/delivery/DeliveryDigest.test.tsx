@@ -175,9 +175,8 @@ afterEach(() => {
 });
 
 describe("Since-you-left digest", () => {
-  it("SB-TC-023 lists the changes since the last view grouped by unit, decision and gate, each linking to its target", async () => {
+  it("SB-TC-023 lists the changes since the last view grouped by unit, decision and gate", async () => {
     vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
-    const user = userEvent.setup();
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     // Step 2: on reopen the digest lists the three kinds of change.
@@ -191,6 +190,13 @@ describe("Since-you-left digest", () => {
     expect(within(digest).queryByTestId("delivery-digest-drift")).not.toBeInTheDocument();
     // A digest with entries is not marked seen until it is dismissed.
     expect(api.markDeliveryDigestSeen).not.toHaveBeenCalled();
+  });
+
+  it("SB-TC-023 a unit entry and a gate entry each open their drill-in, and the return to the map gives the focus back", async () => {
+    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    const user = userEvent.setup();
+    renderWithProviders(<DeliveryTabPanel bench={bench} />);
+    const digest = await screen.findByRole("region", { name: "Since you left" });
 
     // A unit entry opens the unit's drill-in, and the return to the map puts
     // the focus back on the entry.
@@ -203,6 +209,14 @@ describe("Since-you-left digest", () => {
     await user.click(within(digest).getByRole("button", { name: "Open gate gate-after-b" }));
     expect(await screen.findByRole("region", { name: "Gate gate-after-b" })).toBeInTheDocument();
     await returnToMap(user);
+    expect(within(digest).getByRole("button", { name: "Open gate gate-after-b" })).toHaveFocus();
+  });
+
+  it("SB-TC-023 a decision entry opens the decisions view and puts its card on top of the pile", async () => {
+    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    const user = userEvent.setup();
+    renderWithProviders(<DeliveryTabPanel bench={bench} />);
+    const digest = await screen.findByRole("region", { name: "Since you left" });
 
     // A decision entry opens the decisions view, raises its card to the top of
     // the pile and focuses the pile.
