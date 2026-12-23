@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
+import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import { useToast } from "./useToast";
 
 const PLUGINS_KEY = ["plugins"] as const;
@@ -19,6 +20,14 @@ export function usePlugins() {
     refetchInterval: PLUGIN_REFETCH_MS,
     refetchOnWindowFocus: true,
   });
+}
+
+// A plugin action changes the plugin list, and what each project shows from
+// the plugin: the integration of a project carries the status of its plugin,
+// and stays fresh for 30 seconds (#1873).
+function refreshAfterPluginAction(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+  invalidateIssueSourceQueries(queryClient);
 }
 
 function asErrorMessage(err: unknown, fallback: string): string {
@@ -41,7 +50,7 @@ export function useEnablePlugin() {
   return useMutation({
     mutationFn: (pluginId: string) => api.enablePlugin(pluginId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
       addToast(asErrorMessage(err, "Failed to enable plugin."));
@@ -55,7 +64,7 @@ export function useDisablePlugin() {
   return useMutation({
     mutationFn: (pluginId: string) => api.disablePlugin(pluginId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
       addToast(asErrorMessage(err, "Failed to disable plugin."));
@@ -69,7 +78,7 @@ export function useRestartPlugin() {
   return useMutation({
     mutationFn: (pluginId: string) => api.restartPlugin(pluginId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
       addToast(asErrorMessage(err, "Failed to restart plugin."));
@@ -87,7 +96,7 @@ export function useReinstallShared() {
   return useMutation({
     mutationFn: (pluginId: string) => api.reinstallPluginShared(pluginId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
       addToast(asErrorMessage(err, "Failed to reinstall plugin in the shared location."));
@@ -101,7 +110,7 @@ export function useUninstallPlugin() {
   return useMutation({
     mutationFn: (pluginId: string) => api.uninstallPlugin(pluginId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
       addToast(pluginInUseNotice(err) ?? asErrorMessage(err, "Failed to uninstall plugin."));
@@ -133,7 +142,7 @@ export function useInstallPluginConfirm() {
   return useMutation({
     mutationFn: (stagingToken: string) => api.confirmInstallPlugin(stagingToken),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      refreshAfterPluginAction(queryClient);
     },
   });
 }

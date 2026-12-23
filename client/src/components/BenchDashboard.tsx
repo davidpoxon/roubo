@@ -658,7 +658,6 @@ export default function BenchDashboard() {
             !integration.plugin.installed &&
             !missingPluginSkipped.has(projectId) && (
               <MissingPluginDialog
-                projectId={projectId}
                 pluginId={integration.plugin.id}
                 pluginSource={integration.effective.pluginSource}
                 onClose={() => setMissingPluginSkipped((prev) => new Set(prev).add(projectId))}
@@ -675,13 +674,12 @@ export default function BenchDashboard() {
             integration.plugin.status === "disabled" &&
             !enablePluginSkipped.has(projectId) && (
               <EnablePluginPromptModal
-                projectId={projectId}
                 pluginId={integration.plugin.id}
                 pluginName={integration.plugin.manifest?.name ?? integration.plugin.id}
                 onCancel={() => setEnablePluginSkipped((prev) => new Set(prev).add(projectId))}
                 onEnabled={() => {
                   // Modal unmounts automatically once the project-integration
-                  // query (invalidated by the modal) returns status: "enabled".
+                  // query (invalidated by the enable action) returns status: "enabled".
                 }}
               />
             )}

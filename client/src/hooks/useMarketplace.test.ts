@@ -5,8 +5,10 @@ import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProv
 import {
   marketplaceQueryKey,
   useMarketplaceCatalog,
+  useMarketplaceInstallConfirm,
   useRegisterMarketplaceSource,
 } from "./useMarketplace";
+import { useProjectIntegration } from "./useProjectIntegration";
 import { useMarketplaceSources } from "./useMarketplaceSources";
 import type { MarketplaceCatalogResponse } from "@roubo/shared";
 
@@ -16,6 +18,8 @@ import * as api from "../lib/api";
 const fetchMarketplaceCatalog = vi.mocked(api.fetchMarketplaceCatalog);
 const registerMarketplaceSource = vi.mocked(api.registerMarketplaceSource);
 const fetchMarketplaceSources = vi.mocked(api.fetchMarketplaceSources);
+const confirmInstallPlugin = vi.mocked(api.confirmInstallPlugin);
+const fetchProjectIntegration = vi.mocked(api.fetchProjectIntegration);
 
 // The marketplace catalog query is cached per filter combination, so the key has
 // to carry every param that changes the server's answer. #962 added the
@@ -187,5 +191,40 @@ describe("useRegisterMarketplaceSource", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(invalidate).not.toHaveBeenCalled();
+  });
+});
+
+// The project page reads the status of the plugin from the integration of the
+// project, which stays fresh for 30 seconds (#1873).
+describe("useMarketplaceInstallConfirm", () => {
+  function integrationWith(installed: boolean) {
+    return {
+      effective: { plugin: "acme-issues" },
+      committed: null,
+      override: null,
+      plugin: {
+        id: "acme-issues",
+        installed,
+        status: installed ? "enabled" : null,
+        manifest: { name: "Acme Issues" },
+      },
+    } as Awaited<ReturnType<typeof api.fetchProjectIntegration>>;
+  }
+
+  it("after an install from the marketplace, a project has the new status with no wait (#1873)", async () => {
+    confirmInstallPlugin.mockResolvedValue({
+      plugin: { id: "acme-issues" },
+    } as Awaited<ReturnType<typeof api.confirmInstallPlugin>>);
+    fetchProjectIntegration.mockResolvedValue(integrationWith(false));
+    const { result } = renderHookWithProviders(() => ({
+      integration: useProjectIntegration("p1"),
+      confirm: useMarketplaceInstallConfirm(),
+    }));
+    await waitFor(() => expect(result.current.integration.data?.plugin?.installed).toBe(false));
+
+    fetchProjectIntegration.mockResolvedValue(integrationWith(true));
+    result.current.confirm.mutate("staging-token");
+
+    await waitFor(() => expect(result.current.integration.data?.plugin?.installed).toBe(true));
   });
 });

@@ -705,7 +705,6 @@ function RegisteredBenchDetail() {
     <>
       {missingPlugin && (
         <MissingPluginDialog
-          projectId={missingPlugin.target.projectId}
           pluginId={missingPlugin.resolution.pluginId}
           pluginSource={undefined}
           resolution={missingPlugin.resolution}

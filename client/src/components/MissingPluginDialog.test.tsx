@@ -155,10 +155,8 @@ function setupMutations(opts?: {
   return { previewMutate, confirmMutate, cancelMutate, marketplacePreviewMutate };
 }
 
-function renderDialog(
-  props: Partial<React.ComponentProps<typeof MissingPluginDialog>> = {},
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-) {
+function renderDialog(props: Partial<React.ComponentProps<typeof MissingPluginDialog>> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = props.onClose ?? vi.fn();
   const onSkip = props.onSkip ?? vi.fn();
   const onInstalled = props.onInstalled ?? vi.fn();
@@ -167,7 +165,6 @@ function renderDialog(
       <QueryClientProvider client={client}>
         <ToastProvider>
           <MissingPluginDialog
-            projectId={props.projectId ?? "demo"}
             pluginId={props.pluginId ?? "jira-self-hosted"}
             pluginSource={props.pluginSource}
             resolution={props.resolution}
@@ -181,7 +178,7 @@ function renderDialog(
       </QueryClientProvider>
     </MemoryRouter>,
   );
-  return { ...utils, onClose, onSkip, onInstalled, client };
+  return { ...utils, onClose, onSkip, onInstalled };
 }
 
 beforeEach(() => {
@@ -251,9 +248,11 @@ describe("MissingPluginDialog", () => {
       );
     });
 
-    it("confirming the install invalidates project-integration and closes (IP-TC-028)", async () => {
+    // The refresh of the project after the install is in the install action
+    // (useInstallPluginConfirm), which this file replaces with a mock.
+    it("confirming the install commits the staged plugin and closes (IP-TC-028)", async () => {
       const user = userEvent.setup();
-      setupMutations({
+      const { confirmMutate } = setupMutations({
         previewMutate: (_body, callbacks) => {
           callbacks.onSuccess?.(fixturePreview());
         },
@@ -261,53 +260,18 @@ describe("MissingPluginDialog", () => {
           callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
         },
       });
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-      const { onClose } = renderDialog(
-        {
-          projectId: "demo",
-          pluginSource: "git@github.com:acme/roubo-jira-plugin.git",
-        },
-        client,
-      );
+      const { onClose } = renderDialog({
+        pluginSource: "git@github.com:acme/roubo-jira-plugin.git",
+      });
 
       await user.click(screen.getByTestId("missing-plugin-one-click-install"));
       await user.click(await screen.findByTestId("install-plugin-confirm"));
 
       await waitFor(() => expect(onClose).toHaveBeenCalled());
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["project-integration", "demo"],
-      });
-    });
-
-    it("confirming the install makes the cut list of the project load again (#1869)", async () => {
-      const user = userEvent.setup();
-      setupMutations({
-        previewMutate: (_body, callbacks) => {
-          callbacks.onSuccess?.(fixturePreview());
-        },
-        confirmMutate: (_token, callbacks) => {
-          callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
-        },
-      });
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      // The cut list ran while the plugin was missing, and holds that result.
-      const cutList = ["issues", "demo", {}, null, undefined, null, null];
-      const facets = ["filter-facets", "demo", "acme-jira"];
-      const otherProject = ["issues", "other", {}, null, undefined, null, null];
-      for (const key of [cutList, facets, otherProject]) client.setQueryData(key, { items: [] });
-      const { onClose } = renderDialog(
-        { projectId: "demo", pluginSource: "git@github.com:acme/roubo-jira-plugin.git" },
-        client,
+      expect(confirmMutate).toHaveBeenCalledWith(
+        "11111111-1111-1111-1111-111111111111",
+        expect.anything(),
       );
-
-      await user.click(screen.getByTestId("missing-plugin-one-click-install"));
-      await user.click(await screen.findByTestId("install-plugin-confirm"));
-
-      await waitFor(() => expect(onClose).toHaveBeenCalled());
-      expect(client.getQueryState(cutList)?.isInvalidated).toBe(true);
-      expect(client.getQueryState(facets)?.isInvalidated).toBe(true);
-      expect(client.getQueryState(otherProject)?.isInvalidated).toBe(false);
     });
 
     it("when pluginSource clone fails, shows the error and offers manual source entry (IP-TC-066)", async () => {

@@ -21,7 +21,6 @@ function renderModal(
   overrides: Partial<React.ComponentProps<typeof EnablePluginPromptModal>> = {},
 ) {
   const props: React.ComponentProps<typeof EnablePluginPromptModal> = {
-    projectId: "proj-1",
     pluginId: "github-com",
     pluginName: "GitHub.com",
     onCancel: vi.fn(),
@@ -98,11 +97,12 @@ describe("EnablePluginPromptModal", () => {
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
   });
 
-  it("makes the cut list of the project load again after the enable (#1869)", async () => {
+  it("makes the cut list of each project load again after the enable (#1869, #1873)", async () => {
     const user = userEvent.setup();
     mockedApi.enablePlugin.mockResolvedValue(undefined);
     const queryClient = makeQueryClient();
     // The cut list ran while the plugin was disabled, and holds that result.
+    // The plugin is the same for each project, so each project is refreshed.
     const integration = ["project-integration", "proj-1"];
     const cutList = ["issues", "proj-1", {}, null, undefined, null, null];
     const otherProject = ["issues", "proj-2", {}, null, undefined, null, null];
@@ -112,7 +112,6 @@ describe("EnablePluginPromptModal", () => {
     const onEnabled = vi.fn();
     renderWithProviders(
       <EnablePluginPromptModal
-        projectId="proj-1"
         pluginId="github-com"
         pluginName="GitHub.com"
         onCancel={vi.fn()}
@@ -126,7 +125,7 @@ describe("EnablePluginPromptModal", () => {
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
     expect(queryClient.getQueryState(integration)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(cutList)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(true);
   });
 
   it("displays an inline error on enable failure and keeps the modal open (IP-TC-154)", async () => {

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../lib/api";
+import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
 import type { MarketplaceKind } from "../lib/api";
 import { marketplaceSourcesQueryKey } from "./useMarketplaceSources";
 
@@ -9,6 +10,8 @@ import { marketplaceSourcesQueryKey } from "./useMarketplaceSources";
 // (returning a staging token); the confirm/cancel mutations reuse the existing
 // plugin install endpoints and invalidate BOTH the marketplace catalog and the
 // installed plugin list so the cards re-annotate their installed/update state.
+// The confirm also refreshes what each project shows from its integration
+// plugin (#1873).
 
 const MARKETPLACE_KEY = "marketplace";
 const PLUGINS_KEY = ["plugins"] as const;
@@ -70,6 +73,7 @@ export function useMarketplaceInstallConfirm() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [MARKETPLACE_KEY] });
       void queryClient.invalidateQueries({ queryKey: PLUGINS_KEY });
+      invalidateIssueSourceQueries(queryClient);
     },
   });
 }
