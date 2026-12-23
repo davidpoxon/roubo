@@ -101,7 +101,7 @@ function plan(cases: Case[]): TestCasesPlan {
   };
 }
 
-describe("evaluateGate: status truth table (VG-TC-009..VG-TC-013, VG-FR-004)", () => {
+describe("evaluateGate: status truth table (VG-TC-009..VG-TC-011, VG-FR-004)", () => {
   // Each row: a gating set of one case in a given effective status, and the gate
   // status the precedence ladder must yield.
   const rows: Array<{
@@ -161,7 +161,7 @@ describe("evaluateGate: status truth table (VG-TC-009..VG-TC-013, VG-FR-004)", (
   });
 });
 
-describe("evaluateGate: effective status / override (VG-TC-014, VG-FR-005)", () => {
+describe("evaluateGate: effective status / override (VG-TC-015, VG-FR-005)", () => {
   it("override is honoured over derivedStatus (override passed beats derived failed)", () => {
     const gate = makeGate(["TC-1"]);
     const state = evaluateGate(
@@ -184,8 +184,8 @@ describe("evaluateGate: effective status / override (VG-TC-014, VG-FR-005)", () 
   });
 });
 
-describe("evaluateGate: never false-pass (VG-TC-015..VG-TC-017, VG-NFR-007)", () => {
-  it("an absent gating case reads as pending, never passed (VG-TC-015)", () => {
+describe("evaluateGate: never false-pass (VG-TC-012..VG-TC-014, VG-NFR-007)", () => {
+  it("an absent gating case reads as pending, never passed (VG-TC-012)", () => {
     const gate = makeGate(["TC-1", "TC-2"]);
     // TC-2 has no recorded result.
     const state = evaluateGate(gate, results({ "TC-1": caseResult("passed") }), PLAN_HASH);
@@ -193,7 +193,7 @@ describe("evaluateGate: never false-pass (VG-TC-015..VG-TC-017, VG-NFR-007)", ()
     expect(state.unresolvedCaseIds).toEqual(["TC-2"]);
   });
 
-  it("an orphaned gating case reads as pending, never passed (VG-TC-016)", () => {
+  it("an orphaned gating case reads as pending, never passed (VG-TC-013)", () => {
     const gate = makeGate(["TC-1"]);
     const state = evaluateGate(
       gate,
@@ -204,7 +204,7 @@ describe("evaluateGate: never false-pass (VG-TC-015..VG-TC-017, VG-NFR-007)", ()
     expect(state.unresolvedCaseIds).toEqual(["TC-1"]);
   });
 
-  it("a planHash mismatch reads as stale, never passed (VG-TC-017)", () => {
+  it("a planHash mismatch reads as stale, never passed (VG-TC-014)", () => {
     const gate = makeGate(["TC-1"]);
     const state = evaluateGate(
       gate,
@@ -272,7 +272,7 @@ describe("evaluateGate: a lifecycle-only plan edit never moves a gate to stale (
   });
 });
 
-describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-018, VG-FR-005)", () => {
+describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-016, VG-FR-005)", () => {
   // L3 and L4 cases are excluded even when failing, so they never block the gate.
   it("excludes L3/L4 cases from the gating set when a plan is threaded", () => {
     const gate = makeGate(["TC-L1", "TC-L2", "TC-L3", "TC-L4"]);

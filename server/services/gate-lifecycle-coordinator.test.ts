@@ -94,9 +94,9 @@ function makeDeps(opts: {
 }
 
 // ── AC1 + AC2 + VG-NFR-001: close-on-pass routes through applyTransition and is
-// audit-logged (VG-TC-038, VG-TC-041) ──
+// audit-logged (VG-TC-039, VG-TC-041) ──
 
-describe("onGatePassed: closes a passed gate via the plugin transition (VG-FR-007, VG-TC-038, VG-TC-041)", () => {
+describe("onGatePassed: closes a passed gate via the plugin transition (VG-FR-007, VG-TC-039, VG-TC-041)", () => {
   it("applies a done-bound transition through the plugin and audit-logs the close", async () => {
     const { deps, audit, applyTransitionCalls, invoke } = makeDeps({ issue: makeIssue() });
 

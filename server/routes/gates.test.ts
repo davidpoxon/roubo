@@ -901,7 +901,7 @@ describe("POST /:projectId/gates/:gateId/fix-issues", () => {
     }
   });
 
-  it("422 when the active integration plugin lacks the capability (VG-TC-049 degrade)", async () => {
+  it("422 when the active integration plugin lacks the capability (VG-TC-051)", async () => {
     vi.mocked(fixIssueFiler.fileFixIssueAndBlock).mockRejectedValue(
       new TrackerActionError("no supportsBlockingLinks", "capability-absent"),
     );

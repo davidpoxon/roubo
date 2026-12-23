@@ -1782,17 +1782,15 @@ describe("invoke timeouts and errors (IP-TC-014, IP-TC-073, IP-TC-074)", () => {
     sandbox = await makeSandbox({ bundled: ["oversized"] });
     mgr = await loadManager();
     await mgr.initialize();
-    try {
-      const result = await mgr.invoke<{ payload: string }>(
-        "oversized",
-        "oversized",
-        {},
-        { timeoutMs: 15_000 },
-      );
-      expect(result.payload.length).toBeGreaterThan(10_000_000);
-    } catch (err) {
-      expect(err).toBeTruthy();
-    }
+    // The host handles the reply. IP-TC-074 also allows a size-limit rejection:
+    // a host that starts to reject must change this assertion with it.
+    const result = await mgr.invoke<{ payload: string }>(
+      "oversized",
+      "oversized",
+      {},
+      { timeoutMs: 15_000 },
+    );
+    expect(result.payload.length).toBeGreaterThan(10_000_000);
     const pong = await mgr.invoke<string>("oversized", "ping", {}, { timeoutMs: 2_000 });
     expect(pong).toBe("pong");
   }, 30_000);
@@ -2831,7 +2829,7 @@ describe("plugin-enable-state integration (IP-WU-046)", () => {
     expect(echo.status).toBe("enabled");
   });
 
-  it("write-throughs enable() to setPluginEnabled after a successful spawn (IP-TC-154)", async () => {
+  it("write-throughs enable() to setPluginEnabled after a successful spawn (IP-TC-119)", async () => {
     enableStateMocks.loadEnableState.mockReturnValueOnce({
       schemaVersion: 1,
       installInitialized: true,

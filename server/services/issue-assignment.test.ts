@@ -10,10 +10,9 @@ vi.mock("./bench-manager.js", () => ({
   // race and want the launch to proceed immediately, same as a bench whose
   // worktree was already ready.
   whenWorkspaceProvisioned: vi.fn().mockResolvedValue(undefined),
-  // Stubbed so tests can assert issue-assignment never invokes the auto-start
-  // primitives directly: those live behind createBench's background path.
+  // Stubbed so tests can assert issue-assignment never starts the components
+  // itself: auto-start lives behind createBench's background path.
   startAllComponents: vi.fn(),
-  runComponentsInOrder: vi.fn(),
   updateWorkspaceSubmodules: vi.fn().mockResolvedValue({ ok: true, stderr: "" }),
 }));
 
@@ -326,7 +325,6 @@ describe("assignIssue", () => {
     // bench-manager. (Plain assignIssue doesn't create a bench, so the
     // setting wouldn't apply anyway, but lock it in regardless.)
     expect(benchManager.startAllComponents).not.toHaveBeenCalled();
-    expect(benchManager.runComponentsInOrder).not.toHaveBeenCalled();
   });
 
   it("falls back to checkout when branch already exists", async () => {
@@ -983,9 +981,8 @@ describe("createBenchAndAssignFromIssue", () => {
     });
     expect(result.terminalSessionId).toBe("term-1");
     // createBenchAndAssignFromIssue must delegate auto-start orchestration to
-    // benchManager.createBench: never invoke the start primitives itself.
+    // benchManager.createBench: never start the components itself.
     expect(benchManager.startAllComponents).not.toHaveBeenCalled();
-    expect(benchManager.runComponentsInOrder).not.toHaveBeenCalled();
   });
 
   it("hands the theme the creating request carried to the agent launch (#1383)", async () => {
@@ -1024,7 +1021,6 @@ describe("createBenchAndAssignFromIssue", () => {
     expect(benchManager.createBench).toHaveBeenCalledTimes(1);
     expect(benchManager.createBench).toHaveBeenCalledWith("project1", "issue-42-fix-login-bug");
     expect(benchManager.startAllComponents).not.toHaveBeenCalled();
-    expect(benchManager.runComponentsInOrder).not.toHaveBeenCalled();
     if (result.status !== "success") throw new Error("expected success");
     expect(result.bench.assignedIssue).toEqual({
       number: 42,
@@ -1062,7 +1058,6 @@ describe("createBenchAndAssignFromIssue", () => {
     expect(benchManager.createBench).toHaveBeenCalledTimes(1);
     expect(benchManager.createBench).toHaveBeenCalledWith("project1", "issue-42-fix-login-bug");
     expect(benchManager.startAllComponents).not.toHaveBeenCalled();
-    expect(benchManager.runComponentsInOrder).not.toHaveBeenCalled();
     if (result.status !== "success") throw new Error("expected success");
     expect(result.bench.assignedIssue).toEqual({
       number: 42,
@@ -1535,10 +1530,10 @@ describe("createBenchAndAssignFromIssue", () => {
       setup();
       vi.mocked(runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
       const result = await createBenchAndAssignFromIssue("project1", codeScanningAlert(), []);
-      expect(result.status).toBe("conflict");
-      if (result.status === "conflict") {
-        expect(result.branchConflict.branchName).toBe("code-scanning-117-bad-thing");
-      }
+      expect(result).toMatchObject({
+        status: "conflict",
+        branchConflict: { branchName: "code-scanning-117-bad-thing" },
+      });
       expect(benchManager.createBench).not.toHaveBeenCalled();
     });
   });
@@ -1627,10 +1622,10 @@ describe("createBenchAndAssignFromIssue", () => {
       setup();
       vi.mocked(runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
       const result = await createBenchAndAssignFromIssue("project1", jiraIssue(), []);
-      expect(result.status).toBe("conflict");
-      if (result.status === "conflict") {
-        expect(result.branchConflict.branchName).toBe("proj-45-add-billing-dashboard");
-      }
+      expect(result).toMatchObject({
+        status: "conflict",
+        branchConflict: { branchName: "proj-45-add-billing-dashboard" },
+      });
       expect(benchManager.createBench).not.toHaveBeenCalled();
     });
   });

@@ -188,22 +188,14 @@ describe("plugin-host-api", () => {
       const handler = need(connection.handlers.get("host.credentials.get"), "host.credentials.get");
       await expect(handler({ slot: "github-token" })).rejects.toBeInstanceOf(ResponseError);
 
-      try {
-        await handler({ slot: "github-token" });
-      } catch (err) {
-        const ResponseErrorTyped = err as ResponseError<{
-          code: string;
-          category: string;
-          slot: string;
-          reason: string;
-        }>;
-        expect(ResponseErrorTyped.data).toEqual({
+      await expect(handler({ slot: "github-token" })).rejects.toMatchObject({
+        data: {
           code: "permission-denied",
           category: "credentials",
           slot: "github-token",
           reason: "slot-not-declared",
-        });
-      }
+        },
+      });
 
       expect(store.get).not.toHaveBeenCalled();
       expect(

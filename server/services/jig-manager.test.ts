@@ -1259,14 +1259,9 @@ describe("deleteAppJig", () => {
       theme: "dark",
       jigs: { autoInject: true, autoExecute: true, defaultJigId: "in-use" },
     });
-    expect(() => deleteAppJig("in-use")).toThrow(expect.objectContaining({ code: "REFERENCED" }));
-    try {
-      deleteAppJig("in-use");
-    } catch (err) {
-      if (err instanceof JigError) {
-        expect(err.data).toEqual([{ type: "app-default" }]);
-      }
-    }
+    expect(() => deleteAppJig("in-use")).toThrow(
+      expect.objectContaining({ code: "REFERENCED", data: [{ type: "app-default" }] }),
+    );
   });
 
   it("throws REFERENCED when a project config references the jig as its default", () => {
@@ -1284,17 +1279,13 @@ describe("deleteAppJig", () => {
       },
     ]);
     expect(() => deleteAppJig("project-default")).toThrow(
-      expect.objectContaining({ code: "REFERENCED" }),
-    );
-    try {
-      deleteAppJig("project-default");
-    } catch (err) {
-      if (err instanceof JigError) {
-        expect(err.data?.[0]).toEqual(
+      expect.objectContaining({
+        code: "REFERENCED",
+        data: expect.arrayContaining([
           expect.objectContaining({ type: "project-default", projectId: "my-project" }),
-        );
-      }
-    }
+        ]),
+      }),
+    );
   });
 
   it("throws REFERENCED when a project jigSettings.defaultJigId references the jig", () => {
@@ -1347,21 +1338,19 @@ describe("deleteAppJig", () => {
         } as never,
       },
     ]);
-    try {
-      deleteAppJig("bug-flow");
-      expect.fail("should have thrown");
-    } catch (err) {
-      if (err instanceof JigError) {
-        expect(err.code).toBe("REFERENCED");
-        expect(err.data).toEqual([
+    expect(() => deleteAppJig("bug-flow")).toThrow(JigError);
+    expect(() => deleteAppJig("bug-flow")).toThrow(
+      expect.objectContaining({
+        code: "REFERENCED",
+        data: [
           expect.objectContaining({
             type: "issue-type-mapping",
             issueType: "bug",
             projectId: "proj-3",
           }),
-        ]);
-      }
-    }
+        ],
+      }),
+    );
   });
 });
 
@@ -1720,15 +1709,13 @@ describe("deleteProjectJig", () => {
     );
     createProjectJig("proj-1", { name: "In Use", description: "d", content: "c" });
     expect(() => deleteProjectJig("proj-1", "in-use")).toThrow(
-      expect.objectContaining({ code: "REFERENCED" }),
+      expect.objectContaining({
+        code: "REFERENCED",
+        data: expect.arrayContaining([
+          expect.objectContaining({ type: "project-default", projectId: "proj-1" }),
+        ]),
+      }),
     );
-    try {
-      deleteProjectJig("proj-1", "in-use");
-    } catch (err) {
-      if (err instanceof JigError) {
-        expect(err.data?.[0]).toMatchObject({ type: "project-default", projectId: "proj-1" });
-      }
-    }
   });
 
   it("throws REFERENCED when jig is referenced via issueTypeMappings", () => {
@@ -1747,15 +1734,15 @@ describe("deleteProjectJig", () => {
       }),
     );
     createProjectJig("proj-1", { name: "Bug Flow", description: "d", content: "c" });
-    try {
-      deleteProjectJig("proj-1", "bug-flow");
-      expect.fail("should have thrown");
-    } catch (err) {
-      if (err instanceof JigError) {
-        expect(err.code).toBe("REFERENCED");
-        expect(err.data?.[0]).toMatchObject({ type: "issue-type-mapping", issueType: "bug" });
-      }
-    }
+    expect(() => deleteProjectJig("proj-1", "bug-flow")).toThrow(JigError);
+    expect(() => deleteProjectJig("proj-1", "bug-flow")).toThrow(
+      expect.objectContaining({
+        code: "REFERENCED",
+        data: expect.arrayContaining([
+          expect.objectContaining({ type: "issue-type-mapping", issueType: "bug" }),
+        ]),
+      }),
+    );
   });
 });
 

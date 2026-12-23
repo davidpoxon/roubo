@@ -10,13 +10,9 @@ describe("parseIntParam", () => {
 
   it("throws RouteError with 400 for non-numeric strings", () => {
     expect(() => parseIntParam("abc", "bench id")).toThrow(RouteError);
-    try {
-      parseIntParam("abc", "bench id");
-    } catch (err) {
-      expect(err).toBeInstanceOf(RouteError);
-      expect((err as RouteError).statusCode).toBe(400);
-      expect((err as RouteError).message).toBe("Invalid bench id");
-    }
+    expect(() => parseIntParam("abc", "bench id")).toThrow(
+      expect.objectContaining({ statusCode: 400, message: "Invalid bench id" }),
+    );
   });
 
   it("throws RouteError for empty string", () => {

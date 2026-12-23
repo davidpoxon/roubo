@@ -139,7 +139,7 @@ describe("applyFilters", () => {
     expect(out.map((i) => i.externalId)).toEqual(["1"]);
   });
 
-  it("recompute over 500 issues finishes well under the 50ms p95 budget (IP-TC-139)", () => {
+  it("recompute over 500 issues finishes well under the 50ms p95 budget (IP-TC-151)", () => {
     const big: NormalizedIssue[] = [];
     for (let i = 0; i < 500; i++) {
       big.push(

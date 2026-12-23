@@ -16,20 +16,10 @@ const observe = makeObserve("CP-TC-028");
 // failure-output contract (see _support/step-runner.ts): the failure reports
 // which step diverged, the expected-vs-actual, and the owning slice(s).
 //
-// Wiring status at authoring time: the bench-manager -> LifecycleEngine
-// dispatch of an imperative component plugin (component.start(BenchContext) and
-// the broker/reportStatus attachment) is OWNED BY #663 (F1.11, "Remove all
-// component-type dispatch from bench-manager; delegate to engine/registry"),
-// which is OPEN and explicitly out of scope of every closed slice above
-// (see the #651 / cb2e621 commit body and the bench-manager launchComponent
-// type-dispatch). Until #663 lands, S003-S006 cannot be observed against the
-// integrated server: launchComponent has no plugin-backed branch, so a
-// plugin-bound component is never handed to the plugin's start hook, and
-// buildReportStatus (the SSE sink) is never attached. S001 (discovery) and
-// S002 (consent) ARE wired today and are asserted hard. The journey block
-// S003-S006 is gated on #663 via the DISPATCH_WIRED probe below: it runs the
-// full ordered observation set the moment the dispatch is wired, and reports
-// the attributed divergence (never a vacuous green) before then.
+// The bench-manager -> LifecycleEngine dispatch of an imperative component
+// plugin (component.start(BenchContext) and the broker/reportStatus attachment)
+// was wired by #663. All of S001-S006 are asserted hard: a deploy component
+// that never reaches a terminal status is a regression, and fails the journey.
 
 const PLUGIN_ID = "clasp-deploy-stub";
 const PROJECT_ID = "cp-tc-028";
@@ -48,7 +38,7 @@ const SLICE = {
   ledger: { title: "ResourceOwnershipLedger" },
   cleanup: { title: "crash cleanup + teardown" },
   // The bench-manager -> engine dispatch removal that wires the imperative
-  // start hook end to end. OPEN at authoring time.
+  // start hook end to end (#663).
   dispatch: { title: "remove component-type dispatch from bench-manager" },
 } as const;
 
@@ -100,12 +90,10 @@ async function listPlugins(request: APIRequestContext): Promise<PluginListEntry[
 }
 
 /**
- * Probe whether the integrated server wires the imperative component-plugin
- * dispatch yet. Starting a bench whose `deploy` component is plugin-bound and
- * inspecting the component's status tells us: once #663 wires launchComponent
- * to the plugin start hook, the deploy component reaches a terminal lifecycle
- * status ("completed"); until then it never leaves the host's pre-dispatch
- * state. We treat any terminal/imperative-driven status as "wired".
+ * Whether the imperative dispatch has driven the plugin-bound `deploy`
+ * component to a lifecycle status of its own: launchComponent hands it to the
+ * plugin start hook (#663). The stub reports "starting" and then "completed";
+ * "running" counts too, as another sign that the hook ran.
  */
 async function dispatchWired(
   request: APIRequestContext,
@@ -198,35 +186,20 @@ test("CP-TC-028: imperative deploy lifecycle runs end to end (S003-S006)", async
     `status=${startRes.status()}`,
   );
 
-  // Poll for the imperative dispatch to drive the deploy component to a terminal
-  // status. Until #663 wires bench-manager -> engine, the component never leaves
-  // the host's pre-dispatch state and this never flips true.
+  // Poll for the imperative dispatch to drive the deploy component to a
+  // lifecycle status of its own.
   let wired = false;
   for (let i = 0; i < 20 && !wired; i += 1) {
     wired = await dispatchWired(request, PROJECT_ID, benchId);
     if (!wired) await new Promise((r) => setTimeout(r, 250));
   }
-
-  if (!wired) {
-    // The integrated imperative dispatch is not wired yet. Emit the FR-020
-    // attribution so the drift is localised, then mark the journey block
-    // pending against its owning slice (#663). This keeps the suite green
-    // while the drift guard stays meaningful: the moment #663 lands, `wired`
-    // flips true and the hard S004-S006 assertions below run.
-    const detail = [
-      "CP-TC-028 S003-S006 not yet observable: the bench-manager -> LifecycleEngine",
-      "dispatch of an imperative component plugin's start(BenchContext) hook is not wired",
-      "in the integrated server. launchComponent has no plugin-backed branch and",
-      "buildReportStatus (the SSE sink) is never attached.",
-      `  diverged step:   ${STEPS.S003.id} ${STEPS.S003.instruction}`,
-      `  expected:        deploy component reaches a terminal imperative status (completed)`,
-      `  actual:          deploy component never leaves the host pre-dispatch state`,
-      `  owning slice(s): ${SLICE.dispatch.title}`,
-    ].join("\n");
-    test.info().annotations.push({ type: "blocked-by", description: detail });
-    test.fixme(true, detail);
-    return;
-  }
+  observe(
+    STEPS.S003,
+    "S003-O01",
+    wired,
+    "deploy component reaches an imperative lifecycle status (running or completed)",
+    "deploy component never left the host pre-dispatch state",
+  );
 
   // --- S004: capability.query -> process.run (exits 0) -----------------------
   // Observed indirectly through the completed terminal status (the start hook

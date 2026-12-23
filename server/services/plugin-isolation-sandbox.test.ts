@@ -243,11 +243,8 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn", () => {
       pluginEnv: { ROUBO_PLUGIN_ID: "demo", ROUBO_HOST_API_VERSION: "3" },
     });
     const args = result?.args ?? [];
-    for (let i = 0; i < args.length - 1; i++) {
-      if (args[i] === "-e") {
-        expect(args[i + 1]).not.toContain("=");
-      }
-    }
+    const envArgs = args.filter((_, i) => args[i - 1] === "-e");
+    expect(envArgs).toEqual(["ROUBO_PLUGIN_ID", "ROUBO_HOST_API_VERSION"]);
   });
 
   it("scopes hostEnv to the docker CLI's own env; it never crosses into the container args (#1377)", () => {
