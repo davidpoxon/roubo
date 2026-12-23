@@ -11,8 +11,9 @@
  * reads the view again on each frame. Only the calls into the service are
  * timed, never the writes of the stand-in kernel.
  *
- * The figures go to the console. Gated behind RUN_PERF_HARNESS=1 (the repo's
- * perf convention): `npm run test:perf -- record-service.perf`.
+ * The figures go to stdout as a perf-evidence record. Gated behind
+ * RUN_PERF_HARNESS=1 (the repo's perf convention):
+ * `npm run test:perf -- record-service.perf`.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -180,7 +181,9 @@ describe("DCB-NFR-006: the record service with 10 Spec Benches open", () => {
   it.runIf(RUN)("reports the CPU time and the file reads of an idle and a busy delivery", () => {
     const idle = run("idle: no record changes", false);
     const busy = run("busy: a beat of each host each second", true);
-    console.table([idle, busy]);
+    process.stdout.write(
+      `${JSON.stringify({ kind: "perf-evidence", tc: "DCB-NFR-006", idle, busy }, null, 2)}\n`,
+    );
     // Idle, the service stats each file once a second and reads none of them.
     expect(idle.reads).toBe(0);
     expect(idle.stats).toBe(BENCHES * SECONDS + idle.viewReads - BENCHES);

@@ -316,8 +316,8 @@ function timeMenuOpen(): number {
 function report(step: string, label: string, samples: number[]): number {
   const sorted = [...samples].sort((a, b) => a - b);
   const worst = sorted[sorted.length - 1] ?? 0;
-  console.log(
-    JSON.stringify(
+  process.stdout.write(
+    `${JSON.stringify(
       {
         kind: "perf-evidence",
         tc: "AP-TC-049",
@@ -331,7 +331,7 @@ function report(step: string, label: string, samples: number[]): number {
       },
       null,
       2,
-    ),
+    )}\n`,
   );
   return worst;
 }

@@ -106,8 +106,8 @@ function expectMapWithinBudget() {
   const medianMs = percentile(samples, 0.5);
   const p95Ms = percentile(samples, 0.95);
   const maxRerenderMs = Math.max(...rerenders);
-  console.log(
-    JSON.stringify({
+  process.stdout.write(
+    `${JSON.stringify({
       kind: "perf-evidence",
       tc: "SB-TC-024",
       unitCount: UNIT_COUNT,
@@ -118,7 +118,7 @@ function expectMapWithinBudget() {
       events: EVENT_COUNT,
       maxRerenderMs,
       budgetMs: BUDGET_MS,
-    }),
+    })}\n`,
   );
 
   expect(medianMs).toBeLessThan(BUDGET_MS);

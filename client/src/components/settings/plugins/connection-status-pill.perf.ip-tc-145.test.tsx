@@ -82,8 +82,8 @@ test.runIf(RUN)(
     const p95Ms = p95(samples);
     const maxMs = Math.max(...samples);
 
-    console.log(
-      JSON.stringify(
+    process.stdout.write(
+      `${JSON.stringify(
         {
           kind: "perf-evidence",
           tc: "IP-TC-145",
@@ -94,7 +94,7 @@ test.runIf(RUN)(
         },
         null,
         2,
-      ),
+      )}\n`,
     );
 
     expect(p95Ms).toBeLessThan(P95_BUDGET_MS);
