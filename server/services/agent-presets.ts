@@ -292,8 +292,9 @@ function degradedMessage(
  * schema merely omits used to validate clean and be passed through to an agent
  * that ignores it (#1149). `unknownConfigKeys` supplies that second,
  * conservative signal, folded in here as the same `ConfigFieldError` shape so
- * the routing above treats both the same way. It is silent for a schema that
- * closes `additionalProperties`, so each key is reported once.
+ * the routing above treats both the same way. Deduped by path, because a schema
+ * can also limit the keys that it does not declare (`unevaluatedProperties`), and
+ * then both signals report the key.
  */
 function presetParamErrors(
   agent: ResolvedAgent,
@@ -305,10 +306,10 @@ function presetParamErrors(
     return err.path === "" || root in params;
   });
 
-  const undeclared = unknownConfigKeys(agent.manifest, Object.keys(params)).map((key) => ({
-    path: key,
-    message: unexpectedPropertyMessage(key),
-  }));
+  const reported = new Set(errors.map((err) => err.path));
+  const undeclared = unknownConfigKeys(agent.manifest, Object.keys(params))
+    .filter((key) => !reported.has(key))
+    .map((key) => ({ path: key, message: unexpectedPropertyMessage(key) }));
 
   return [...errors, ...undeclared];
 }

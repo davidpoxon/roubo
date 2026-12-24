@@ -85,12 +85,6 @@ beforeEach(() => {
       return this.getAttribute("role") === "group" ? VIEWPORT : 36;
     },
   });
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get() {
-      return this.getAttribute("role") === "group" ? VIEWPORT : 36;
-    },
-  });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     width: 600,
     height: VIEWPORT,

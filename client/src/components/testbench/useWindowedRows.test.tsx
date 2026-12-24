@@ -1,8 +1,9 @@
 // #466 NFR-002: the windowing hook mounts only the rows intersecting the
 // viewport, so a large list stays bounded in the DOM.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, renderHook } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { fireEvent, renderHook } from "@testing-library/react";
+import { useResizes } from "../../test/resize-observer";
 import { useWindowedRows } from "./useWindowedRows";
 
 const ROW = 40;
@@ -39,11 +40,9 @@ function renderRows(count: number, height = 400, size: (index: number) => number
   return { ...scroller, result, mounted, setCount: (next: number) => rerender({ count: next }) };
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe("useWindowedRows", () => {
+  const resize = useResizes();
+
   it("mounts the rows in view, and the overscan below them", () => {
     const { mounted, result } = renderRows(500);
     expect(mounted()).toEqual([0, 10 + OVERSCAN]);
@@ -72,20 +71,9 @@ describe("useWindowedRows", () => {
   });
 
   it("mounts more rows when the viewport grows", () => {
-    let resize = () => {};
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(onResize: () => void) {
-          resize = onResize;
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
     const { mounted, setHeight } = renderRows(500);
     setHeight(800);
-    act(() => resize());
+    resize();
     expect(mounted()).toEqual([0, 20 + OVERSCAN]);
   });
 

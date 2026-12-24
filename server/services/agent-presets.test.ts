@@ -470,6 +470,26 @@ describe("preset resolution", () => {
       expect(resolved.degraded?.message).not.toContain("plain agent");
     });
 
+    it("names a key one time when the schema also refuses its value", () => {
+      installAgents([
+        makeManifest({
+          ...OPEN_POSTURE_ONLY,
+          configSchema: {
+            ...OPEN_POSTURE_ONLY.configSchema,
+            unevaluatedProperties: { type: "number" },
+          },
+        }),
+      ]);
+      const resolved = resolveAgentPreset(
+        { id: "at-1", name: "Deep work", agent: "posture-agent", params: { mode: "plan" } },
+        "app",
+        { defaultAgentPluginId: "posture-agent" },
+      );
+      expect(resolved.unresolved?.message).toBe(
+        'Agent tool "Deep work" has invalid parameters for Posture Agent (mode: must be number).',
+      );
+    });
+
     // The widening is binding-scoped. A preset pinned to a named agent had both
     // halves chosen by its author, so it stays surfaced and editable.
     it("still hard-rejects the omitted param on a preset pinned to the agent", () => {

@@ -322,6 +322,7 @@ describe("failure wording", () => {
     expect(failure.message).toBe(
       "Claude Code could not start: the bench's workspace does not exist yet.",
     );
+    expect(failure.guidance).toContain("Wait for the bench to finish preparing, then try again.");
     expect(failure.actions).toEqual(["retry"]);
   });
 

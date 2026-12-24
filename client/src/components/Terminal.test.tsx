@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ILinkHandler } from "@xterm/xterm";
+import { useResizes } from "../test/resize-observer";
 import Terminal from "./Terminal";
 
 type XTermOptions = {
@@ -347,26 +348,7 @@ describe("Terminal", () => {
 describe("Terminal: re-sending its size to a session shared by several viewers", () => {
   // The server applies the last size any viewer sent, so a viewer that comes
   // back into view must re-send its own, even when its xterm did not resize.
-  const observerCallbacks: Array<() => void> = [];
-
-  beforeEach(() => {
-    observerCallbacks.length = 0;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: () => void) {
-          observerCallbacks.push(callback);
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+  const resize = useResizes();
 
   function connectWs() {
     const ws = { readyState: WebSocket.OPEN, send: vi.fn() };
@@ -389,12 +371,12 @@ describe("Terminal: re-sending its size to a session shared by several viewers",
     expect(ws.send).not.toHaveBeenCalled();
 
     const restore = stubDimensions();
-    act(() => observerCallbacks.forEach((callback) => callback()));
+    resize();
     expect(ws.send).toHaveBeenCalledWith(RESIZE);
 
     // A plain resize while already shown is left to term.onResize.
     ws.send.mockClear();
-    act(() => observerCallbacks.forEach((callback) => callback()));
+    resize();
     expect(ws.send).not.toHaveBeenCalled();
     restore();
   });
