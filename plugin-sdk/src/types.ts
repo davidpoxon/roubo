@@ -48,8 +48,9 @@ export interface ConnectionStatus {
 
 /**
  * One descriptor returned by `filterFacets`. Core renders generic filter UI
- * from these; for `enum-async` the host requests options lazily on dropdown
- * open via `getFacetOptions`. Plugins built against host-API 1.0.0 omit
+ * from these; for `enum-async` the host requests the options via
+ * `getFacetOptions` as soon as it has the descriptors, and does not wait for
+ * the user to open the filter. Plugins built against host-API 1.0.0 omit
  * `filterFacets` and core falls back to a fixed common-facet set.
  */
 export interface FilterFacet {
@@ -58,13 +59,13 @@ export interface FilterFacet {
   type: "enum" | "enum-async" | "multi-enum";
   // Present iff the facet's option set is small and stable enough to ship
   // inline (typical for `enum`/`multi-enum`). Absent for `enum-async` and for
-  // large facets whose options are populated lazily via `getFacetOptions`.
+  // large facets whose options come from `getFacetOptions`.
   options?: FilterFacetOption[];
 }
 
 /**
  * One option for a `FilterFacet`. Used both inline (eager `enum`/`multi-enum`)
- * and as the return shape of `getFacetOptions` (lazy `enum-async`).
+ * and as the return shape of `getFacetOptions` (`enum-async`).
  */
 export interface FilterFacetOption {
   value: string;
@@ -200,7 +201,7 @@ export interface ListLabelsParams {
 }
 
 /**
- * Params for the lazy facet-option loader. `facetId` matches a `FilterFacet.id`
+ * Params for the facet-option loader. `facetId` matches a `FilterFacet.id`
  * the plugin previously returned from `filterFacets()`. `sources` follows the
  * existing source-bound pattern so plugins remain stateless across projects.
  * `search` is the optional user-typed prefix/substring; plugins MAY ignore it
