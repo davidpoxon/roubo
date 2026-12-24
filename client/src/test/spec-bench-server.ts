@@ -624,16 +624,21 @@ export function declareServerJourney<
     cleanup();
     vi.useRealTimers();
     const { bridge, modules, scratch, server } = journey;
-    // The folder of the test goes at the end, and no refresh of the cross-check
-    // may run git in a folder that is gone.
+    // Each bench starts its cross-check again, so that the read holds the last
+    // events and files of the test. The folder of the test goes at the end, and no
+    // refresh may run git in a folder that is gone.
+    const { forgetDeliveryCrossCheck, readDeliveryCrossCheck, whenDeliveryCrossCheckIdle } =
+      modules.crossCheck;
     const crossChecks = await Promise.all(
       server.benches.map(async (bench) => {
-        const read = await modules.crossCheck.readDeliveryCrossCheck(bench);
-        await modules.crossCheck.whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
-        return read;
+        await whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
+        forgetDeliveryCrossCheck(PROJECT_ID, bench.id);
+        await readDeliveryCrossCheck(bench);
+        await whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
+        return readDeliveryCrossCheck(bench);
       }),
     );
-    modules.crossCheck.forgetDeliveryCrossCheck();
+    forgetDeliveryCrossCheck();
     await server.close();
     modules.sse._resetClientsForTest();
     if (options.desktop) bridge.uninstall();
@@ -652,6 +657,19 @@ export function declareServerJourney<
   return journey;
 }
 
+/** Write the record, and each of `files` as JSON beside it, into the spec folder of `root`. */
+export function writeSpecFiles(
+  root: string,
+  record: unknown,
+  files: Record<string, unknown> = {},
+): void {
+  const folder = join(root, SPEC_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  for (const [name, value] of Object.entries({ [DELIVERY_RECORD_FILE]: record, ...files })) {
+    writeFileSync(join(folder, name), `${JSON.stringify(value, null, 2)}\n`);
+  }
+}
+
 /** The delivery session that writes into the workspace of its bench. */
 export class WorkspaceTooling extends FakeDeliveryTooling {
   private nextSeq = 0;
@@ -664,11 +682,7 @@ export class WorkspaceTooling extends FakeDeliveryTooling {
       throw new Error(`the record fixture is not conformant: ${validated.errors.join("; ")}`);
     }
     this.nextSeq = record.last_event_seq + 1;
-    const folder = join(bench.workspacePath, SPEC_FOLDER);
-    mkdirSync(folder, { recursive: true });
-    for (const [name, value] of Object.entries({ [DELIVERY_RECORD_FILE]: record, ...files })) {
-      writeFileSync(join(folder, name), `${JSON.stringify(value, null, 2)}\n`);
-    }
+    writeSpecFiles(bench.workspacePath, record, files);
   }
 
   /** The next event of the delivery that `start` wrote. */

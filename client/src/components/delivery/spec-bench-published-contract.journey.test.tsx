@@ -42,7 +42,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
-import { declareServerJourney } from "../../test/spec-bench-server";
+import { declareServerJourney, writeSpecFiles } from "../../test/spec-bench-server";
 import "../../test/server-terminal-stub";
 import {
   BASE,
@@ -54,8 +54,8 @@ import {
   renderBenchesPage,
   requestJson,
 } from "../../test/spec-bench-journey";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -63,7 +63,6 @@ import type { Bench } from "@roubo/shared";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import {
   DELIVERY_EVENT_HOOK_PATH,
-  DELIVERY_RECORD_FILE,
   DELIVERY_RECORD_SECTIONS,
   checkDeliveryRecord,
   type DeliveryLaunchDescriptor,
@@ -369,9 +368,7 @@ async function setUpAttachedSpecBench(
   expect(created.deliveryBindMode).toBe("attach");
 
   // The author's tooling already runs. It writes its record into the workspace.
-  const folder = join(created.workspacePath, SPEC_FOLDER);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, DELIVERY_RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
+  writeSpecFiles(created.workspacePath, record);
 
   const delivery = `${BASE}/benches/${created.id}/delivery`;
   const descriptor = await requestJson<DeliveryLaunchDescriptor>(

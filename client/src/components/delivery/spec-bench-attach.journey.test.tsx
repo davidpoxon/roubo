@@ -49,6 +49,7 @@ import {
   RouboServer,
   SPEC_SUMMARY_ROUTE,
   withPlan,
+  writeSpecFiles,
 } from "../../test/spec-bench-server";
 import "../../test/server-terminal-stub";
 import {
@@ -131,14 +132,11 @@ const CHECKOUT_RECORD = join(SPEC_FOLDER, DELIVERY_RECORD_FILE);
 // spec folder of the checkout's working tree.
 function copyIntoCheckout(copied: DeliveryRecord): void {
   const { record, files } = withPlan(journey.modules, copied);
-  for (const [name, value] of Object.entries({ [DELIVERY_RECORD_FILE]: record, ...files })) {
-    const file = join(journey.checkout, SPEC_FOLDER, name);
-    writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
-  }
+  writeSpecFiles(journey.checkout, record, files);
 }
 
-// A commit of the working tree's record on the checked-out branch.
-function commitCheckoutRecord(): void {
+// A commit of the spec folder of the working tree on the checked-out branch.
+function commitCheckoutSpec(): void {
   git(journey.checkout, "add", "--", SPEC_FOLDER);
   git(journey.checkout, "commit", "-q", "-m", "delivery record");
 }
@@ -216,7 +214,7 @@ describe("Spec Bench attach journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
       () => {
         expect(validateDeliveryRecord(record).ok).toBe(true);
         copyIntoCheckout(record);
-        commitCheckoutRecord();
+        commitCheckoutSpec();
         renderBenchesPage();
       },
     );
