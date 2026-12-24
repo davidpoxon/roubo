@@ -159,6 +159,8 @@ One kind of test cannot do that: a test file that renders the client against a s
 
 A client test must not reach the network. `client/src/test/network-guard.ts` replaces the global `fetch` for each test file under `client/src`: a call that the test did not mock fails the test, and the failure names the method and the URL. A test that mocks `lib/api` in part keeps the real function of each endpoint that it does not list, so name each endpoint that the rendered component reads, also the ones the test does not look at. A loopback URL and a `data:` URL are let through, for a test that starts its own server.
 
+The client tests load their largest libraries from one bundle. Vitest makes it at the start of a run, under `node_modules/.vite/vitest/`, and keeps it until the config or the lockfile changes. The list is `BUNDLED` in `vitest.config.ts`. A library in the bundle and the same library loaded from `node_modules` are two copies, and a context, a registry or an `instanceof` of one copy does not know the other. So when you add a library to the list, add each library that shares state with it and that the client also imports, as the CodeMirror packages do. An error that names two copies, such as "Unrecognized extension value" from CodeMirror or a missing `QueryClient`, says that one of a family is not in the list.
+
 ## Project structure
 
 ```
