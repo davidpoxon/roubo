@@ -1,13 +1,9 @@
 // The run time of a delivery of contract 3 against the run-time estimate
 // (DCB-WU-003, DCB-TC-118, DCB-TC-119).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
+import { type DeliveryV3Record } from "../contract";
 import { localClockText, selectRunTime, utcClockText } from "./run-time";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
+import { deliveryV3Record } from "../../test/delivery.js";
 
 type Timings = DeliveryV3Record["timings"];
 
@@ -16,12 +12,7 @@ function record(
   estRunMinutes: number | null,
   timings: Partial<Timings>,
 ): DeliveryV3Record {
-  const raw: unknown = JSON.parse(
-    fs.readFileSync(path.join(here, "../fixtures/delivery-record.running.valid.json"), "utf8"),
-  );
-  const read = parseDeliveryV3Record(raw);
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  const base = read.data;
+  const base = deliveryV3Record();
   return {
     ...base,
     phase,

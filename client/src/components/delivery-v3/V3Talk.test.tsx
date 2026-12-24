@@ -5,14 +5,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import * as api from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Talk from "./V3Talk";
 import { pasteInto } from "../../test/paste";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View } from "../../test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -27,33 +27,16 @@ beforeEach(() => {
 
 const QUESTION = "Why is WU-005 above WU-004?";
 
-function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
-  return { ...v3FixtureRecord(), thread: [], ...patch };
-}
-
-function viewOf(rec: DeliveryV3Record, controls: DeliveryV3Control[] = []): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: rec.updated_at,
-    record: rec,
-    controls,
-    history: controls,
-    session: { id: null, state: "none", attention: null },
-  };
-}
+const entries = () => screen.getAllByTestId("talk-entry");
 
 function talk(rec: DeliveryV3Record, target: string | null = null) {
   return <V3Talk record={rec} controls={[]} projectId="demo" benchId={4} target={target} />;
 }
 
-function entries() {
-  return screen.getAllByTestId("talk-entry");
-}
-
 describe("DCB-TC-095: talk with the agent about the delivery and read its reply", () => {
   it("test_dcb_tc_095_a_message_sends_thread_message_with_a_target_of_null_and_shows_that_it_arrives_at_the_next_yield", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
-    renderWithProviders(talk(record()));
+    renderWithProviders(talk(deliveryV3Record({ thread: [] })));
     await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
@@ -76,13 +59,13 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("test_dcb_tc_095_the_reply_of_the_record_shows_under_the_message", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
-    const { rerender } = renderWithProviders(talk(record()));
+    const { rerender } = renderWithProviders(talk(deliveryV3Record({ thread: [] })));
     await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByTestId("talk-entry-pending");
     rerender(
       talk(
-        record({
+        deliveryV3Record({
           controls: { handled_seq: 1, refused: [] },
           thread: [
             {
@@ -113,9 +96,9 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("test_dcb_tc_095_a_question_about_an_open_decision_carries_its_id_and_the_reply_names_it", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
-    const rec = record();
+    const rec = deliveryV3Record({ thread: [] });
     const { rerender } = renderWithProviders(
-      <V3DeliveryTab view={viewOf(rec)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(rec)} projectId="demo" benchId={4} countOn={false} />,
     );
     // Open the decision from the rail, and ask about it.
     await userEvent.click(screen.getByTestId("v3-open-decisions"));
@@ -134,8 +117,8 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     );
     rerender(
       <V3DeliveryTab
-        view={viewOf(
-          record({
+        view={v3View(
+          deliveryV3Record({
             controls: { handled_seq: 2, refused: [] },
             thread: [
               {
@@ -169,9 +152,9 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("shows the refusal of a message sent from the rail in the talk of the decisions screen", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
-    const base = record();
+    const base = deliveryV3Record({ thread: [] });
     const { rerender } = renderWithProviders(
-      <V3DeliveryTab view={viewOf(base)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(base)} projectId="demo" benchId={4} countOn={false} />,
     );
     await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -180,7 +163,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     // The kernel refuses the message while the decisions screen is open.
     rerender(
       <V3DeliveryTab
-        view={viewOf({
+        view={v3View({
           ...base,
           controls: {
             handled_seq: 3,
@@ -209,7 +192,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   });
 
   it("sends no control for an empty message", async () => {
-    renderWithProviders(talk(record()));
+    renderWithProviders(talk(deliveryV3Record({ thread: [] })));
     await userEvent.type(screen.getByLabelText("Message"), "   ");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByTestId("talk-error")).toHaveTextContent("Write a message first.");
@@ -219,7 +202,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   it("shows the talk in the rail with the decisions and the cost and time", () => {
     renderWithProviders(
       <V3DeliveryTab
-        view={viewOf(v3FixtureRecord())}
+        view={v3View(deliveryV3Record())}
         projectId="demo"
         benchId={4}
         countOn={false}
@@ -235,7 +218,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   });
 
   it("dims the composer in a phase that permits no message, and says why in plain words", () => {
-    renderWithProviders(talk(record({ phase: "wound_down" })));
+    renderWithProviders(talk(deliveryV3Record({ thread: [], phase: "wound_down" })));
     expect(screen.getByLabelText("Message")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.getByTestId("talk-note")).toHaveTextContent(

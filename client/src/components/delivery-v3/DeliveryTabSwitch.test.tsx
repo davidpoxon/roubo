@@ -7,20 +7,14 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
-import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import * as api from "../../lib/api";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import DeliveryTabSwitch from "./DeliveryTabSwitch";
 import { shownRegions } from "../../test/regions";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, serveDeliveryView, unitElement } from "../../test/delivery-v3";
+import { at } from "../../../../shared/test/items";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -45,25 +39,6 @@ const bench = {
   deliveryBindMode: "launch",
 } as Bench;
 
-function v3View(record = v3FixtureRecord()): DeliveryView {
-  return {
-    contract: "v3",
-    now: "2026-12-15T09:40:08Z",
-    record,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function serve(view: DeliveryView): void {
-  vi.mocked(api.fetchDeliveryView).mockResolvedValue(view);
-}
-
-function layerOf(unit: string): HTMLElement | undefined {
-  return screen.getAllByTestId("stack-layer").find((layer) => layer.dataset.unit === unit);
-}
-
 beforeEach(() => {
   vi.mocked(api.fetchDeliveryView).mockReset();
 });
@@ -74,7 +49,7 @@ afterEach(() => {
 
 describe("the Delivery tab switch", () => {
   it("shows the v3 tab with its header for a record of contract 3 (the demonstration)", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View());
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const header = await screen.findByTestId("v3-header");
     expect(within(header).getByTestId("v3-header-open")).toHaveTextContent("4 of 5 open · 2 ready");
@@ -83,7 +58,7 @@ describe("the Delivery tab switch", () => {
   });
 
   it("shows the board of a running delivery, and neither the empty tab nor the version message", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View());
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     await screen.findByTestId("v3-delivery-tab");
     expect(shownRegions()).toContain("stack-board");
@@ -92,13 +67,13 @@ describe("the Delivery tab switch", () => {
   });
 
   it("shows the last sign of life of the host from host.run_seen_at", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View(deliveryV3Record(), { now: "2026-12-15T09:40:08Z" }));
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     expect(await screen.findByTestId("session-seen")).toHaveTextContent("alive 8 s ago");
   });
 
   it("DCB-TC-004 dcb_tc_004 shows the old tab for a record of the old contract", async () => {
-    serve({ contract: "old" });
+    serveDeliveryView({ contract: "old" });
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     expect(await screen.findByTestId("old-delivery-tab")).toBeInTheDocument();
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
@@ -111,7 +86,7 @@ describe("the Delivery tab switch", () => {
   });
 
   it("keeps the v3 tab when a later read of the view fails", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
     await screen.findByTestId("v3-delivery-tab");
@@ -131,7 +106,7 @@ describe("the Delivery tab switch", () => {
   });
 
   it("DCB-TC-007 dcb_tc_007 says the bench has no delivery, offers the set-up and shows no error", async () => {
-    serve({ contract: "none" });
+    serveDeliveryView({ contract: "none" });
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const none = await screen.findByTestId("delivery-none");
     expect(within(none).getByRole("heading")).toHaveTextContent("No delivery on this bench");
@@ -144,7 +119,7 @@ describe("the Delivery tab switch", () => {
   });
 
   it("DCB-TC-005 dcb_tc_005 names version 4.0.0 and the majors Roubo reads, with no delivery data and no control", async () => {
-    serve({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
+    serveDeliveryView({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const message = await screen.findByTestId("delivery-version-message");
     expect(within(message).getByRole("heading")).toHaveTextContent(
@@ -163,7 +138,10 @@ describe("the Delivery tab switch", () => {
   });
 
   it("shows the read error of a record that cannot be read", async () => {
-    serve({ contract: "invalid", error: { error: "The delivery record is not valid JSON" } });
+    serveDeliveryView({
+      contract: "invalid",
+      error: { error: "The delivery record is not valid JSON" },
+    });
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The delivery record cannot be read");
@@ -173,37 +151,39 @@ describe("the Delivery tab switch", () => {
 
 describe("the view the switch reads again", () => {
   it("DCB-TC-008 dcb_tc_008 the board shows the layer state of the record", async () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     at(at(record.stacks, 0).layers, 0).state = "published";
-    serve(v3View(record));
+    serveDeliveryView(v3View(record));
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, {
       queryClient,
     });
     await screen.findByTestId("v3-delivery-tab");
-    expect(layerOf("WU-002")).toHaveAttribute("data-state", "published");
+    expect(unitElement("WU-002", "stack-layer")).toHaveAttribute("data-state", "published");
 
-    const ready = v3FixtureRecord();
+    const ready = deliveryV3Record();
     at(at(ready.stacks, 0).layers, 0).state = "ready";
-    serve(v3View(ready));
+    serveDeliveryView(v3View(ready));
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
-    await waitFor(() => expect(layerOf("WU-002")).toHaveAttribute("data-state", "ready"));
+    await waitFor(() =>
+      expect(unitElement("WU-002", "stack-layer")).toHaveAttribute("data-state", "ready"),
+    );
   });
 
   it("DCB-TC-010 dcb_tc_010 changes the reader when a later delivery writes a record of another contract", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
     await screen.findAllByText(/Where does the bench show the reason/);
 
-    serve({ contract: "old" });
+    serveDeliveryView({ contract: "old" });
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await screen.findByTestId("old-delivery-tab");
     expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
 
-    const third = { ...v3FixtureRecord(), delivery_id: "demo-delivery-third", decisions: [] };
-    serve(v3View(third));
+    const third = { ...deliveryV3Record(), delivery_id: "demo-delivery-third", decisions: [] };
+    serveDeliveryView(v3View(third));
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await screen.findByTestId("v3-delivery-tab");
     expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
@@ -213,7 +193,7 @@ describe("the view the switch reads again", () => {
   });
 
   it("DCB-TC-011 dcb_tc_011 keeps the view the server keeps, and shows the read error once the server gives it", async () => {
-    serve(v3View());
+    serveDeliveryView(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
     await screen.findByTestId("v3-delivery-tab");
@@ -223,7 +203,10 @@ describe("the view the switch reads again", () => {
     expect(screen.getByTestId("v3-delivery-tab")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
 
-    serve({ contract: "invalid", error: { error: "The delivery record is not valid JSON" } });
+    serveDeliveryView({
+      contract: "invalid",
+      error: { error: "The delivery record is not valid JSON" },
+    });
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not valid JSON");
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();

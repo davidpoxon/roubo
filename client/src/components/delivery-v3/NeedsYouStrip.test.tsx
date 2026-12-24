@@ -2,9 +2,6 @@
 // order of urgency (DCB-TC-014), the action of each, a text for each state of
 // the tab that holds with each color set to gray (DCB-TC-021), and the
 // `nothing` screen.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,17 +10,17 @@ import {
   V3_WAIT_REASONS,
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import { WAIT_REASON_TEXT } from "@roubo/shared/delivery-v3/selectors/board";
 import { NO_VALID_PR_URL_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
-import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import type { DeliveryV3SessionView } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
-import { v3FixtureRecord, v3Layer } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import NeedsYouStrip from "./NeedsYouStrip";
-import { screenFixtureBench } from "./screen-fixture-bench";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3Layer, urgentV3Record } from "../../../../shared/test/delivery-v3";
+import { v3View, screenTab } from "../../test/delivery-v3";
+import { at } from "../../../../shared/test/items";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -39,67 +36,14 @@ const NOW = "2026-12-15T10:00:00.000Z";
 afterEach(() => {
   vi.useRealTimers();
 });
-const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
 const ASKS: DeliveryV3SessionView = {
   id: "s-1",
   state: "live",
   attention: { kind: "asks", since: "2026-12-15T09:59:00.000Z" },
 };
 
-function nth<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
-
-function viewOf(record: DeliveryV3Record, session = NO_SESSION): DeliveryV3View {
-  return { contract: "v3", now: NOW, record, controls: [], history: [], session };
-}
-
-/**
- * The record of DCB-TC-014: a stopped host, a changed ledger, two layers that
- * can merge and two open decisions.
- */
-function urgentRecord(): DeliveryV3Record {
-  const record = v3FixtureRecord();
-  const decision = nth(record.decisions, 0);
-  return {
-    ...record,
-    host: { ...record.host, run_seen_at: "2026-12-15T09:55:00.000Z" },
-    ledger: {
-      pending: {
-        digest: "sha-ledger-2",
-        since: "2026-12-15T09:58:00.000Z",
-        error: null,
-        changes: [{ path: "units.WU-004.title", before: "a", after: "b" }],
-      },
-      repairs: 0,
-    },
-    stacks: [
-      ...record.stacks,
-      {
-        id: "s3",
-        repo: "roubo",
-        status: "open",
-        layers: [
-          v3Layer("WU-006", "ready", {
-            pr: { number: 420, url: "https://github.com/demo/demo/pull/420" },
-          }),
-        ],
-      },
-    ],
-    decisions: [
-      decision,
-      {
-        ...decision,
-        id: "D-2",
-        unit: "WU-004",
-        question: "Which name does the strip use?",
-        raised_at: "2026-12-15T09:50:00.000Z",
-      },
-    ],
-  };
-}
+const viewOf = (record: DeliveryV3Record, session?: DeliveryV3SessionView) =>
+  v3View(record, { now: NOW, ...(session && { session }) });
 
 function items(): HTMLElement[] {
   return within(screen.getByRole("region", { name: "Needs you" })).queryAllByTestId(
@@ -109,7 +53,7 @@ function items(): HTMLElement[] {
 
 describe("DCB-TC-014 the strip orders its items by urgency", () => {
   it("dcb_tc_014_shows_the_permission_request_the_stopped_host_and_the_changed_ledger_first_then_the_merges_then_the_decisions", () => {
-    render(<NeedsYouStrip view={viewOf(urgentRecord(), ASKS)} />);
+    render(<NeedsYouStrip view={viewOf(urgentV3Record(), ASKS)} />);
     expect(items().map((item) => item.getAttribute("data-kind"))).toEqual([
       "permission",
       "stopped",
@@ -128,22 +72,22 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
       "2 decisions wait for you",
     ]);
     // The merge item names each layer, and its button opens the lowest one.
-    expect(nth(items(), 3)).toHaveTextContent("WU-002, WU-006");
+    expect(at(items(), 3)).toHaveTextContent("WU-002, WU-006");
     expect(
-      within(nth(items(), 3)).getByRole("link", {
+      within(at(items(), 3)).getByRole("link", {
         name: "Merge WU-002 on GitHub, opens in the browser",
       }),
     ).toHaveAttribute("href", "https://github.com/demo/demo/pull/412");
     // The open decisions, the oldest first.
-    const lines = within(nth(items(), 4))
+    const lines = within(at(items(), 4))
       .getAllByTestId("needs-you-line")
       .map((line) => line.textContent ?? "");
-    expect(nth(lines, 0)).toContain("WU-005: Where does the bench show the reason");
-    expect(nth(lines, 1)).toBe("WU-004: Which name does the strip use?");
+    expect(at(lines, 0)).toContain("WU-005: Where does the bench show the reason");
+    expect(at(lines, 1)).toBe("WU-004: Which name does the strip use?");
   });
 
   it("numbers each item, and gives the first item alone the accent rule and the primary button", async () => {
-    const live = urgentRecord();
+    const live = urgentV3Record();
     const opened: string[] = [];
     render(
       <NeedsYouStrip
@@ -182,7 +126,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
       within(screen.getByRole("region", { name: "Needs you" }))
         .getByTestId("merge-button")
         .getAttribute("data-variant");
-    const quiet = v3FixtureRecord();
+    const quiet = deliveryV3Record();
     // A stopped host is the first item: the merge button is secondary.
     const { rerender } = render(
       <NeedsYouStrip
@@ -190,19 +134,19 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
         onRelaunch={() => undefined}
       />,
     );
-    expect(nth(items(), 0)).toHaveAttribute("data-kind", "stopped");
+    expect(at(items(), 0)).toHaveAttribute("data-kind", "stopped");
     expect(variant()).toBe("secondary");
 
     // With the host live, the merge is the first item and has the primary button.
     rerender(
       <NeedsYouStrip view={viewOf({ ...quiet, host: { ...quiet.host, run_seen_at: NOW } })} />,
     );
-    expect(nth(items(), 0)).toHaveAttribute("data-kind", "merge");
+    expect(at(items(), 0)).toHaveAttribute("data-kind", "merge");
     expect(variant()).toBe("primary");
   });
 
   it("dcb_tc_014_a_record_in_awaiting_approval_with_no_other_open_item_shows_the_final_approval_only", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const done: DeliveryV3Record = {
       ...record,
       phase: "awaiting_approval",
@@ -216,15 +160,15 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     };
     render(<NeedsYouStrip view={viewOf(done)} />);
     expect(items()).toHaveLength(1);
-    expect(nth(items(), 0)).toHaveAttribute("data-kind", "approval");
-    expect(nth(items(), 0)).toHaveTextContent("The delivery waits for your final approval");
-    expect(nth(items(), 0)).toHaveTextContent(
+    expect(at(items(), 0)).toHaveAttribute("data-kind", "approval");
+    expect(at(items(), 0)).toHaveTextContent("The delivery waits for your final approval");
+    expect(at(items(), 0)).toHaveTextContent(
       "Each unit is merged and each gate is met. The approval ends the delivery.",
     );
   });
 
   it("dcb_tc_014_with_no_item_says_that_nothing_needs_the_operator_and_what_the_delivery_does", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const quiet = {
       ...record,
       host: { ...record.host, run_seen_at: NOW },
@@ -238,7 +182,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("says that the ledger changed outside the kernel with ledger.pending set", () => {
-    render(<NeedsYouStrip view={viewOf(urgentRecord())} />);
+    render(<NeedsYouStrip view={viewOf(urgentV3Record())} />);
     const ledger = items().find((item) => item.getAttribute("data-kind") === "ledger");
     expect(ledger).toHaveTextContent("The ledger changed outside the kernel");
     expect(ledger).toHaveTextContent(
@@ -252,7 +196,7 @@ describe("the actions of the stopped host and of the permission request", () => 
     const pressed: string[] = [];
     render(
       <NeedsYouStrip
-        view={viewOf(urgentRecord(), ASKS)}
+        view={viewOf(urgentV3Record(), ASKS)}
         onOpenTerminal={() => pressed.push("terminal")}
         onRelaunch={() => pressed.push("relaunch")}
         onChangeModel={() => pressed.push("model")}
@@ -260,9 +204,9 @@ describe("the actions of the stopped host and of the permission request", () => 
       />,
     );
     await userEvent.click(
-      within(nth(items(), 0)).getByRole("button", { name: "Open the terminal" }),
+      within(at(items(), 0)).getByRole("button", { name: "Open the terminal" }),
     );
-    const stopped = nth(items(), 1);
+    const stopped = at(items(), 1);
     expect(stopped).toHaveTextContent(
       "No sign of life for 5 minutes. Controls wait until a host runs again. You can still merge a layer on the forge.",
     );
@@ -277,8 +221,8 @@ describe("the lines of an item", () => {
   it("keeps one line for each of two decisions with the same unit and the same question", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const record = v3FixtureRecord();
-      const first = nth(record.decisions, 0);
+      const record = deliveryV3Record();
+      const first = at(record.decisions, 0);
       renderWithProviders(
         <NeedsYouStrip
           view={viewOf({
@@ -321,8 +265,8 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
 
   it("dcb_tc_088_a_paused_delivery_has_the_resume_as_its_first_item_and_one_press_sends_one_resume", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
-    benchStrip({ ...v3FixtureRecord(), phase: "paused" });
-    const paused = nth(items(), 0);
+    benchStrip({ ...deliveryV3Record(), phase: "paused" });
+    const paused = at(items(), 0);
     expect(paused).toHaveAttribute("data-kind", "paused");
     expect(paused).toHaveTextContent("The delivery is paused");
     expect(paused).toHaveTextContent("No new work starts until you resume it.");
@@ -343,8 +287,8 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
 
   it("dcb_tc_105_a_wound_down_delivery_has_the_resume_that_starts_the_host_with_the_change_of_the_model", async () => {
     const pressed: string[] = [];
-    benchStrip({ ...v3FixtureRecord(), phase: "wound_down" }, () => pressed.push("model"));
-    const wound = nth(items(), 0);
+    benchStrip({ ...deliveryV3Record(), phase: "wound_down" }, () => pressed.push("model"));
+    const wound = at(items(), 0);
     expect(wound).toHaveAttribute("data-kind", "wound_down");
     expect(wound).toHaveTextContent("The delivery is wound down");
     expect(wound).toHaveTextContent(
@@ -356,14 +300,14 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
   });
 
   it("offers no resume with no bench to send it from", () => {
-    render(<NeedsYouStrip view={viewOf({ ...v3FixtureRecord(), phase: "paused" })} />);
+    render(<NeedsYouStrip view={viewOf({ ...deliveryV3Record(), phase: "paused" })} />);
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   });
 });
 
 describe("the link of a PR in the strip", () => {
   it("gives no link for a merge whose every URL fails the check, and still names the layer", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     for (const stack of record.stacks) {
       for (const layer of stack.layers) {
         if (layer.pr !== null) layer.pr = { number: layer.pr.number, url: "javascript:alert(1)" };
@@ -382,7 +326,7 @@ describe("the link of a PR in the strip", () => {
   });
 
   it("opens the first layer whose URL passes the check, and names the layer with no valid URL", () => {
-    const record = urgentRecord();
+    const record = urgentV3Record();
     const first = record.stacks[0]?.layers[0];
     if (first === undefined || first.pr === null) throw new Error("no layer WU-002");
     first.pr = { number: 412, url: "javascript:alert(1)" };
@@ -404,7 +348,7 @@ describe("the link of a PR in the strip", () => {
 describe("DCB-TC-100 the strip shows the stopped host from the clock of the view", () => {
   it("dcb_tc_100_counts_on_from_the_now_of_the_view_and_adds_the_stopped_host_with_no_new_read", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     render(<NeedsYouStrip view={viewOf(beat)} />);
     const kinds = () => items().map((item) => item.getAttribute("data-kind"));
@@ -416,7 +360,7 @@ describe("DCB-TC-100 the strip shows the stopped host from the clock of the view
 
   it("keeps the now of the view with countOn false", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     render(<NeedsYouStrip view={viewOf(beat)} countOn={false} />);
     act(() => vi.advanceTimersByTime(600_000));
@@ -436,7 +380,7 @@ describe("DCB-TC-021 each state has a text that names it, with each color set to
     const waiting = reasons.map((reason, index) =>
       v3Layer(`WU-R${index}`, "open", { wait: { reason, since: NOW, on: [] } }),
     );
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     return {
       ...record,
       host: { ...record.host, run_seen_at: seenAt },
@@ -506,24 +450,8 @@ describe("DCB-TC-021 each state has a text that names it, with each color set to
 });
 
 describe("the nothing screen", () => {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
-  function openNothing() {
-    const parsed = parseScreenFixture(
-      JSON.parse(fs.readFileSync(path.join(SCREENS, "nothing.json"), "utf8")),
-    );
-    if (!parsed.ok) throw new Error(parsed.error);
-    return renderWithProviders(
-      <DeliveryViewTab
-        view={screenFixtureView(parsed.fixture)}
-        bench={screenFixtureBench(parsed.fixture)}
-      />,
-    );
-  }
-
   it("says that nothing needs the operator, and what the delivery does", () => {
-    openNothing();
+    renderWithProviders(screenTab("nothing"));
     expect(screen.getByTestId("needs-you-nothing")).toHaveTextContent(/^Nothing needs you$/);
     expect(screen.getByTestId("needs-you-nothing-note")).toHaveTextContent(
       "2 agents work, 2 layers wait for checks",

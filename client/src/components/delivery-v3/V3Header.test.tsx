@@ -3,8 +3,8 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3Header from "./V3Header";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe("V3Header", () => {
   it("shows the slug, the phase, the open and ready layers and the mode of the record fixture of contract 3.0.0", () => {
-    render(<V3Header record={v3FixtureRecord()} />);
+    render(<V3Header record={deliveryV3Record()} />);
     expect(screen.getByRole("heading", { name: "demo-spec" })).toBeInTheDocument();
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
     expect(screen.getByTestId("v3-header-phase")).toHaveAttribute("data-status", "active");
@@ -24,7 +24,7 @@ describe("V3Header", () => {
   });
 
   it("names a phase in words, and shows no meter while the record sets no open cap", () => {
-    const base = v3FixtureRecord();
+    const base = deliveryV3Record();
     render(
       <V3Header
         record={{
@@ -40,7 +40,7 @@ describe("V3Header", () => {
   });
 
   it("shows no count of open layers before the plan is confirmed and after the delivery is complete", () => {
-    const base = v3FixtureRecord();
+    const base = deliveryV3Record();
     for (const phase of ["awaiting_confirmation", "complete"] as const) {
       const { unmount } = render(<V3Header record={{ ...base, phase }} />);
       expect(screen.queryByTestId("v3-header-open"), phase).toBeNull();
@@ -50,12 +50,12 @@ describe("V3Header", () => {
   });
 
   it("gives a complete delivery the dot of a delivery that works", () => {
-    render(<V3Header record={{ ...v3FixtureRecord(), phase: "complete" }} />);
+    render(<V3Header record={{ ...deliveryV3Record(), phase: "complete" }} />);
     expect(screen.getByTestId("v3-header-phase")).toHaveAttribute("data-status", "active");
   });
 
   it("DCB-FR-056 shows a stopped host in place of the phase, with the error dot", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     // The last beat of the host is 121 seconds before the time of the view.
     const now = new Date(Date.parse(record.host.run_seen_at) + 121_000).toISOString();
     const { rerender } = render(<V3Header record={record} now={now} />);
@@ -70,7 +70,7 @@ describe("V3Header", () => {
   });
 
   it("DCB-FR-056 counts on from the time of the view, and names the stop with no new read", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const seen = Date.parse(record.host.run_seen_at);
     vi.useFakeTimers({ now: seen });
     const now = new Date(seen + 100_000).toISOString();
@@ -95,7 +95,7 @@ describe("V3Header", () => {
     const open = vi.fn();
     render(
       <V3Header
-        record={v3FixtureRecord()}
+        record={deliveryV3Record()}
         current={current}
         onOpenMap={open}
         onOpenDigest={open}
@@ -112,7 +112,7 @@ describe("V3Header", () => {
     const opened: string[] = [];
     const { rerender } = render(
       <V3Header
-        record={v3FixtureRecord()}
+        record={deliveryV3Record()}
         onOpenMap={() => opened.push("map")}
         onOpenDigest={() => opened.push("digest")}
         onOpenSteer={() => opened.push("steer")}
@@ -128,11 +128,11 @@ describe("V3Header", () => {
     for (const name of names) await userEvent.click(within(nav).getByRole("button", { name }));
     expect(opened).toEqual(["map", "digest", "steer"]);
     // A header with no handler has no link, and no navigation.
-    rerender(<V3Header record={v3FixtureRecord()} onOpenMap={() => undefined} />);
+    rerender(<V3Header record={deliveryV3Record()} onOpenMap={() => undefined} />);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Dependencies",
     ]);
-    rerender(<V3Header record={v3FixtureRecord()} />);
+    rerender(<V3Header record={deliveryV3Record()} />);
     expect(screen.queryByRole("navigation")).toBeNull();
   });
 });

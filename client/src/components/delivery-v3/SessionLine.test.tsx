@@ -2,20 +2,15 @@
 // the host session in one sentence, each piece of work as a chip with its
 // age, what the kernel waits for, the last sign of life and the permission
 // mode (DCB-TC-098, DCB-TC-099, DCB-TC-100), and the `session-long` screen.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { DeliveryViewTab } from "./DeliveryTabSwitch";
-import { screenFixtureBench } from "./screen-fixture-bench";
 import SessionLine from "./SessionLine";
 import { shownRegions } from "../../test/regions";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, screenTab } from "../../test/delivery-v3";
+import { secondsAfter } from "../../../../shared/test/time";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -27,24 +22,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function at(offsetSeconds: number, from = NOW): string {
-  return new Date(Date.parse(from) + offsetSeconds * 1000).toISOString();
-}
-
-function viewOf(record: DeliveryV3Record, now = NOW): DeliveryV3View {
-  return {
-    contract: "v3",
-    now,
-    record,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
+const at = (seconds: number) => secondsAfter(NOW, seconds);
+const viewOf = (record: DeliveryV3Record, now = NOW) => v3View(record, { now });
 
 /** The record of DCB-TC-098: a coder of WU-007, a verifier of the gate WU-006 and a yield. */
 function tc098Record(): DeliveryV3Record {
-  const record = v3FixtureRecord();
+  const record = deliveryV3Record();
   return {
     ...record,
     gates: [{ unit: "WU-006", status: "running", passed: 0, failed: 0, undecided: 3 }],
@@ -109,7 +92,7 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
   });
 
   it("says that no agent runs and the kernel waits for nothing", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const quiet = {
       ...record,
       stacks: [],
@@ -124,7 +107,7 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
 
 describe("DCB-TC-099 a yield open more than 60 minutes warns, and does not call the host stopped", () => {
   function withYield(minutes: number): DeliveryV3Record {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     return {
       ...record,
       host: {
@@ -161,7 +144,7 @@ describe("DCB-TC-099 a yield open more than 60 minutes warns, and does not call 
 
 describe("DCB-TC-100 the line shows a stopped host from the record and the time of the view", () => {
   it("dcb_tc_100_shows_no_stopped_host_at_119_seconds_and_the_stopped_host_at_150_seconds", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     const { rerender } = render(<SessionLine view={viewOf(beat, at(119))} />);
     const line = screen.getByRole("region", { name: "Main session" });
@@ -181,7 +164,7 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
 
   it("dcb_tc_100_counts_on_from_the_now_of_the_view_and_shows_the_stop_with_no_new_read", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     render(<SessionLine view={viewOf(beat, NOW)} />);
     const line = screen.getByRole("region", { name: "Main session" });
@@ -194,7 +177,7 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
 
   it("sets the clock again from a new now of the view, and keeps the now of the view with countOn false", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     const { rerender } = render(<SessionLine view={viewOf(beat, NOW)} />);
     const seen = screen.getByTestId("session-seen");
@@ -216,7 +199,7 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
 
   it("counts a new now from the time it arrived, not from the last tick of a slow tab", () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const beat = { ...record, host: { ...record.host, run_seen_at: NOW } };
     const { rerender } = render(<SessionLine view={viewOf(beat, NOW)} />);
     // A tab in the background: a minute passes and no tick fires.
@@ -230,7 +213,7 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
 
   it("dcb_tc_100_an_old_beat_in_the_phases_wound_down_and_complete_shows_no_stopped_host", () => {
     for (const phase of ["wound_down", "complete"] as const) {
-      const record = v3FixtureRecord();
+      const record = deliveryV3Record();
       const old = { ...record, phase, host: { ...record.host, run_seen_at: at(-3 * 3600) } };
       const { unmount } = render(<SessionLine view={viewOf(old)} />);
       const line = screen.getByRole("region", { name: "Main session" });
@@ -245,26 +228,9 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
   });
 });
 
-// The screen fixtures of this unit (DCB-WU-004), as the fixture bench draws them.
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
 describe("the session-long screen", () => {
-  function openSessionLong() {
-    const parsed = parseScreenFixture(
-      JSON.parse(fs.readFileSync(path.join(SCREENS, "session-long.json"), "utf8")),
-    );
-    if (!parsed.ok) throw new Error(parsed.error);
-    return renderWithProviders(
-      <DeliveryViewTab
-        view={screenFixtureView(parsed.fixture)}
-        bench={screenFixtureBench(parsed.fixture)}
-      />,
-    );
-  }
-
   it("shows the board, and no part of the nothing, no-delivery or version screens", () => {
-    openSessionLong();
+    renderWithProviders(screenTab("session-long"));
     expect(shownRegions()).toContain("stack-board");
     expect(screen.queryByTestId("needs-you-nothing")).toBeNull();
     expect(screen.queryByTestId("delivery-none")).toBeNull();
@@ -272,7 +238,7 @@ describe("the session-long screen", () => {
   });
 
   it("shows the one agent on the same work for 74 minutes, with the note of a long run", () => {
-    openSessionLong();
+    renderWithProviders(screenTab("session-long"));
     const line = screen.getByRole("region", { name: "Main session" });
     expect(
       within(line)
@@ -291,7 +257,7 @@ describe("the session-long screen", () => {
 
 describe("each kind of work of the line", () => {
   it("names a helper and a lost agent in its chip, and no agent that returned", () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const view = viewOf({
       ...record,
       host: {

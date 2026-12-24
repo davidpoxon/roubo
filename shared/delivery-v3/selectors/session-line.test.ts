@@ -14,13 +14,12 @@ import {
 } from "./session-line";
 import { at as nth } from "../../test/items.js";
 import { deliveryV3Record } from "../../test/delivery.js";
+import { secondsAfter } from "../../test/time.js";
 
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
 const NOW = "2026-12-15T10:00:00.000Z";
 
-function at(offsetSeconds: number, from = NOW): string {
-  return new Date(Date.parse(from) + offsetSeconds * 1000).toISOString();
-}
+const at = (seconds: number) => secondsAfter(NOW, seconds);
 
 /** A record whose host beat at `seenAt`, in `phase`, with no agent and no yield. */
 function hostRecord(
@@ -179,15 +178,17 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
   it("dcb_tc_100_119_seconds_after_the_last_beat_shows_no_stopped_host", () => {
     const lastBeat = at(30 * 60);
     const record = hostRecord(lastBeat);
-    expect(hostStopped(record, at(119, lastBeat))).toBe(false);
-    expect(selectSessionLine(record, NO_SESSION, at(119, lastBeat)).state).toBe("running");
+    expect(hostStopped(record, secondsAfter(lastBeat, 119))).toBe(false);
+    expect(selectSessionLine(record, NO_SESSION, secondsAfter(lastBeat, 119)).state).toBe(
+      "running",
+    );
   });
 
   it("dcb_tc_100_150_seconds_after_the_last_beat_shows_the_stopped_host", () => {
     const lastBeat = at(30 * 60);
     const record = hostRecord(lastBeat);
-    expect(hostStopped(record, at(150, lastBeat))).toBe(true);
-    const line = selectSessionLine(record, NO_SESSION, at(150, lastBeat));
+    expect(hostStopped(record, secondsAfter(lastBeat, 150))).toBe(true);
+    const line = selectSessionLine(record, NO_SESSION, secondsAfter(lastBeat, 150));
     expect(line.state).toBe("stopped");
     expect(line.stateText).toBe("Stopped");
     expect(line.note).toBe("Last known work, from the record");
@@ -199,8 +200,8 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
     const lastBeat = at(30 * 60);
     const record = hostRecord(lastBeat);
     expect(STOPPED_AFTER_SECONDS).toBe(120);
-    expect(hostStopped(record, at(120, lastBeat))).toBe(false);
-    expect(hostStopped(record, at(121, lastBeat))).toBe(true);
+    expect(hostStopped(record, secondsAfter(lastBeat, 120))).toBe(false);
+    expect(hostStopped(record, secondsAfter(lastBeat, 121))).toBe(true);
   });
 
   it("dcb_tc_100_an_old_beat_in_the_phases_wound_down_and_complete_shows_no_stopped_host", () => {

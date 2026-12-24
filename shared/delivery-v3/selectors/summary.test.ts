@@ -1,22 +1,9 @@
 // The summary of a delivery at its end (DCB-WU-012): the `approval` and the
 // `complete` screens.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, V3_PHASES, type DeliveryV3Record } from "../contract";
+import { V3_PHASES } from "../contract";
 import { selectSummary, showsSummary } from "./summary";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-function screenRecord(screen: string): DeliveryV3Record {
-  const raw = JSON.parse(
-    fs.readFileSync(path.join(here, "../fixtures/screens", `${screen}.json`), "utf8"),
-  ) as { record: unknown };
-  const read = parseDeliveryV3Record(raw.record);
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
+import { screenView } from "../../test/delivery-v3.js";
 
 describe("the summary of a delivery", () => {
   it("test_dcb_tc_092_shows_in_awaiting_approval_and_complete_only", () => {
@@ -27,7 +14,7 @@ describe("the summary of a delivery", () => {
   });
 
   it("dcb_wu_012_says_what_the_delivery_of_the_approval_screen_made", () => {
-    const summary = selectSummary(screenRecord("approval"));
+    const summary = selectSummary(screenView("approval").record);
     expect(summary.phase).toBe("awaiting_approval");
     expect(summary.countText).toBe("6 units, 1 gate, 2 stacks");
     expect(summary.facts).toEqual([
@@ -36,13 +23,13 @@ describe("the summary of a delivery", () => {
       { key: "decisions", label: "Decisions", text: "1 by you" },
       { key: "spec", label: "Spec changes", text: "none" },
     ]);
-    expect(selectSummary(screenRecord("complete")).phase).toBe("complete");
+    expect(selectSummary(screenView("complete").record).phase).toBe("complete");
   });
 
   it("counts the cases that the operator answered, and says who took each decision", () => {
-    const base = screenRecord("approval");
+    const base = screenView("approval").record;
     const [decision] = base.decisions;
-    const [drift] = screenRecord("digest").drift;
+    const [drift] = screenView("digest").record.drift;
     if (decision === undefined || drift === undefined) throw new Error("no decision or no drift");
     const gateCase = {
       ...decision,
@@ -89,7 +76,7 @@ describe("the summary of a delivery", () => {
   });
 
   it("counts a case one time when its gate asked about it again, with its last answer", () => {
-    const base = screenRecord("approval");
+    const base = screenView("approval").record;
     const [decision] = base.decisions;
     if (decision === undefined) throw new Error("no decision");
     const asked = (id: string, caseId: string, answer: string) => ({

@@ -2,7 +2,7 @@
 // of planned runs, the path of a selected unit in text and the merge offer,
 // all from the record and none from an event.
 import { describe, expect, it } from "vitest";
-import type { DeliveryV3Layer, DeliveryV3Record } from "../contract";
+import type { DeliveryV3Record } from "../contract";
 import {
   NEEDED_BY_NOTHING_TEXT,
   NEEDS_NOTHING_TEXT,
@@ -17,72 +17,9 @@ import {
   type MapNode,
 } from "./map";
 import { deliveryV3Record } from "../../test/delivery.js";
-import { v3Layer } from "../../test/delivery-v3.js";
+import { v3RecordOfUnits } from "../../test/delivery-v3.js";
 
 const NOW = "2026-12-15T09:40:00Z";
-
-interface Spec {
-  id: string;
-  stack: string | null;
-  needs?: string[];
-  state?: DeliveryV3Layer["state"];
-  layer?: Partial<DeliveryV3Layer>;
-}
-
-/** A record whose plan, stacks and units are the units of `specs`. */
-function recordOf(specs: Spec[]): DeliveryV3Record {
-  const base = deliveryV3Record();
-  const stacks = new Map<string, DeliveryV3Layer[]>();
-  for (const spec of specs) {
-    if (spec.stack === null) continue;
-    const layers = stacks.get(spec.stack) ?? [];
-    layers.push(v3Layer(spec.id, spec.state ?? "planned", spec.layer));
-    stacks.set(spec.stack, layers);
-  }
-  return {
-    ...base,
-    plan: {
-      ...base.plan,
-      units: specs.map((spec) => ({
-        id: spec.id,
-        title: `Title of ${spec.id}`,
-        kind: spec.stack === null ? ("gate" as const) : ("code" as const),
-        repo: "roubo",
-        stack: spec.stack,
-        depends_on: spec.needs ?? [],
-        role: "coder",
-        model: "model-a",
-        effort: "medium",
-        est_cost_usd: 1,
-        est_minutes: 10,
-      })),
-    },
-    stacks: [...stacks].map(([id, layers]) => ({
-      id,
-      repo: "roubo",
-      status: "open" as const,
-      layers,
-    })),
-    units: specs.map((spec) => ({
-      id: spec.id,
-      status:
-        spec.state === "merged"
-          ? ("merged" as const)
-          : spec.state === undefined || spec.state === "planned"
-            ? ("planned" as const)
-            : ("done" as const),
-      attempt: 1,
-      rounds: 0,
-      head: null,
-      pr: null,
-      checks: "none" as const,
-      wait: null,
-      cost_usd: 0,
-      phase_times: { agent: 0, checks: 0, operator_merge: 0, kernel: 0, other_wait: 0 },
-    })),
-    gates: [],
-  };
-}
 
 function node(model: DependencyMapModel, unit: string): MapNode {
   const found = model.nodes.find((candidate) => candidate.unit === unit);
@@ -115,7 +52,7 @@ describe("the lanes and the columns of the map", () => {
 
   it("never puts two units of one lane in one column", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "G-1", stack: null },
         { id: "G-2", stack: null },
         { id: "G-3", stack: null, needs: ["G-1"] },
@@ -127,7 +64,7 @@ describe("the lanes and the columns of the map", () => {
 
   it("reads a plan with a cycle and breaks it at the unit that closes it", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "A", stack: "s1", needs: ["B"] },
         { id: "B", stack: "s1", needs: ["A"] },
       ]),
@@ -151,7 +88,7 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
   // stack and none from one. Stack s3 has three planned units, and the second
   // one needs a unit of stack s1.
   function tc034(): DeliveryV3Record {
-    return recordOf([
+    return v3RecordOfUnits([
       { id: "WU-001", stack: "s1", state: "ready", layer: { pr: PR(1) } },
       { id: "WU-002", stack: "s1", needs: ["WU-001"], state: "open" },
       { id: "WU-010", stack: "s2" },
@@ -202,7 +139,7 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
 
   it("test_dcb_tc_034_a_run_of_one_planned_unit_is_no_fold", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "A", stack: "s1", state: "open" },
         { id: "B", stack: "s1", needs: ["A"] },
       ]),
@@ -213,7 +150,7 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
 
   it("test_dcb_tc_034_a_planned_unit_that_another_stack_needs_breaks_the_run", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "A", stack: "s1" },
         { id: "B", stack: "s1", needs: ["A"] },
         { id: "C", stack: "s1", needs: ["B"] },
@@ -254,13 +191,13 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
     expect(node(model, "WU-005").cannot).toBe("WU-005 cannot merge now: it waits for WU-004.");
     expect(node(model, "WU-006").cannot).toBe("WU-006 cannot merge now: it waits for WU-005.");
     // A gate has no layer, so no pull request.
-    const gate = selectDependencyMap(recordOf([{ id: "G-1", stack: null }]), NOW);
+    const gate = selectDependencyMap(v3RecordOfUnits([{ id: "G-1", stack: null }]), NOW);
     expect(node(gate, "G-1").cannot).toBe("G-1 cannot merge now: it has no layer on the forge.");
   });
 
   it("test_dcb_tc_035_a_layer_with_no_valid_url_keeps_its_offer_with_no_url", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         {
           id: "WU-002",
           stack: "s1",
@@ -278,7 +215,7 @@ describe("DCB-TC-036: the path of a selected unit in text", () => {
   // WU-005 needs WU-002 of another stack and WU-004 of its own; WU-002 can
   // merge, and WU-006 needs WU-005.
   function tc036(): DeliveryV3Record {
-    return recordOf([
+    return v3RecordOfUnits([
       { id: "WU-001", stack: "s1", state: "merged" },
       { id: "WU-002", stack: "s1", needs: ["WU-001"], state: "ready", layer: { pr: PR(412) } },
       { id: "WU-004", stack: "s2", needs: ["WU-001"], state: "merged" },
@@ -305,7 +242,7 @@ describe("DCB-TC-036: the path of a selected unit in text", () => {
     expect(neededByCountText(model, node(model, "WU-004"))).toBe("3 units, 1 in other stacks");
     expect(neededByCountText(model, node(model, "WU-009"))).toBe(NEEDED_BY_NOTHING_TEXT);
     const chain = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "A", stack: "s1" },
         { id: "B", stack: "s1", needs: ["A"] },
       ]),
@@ -357,7 +294,7 @@ describe("DCB-TC-036: the path of a selected unit in text", () => {
 describe("DCB-TC-033: find on the map why a unit waits", () => {
   it("test_dcb_tc_033_wu_005_waits_for_wu_002_and_wu_002_can_merge", () => {
     const model = selectDependencyMap(
-      recordOf([
+      v3RecordOfUnits([
         { id: "WU-002", stack: "s1", state: "ready", layer: { pr: PR(412) } },
         { id: "WU-004", stack: "s2", state: "merged" },
         { id: "WU-005", stack: "s2", needs: ["WU-004", "WU-002"], state: "open" },

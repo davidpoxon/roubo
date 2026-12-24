@@ -6,14 +6,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Header from "./V3Header";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, v3Tab } from "../../test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -48,22 +48,7 @@ function recordOf(
   repairs = 2,
   patch: Partial<DeliveryV3Record> = {},
 ): DeliveryV3Record {
-  return { ...v3FixtureRecord(), updated_at: NOW, ledger: { pending, repairs }, ...patch };
-}
-
-function viewOf(record: DeliveryV3Record, history: DeliveryV3Control[] = []): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: NOW,
-    record,
-    controls: history.filter((control) => control.control_seq > record.controls.handled_seq),
-    history,
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function tab(view: DeliveryV3View) {
-  return <V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />;
+  return deliveryV3Record({ updated_at: NOW, ledger: { pending, repairs }, ...patch });
 }
 
 function ledgerItem(): HTMLElement {
@@ -93,7 +78,7 @@ afterEach(() => {
 
 describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   it("test_dcb_tc_129_the_strip_names_the_change_and_the_header_counts_two_repairs", () => {
-    renderWithProviders(tab(viewOf(recordOf(changed()))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const strip = screen.getAllByTestId("needs-you-item");
     expect(strip[0]).toHaveAttribute("data-kind", "ledger");
     expect(strip[0]).toHaveTextContent("The ledger changed outside the kernel");
@@ -108,8 +93,8 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     // Built from local calendar parts, so the case holds in any time zone.
     const since = new Date(2026, 11, 16, 10, 4).toISOString();
     const viewAt = new Date(2026, 11, 18, 9, 0).toISOString();
-    const view = viewOf(recordOf({ ...changed(), since }, 2, { updated_at: viewAt }));
-    renderWithProviders(tab({ ...view, now: viewAt }));
+    const view = v3View(recordOf({ ...changed(), since }, 2, { updated_at: viewAt }));
+    renderWithProviders(v3Tab({ ...view, now: viewAt }));
     const dialog = await openChange(user);
     expect(within(dialog).getByTestId("ledger-seen")).toHaveTextContent(
       "digest b81d07c, seen at 16 Dec, 10:04",
@@ -118,7 +103,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
 
   it("test_dcb_tc_129_the_change_view_shows_each_path_before_and_after_and_the_accept_of_b81d07c", async () => {
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed()))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     expect(dialog).toHaveAttribute("data-region", "dialog");
     expect(within(dialog).getByTestId("ledger-digest")).toHaveTextContent("b81d07c");
@@ -163,7 +148,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   it("test_dcb_tc_129_the_accept_sends_the_digest_that_the_view_showed_and_shows_it_as_sent", async () => {
     vi.mocked(api.acceptDeliveryV3Ledger).mockResolvedValue({ control_seq: 5 });
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed()))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByTestId("ledger-accept"));
     expect(api.acceptDeliveryV3Ledger).toHaveBeenCalledTimes(1);
@@ -178,23 +163,25 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   it("test_dcb_tc_129_once_the_kernel_applies_the_accept_the_strip_and_the_dialog_go_and_the_header_counts_three", async () => {
     vi.mocked(api.acceptDeliveryV3Ledger).mockResolvedValue({ control_seq: 1 });
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByTestId("ledger-accept"));
     await within(dialog).findByTestId("ledger-accept-state");
     rerender(
-      tab(
-        viewOf(recordOf(null, 3, { controls: { handled_seq: 1, refused: [] } }), [
-          {
-            contract: "3.0.0",
-            control_seq: 1,
-            at: NOW,
-            author: "Ada Operator",
-            kind: "ledger.accept",
-            target: null,
-            data: { digest: "b81d07c" },
-          },
-        ]),
+      v3Tab(
+        v3View(recordOf(null, 3, { controls: { handled_seq: 1, refused: [] } }), {
+          history: [
+            {
+              contract: "3.0.0",
+              control_seq: 1,
+              at: NOW,
+              author: "Ada Operator",
+              kind: "ledger.accept",
+              target: null,
+              data: { digest: "b81d07c" },
+            },
+          ],
+        }),
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -206,11 +193,11 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
 
   it("dcb_wu_030_a_resolved_change_closes_the_view_and_a_later_change_does_not_open_it_by_itself", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     await openChange(user);
-    rerender(tab(viewOf(recordOf(null, 3))));
+    rerender(v3Tab(v3View(recordOf(null, 3))));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    rerender(tab(viewOf(recordOf({ ...changed(), digest: "c9a0f11" }, 3))));
+    rerender(v3Tab(v3View(recordOf({ ...changed(), digest: "c9a0f11" }, 3))));
     expect(ledgerItem()).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     // The operator opens the new change from the strip.
@@ -220,26 +207,26 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
 
   it("dcb_wu_030_a_change_that_comes_back_with_the_same_digest_does_not_open_the_view_by_itself", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     await openChange(user);
-    rerender(tab(viewOf(recordOf(null))));
+    rerender(v3Tab(v3View(recordOf(null))));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    rerender(tab(viewOf(recordOf(changed()))));
+    rerender(v3Tab(v3View(recordOf(changed()))));
     expect(ledgerItem()).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("dcb_wu_030_a_change_of_another_digest_closes_the_view_that_showed_the_old_one", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(tab(viewOf(recordOf(changed()))));
+    const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     await openChange(user);
-    rerender(tab(viewOf(recordOf({ ...changed(), digest: "c9a0f11" }))));
+    rerender(v3Tab(v3View(recordOf({ ...changed(), digest: "c9a0f11" }))));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("dcb_wu_030_a_phase_that_does_not_permit_the_accept_offers_none_and_says_why", async () => {
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed(), 2, { phase: "wound_down" }))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed(), 2, { phase: "wound_down" }))));
     const dialog = await openChange(user);
     expect(within(dialog).queryByTestId("ledger-accept")).toBeNull();
     expect(within(dialog).getByTestId("ledger-note")).toHaveTextContent(
@@ -259,7 +246,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed()))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByTestId("ledger-accept"));
     expect(await within(dialog).findByTestId("ledger-accept-error")).toHaveTextContent(
@@ -271,7 +258,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
 
   it("dcb_wu_030_not_now_closes_the_change_view_sends_nothing_and_the_strip_item_stays", async () => {
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed()))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByRole("button", { name: "Not now" }));
     expect(api.acceptDeliveryV3Ledger).not.toHaveBeenCalled();
@@ -286,7 +273,7 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
 
   it("test_dcb_tc_131_the_dialog_shows_the_error_says_that_nothing_moves_and_has_no_accept", async () => {
     const user = userEvent.setup();
-    renderWithProviders(tab(viewOf(recordOf(changed(ERROR)))));
+    renderWithProviders(v3Tab(v3View(recordOf(changed(ERROR)))));
     expect(ledgerItem()).toHaveTextContent("The ledger changed outside the kernel");
     const dialog = await openChange(user);
     expect(within(dialog).getByTestId("ledger-error")).toHaveTextContent(ERROR);
@@ -319,7 +306,7 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
         ),
       })),
     };
-    renderWithProviders(tab(viewOf(record)));
+    renderWithProviders(v3Tab(v3View(record)));
     // Each waiting unit shows the reason as text on its layer.
     const waits = screen.getAllByTestId("layer-wait");
     expect(waits.length).toBeGreaterThan(0);
@@ -345,7 +332,7 @@ describe("DCB-TC-096: show the text of an agent as text", () => {
       ...changed(),
       changes: [{ path: "units.WU-007.title", before: "Old", after: TEXT }],
     };
-    renderWithProviders(tab(viewOf(recordOf(pending))));
+    renderWithProviders(v3Tab(v3View(recordOf(pending))));
     const dialog = await openChange(user);
     const after = within(dialog).getByTestId("ledger-after");
     expect(after.textContent).toBe(`"${XSS}\\u001b[31mred"`);
@@ -366,7 +353,7 @@ describe("DCB-TC-096: show the text of an agent as text", () => {
     };
     renderWithProviders(
       <V3DeliveryTab
-        view={viewOf(record)}
+        view={v3View(record)}
         projectId="demo"
         benchId={4}
         countOn={false}

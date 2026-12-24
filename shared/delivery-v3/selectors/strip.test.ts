@@ -8,6 +8,7 @@ import { MERGE_NOTE } from "./can-merge";
 import { STRIP_KINDS, selectNothingNote, selectStrip } from "./strip";
 import { at as nth } from "../../test/items.js";
 import { deliveryV3Record } from "../../test/delivery.js";
+import { urgentV3Record } from "../../test/delivery-v3.js";
 
 const NOW = "2026-12-15T10:00:00.000Z";
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
@@ -17,62 +18,9 @@ const ASKS: DeliveryV3SessionView = {
   attention: { kind: "asks", since: "2026-12-15T09:59:00.000Z" },
 };
 
-/**
- * The record of DCB-TC-014: a stopped host, a changed ledger, two layers that
- * can merge and two open decisions.
- */
-function urgentRecord(): DeliveryV3Record {
-  const record = deliveryV3Record();
-  const decision = nth(record.decisions, 0);
-  const layer = nth(nth(record.stacks, 0).layers, 0);
-  return {
-    ...record,
-    updated_at: NOW,
-    host: { ...record.host, run_seen_at: "2026-12-15T09:55:00.000Z" },
-    ledger: {
-      pending: {
-        digest: "sha-ledger-2",
-        since: "2026-12-15T09:58:00.000Z",
-        error: null,
-        changes: [
-          { path: "units.WU-004.title", before: "Show the strip", after: "Show the strip first" },
-        ],
-      },
-      repairs: 0,
-    },
-    stacks: [
-      ...record.stacks,
-      {
-        id: "s3",
-        repo: "roubo",
-        status: "open",
-        layers: [
-          {
-            ...layer,
-            unit: "WU-006",
-            pr: { number: 420, url: "https://github.com/demo/demo/pull/420" },
-          },
-        ],
-      },
-    ],
-    decisions: [
-      // The later decision comes first in the record, the strip sorts by age.
-      {
-        ...decision,
-        id: "D-2",
-        unit: "WU-004",
-        question: "Which name does the strip use?",
-        raised_at: "2026-12-15T09:50:00.000Z",
-      },
-      decision,
-      { ...decision, id: "D-0", status: "answered", raised_at: "2026-12-15T09:00:00.000Z" },
-    ],
-  };
-}
-
 describe("DCB-TC-014 the strip orders its items by urgency", () => {
   it("dcb_tc_014_puts_the_permission_request_the_stopped_host_and_the_changed_ledger_first_then_the_merges_then_the_decisions", () => {
-    const items = selectStrip(urgentRecord(), ASKS, NOW);
+    const items = selectStrip(urgentV3Record(), ASKS, NOW);
     expect(items.map((item) => [item.kind, item.units])).toEqual([
       ["permission", []],
       ["stopped", []],
@@ -115,7 +63,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("says that the ledger changed outside the kernel with ledger.pending set", () => {
-    const ledger = selectStrip(urgentRecord(), NO_SESSION, NOW).find(
+    const ledger = selectStrip(urgentV3Record(), NO_SESSION, NOW).find(
       (item) => item.kind === "ledger",
     );
     expect(ledger?.title).toBe("The ledger changed outside the kernel");
@@ -126,7 +74,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("names the error of a changed ledger that the kernel could not read", () => {
-    const record = urgentRecord();
+    const record = urgentV3Record();
     record.ledger = {
       ...record.ledger,
       pending: {
@@ -142,7 +90,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("dcb_tc_131_asks_for_a_corrected_or_restored_file_for_a_change_with_an_error_and_not_for_the_accept", () => {
-    const record = urgentRecord();
+    const record = urgentV3Record();
     record.ledger = {
       ...record.ledger,
       pending: { digest: "sha-ledger-4", since: NOW, error: "the file is broken", changes: [] },
@@ -156,7 +104,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("dcb_tc_096_shows_a_hidden_character_of_the_error_as_its_escape", () => {
-    const record = urgentRecord();
+    const record = urgentV3Record();
     record.ledger = {
       ...record.ledger,
       pending: {
@@ -171,7 +119,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("dcb_wu_030_offers_no_accept_sentence_in_a_phase_that_does_not_permit_ledger_accept", () => {
-    const record = { ...urgentRecord(), phase: "wound_down" as const };
+    const record = { ...urgentV3Record(), phase: "wound_down" as const };
     const ledger = selectStrip(record, NO_SESSION, NOW).find((item) => item.kind === "ledger");
     expect(ledger?.lines).toEqual([
       "1 field differs. Nothing starts or moves until you restore the file.",
@@ -179,7 +127,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("names each layer that can merge in one item, with the note to merge one at a time", () => {
-    const merge = selectStrip(urgentRecord(), NO_SESSION, NOW).filter(
+    const merge = selectStrip(urgentV3Record(), NO_SESSION, NOW).filter(
       (item) => item.kind === "merge",
     );
     expect(merge).toHaveLength(1);
@@ -196,7 +144,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("gives the URL of a PR only when it is on the forge origin", () => {
-    const record = urgentRecord();
+    const record = urgentV3Record();
     const layer = record.stacks[2]?.layers[0];
     if (layer === undefined) throw new Error("no layer WU-006");
     layer.pr = { number: 420, url: "javascript:alert(1)" };
@@ -208,13 +156,13 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("shows no stopped host in the phase complete, however old the beat", () => {
-    const record = { ...urgentRecord(), phase: "complete" as const };
+    const record = { ...urgentV3Record(), phase: "complete" as const };
     const kinds = selectStrip(record, NO_SESSION, NOW).map((item) => item.kind);
     expect(kinds).not.toContain("stopped");
   });
 
   it("says how long the stopped host shows no sign of life, and that a layer can still merge", () => {
-    const stopped = selectStrip(urgentRecord(), NO_SESSION, NOW).find(
+    const stopped = selectStrip(urgentV3Record(), NO_SESSION, NOW).find(
       (item) => item.kind === "stopped",
     );
     expect(stopped?.title).toBe("The host session stopped");
@@ -250,7 +198,7 @@ describe("DCB-TC-088 a paused or a wound-down delivery has an item with its resu
 
 describe("DCB-TC-013 the decision item opens the card of its decision", () => {
   it("dcb_tc_013_the_decision_item_carries_the_id_of_its_oldest_decision_and_no_other_item_does", () => {
-    const items = selectStrip(urgentRecord(), NO_SESSION, NOW);
+    const items = selectStrip(urgentV3Record(), NO_SESSION, NOW);
     const decision = items.find((entry) => entry.kind === "decision");
     expect(decision?.decision).toBe("D-1");
     expect(decision?.decisions).toEqual(["D-1", "D-2"]);
@@ -335,7 +283,7 @@ describe("an open decision of the strip", () => {
 
 describe("DCB-TC-021 each item of the strip has a text that names it", () => {
   it("dcb_tc_021_each_item_has_a_title_and_a_line_and_no_two_kinds_share_a_title", () => {
-    const record = { ...urgentRecord(), phase: "paused" as const };
+    const record = { ...urgentV3Record(), phase: "paused" as const };
     const items = selectStrip(record, ASKS, NOW);
     for (const item of items) {
       expect(STRIP_KINDS).toContain(item.kind);
