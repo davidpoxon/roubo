@@ -3,10 +3,9 @@
 // the server starts and stops. Docker and the internet are the stand-ins.
 import { addCatalog } from "../test/live-catalogs.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, BenchNotification, PersistedBench, RouboConfig } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
 
@@ -29,6 +28,7 @@ import { catalogEntry } from "../test/catalog.js";
 import { makeConfig } from "../test/fixtures.js";
 import { useLivePlugins } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
 import { waitFor } from "../test/waits.js";
@@ -50,7 +50,6 @@ const runs = (id = "runner", lines = 1) => ({
 });
 
 const url = "/p1/benches/1";
-let repository: string;
 let workspacePath: string;
 
 /** A project whose component `backend` runs, with this in its `roubo.yaml` too. */
@@ -62,14 +61,10 @@ function addBench(record: Partial<PersistedBench> = {}, runtime: Partial<Bench> 
   return live.addBench({ id: 1, projectId: "p1", workspacePath, ...record }, runtime);
 }
 
-// To make a repository takes longer than the rest of a test, so each one gets a copy.
-beforeAll(() => {
-  repository = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-benches-"));
-  git(repository, "init", "-q", "-b", "main", "--template=");
-  git(repository, "commit", "-q", "--allow-empty", "-m", "Start");
+const copyRepository = useRepository((repository) => {
+  initRepository(repository);
   // What a remote has is not lost with a bench.
   git(repository, "update-ref", "refs/remotes/origin/main", "HEAD");
-  return () => fs.rmSync(repository, { recursive: true, force: true });
 });
 
 beforeEach(() => {
@@ -257,7 +252,7 @@ describe("DELETE /:projectId/benches/:id", () => {
   /** A bench in a worktree of the repository of the project. */
   function addWorktree(): void {
     repoPath = path.join(live.dir, "repo");
-    fs.cpSync(repository, repoPath, { recursive: true });
+    copyRepository(repoPath);
     fs.rmdirSync(workspacePath);
     git(repoPath, "worktree", "add", "-q", "-b", "bench-1", workspacePath);
     live.addProject("p1", { components: { backend: runs() } }, repoPath);

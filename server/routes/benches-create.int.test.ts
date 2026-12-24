@@ -3,11 +3,10 @@
 // agent is a stand-in. `benches.int.test.ts` has the routes of a bench that is there.
 import { lastSpawn, useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node-pty";
 import request from "supertest";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_BENCH_SETTINGS } from "@roubo/shared";
 import type { CreateBenchRequest, NormalizedIssue, RouboConfig } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
@@ -20,6 +19,7 @@ import { appWith } from "../test/app.js";
 import { JIG, useNoJigs } from "../test/jigs.js";
 import { useScriptedAgent } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { whileWriteFails } from "../test/write-fails.js";
 
@@ -31,7 +31,6 @@ useNoJigs();
 useLiveTerminal();
 
 const SPEC = ".specifications/demo/test-cases.json";
-let repository: string;
 let repoPath: string;
 
 /** The project `p1` over the repository, with this in its `roubo.yaml` too. */
@@ -55,17 +54,11 @@ async function workspaceBranch(benchId = 1): Promise<string> {
   return git(workspacePath, "branch", "--show-current");
 }
 
-// To make a repository takes longer than the rest of a test, so each one gets a copy.
-beforeAll(() => {
-  repository = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-benches-"));
-  git(repository, "init", "-q", "-b", "main", "--template=");
-  git(repository, "commit", "-q", "--allow-empty", "-m", "Start");
-  return () => fs.rmSync(repository, { recursive: true, force: true });
-});
+const copyRepository = useRepository(initRepository);
 
 beforeEach(() => {
   repoPath = path.join(live.dir, "repo");
-  fs.cpSync(repository, repoPath, { recursive: true });
+  copyRepository(repoPath);
 });
 
 afterEach(async () => {
