@@ -9,32 +9,12 @@ import {
   registerProject,
   unregisterProject,
   fetchProjectConfig,
-  fetchAllBenches,
-  fetchBenches,
-  fetchBench,
   createBench,
   teardownBench,
   cleanupAndRetryBench,
   restartBenchWithConfig,
-  startBench,
-  stopBench,
-  startComponent,
-  stopComponent,
   fetchComponentLogs,
-  browseDirectory,
-  checkConfig,
-  scanRepo,
-  validateConfig,
-  saveConfig,
-  fetchRawConfig,
-  fetchTools,
-  executeTool,
-  assignContainer,
-  unassignContainer,
-  fetchContainers,
   createTerminal,
-  fetchTerminals,
-  destroyTerminal,
   fetchIssuesPage,
   fetchIssueComments,
   fetchDerivedGithubSources,
@@ -42,25 +22,14 @@ import {
   fetchLabels,
   assignIssue,
   unassignIssue,
-  fetchGlobalJigs,
-  fetchJigs,
   fetchJig,
   createProjectJig,
   updateProjectJig,
   deleteProjectJig,
-  injectJig,
-  fetchSettings,
-  updateSettings,
-  fetchEnvKeys,
   startGithubDeviceFlow,
   pollGithubDeviceFlow,
   fetchSourceOptions,
   fetchTestbenchPlan,
-  fetchGates,
-  fetchGate,
-  reconcileTestbench,
-  fetchPluginConsent,
-  grantPluginConsent,
   fetchMarketplaceCatalog,
   fetchInstalledPlugins,
   registerMarketplaceSource,
@@ -246,46 +215,6 @@ describe("request helper (tested through exported functions)", () => {
   });
 });
 
-describe("fetchProjects", () => {
-  it("sends GET to /api/projects", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchProjects();
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.objectContaining({}));
-  });
-});
-
-describe("registerProject", () => {
-  it("sends POST to /api/projects with repoPath", async () => {
-    const project = { id: "p1", repoPath: "/path" };
-    mockFetch.mockResolvedValue(jsonResponse(project));
-    const result = await registerProject("/path");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ repoPath: "/path" }),
-      }),
-    );
-    expect(result).toEqual(project);
-  });
-});
-
-describe("unregisterProject", () => {
-  it("sends DELETE to /api/projects/:projectId", async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      status: 204,
-      statusText: "No Content",
-      json: () => Promise.resolve(null),
-    });
-    await unregisterProject("my-project");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/my-project",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-});
-
 describe("createBench", () => {
   it("sends POST without branch when not provided", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
@@ -295,18 +224,6 @@ describe("createBench", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({}),
-      }),
-    );
-  });
-
-  it("sends POST with branch when provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await createBench("p1", { branch: "feature/x" });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ branch: "feature/x" }),
       }),
     );
   });
@@ -387,152 +304,6 @@ describe("teardownBench", () => {
       expect.objectContaining({ method: "DELETE" }),
     );
   });
-
-  it("sends DELETE with removeWorkspace=false when specified", async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      status: 204,
-      statusText: "No Content",
-      json: () => Promise.resolve(null),
-    });
-    await teardownBench("p1", 2, false);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/2?removeWorkspace=false",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-
-  it("sends DELETE with force=true when specified", async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      status: 202,
-      statusText: "Accepted",
-      json: () => Promise.resolve({}),
-    });
-    await teardownBench("p1", 2, true, true);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/2?removeWorkspace=true&force=true",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-});
-
-describe("browseDirectory", () => {
-  it("sends request with path and showHidden params", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ path: "/home", entries: [] }));
-    await browseDirectory("/home", true);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/filesystem/browse?path=%2Fhome&showHidden=true",
-      expect.objectContaining({}),
-    );
-  });
-
-  it("omits path param when not provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ path: "~", entries: [] }));
-    await browseDirectory();
-    expect(mockFetch).toHaveBeenCalledWith("/api/filesystem/browse?", expect.objectContaining({}));
-  });
-
-  it("omits showHidden param when false", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ path: "/tmp", entries: [] }));
-    await browseDirectory("/tmp", false);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/filesystem/browse?path=%2Ftmp",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("fetchAllBenches", () => {
-  it("sends GET to /api/benches", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchAllBenches();
-    expect(mockFetch).toHaveBeenCalledWith("/api/benches", expect.objectContaining({}));
-  });
-});
-
-describe("fetchBenches", () => {
-  it("sends GET to /api/projects/:projectId/benches", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchBenches("p1");
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/benches", expect.objectContaining({}));
-  });
-});
-
-describe("fetchBench", () => {
-  it("sends GET to /api/projects/:projectId/benches/:benchId", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await fetchBench("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("startBench", () => {
-  it("sends POST to /api/projects/:projectId/benches/:benchId/start", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await startBench("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/start",
-      expect.objectContaining({ method: "POST" }),
-    );
-  });
-});
-
-describe("stopBench", () => {
-  it("sends POST to /api/projects/:projectId/benches/:benchId/stop", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await stopBench("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/stop",
-      expect.objectContaining({ method: "POST" }),
-    );
-  });
-});
-
-describe("checkConfig", () => {
-  it("sends POST to /api/projects/check-config", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ hasConfig: true }));
-    await checkConfig("/repo");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/check-config",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ repoPath: "/repo" }),
-      }),
-    );
-  });
-});
-
-describe("scanRepo", () => {
-  it("sends POST to /api/projects/scan", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ detected: {} }));
-    await scanRepo("/repo");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/scan",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ repoPath: "/repo" }),
-      }),
-    );
-  });
-});
-
-describe("saveConfig", () => {
-  it("sends POST to /api/projects/save-config", async () => {
-    const config = { project: { name: "test" } } as never;
-    mockFetch.mockResolvedValue(jsonResponse({ path: "/repo/roubo.yaml" }));
-    await saveConfig("/repo", config);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/save-config",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ repoPath: "/repo", config }),
-      }),
-    );
-  });
 });
 
 describe("fetchProjectConfig", () => {
@@ -545,28 +316,6 @@ describe("fetchProjectConfig", () => {
     const result = await fetchProjectConfig("p1");
     expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/config", expect.objectContaining({}));
     expect(result).toEqual(configResult);
-  });
-});
-
-describe("startComponent", () => {
-  it("sends POST to /api/projects/:projectId/benches/:benchId/components/:name/start", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await startComponent("p1", 1, "backend");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/components/backend/start",
-      expect.objectContaining({ method: "POST" }),
-    );
-  });
-});
-
-describe("stopComponent", () => {
-  it("sends POST to /api/projects/:projectId/benches/:benchId/components/:name/stop", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await stopComponent("p1", 1, "backend");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/components/backend/stop",
-      expect.objectContaining({ method: "POST" }),
-    );
   });
 });
 
@@ -585,42 +334,6 @@ describe("fetchComponentLogs", () => {
     await fetchComponentLogs("p1", 1, "backend");
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/p1/benches/1/components/backend/logs?tail=200",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("validateConfig", () => {
-  it("includes currentProjectId in body when provided", async () => {
-    const config = { project: { name: "test" } } as never;
-    mockFetch.mockResolvedValue(jsonResponse({ valid: true, errors: [], portConflicts: [] }));
-    await validateConfig(config, "existing-project");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/validate-config",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ config, currentProjectId: "existing-project" }),
-      }),
-    );
-  });
-});
-
-describe("fetchContainers", () => {
-  it("sends GET to /api/containers", async () => {
-    const containers = [{ id: "c1", name: "postgres", image: "postgres:15", status: "running" }];
-    mockFetch.mockResolvedValue(jsonResponse(containers));
-    const result = await fetchContainers();
-    expect(mockFetch).toHaveBeenCalledWith("/api/containers", expect.objectContaining({}));
-    expect(result).toEqual(containers);
-  });
-});
-
-describe("fetchRawConfig", () => {
-  it("sends GET to /api/projects/:projectId/config/raw", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ yaml: "project:\n  name: test" }));
-    await fetchRawConfig("p1");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/config/raw",
       expect.objectContaining({}),
     );
   });
@@ -679,56 +392,6 @@ describe("restartBenchWithConfig", () => {
   });
 });
 
-describe("fetchTools", () => {
-  it("sends GET to /api/projects/:id/benches/:id/tools", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchTools("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/tools",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("executeTool", () => {
-  it("sends POST with userName in body", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ success: true }));
-    await executeTool("p1", 1, 0, "alice");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/tools/0/execute",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ userName: "alice" }),
-      }),
-    );
-  });
-});
-
-describe("assignContainer", () => {
-  it("sends POST to /api/projects/:id/benches/:id/assign-container", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await assignContainer("p1", 1, "container-1", "db");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/assign-container",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ containerId: "container-1", component: "db" }),
-      }),
-    );
-  });
-});
-
-describe("unassignContainer", () => {
-  it("sends DELETE to /api/projects/:id/benches/:id/assign-container/:component", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await unassignContainer("p1", 1, "db");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/assign-container/db",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-});
-
 describe("createTerminal", () => {
   // This file runs without a DOM, so each case stands in the `<html>` class
   // list the theme is read from.
@@ -741,16 +404,6 @@ describe("createTerminal", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", mockFetch);
-  });
-
-  it("sends POST to /api/projects/:id/benches/:id/terminals", async () => {
-    stubHtmlClass(true);
-    mockFetch.mockResolvedValue(jsonResponse({ sessionId: "s1" }));
-    await createTerminal("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/terminals",
-      expect.objectContaining({ method: "POST" }),
-    );
   });
 
   // #1383: the host hints the theme the app shows at spawn to the session.
@@ -767,35 +420,7 @@ describe("createTerminal", () => {
   });
 });
 
-describe("fetchTerminals", () => {
-  it("sends GET to /api/projects/:id/benches/:id/terminals", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchTerminals("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/terminals",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("destroyTerminal", () => {
-  it("sends DELETE to /api/projects/:id/benches/:id/terminals/:sessionId", async () => {
-    mockFetch.mockResolvedValue({ ok: true });
-    await destroyTerminal("p1", 1, "sess-1");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/terminals/sess-1",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-});
-
 describe("fetchIssuesPage", () => {
-  it("fetches without params when none provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ items: [], nextCursor: null }));
-    await fetchIssuesPage("p1", {});
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/issues", expect.objectContaining({}));
-  });
-
   it("includes cursor, pageSize, labels, and search params when provided", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ items: [], nextCursor: null }));
     await fetchIssuesPage("p1", {
@@ -854,15 +479,6 @@ describe("fetchDerivedGithubSources", () => {
       expect.objectContaining({}),
     );
   });
-
-  it("sends the repository that it is given, which may not be saved yet (#1878)", async () => {
-    mockFetch.mockResolvedValue(jsonResponse(preview));
-    await fetchDerivedGithubSources("p1", "acme/new");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/integration/derived-sources?repo=acme%2Fnew",
-      expect.objectContaining({}),
-    );
-  });
 });
 
 describe("fetchIssueComments", () => {
@@ -915,22 +531,6 @@ describe("unassignIssue", () => {
       "/api/projects/p1/benches/1/assign-issue",
       expect.objectContaining({ method: "DELETE" }),
     );
-  });
-});
-
-describe("fetchGlobalJigs", () => {
-  it("sends GET to /api/jigs", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchGlobalJigs();
-    expect(mockFetch).toHaveBeenCalledWith("/api/jigs", expect.objectContaining({}));
-  });
-});
-
-describe("fetchJigs", () => {
-  it("sends GET to /api/projects/:id/jigs", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchJigs("p1");
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/jigs", expect.objectContaining({}));
   });
 });
 
@@ -991,49 +591,6 @@ describe("deleteProjectJig", () => {
   });
 });
 
-describe("injectJig", () => {
-  it("includes sessionId in body when provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ success: true }));
-    await injectJig("p1", 1, "bp-1", "sess-1");
-    const body = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
-    expect(body.sessionId).toBe("sess-1");
-  });
-
-  it("omits sessionId from body when not provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ success: true }));
-    await injectJig("p1", 1, "bp-1");
-    const body = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
-    expect(body.sessionId).toBeUndefined();
-  });
-});
-
-describe("fetchSettings", () => {
-  it("sends GET to /api/settings", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ maxBenches: 3 }));
-    await fetchSettings();
-    expect(mockFetch).toHaveBeenCalledWith("/api/settings", expect.objectContaining({}));
-  });
-});
-
-describe("updateSettings", () => {
-  it("sends PUT to /api/settings", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ maxBenches: 5 }));
-    await updateSettings({ maxBenches: 5 } as never);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/settings",
-      expect.objectContaining({ method: "PUT" }),
-    );
-  });
-});
-
-describe("fetchEnvKeys", () => {
-  it("sends GET to /api/settings/env-keys", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ keys: [] }));
-    await fetchEnvKeys();
-    expect(mockFetch).toHaveBeenCalledWith("/api/settings/env-keys", expect.objectContaining({}));
-  });
-});
-
 describe("fetchSourceOptions", () => {
   it("encodes category, scope (JSON), search, and cursor into the query string", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ items: [], nextCursor: null }));
@@ -1051,37 +608,9 @@ describe("fetchSourceOptions", () => {
     expect(parsed.searchParams.get("search")).toBe("back");
     expect(parsed.searchParams.get("cursor")).toBe("c1");
   });
-
-  it("omits scope, search, and cursor when not provided", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ items: [], nextCursor: null }));
-    await fetchSourceOptions("p1", { category: "project" });
-    const url = mockFetch.mock.calls[0][0] as string;
-    const parsed = new URL(url, "http://localhost");
-    expect(parsed.searchParams.get("category")).toBe("project");
-    expect(parsed.searchParams.has("scope")).toBe(false);
-    expect(parsed.searchParams.has("search")).toBe(false);
-    expect(parsed.searchParams.has("cursor")).toBe(false);
-  });
 });
 
 describe("fetchTestbenchPlan", () => {
-  it("sends GET to /api/projects/:id/benches/:id/testbench/plan and returns the staleness view", async () => {
-    const response = {
-      plan: { $schema: "x", schemaVersion: "1.0.0", specSlug: "demo", cases: [] },
-      results: null,
-      stale: true,
-      planHash: "abc123",
-      recovered: false,
-    };
-    mockFetch.mockResolvedValue(jsonResponse(response));
-    const result = await fetchTestbenchPlan("p1", 3);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/3/testbench/plan",
-      expect.objectContaining({}),
-    );
-    expect(result).toEqual(response);
-  });
-
   it("appends a ?gateIds= filter when gate ids are supplied (#726)", async () => {
     mockFetch.mockResolvedValue(
       jsonResponse({
@@ -1097,95 +626,6 @@ describe("fetchTestbenchPlan", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/p1/benches/3/testbench/plan?gateIds=WU-099%2CWU-100",
       expect.objectContaining({}),
-    );
-  });
-});
-
-describe("fetchGates / fetchGate (#726)", () => {
-  it("GETs the project's gates and invalidSpecs (#874)", async () => {
-    const body = {
-      gates: [
-        {
-          gateId: "WU-099",
-          status: "pending",
-          unresolvedCaseIds: ["TC-1"],
-          coveringUnitIds: ["WU-1"],
-        },
-      ],
-      invalidSpecs: [{ slug: "broken", errors: ["work-units.json is not valid JSON"] }],
-    };
-    mockFetch.mockResolvedValue(jsonResponse(body));
-    const result = await fetchGates("p1");
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/gates", expect.objectContaining({}));
-    expect(result).toEqual(body);
-  });
-
-  // #952: scope the list to the bench's focused spec via ?slug=, url-encoded.
-  it("appends the focused-spec slug as ?slug= when given (#952)", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ gates: [], invalidSpecs: [] }));
-    await fetchGates("p1", "brigade-activity-report");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/gates?slug=brigade-activity-report",
-      expect.objectContaining({}),
-    );
-  });
-
-  it("GETs one gate by id, url-encoding the id", async () => {
-    const gate = { gateId: "WU-099", status: "passed", unresolvedCaseIds: [], coveringUnitIds: [] };
-    mockFetch.mockResolvedValue(jsonResponse(gate));
-    const result = await fetchGate("p1", "WU-099");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/gates/WU-099",
-      expect.objectContaining({}),
-    );
-    expect(result).toEqual(gate);
-  });
-});
-
-describe("reconcileTestbench", () => {
-  it("POSTs an empty body for a preview (no confirm)", async () => {
-    mockFetch.mockResolvedValue(
-      jsonResponse({
-        classification: { added: [], unchanged: [], changed: [], removed: [] },
-        applied: false,
-      }),
-    );
-    await reconcileTestbench("p1", 3);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/3/testbench/reconcile",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({}) }),
-    );
-  });
-
-  it("POSTs confirm:true to apply while keeping orphans", async () => {
-    mockFetch.mockResolvedValue(
-      jsonResponse({
-        classification: { added: [], unchanged: [], changed: [], removed: ["TC-9"] },
-        applied: true,
-      }),
-    );
-    const result = await reconcileTestbench("p1", 3, { confirm: true });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/3/testbench/reconcile",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ confirm: true }) }),
-    );
-    expect(result.applied).toBe(true);
-  });
-
-  it("POSTs confirm + purgeOrphans to physically drop orphans", async () => {
-    mockFetch.mockResolvedValue(
-      jsonResponse({
-        classification: { added: [], unchanged: [], changed: [], removed: ["TC-9"] },
-        applied: true,
-      }),
-    );
-    await reconcileTestbench("p1", 3, { confirm: true, purgeOrphans: true });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/3/testbench/reconcile",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ confirm: true, purgeOrphans: true }),
-      }),
     );
   });
 });
@@ -1214,41 +654,6 @@ describe("fetchInstalledPlugins", () => {
       { id: "process", name: "Process", status: "enabled", kind: "component" },
       { id: "claude-code", name: "Claude Code", status: "enabled", kind: "agent" },
     ]);
-  });
-});
-
-describe("fetchPluginConsent (#656)", () => {
-  it("GETs the consent endpoint and returns the parsed status", async () => {
-    mockFetch.mockResolvedValue(
-      jsonResponse({ declared: { network: { hosts: [] } }, firstParty: true }),
-    );
-    const result = await fetchPluginConsent("db-plugin");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/plugins/db-plugin/consent",
-      expect.objectContaining({}),
-    );
-    expect(result.firstParty).toBe(true);
-  });
-});
-
-describe("grantPluginConsent (#656)", () => {
-  it("POSTs the acknowledged categories", async () => {
-    mockFetch.mockResolvedValue(
-      jsonResponse({
-        pluginId: "db-plugin",
-        acknowledgedCategories: ["docker"],
-        consentedAt: "2026-06-21T00:00:00.000Z",
-      }),
-    );
-    const result = await grantPluginConsent("db-plugin", ["docker"]);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/plugins/db-plugin/consent",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ acknowledgedCategories: ["docker"] }),
-      }),
-    );
-    expect(result.pluginId).toBe("db-plugin");
   });
 });
 
@@ -1302,25 +707,6 @@ describe("registerMarketplaceSource", () => {
       }),
     );
     expect(result).toEqual(created);
-  });
-
-  it("carries the credential and the allow-http opt-in when they are supplied", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ ...created, hasCredential: true }, 201, "Created"));
-    await registerMarketplaceSource({
-      url: "http://marketplace.intranet/catalog.json",
-      credential: "tok-abc",
-      allowHttp: true,
-    });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/marketplace/sources",
-      expect.objectContaining({
-        body: JSON.stringify({
-          url: "http://marketplace.intranet/catalog.json",
-          credential: "tok-abc",
-          allowHttp: true,
-        }),
-      }),
-    );
   });
 
   it("surfaces the invalid-url refusal as an ApiError with its code", async () => {

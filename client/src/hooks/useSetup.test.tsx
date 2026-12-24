@@ -8,54 +8,76 @@ import {
   useValidateConfig,
   useEnvKeys,
 } from "./useSetup";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { server } from "../test/fake-server";
+import { makeConfig } from "../../../shared/test/config";
+import type { RepoScanResult } from "@roubo/shared";
 
 describe("useScanRepo", () => {
   it("is disabled when enabled is false", () => {
-    mockedApi.scanRepo.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useScanRepo("/repo", false));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.scanRepo).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/scan")).toEqual([]);
   });
 
   it("is disabled when repoPath is empty even if enabled is true", () => {
-    mockedApi.scanRepo.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useScanRepo("", true));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.scanRepo).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/scan")).toEqual([]);
   });
 
   it("calls scanRepo when enabled and repoPath is non-empty", async () => {
-    const scanResult = { detected: { hasGit: true }, existingConfig: null };
-    mockedApi.scanRepo.mockResolvedValue(scanResult as never);
+    const scanResult: RepoScanResult = {
+      detected: {
+        hasGit: true,
+        submodules: {},
+        structureType: "single-repo",
+        dockerComposeFiles: [],
+        dockerComposeServiceNames: {},
+        dockerComposePortVars: {},
+        dockerComposeVars: {},
+        dotnetProjects: [],
+        solutionFiles: [],
+        viteProjects: [],
+        envFiles: [],
+        suggestedName: "repo",
+        suggestedRepo: null,
+        suggestedComponents: [],
+        suggestedTools: [],
+      },
+      existingConfig: null,
+    };
+    server.answer("POST /projects/scan", scanResult);
     const { result } = renderHookWithProviders(() => useScanRepo("/my/repo", true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.scanRepo).toHaveBeenCalledWith("/my/repo");
+    expect(server.requests("POST /projects/scan")).toEqual([
+      { path: "/projects/scan", body: { repoPath: "/my/repo" } },
+    ]);
     expect(result.current.data).toEqual(scanResult);
   });
 });
 
 describe("useSaveConfig", () => {
   it("calls saveConfig with repoPath and config", async () => {
-    const saveResult = { path: "/repo/roubo.yaml", config: {} };
-    mockedApi.saveConfig.mockResolvedValue(saveResult as never);
+    const saveResult = { path: "/repo/roubo.yaml", config: makeConfig() };
+    server.answer("POST /projects/save-config", saveResult);
     const { result } = renderHookWithProviders(() => useSaveConfig());
-    const config = { project: { name: "test" } } as never;
+    const config = makeConfig();
     result.current.mutate({ repoPath: "/repo", config });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.saveConfig).toHaveBeenCalledWith("/repo", config);
+    expect(server.requests("POST /projects/save-config")).toEqual([
+      { path: "/projects/save-config", body: { repoPath: "/repo", config: config } },
+    ]);
   });
 
   it("HR-TC-041 refreshes projects and the project's raw config after a save in edit mode", async () => {
-    mockedApi.saveConfig.mockResolvedValue({ path: "/repo/roubo.yaml", config: {} } as never);
+    server.answer("POST /projects/save-config", {
+      path: "/repo/roubo.yaml",
+      config: makeConfig(),
+    });
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHookWithProviders(() => useSaveConfig("lantern"), { queryClient });
-    result.current.mutate({ repoPath: "/repo", config: {} as never });
+    result.current.mutate({ repoPath: "/repo", config: makeConfig() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidate.mock.calls.map(([arg]) => arg?.queryKey)).toEqual([
       ["projects"],
@@ -67,39 +89,42 @@ describe("useSaveConfig", () => {
 describe("useValidateConfig", () => {
   it("calls validateConfig with config and currentProjectId", async () => {
     const validationResult = { valid: true, errors: [], portConflicts: [] };
-    mockedApi.validateConfig.mockResolvedValue(validationResult as never);
+    server.answer("POST /projects/validate-config", validationResult);
     const { result } = renderHookWithProviders(() => useValidateConfig());
-    const config = { project: { name: "test" } } as never;
+    const config = makeConfig();
     result.current.mutate({ config, currentProjectId: "project1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.validateConfig).toHaveBeenCalledWith(config, "project1");
+    expect(server.requests("POST /projects/validate-config")).toEqual([
+      { path: "/projects/validate-config", body: { config: config, currentProjectId: "project1" } },
+    ]);
   });
 });
 
 describe("useEnvKeys", () => {
   it("calls fetchEnvKeys", async () => {
-    mockedApi.fetchEnvKeys.mockResolvedValue({ keys: ["DB_URL", "API_KEY"] });
+    server.answer("GET /settings/env-keys", { keys: ["DB_URL", "API_KEY"] });
     const { result } = renderHookWithProviders(() => useEnvKeys());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchEnvKeys).toHaveBeenCalled();
+    expect(server.requests("GET /settings/env-keys")).toHaveLength(1);
     expect(result.current.data).toEqual({ keys: ["DB_URL", "API_KEY"] });
   });
 });
 
 describe("useRawConfig", () => {
   it("is disabled when projectId is undefined", () => {
-    mockedApi.fetchRawConfig.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useRawConfig(undefined));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.fetchRawConfig).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/config/raw")).toEqual([]);
   });
 
   it("calls fetchRawConfig when projectId is provided", async () => {
     const rawResult = { yaml: "project:\n  name: test" };
-    mockedApi.fetchRawConfig.mockResolvedValue(rawResult);
+    server.answer("GET /projects/:projectId/config/raw", rawResult);
     const { result } = renderHookWithProviders(() => useRawConfig("project1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchRawConfig).toHaveBeenCalledWith("project1");
+    expect(server.requests("GET /projects/:projectId/config/raw")).toEqual([
+      { path: "/projects/project1/config/raw" },
+    ]);
     expect(result.current.data).toEqual(rawResult);
   });
 });

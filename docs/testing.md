@@ -105,6 +105,19 @@ A test imports the fake before any module of the server. A module that gets a sh
 
 A module inside the app, such as `state.js` or `plugin-manager.js`, gets no shared fake, because a shared fake of it makes it easy to test without the code that a user runs. Use the real one, with the helpers above. Some shared files replace such modules for the tests of one subject only, such as `server/test/bench-manager.ts` for the bench manager. That one also replaces the branch functions of `git-helpers.js`.
 
+## A client test runs the real `api.ts`
+
+A hook or a component gets its data through `client/src/lib/api.ts`. A test that replaces this module passes also when the function sends the wrong address, method or body, or reads an error in the wrong way. With `client/src/test/fake-server.ts` the real module runs, and the test gives the answers of the server behind it:
+
+- `server.answer("GET /benches", [makeBench()])` gives the answer of a route. More answers go to the requests one after the other, and the last one stays. A function gives an answer that depends on the request.
+- `refusal(409, { error: "In use", code: "plugin-in-use" })` is an answer with an error, with the status and the body that the server sends.
+- `server.hold("GET /benches")` keeps the request waiting, for a test of what the page shows until the answer comes.
+- `server.requests("POST /projects")` is what the client sent. Assert on it only when the request is the result of the test, as for a write. For a read, assert on what the page shows.
+
+The types come from `api.ts`: an answer that the function cannot return does not compile. A request to a route with no answer fails the test and names the address.
+
+Some folders of `client/src` still replace `api.ts`, and move to the fake server one after the other (#2012). A new test uses the fake server.
+
 ## Wait on a condition, not for a time
 
 A fixed sleep is too long on a fast machine and too short on a loaded one. `npm run lint` refuses a timer that settles a promise when it fires, in a test and in a helper of a test. A poll in a `while` or a `for` loop with an end time is allowed, and so is a time limit that the code keeps in a variable to clear it.

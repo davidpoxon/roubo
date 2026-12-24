@@ -1,27 +1,21 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { waitFor, act } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useSourceOptions } from "./useSourceOptions";
-import * as api from "../lib/api";
 import type { SourceCandidateItem, SourceOptionsResult } from "@roubo/shared";
-
-vi.mock("../lib/api", () => ({
-  fetchSourceOptions: vi.fn(),
-}));
-
-const mockedFetch = vi.mocked(api.fetchSourceOptions);
+import { server } from "../test/fake-server";
 
 function item(externalId: string): SourceCandidateItem {
   return { externalId, label: externalId, icon: "project" };
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const ROUTE = "GET /projects/:projectId/integration/source-options";
+const PATH = "/projects/p1/integration/source-options";
+const ONE_PAGE: SourceOptionsResult = { items: [item("A")], nextCursor: null };
 
 describe("useSourceOptions", () => {
   it("returns the first page and reports hasNextPage from nextCursor", async () => {
-    mockedFetch.mockResolvedValueOnce({
+    server.answer(ROUTE, {
       items: [item("PLAT"), item("PAY")],
       nextCursor: "c1",
     } as SourceOptionsResult);
@@ -36,10 +30,12 @@ describe("useSourceOptions", () => {
   });
 
   it("walks pages via fetchNextPage, flattening items in order with no duplicates", async () => {
-    mockedFetch
-      .mockResolvedValueOnce({ items: [item("A")], nextCursor: "c1" } as SourceOptionsResult)
-      .mockResolvedValueOnce({ items: [item("B")], nextCursor: "c2" } as SourceOptionsResult)
-      .mockResolvedValueOnce({ items: [item("C")], nextCursor: null } as SourceOptionsResult);
+    server.answer(
+      ROUTE,
+      { items: [item("A")], nextCursor: "c1" } as SourceOptionsResult,
+      { items: [item("B")], nextCursor: "c2" } as SourceOptionsResult,
+      { items: [item("C")], nextCursor: null } as SourceOptionsResult,
+    );
 
     const { result } = renderHookWithProviders(() =>
       useSourceOptions({ projectId: "p1", category: "project" }),
@@ -59,20 +55,22 @@ describe("useSourceOptions", () => {
     expect(result.current.items.map((i) => i.externalId)).toEqual(["A", "B", "C"]);
     expect(result.current.hasNextPage).toBe(false);
     // The cursor advanced each page (no page refetched / duplicated).
-    expect(mockedFetch.mock.calls.map((c) => c[1].cursor)).toEqual([null, "c1", "c2"]);
+    expect(server.requests(ROUTE).map((r) => r.path)).toEqual([
+      `${PATH}?category=project`,
+      `${PATH}?category=project&cursor=c1`,
+      `${PATH}?category=project&cursor=c2`,
+    ]);
   });
 
   it("debounces rapid search changes into a single request for the latest term", async () => {
-    mockedFetch.mockResolvedValue({ items: [], nextCursor: null } as SourceOptionsResult);
-
+    server.answer(ROUTE, ONE_PAGE);
     const { rerender } = renderHookWithProviders(
       (props: { search: string }) =>
         useSourceOptions({ projectId: "p1", category: "project", search: props.search }),
       { initialProps: { search: "" } },
     );
 
-    await waitFor(() => expect(mockedFetch).toHaveBeenCalled());
-    mockedFetch.mockClear();
+    await waitFor(() => expect(server.requests(ROUTE)).toHaveLength(1));
 
     act(() => {
       rerender({ search: "a" });
@@ -81,34 +79,29 @@ describe("useSourceOptions", () => {
     });
 
     // Within the debounce window, no request has gone out yet.
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(server.requests(ROUTE)).toHaveLength(1);
 
-    await waitFor(
-      () =>
-        expect(mockedFetch).toHaveBeenCalledWith("p1", expect.objectContaining({ search: "abc" })),
-      { timeout: 2000 },
-    );
+    await waitFor(() => expect(server.requests(ROUTE)).toHaveLength(2), { timeout: 2000 });
     // Only the final term was queried; the intermediate keystrokes were dropped.
-    expect(mockedFetch.mock.calls.map((c) => c[1].search)).toEqual(["abc"]);
+    expect(server.requests(ROUTE)[1].path).toBe(`${PATH}?category=project&search=abc`);
   });
 
   it("does not query while disabled (scoped-category cascade gate)", async () => {
-    mockedFetch.mockResolvedValue({ items: [], nextCursor: null } as SourceOptionsResult);
-
+    server.answer(ROUTE, ONE_PAGE);
     const { rerender } = renderHookWithProviders(
       (props: { enabled: boolean }) =>
         useSourceOptions({ projectId: "p1", category: "board", enabled: props.enabled }),
       { initialProps: { enabled: false } },
     );
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(server.requests(ROUTE)).toEqual([]);
 
     // The gate opens: the one query is the one that the open gate sends.
     rerender({ enabled: true });
-    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(ROUTE)).toHaveLength(1));
   });
 
   it("exposes null durationMs before any page resolves", () => {
-    mockedFetch.mockReturnValue(new Promise(() => {}));
+    server.hold(ROUTE);
     const { result } = renderHookWithProviders(() =>
       useSourceOptions({ projectId: "p1", category: "board", search: "scrum" }),
     );
@@ -120,7 +113,7 @@ describe("useSourceOptions", () => {
     // so the measured delta is deterministic regardless of other `now()` reads.
     let clock = 1000;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
-    mockedFetch.mockImplementation(async () => {
+    server.answer(ROUTE, () => {
       clock += 141.6;
       return { items: [item("board:482")], nextCursor: null };
     });

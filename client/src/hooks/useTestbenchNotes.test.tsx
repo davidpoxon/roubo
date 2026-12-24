@@ -1,22 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import type { Note } from "@roubo/shared/testbench-contracts";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { testbenchPlanQueryKey } from "./useTestbenchPlan";
 import { useAppendNote } from "./useTestbenchNotes";
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return { ...actual, appendNote: vi.fn() };
-});
-import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
+import { refusal, server } from "../test/fake-server";
 
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const APPEND_NOTE = "POST /projects/:projectId/benches/:benchId/testbench/cases/:caseId/notes";
 
 describe("useAppendNote", () => {
   it("posts to the case notes route and surfaces the stamped Note", async () => {
@@ -27,13 +18,15 @@ describe("useAppendNote", () => {
       timestamp: "2026-06-08T10:00:00.000Z",
       statusAtWrite: "in_progress",
     };
-    mockedApi.appendNote.mockResolvedValue(note);
+    server.answer(APPEND_NOTE, note);
 
     const { result } = renderHookWithProviders(() => useAppendNote());
     result.current.mutate({ projectId: "p1", benchId: 2, caseId: "TC-001", text: "hello" });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.appendNote).toHaveBeenCalledWith("p1", 2, "TC-001", "hello");
+    expect(server.requests(APPEND_NOTE)).toEqual([
+      { path: "/projects/p1/benches/2/testbench/cases/TC-001/notes", body: { text: "hello" } },
+    ]);
     expect(result.current.data).toEqual(note);
   });
 
@@ -49,7 +42,7 @@ describe("useAppendNote", () => {
       timestamp: "2026-06-08T10:00:00.000Z",
       statusAtWrite: "failed",
     };
-    mockedApi.appendNote.mockResolvedValue(note);
+    server.answer(APPEND_NOTE, note);
 
     const queryClient = makeQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
@@ -62,9 +55,7 @@ describe("useAppendNote", () => {
   });
 
   it("surfaces the 400 rejection as an error", async () => {
-    mockedApi.appendNote.mockRejectedValue(
-      new ApiError("Note text must not be empty", 400, undefined, {}),
-    );
+    server.answer(APPEND_NOTE, refusal(400, { error: "Note text must not be empty" }));
 
     const { result } = renderHookWithProviders(() => useAppendNote());
     result.current.mutate({ projectId: "p1", benchId: 2, caseId: "TC-001", text: "   " });

@@ -12,12 +12,9 @@ import {
 } from "@roubo/shared";
 import { subscribeInputChanged } from "../lib/input-changed";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
-import * as api from "../lib/api";
+import { server } from "../test/fake-server";
 
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return { ...actual, fetchDelivery: vi.fn() };
-});
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
 interface MockEventSource {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -93,7 +90,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+
   Object.defineProperty(window, "roubo", {
     configurable: true,
     value: undefined,
@@ -351,8 +348,10 @@ describe("useNotificationStream", () => {
 
     it("SB-TC-037 a held snapshot is read again after a decision answer at the same seq", async () => {
       const queryClient = makeQueryClient();
-      const fetchDelivery = vi.mocked(api.fetchDelivery);
-      fetchDelivery.mockResolvedValue({ ...snapshot(7), controls: [] } as DeliverySnapshot);
+      server.answer(FETCH_DELIVERY, {
+        ...snapshot(7),
+        controls: [],
+      } as DeliverySnapshot);
       const { result } = renderHookWithProviders(
         () => {
           useNotificationStream();
@@ -371,7 +370,7 @@ describe("useNotificationStream", () => {
       // ...but the controls frame is not: the client reads the snapshot again
       // and shows the answer pending.
       const pending = { control_seq: 1, kind: "decision-answer", status: "pending" };
-      fetchDelivery.mockResolvedValue({
+      server.answer(FETCH_DELIVERY, {
         ...snapshot(7),
         controls: [pending],
       } as unknown as DeliverySnapshot);
@@ -428,8 +427,7 @@ describe("useNotificationStream", () => {
       try {
         vi.spyOn(console, "error").mockImplementation(() => {});
         const queryClient = makeQueryClient();
-        const fetchDelivery = vi.mocked(api.fetchDelivery);
-        fetchDelivery.mockResolvedValue(snapshot(7));
+        server.answer(FETCH_DELIVERY, snapshot(7));
         const { result } = renderHookWithProviders(
           () => {
             useNotificationStream();
@@ -459,12 +457,12 @@ describe("useNotificationStream", () => {
         // Step 2: events were posted during the gap, so their frames never
         // arrived. On reconnect the client refetches the snapshot, which holds
         // every accepted event.
-        fetchDelivery.mockResolvedValue(snapshot(10));
+        server.answer(FETCH_DELIVERY, snapshot(10));
         act(() => second._open());
         await waitFor(() => expect(result.current.data?.seq).toBe(10));
 
         // A frame that jumps past the held seq is a gap: refetched as well.
-        fetchDelivery.mockResolvedValue(snapshot(14));
+        server.answer(FETCH_DELIVERY, snapshot(14));
         act(() => second._fire(frame(14)));
         await waitFor(() => expect(result.current.data?.seq).toBe(14));
       } finally {

@@ -1,23 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useIssueTypes, useIssueTypeMappings, useUpdateIssueTypeMappings } from "./useIssueTypes";
-import * as api from "../lib/api";
 import type { ProjectIssueTypesV2Response, ProjectIssueTypeMappingsResponse } from "@roubo/shared";
+import { server } from "../test/fake-server";
 
-vi.mock("../lib/api", () => ({
-  fetchIssueTypes: vi.fn(),
-  fetchProjectIssueTypeMappings: vi.fn(),
-  updateProjectIssueTypeMappings: vi.fn(),
-}));
-
-const mockedFetchIssueTypes = vi.mocked(api.fetchIssueTypes);
-const mockedFetchMappings = vi.mocked(api.fetchProjectIssueTypeMappings);
-const mockedUpdateMappings = vi.mocked(api.updateProjectIssueTypeMappings);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const FETCH_PROJECT_ISSUE_TYPE_MAPPINGS = "GET /projects/:projectId/jigs/issue-type-mappings";
+const UPDATE_PROJECT_ISSUE_TYPE_MAPPINGS = "PUT /projects/:projectId/jigs/issue-type-mappings";
 
 describe("useIssueTypes", () => {
   it("returns issue types from the API", async () => {
@@ -25,7 +14,7 @@ describe("useIssueTypes", () => {
       configured: true,
       types: ["Bug"],
     };
-    mockedFetchIssueTypes.mockResolvedValue(response);
+    server.answer("GET /projects/:projectId/issue-types", response);
 
     const { result } = renderHookWithProviders(() => useIssueTypes("my-project"));
 
@@ -33,38 +22,28 @@ describe("useIssueTypes", () => {
       expect(result.current.data).toEqual(response);
     });
 
-    expect(mockedFetchIssueTypes).toHaveBeenCalledWith("my-project");
+    expect(server.requests("GET /projects/:projectId/issue-types")).toEqual([
+      { path: "/projects/my-project/issue-types" },
+    ]);
   });
 
   it("does not fetch when projectId is undefined", () => {
-    mockedFetchIssueTypes.mockResolvedValue({
-      configured: false,
-      reason: "not-connected",
-      types: [],
-    });
-
     renderHookWithProviders(() => useIssueTypes(undefined));
 
-    expect(mockedFetchIssueTypes).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/issue-types")).toEqual([]);
   });
 
   it("does not fetch when projectId is empty string", () => {
-    mockedFetchIssueTypes.mockResolvedValue({
-      configured: false,
-      reason: "not-connected",
-      types: [],
-    });
-
     renderHookWithProviders(() => useIssueTypes(""));
 
-    expect(mockedFetchIssueTypes).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/issue-types")).toEqual([]);
   });
 });
 
 describe("useIssueTypeMappings", () => {
   it("returns mappings from the API", async () => {
     const response: ProjectIssueTypeMappingsResponse = { mappings: { Bug: "debug-bp" } };
-    mockedFetchMappings.mockResolvedValue(response);
+    server.answer(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS, response);
 
     const { result } = renderHookWithProviders(() => useIssueTypeMappings("my-project"));
 
@@ -72,15 +51,15 @@ describe("useIssueTypeMappings", () => {
       expect(result.current.data).toEqual(response);
     });
 
-    expect(mockedFetchMappings).toHaveBeenCalledWith("my-project");
+    expect(server.requests(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS)).toEqual([
+      { path: "/projects/my-project/jigs/issue-type-mappings" },
+    ]);
   });
 
   it("does not fetch when projectId is undefined", () => {
-    mockedFetchMappings.mockResolvedValue({ mappings: {} });
-
     renderHookWithProviders(() => useIssueTypeMappings(undefined));
 
-    expect(mockedFetchMappings).not.toHaveBeenCalled();
+    expect(server.requests(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS)).toEqual([]);
   });
 });
 
@@ -88,8 +67,8 @@ describe("useUpdateIssueTypeMappings", () => {
   it("calls updateProjectIssueTypeMappings with the provided mappings", async () => {
     const mappings = { Bug: "debug-bp", Feature: "feature-bp" };
     const response: ProjectIssueTypeMappingsResponse = { mappings };
-    mockedFetchMappings.mockResolvedValue({ mappings: {} });
-    mockedUpdateMappings.mockResolvedValue(response);
+    server.answer(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS, { mappings: {} });
+    server.answer(UPDATE_PROJECT_ISSUE_TYPE_MAPPINGS, response);
 
     const { result } = renderHookWithProviders(() => useUpdateIssueTypeMappings("my-project"));
 
@@ -98,20 +77,16 @@ describe("useUpdateIssueTypeMappings", () => {
     });
 
     await waitFor(() => {
-      expect(mockedUpdateMappings).toHaveBeenCalledWith("my-project", mappings);
+      expect(server.requests(UPDATE_PROJECT_ISSUE_TYPE_MAPPINGS)).toEqual([
+        { path: "/projects/my-project/jigs/issue-type-mappings", body: { mappings: mappings } },
+      ]);
     });
   });
 
   it("invalidates issue-type-mappings and projects queries on success", async () => {
     const mappings = { Bug: "debug-bp" };
-    mockedFetchMappings.mockResolvedValue({ mappings: {} });
-    mockedUpdateMappings.mockResolvedValue({ mappings });
-
-    let fetchCallCount = 0;
-    mockedFetchMappings.mockImplementation(() => {
-      fetchCallCount++;
-      return Promise.resolve({ mappings: {} });
-    });
+    server.answer(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS, { mappings: {} });
+    server.answer(UPDATE_PROJECT_ISSUE_TYPE_MAPPINGS, { mappings });
 
     const { result } = renderHookWithProviders(() => ({
       update: useUpdateIssueTypeMappings("my-project"),
@@ -122,14 +97,15 @@ describe("useUpdateIssueTypeMappings", () => {
       expect(result.current.mappings.data).toBeDefined();
     });
 
-    const callsBefore = fetchCallCount;
+    const reads = () => server.requests(FETCH_PROJECT_ISSUE_TYPE_MAPPINGS).length;
+    const readsBefore = reads();
 
     await act(async () => {
       result.current.update.mutate(mappings);
     });
 
     await waitFor(() => {
-      expect(fetchCallCount).toBeGreaterThan(callsBefore);
+      expect(reads()).toBeGreaterThan(readsBefore);
     });
   });
 });

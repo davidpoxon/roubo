@@ -2,23 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import { passTime, useFakeClock } from "../test/fake-clock";
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return {
-    ...actual,
-    fetchProjectAgents: vi.fn(),
-    saveProjectAgentOverride: vi.fn(),
-  };
-});
-
-import * as api from "../lib/api";
 import { useProjectAgents, useSaveProjectAgentOverride } from "./useProjectAgents";
 import { PROBE_POLL_INTERVAL_MS } from "./useAgentPlugins";
+import { refusal, server } from "../test/fake-server";
+import type { ProjectAgentsResponse, ProjectAgentState } from "@roubo/shared";
 
-const mockedApi = vi.mocked(api);
+const SAVE_PROJECT_AGENT_OVERRIDE = "PUT /projects/:projectId/agents/:pluginId/config";
 
-const PAYLOAD = {
+const PAYLOAD: ProjectAgentsResponse = {
   agents: [
     {
       id: "claude-code",
@@ -28,18 +19,15 @@ const PAYLOAD = {
       overrides: { model: "sonnet" },
       effective: { model: "sonnet" },
       unavailable: null,
+      misconfigured: null,
     },
   ],
   orphanedOverrides: [],
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 describe("useProjectAgents", () => {
   it("fetches under a query key scoped to the project id", async () => {
-    mockedApi.fetchProjectAgents.mockResolvedValue(PAYLOAD as never);
+    server.answer("GET /projects/:projectId/agents", PAYLOAD);
 
     const queryClient = makeQueryClient();
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"), {
@@ -47,15 +35,17 @@ describe("useProjectAgents", () => {
     });
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledWith("demo");
+    expect(server.requests("GET /projects/:projectId/agents")).toEqual([
+      { path: "/projects/demo/agents" },
+    ]);
     expect(queryClient.getQueryData(["project-agents", "demo"])).toEqual(PAYLOAD);
   });
 
   it("returns an empty list cleanly when no agent plugin is installed", async () => {
-    mockedApi.fetchProjectAgents.mockResolvedValue({
+    server.answer("GET /projects/:projectId/agents", {
       agents: [],
       orphanedOverrides: [],
-    } as never);
+    });
 
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
@@ -65,10 +55,10 @@ describe("useProjectAgents", () => {
   });
 
   it("surfaces orphaned overrides alongside the agents (AP-TC-008)", async () => {
-    mockedApi.fetchProjectAgents.mockResolvedValue({
+    server.answer("GET /projects/:projectId/agents", {
       agents: [],
       orphanedOverrides: [{ pluginId: "ghost-agent", reason: "not-installed" }],
-    } as never);
+    });
 
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
@@ -88,7 +78,10 @@ describe("useProjectAgents: choice-probe polling (APCC-TC-024)", () => {
     vi.useRealTimers();
   });
 
-  function withProbe(state: "loading" | "resolved" | "failed", unavailable: unknown = null) {
+  function withProbe(
+    state: "loading" | "resolved" | "failed",
+    unavailable: ProjectAgentState["unavailable"] = null,
+  ) {
     return {
       ...PAYLOAD,
       agents: [{ ...PAYLOAD.agents[0], unavailable, choiceProbes: { model: { state } } }],
@@ -96,42 +89,46 @@ describe("useProjectAgents: choice-probe polling (APCC-TC-024)", () => {
   }
 
   it("re-reads while a probe is loading and stops once every probe settles", async () => {
-    mockedApi.fetchProjectAgents
-      .mockResolvedValueOnce(withProbe("loading") as never)
-      .mockResolvedValue(withProbe("resolved") as never);
+    server.answer("GET /projects/:projectId/agents", withProbe("loading"), withProbe("resolved"));
 
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
     await waitFor(() =>
       expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("loading"),
     );
-    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(1);
+    expect(server.requests("GET /projects/:projectId/agents")).toHaveLength(1);
     await passTime(PROBE_POLL_INTERVAL_MS);
     await waitFor(() =>
       expect(result.current.data?.agents[0]?.choiceProbes?.model?.state).toBe("resolved"),
     );
-    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(2);
+    expect(server.requests("GET /projects/:projectId/agents")).toHaveLength(2);
 
     await passTime(PROBE_POLL_INTERVAL_MS * 2);
-    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(2);
+    expect(server.requests("GET /projects/:projectId/agents")).toHaveLength(2);
   });
 
   it("does not poll for an unavailable agent, whose probe the server never warms", async () => {
-    mockedApi.fetchProjectAgents.mockResolvedValue(
-      withProbe("loading", { reason: "not-consented", message: "x" }) as never,
+    server.answer(
+      "GET /projects/:projectId/agents",
+      withProbe("loading", { reason: "not-consented", message: "x" }),
     );
 
     const { result } = renderHookWithProviders(() => useProjectAgents("demo"));
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     await passTime(PROBE_POLL_INTERVAL_MS * 2);
-    expect(mockedApi.fetchProjectAgents).toHaveBeenCalledTimes(1);
+    expect(server.requests("GET /projects/:projectId/agents")).toHaveLength(1);
   });
 });
 
 describe("useSaveProjectAgentOverride", () => {
   it("saves against the project and plugin it was scoped to", async () => {
-    mockedApi.saveProjectAgentOverride.mockResolvedValue({ overrides: {}, effective: {} } as never);
+    server.answer(SAVE_PROJECT_AGENT_OVERRIDE, {
+      projectId: "demo",
+      pluginId: "claude-code",
+      overrides: {},
+      effective: {},
+    });
 
     const { result } = renderHookWithProviders(() =>
       useSaveProjectAgentOverride("demo", "claude-code"),
@@ -141,13 +138,18 @@ describe("useSaveProjectAgentOverride", () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.saveProjectAgentOverride).toHaveBeenCalledWith("demo", "claude-code", {
-      model: "sonnet",
-    });
+    expect(server.requests(SAVE_PROJECT_AGENT_OVERRIDE)).toEqual([
+      { path: "/projects/demo/agents/claude-code/config", body: { config: { model: "sonnet" } } },
+    ]);
   });
 
   it("invalidates only its own project's query on success", async () => {
-    mockedApi.saveProjectAgentOverride.mockResolvedValue({ overrides: {}, effective: {} } as never);
+    server.answer(SAVE_PROJECT_AGENT_OVERRIDE, {
+      projectId: "demo",
+      pluginId: "claude-code",
+      overrides: {},
+      effective: {},
+    });
 
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -167,7 +169,10 @@ describe("useSaveProjectAgentOverride", () => {
   });
 
   it("surfaces a rejected override as an error rather than silently succeeding", async () => {
-    mockedApi.saveProjectAgentOverride.mockRejectedValue(new Error("Invalid agent configuration"));
+    server.answer(
+      SAVE_PROJECT_AGENT_OVERRIDE,
+      refusal(500, { error: "Invalid agent configuration" }),
+    );
 
     const { result } = renderHookWithProviders(() =>
       useSaveProjectAgentOverride("demo", "claude-code"),

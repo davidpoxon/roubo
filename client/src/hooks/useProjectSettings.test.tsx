@@ -1,21 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { useProjectSettings } from "./useProjectSettings";
-import * as api from "../lib/api";
 import type { ProjectSettings, ProjectSettingsResponse } from "@roubo/shared";
-
-vi.mock("../lib/api", () => ({
-  fetchProjectSettings: vi.fn(),
-  updateProjectSettings: vi.fn(),
-}));
-
-const mockedFetch = vi.mocked(api.fetchProjectSettings);
-const mockedUpdate = vi.mocked(api.updateProjectSettings);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+import { refusal, server } from "../test/fake-server";
 
 const defaultSettings: ProjectSettings = {
   worktreeSource: { branchFromDefault: true, pullLatest: true },
@@ -23,7 +11,7 @@ const defaultSettings: ProjectSettings = {
 
 describe("useProjectSettings", () => {
   it("returns settings from the API", async () => {
-    mockedFetch.mockResolvedValue(defaultSettings);
+    server.answer("GET /projects/:projectId/settings", defaultSettings);
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
@@ -31,23 +19,23 @@ describe("useProjectSettings", () => {
       expect(result.current.settings).toEqual(defaultSettings);
     });
 
-    expect(mockedFetch).toHaveBeenCalledWith("my-project");
+    expect(server.requests("GET /projects/:projectId/settings")).toEqual([
+      { path: "/projects/my-project/settings" },
+    ]);
   });
 
   it("does not fetch when projectId is empty", () => {
-    mockedFetch.mockResolvedValue(defaultSettings);
-
     renderHookWithProviders(() => useProjectSettings(""));
 
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/settings")).toEqual([]);
   });
 
   it("calls updateProjectSettings with the new settings", async () => {
     const updated: ProjectSettings = {
       worktreeSource: { branchFromDefault: false, pullLatest: true },
     };
-    mockedFetch.mockResolvedValue(defaultSettings);
-    mockedUpdate.mockResolvedValue(updated);
+    server.answer("GET /projects/:projectId/settings", defaultSettings);
+    server.answer("PUT /projects/:projectId/settings", updated);
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
@@ -60,7 +48,9 @@ describe("useProjectSettings", () => {
     });
 
     await waitFor(() => {
-      expect(mockedUpdate).toHaveBeenCalledWith("my-project", updated);
+      expect(server.requests("PUT /projects/:projectId/settings")).toEqual([
+        { path: "/projects/my-project/settings", body: updated },
+      ]);
     });
   });
 
@@ -68,8 +58,8 @@ describe("useProjectSettings", () => {
     const updated: ProjectSettings = {
       worktreeSource: { branchFromDefault: false, pullLatest: false },
     };
-    mockedFetch.mockResolvedValue(defaultSettings);
-    mockedUpdate.mockRejectedValue(new Error("Server error"));
+    server.answer("GET /projects/:projectId/settings", defaultSettings);
+    server.answer("PUT /projects/:projectId/settings", refusal(500, { error: "Server error" }));
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
@@ -94,10 +84,9 @@ describe("useProjectSettings", () => {
       worktreeSource: { branchFromDefault: false, pullLatest: false },
     };
 
-    mockedFetch.mockImplementation((id) => {
-      if (id === "project-a") return Promise.resolve(settingsA);
-      return Promise.resolve(settingsB);
-    });
+    server.answer("GET /projects/:projectId/settings", ({ params }) =>
+      params.projectId === "project-a" ? settingsA : settingsB,
+    );
 
     const queryClient = makeQueryClient();
     const { result: resultA } = renderHookWithProviders(() => useProjectSettings("project-a"), {
@@ -121,8 +110,8 @@ describe("useProjectSettings", () => {
     const toggled: ProjectSettings = {
       worktreeSource: { branchFromDefault: false, pullLatest: true },
     };
-    mockedFetch.mockResolvedValue(settingsWithBranch);
-    mockedUpdate.mockResolvedValue(toggled);
+    server.answer("GET /projects/:projectId/settings", settingsWithBranch);
+    server.answer("PUT /projects/:projectId/settings", toggled);
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
@@ -142,8 +131,8 @@ describe("useProjectSettings", () => {
     const updated: ProjectSettings = {
       worktreeSource: { branchFromDefault: false, pullLatest: true },
     };
-    mockedFetch.mockResolvedValue(defaultSettings);
-    mockedUpdate.mockResolvedValue(updated);
+    server.answer("GET /projects/:projectId/settings", defaultSettings);
+    server.answer("PUT /projects/:projectId/settings", updated);
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
@@ -151,14 +140,16 @@ describe("useProjectSettings", () => {
       expect(result.current.settings).toEqual(defaultSettings);
     });
 
-    const callsBefore = mockedFetch.mock.calls.length;
+    const readsBefore = server.requests("GET /projects/:projectId/settings").length;
 
     await act(async () => {
       result.current.updateSettings(updated);
     });
 
     await waitFor(() => {
-      expect(mockedFetch.mock.calls.length).toBeGreaterThan(callsBefore);
+      expect(server.requests("GET /projects/:projectId/settings").length).toBeGreaterThan(
+        readsBefore,
+      );
     });
   });
 });

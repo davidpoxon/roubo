@@ -1,13 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import type { Bench, SettingsResponse } from "@roubo/shared";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useGlobalCap } from "./useGlobalCap";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { server } from "../test/fake-server";
 
 function makeSettings(maxGlobal?: number): SettingsResponse {
   return {
@@ -21,14 +17,10 @@ function makeBenches(count: number): Bench[] {
   return Array.from({ length: count }, (_, i) => ({ id: i + 1 }) as Bench);
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
 describe("useGlobalCap", () => {
   it("reports unlimited when no cap is set", async () => {
-    mockedApi.fetchSettings.mockResolvedValue(makeSettings(undefined));
-    mockedApi.fetchAllBenches.mockResolvedValue(makeBenches(3));
+    server.answer("GET /settings", makeSettings(undefined));
+    server.answer("GET /benches", makeBenches(3));
 
     const { result } = renderHookWithProviders(() => useGlobalCap());
 
@@ -42,8 +34,8 @@ describe("useGlobalCap", () => {
   });
 
   it("is below cap when current is under max", async () => {
-    mockedApi.fetchSettings.mockResolvedValue(makeSettings(2));
-    mockedApi.fetchAllBenches.mockResolvedValue(makeBenches(1));
+    server.answer("GET /settings", makeSettings(2));
+    server.answer("GET /benches", makeBenches(1));
 
     const { result } = renderHookWithProviders(() => useGlobalCap());
 
@@ -57,8 +49,8 @@ describe("useGlobalCap", () => {
   });
 
   it("is at cap when current equals max", async () => {
-    mockedApi.fetchSettings.mockResolvedValue(makeSettings(2));
-    mockedApi.fetchAllBenches.mockResolvedValue(makeBenches(2));
+    server.answer("GET /settings", makeSettings(2));
+    server.answer("GET /benches", makeBenches(2));
 
     const { result } = renderHookWithProviders(() => useGlobalCap());
 
@@ -72,8 +64,8 @@ describe("useGlobalCap", () => {
   });
 
   it("is over cap when current exceeds max", async () => {
-    mockedApi.fetchSettings.mockResolvedValue(makeSettings(2));
-    mockedApi.fetchAllBenches.mockResolvedValue(makeBenches(3));
+    server.answer("GET /settings", makeSettings(2));
+    server.answer("GET /benches", makeBenches(3));
 
     const { result } = renderHookWithProviders(() => useGlobalCap());
 

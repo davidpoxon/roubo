@@ -1,19 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { useUpdateProjectBenchOverrides } from "./useProjectBenchOverrides";
-import * as api from "../lib/api";
 import type { RegisteredProject } from "@roubo/shared";
+import { refusal, server } from "../test/fake-server";
 
-vi.mock("../lib/api", () => ({
-  updateProjectBenchOverrides: vi.fn(),
-}));
-
-const mockedUpdate = vi.mocked(api.updateProjectBenchOverrides);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const UPDATE_PROJECT_BENCH_OVERRIDES = "PUT /projects/:projectId/benches/overrides";
 
 const makeProject = (
   id: string,
@@ -38,7 +30,10 @@ const fullOverrides = {
 
 describe("useUpdateProjectBenchOverrides", () => {
   it("applies optimistic enforceIssueDependencies update to project cache before API resolves", async () => {
-    mockedUpdate.mockResolvedValue({ ...fullOverrides, enforceIssueDependencies: true });
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, {
+      ...fullOverrides,
+      enforceIssueDependencies: true,
+    });
     const queryClient = makeQueryClient();
     queryClient.setQueryData<RegisteredProject[]>(
       ["projects"],
@@ -60,7 +55,7 @@ describe("useUpdateProjectBenchOverrides", () => {
   });
 
   it("removes enforceIssueDependencies from cache when null is passed", async () => {
-    mockedUpdate.mockResolvedValue(fullOverrides);
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, fullOverrides);
     const queryClient = makeQueryClient();
     queryClient.setQueryData<RegisteredProject[]>(
       ["projects"],
@@ -82,7 +77,7 @@ describe("useUpdateProjectBenchOverrides", () => {
   });
 
   it("applies optimistic enforceIssueDependencies update", async () => {
-    mockedUpdate.mockResolvedValue({
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, {
       ...fullOverrides,
       enforceIssueDependencies: true,
     });
@@ -107,7 +102,7 @@ describe("useUpdateProjectBenchOverrides", () => {
   });
 
   it("rolls back to previous projects when the API fails", async () => {
-    mockedUpdate.mockRejectedValue(new Error("Network error"));
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, refusal(500, { error: "Network error" }));
     const queryClient = makeQueryClient();
     const original = [makeProject("p1", { enforceIssueDependencies: false })];
     queryClient.setQueryData<RegisteredProject[]>(["projects"], original);
@@ -127,7 +122,10 @@ describe("useUpdateProjectBenchOverrides", () => {
   });
 
   it("does not mutate projects for other project ids", async () => {
-    mockedUpdate.mockResolvedValue({ ...fullOverrides, enforceIssueDependencies: true });
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, {
+      ...fullOverrides,
+      enforceIssueDependencies: true,
+    });
     const queryClient = makeQueryClient();
     queryClient.setQueryData<RegisteredProject[]>(
       ["projects"],
@@ -152,7 +150,7 @@ describe("useUpdateProjectBenchOverrides", () => {
   });
 
   it("invalidates the projects query after settling", async () => {
-    mockedUpdate.mockResolvedValue(fullOverrides);
+    server.answer(UPDATE_PROJECT_BENCH_OVERRIDES, fullOverrides);
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 

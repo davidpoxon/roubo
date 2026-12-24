@@ -3,11 +3,7 @@ import { waitFor, act } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useSettings, useThemeSync } from "./useSettings";
 import { resolvedTheme } from "../lib/theme";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { refusal, server } from "../test/fake-server";
 
 describe("useThemeSync", () => {
   beforeEach(() => {
@@ -16,7 +12,7 @@ describe("useThemeSync", () => {
   });
 
   it("applies dark theme class when theme is dark", async () => {
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "dark",
       contextWindow: 200_000,
     });
@@ -29,7 +25,7 @@ describe("useThemeSync", () => {
 
   it("removes dark class when theme is light", async () => {
     document.documentElement.classList.add("dark");
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "light",
       contextWindow: 200_000,
     });
@@ -50,7 +46,7 @@ describe("useThemeSync", () => {
     };
     vi.spyOn(window, "matchMedia").mockReturnValue(mockMql as unknown as MediaQueryList);
 
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "system",
       contextWindow: 200_000,
     });
@@ -79,7 +75,7 @@ describe("useThemeSync", () => {
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       } as unknown as MediaQueryList);
-      mockedApi.fetchSettings.mockResolvedValue({ theme, contextWindow: 200_000 });
+      server.answer("GET /settings", { theme, contextWindow: 200_000 });
 
       renderHookWithProviders(() => useThemeSync());
       await waitFor(() => expect(localStorage.getItem("roubo-theme")).toBe(theme));
@@ -96,7 +92,7 @@ describe("useSettings", () => {
   });
 
   it("fetches settings", async () => {
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "dark",
       contextWindow: 200_000,
     });
@@ -111,11 +107,11 @@ describe("useSettings", () => {
   });
 
   it("rolls back optimistic update and restores theme on error", async () => {
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "dark",
       contextWindow: 200_000,
     });
-    mockedApi.updateSettings.mockRejectedValue(new Error("Network error"));
+    server.answer("PUT /settings", refusal(500, { error: "Network error" }));
 
     const { result } = renderHookWithProviders(() => useSettings());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -128,11 +124,11 @@ describe("useSettings", () => {
   });
 
   it("calls updateSettings API and updates cache optimistically", async () => {
-    mockedApi.fetchSettings.mockResolvedValue({
+    server.answer("GET /settings", {
       theme: "dark",
       contextWindow: 200_000,
     });
-    mockedApi.updateSettings.mockResolvedValue({ theme: "light" });
+    server.answer("PUT /settings", { theme: "light" });
 
     const { result } = renderHookWithProviders(() => useSettings());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -141,7 +137,11 @@ describe("useSettings", () => {
       result.current.updateSettings({ theme: "light" });
     });
 
-    await waitFor(() => expect(mockedApi.updateSettings).toHaveBeenCalledWith({ theme: "light" }));
+    await waitFor(() =>
+      expect(server.requests("PUT /settings")).toEqual([
+        { path: "/settings", body: { theme: "light" } },
+      ]),
+    );
     await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
   });
 });
