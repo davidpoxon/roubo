@@ -5,7 +5,6 @@
 // event that the tooling posts to the event route runs one refresh per
 // refreshing type.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
@@ -18,36 +17,6 @@ import {
   DELIVERY_EVENT_SCHEMA_VERSION,
 } from "@roubo/shared/delivery-observation-contract";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => false),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/state.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/state.js")>()),
-  updateBench: vi.fn(),
-}));
-
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-vi.mock("../services/sse.js", () => ({
-  broadcast: vi.fn(),
-  broadcastBenchDecisionMode: vi.fn(),
-  broadcastDeliveryFrame: vi.fn(),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { DELIVERY_CROSS_CHECK_CLASSES } from "../lib/delivery-cross-check.js";
 import {
@@ -69,6 +38,7 @@ import {
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import router from "./delivery.js";
 import { deliveryEvent } from "../../shared/test/delivery.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 const TOKEN = "delivery-token-for-the-cross-check";
 
@@ -139,32 +109,24 @@ async function postEvents(firstSeq: number, count: number): Promise<void> {
   expect(res.status).toBe(202);
 }
 
-let tmp: string;
+const live = useLiveProjects();
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
 const base = "/api/projects/demo/benches/1/delivery";
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-crosscheck-route-"));
-  const workspace = path.join(tmp, "workspace");
-  specFolder = path.join(workspace, ".specifications", "fixture-spec");
+  specFolder = path.join(live.dir, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = {
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
     variant: "specbench",
     focusedSpecPath: "/repo/.specifications/fixture-spec",
-    workspacePath: workspace,
+    workspacePath: live.dir,
     deliveryDecisionMode: "auto",
     deliveryBindMode: "launch",
     deliveryTokenHash: hashDeliveryToken(TOKEN),
-    components: {},
-    notifications: [],
-  } as unknown as Bench;
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
+  });
   nine = false;
   githubDown = false;
   githubDelayMs = 0;
@@ -192,7 +154,6 @@ afterEach(() => {
   forgetDeliveryCrossCheck();
   setDeliveryCrossCheckDeps();
   forgetDeliveryEventLog();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("GET /:projectId/benches/:id/delivery/crosscheck", () => {

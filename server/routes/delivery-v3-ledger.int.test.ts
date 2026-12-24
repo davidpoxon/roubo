@@ -1,50 +1,19 @@
 // POST .../delivery/v3/ledger-accept over a bench workspace on disk
 // (DCB-WU-030; DCB-TC-129, DCB-TC-130, DCB-TC-131).
 //
-// What runs for real: the ledger route, the v3 control route, the control read
-// of the delivery hooks, the record service and the v3 control store. The
-// bench manager, the state file write, the terminal service and the
-// operator's git identity are stand-ins.
+// The server runs for real, with its state file. The operator that git names is a
+// stand-in.
+import { useV3Bench } from "../test/delivery-v3-bench.js";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PersistedBench } from "@roubo/shared";
+import { describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
-const persisted: PersistedBench[] = [];
-
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn((bench: PersistedBench) => {
-    persisted.push(structuredClone(bench));
-  }),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
 import deliveryV3LedgerRouter from "./delivery-v3-ledger.js";
-import { useV3Bench } from "../test/delivery-v3-bench.js";
 import { deliveryV3Record } from "../../shared/test/delivery.js";
 
 const v3 = useV3Bench(deliveryV3LedgerRouter);
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
 const postAccept = (body: unknown) => v3.post("ledger-accept", body);
-
-beforeEach(() => {
-  persisted.length = 0;
-});
 
 type Pending = NonNullable<DeliveryV3Record["ledger"]["pending"]>;
 
@@ -112,7 +81,7 @@ describe("POST /v3/ledger-accept", () => {
     expect(invalid.body).toMatchObject({ code: "LEDGER_INVALID", ledger_error: error });
     expect(invalid.body.error).not.toContain(error);
     expect(storedCount()).toBe(0);
-    expect(persisted).toEqual([]);
+    expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
 
     // 4. The record holds D2 with no error: the accept of D2 goes through.

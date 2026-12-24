@@ -5,13 +5,12 @@
 // splits the delivery's elapsed time (#1671).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
 import {
   type DeliveryEvent,
   type DeliveryRecord,
@@ -24,48 +23,21 @@ import {
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-// The read routes launch nothing; the launcher is mocked so its own
-// collaborators (terminals, the token registry) stay out of this file.
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryAgentParamUndeclaredError: class extends Error {},
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-
-// The diff read looks the unit's head up across the project's mapped
-// submodules in a meta-repo workspace.
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-// The discussion thread reads whether the main session is live; the terminal
-// service and its PTYs stay out of this file.
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
-import * as projectRegistry from "../services/project-registry.js";
 import { forgetDeliveryEventLog, ingestDeliveryEvents } from "../services/delivery-event-log.js";
+import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { computePlanHash } from "../lib/testbench-store.js";
 import { canonicalizeCase } from "@roubo/shared/testbench-canonicalize";
 import router from "./delivery.js";
 import { deliveryRecord as fixtureRecord, deliveryEvent } from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { useDeliveryLaunches } from "../test/delivery-launches.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 function recordWithout(section: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fixtureRecord()).filter(([key]) => key !== section));
 }
 
-let tmp: string;
+const live = useLiveProjects();
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
@@ -101,23 +73,17 @@ function accept(events: DeliveryEvent[]): void {
 const base = "/api/projects/demo/benches/1/delivery";
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-routes-"));
-  const workspace = path.join(tmp, "workspace");
+  const workspace = path.join(live.dir, "workspace");
   specFolder = path.join(workspace, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = {
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
     variant: "specbench",
     focusedSpecPath: "/repo/.specifications/fixture-spec",
     workspacePath: workspace,
     // The mode the fixture record states, so a load has no mode to move.
     deliveryDecisionMode: "auto",
-  } as Bench;
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
-  vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
+  });
   forgetDeliveryEventLog();
   app = express();
   // The server parses JSON bodies for every route (server/index.ts).
@@ -127,7 +93,6 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetDeliveryEventLog();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("GET /:projectId/benches/:id/delivery", () => {
@@ -183,6 +148,8 @@ describe("GET /:projectId/benches/:id/delivery", () => {
       const record = fixtureRecord();
       writeDeliveryRecord(specFolder, {
         ...record,
+        // The fold of the other tests is kept for a record of the same delivery.
+        delivery_id: "demo-delivery-with-a-pull-request",
         plan_hash: hash,
         units: record.units.map((unit) =>
           unit.id === "B" ? { ...unit, pr_url: "https://github.com/demo/demo/pull/2" } : unit,
@@ -294,7 +261,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
+    bench.variant = undefined;
     writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(base);
@@ -543,7 +510,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
+    bench.variant = undefined;
     writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/events`);
@@ -617,12 +584,9 @@ function metaRepoStack(): { trunk: string; layerA: string; layerB: string } {
   git("init", "-q", "-b", "main");
   commitFile("meta.txt", "the meta-repo\n");
   const stack = stackRepo(path.join(bench.workspacePath, "app"));
-  const config = { layout: { type: "meta-repo", submodules: { app: "app" } } } as RouboConfig;
-  vi.mocked(projectRegistry.getProject).mockImplementation((projectId) =>
-    projectId === bench.projectId
-      ? ({ id: projectId, config } as unknown as RegisteredProject)
-      : undefined,
-  );
+  live.addProject(bench.projectId, {
+    layout: { type: "meta-repo", submodules: { app: "app" } },
+  });
   return stack;
 }
 
@@ -683,7 +647,7 @@ describe("GET /:projectId/benches/:id/delivery/time (#1671)", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
+    bench.variant = undefined;
     const res = await request(app).get(`${base}/time`);
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("NOT_SPEC_BENCH");
@@ -828,10 +792,7 @@ describe("the unit span file of the folded events", () => {
     // Roubo restarts: a fresh event-log module, and the routes over it.
     vi.resetModules();
     const fresh = await import("./delivery.js");
-    const freshBenches = await import("../services/bench-manager.js");
-    vi.mocked(freshBenches.getBench).mockImplementation((projectId, benchId) =>
-      projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-    );
+    (await import("../services/bench-manager.js")).initialize();
     const restarted = express();
     restarted.use("/api/projects", fresh.default);
 
@@ -864,8 +825,8 @@ describe("the unit span file of the folded events", () => {
 
 // DCB-WU-008: launch, resume and attach read the major version of the record
 // first, so a record of contract 3 is a record of the new core and not a
-// version mismatch. The launcher is mocked: the skill of the relaunch is
-// covered in services/delivery-session-launcher-kernel.test.ts.
+// version mismatch. The launch port stands in for the terminal, and the skill of
+// the relaunch is covered in services/delivery-session-launcher-kernel.test.ts.
 describe("launch, resume and attach over a record of contract 3", () => {
   const V3_RECORD = fileURLToPath(
     new URL(
@@ -878,42 +839,34 @@ describe("launch, resume and attach over a record of contract 3", () => {
     return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as Record<string, unknown>;
   }
 
-  beforeEach(async () => {
-    const launcher = await import("../services/delivery-session-launcher.js");
-    vi.mocked(launcher.launchDeliverySession).mockReset();
-    vi.mocked(launcher.launchDeliverySession).mockResolvedValue({ sessionId: "session-9" });
-    vi.mocked(launcher.deliveryLaunchBlock).mockReturnValue(undefined);
-    vi.mocked(launcher.handOutDeliveryToken).mockReturnValue({
-      eventUrl: "http://localhost/e",
-      controlsUrl: "http://localhost/c",
-      token: "token-9",
-    });
-  });
+  const launches = useDeliveryLaunches();
 
   it("dcb_tc_111 resume accepts a v3 record and resumes its delivery", async () => {
     const record = v3Record();
     writeDeliveryRecord(specFolder, record);
-    const launcher = await import("../services/delivery-session-launcher.js");
 
     const res = await request(app).post(`${base}/resume`);
 
     expect(res.status).toBe(202);
-    expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "session-9" });
-    expect(launcher.launchDeliverySession).toHaveBeenCalledWith(bench, {
-      resume: record.delivery_id,
-      kernel: "next",
-    });
+    expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "host-2" });
+    expect(launches.requests).toMatchObject([
+      {
+        workspacePath: bench.workspacePath,
+        specSlug: "fixture-spec",
+        kernel: "next",
+        descriptor: { resume: record.delivery_id },
+      },
+    ]);
   });
 
   it("resume refuses a complete v3 delivery with its phase", async () => {
     writeDeliveryRecord(specFolder, { ...v3Record(), phase: "complete" });
-    const launcher = await import("../services/delivery-session-launcher.js");
 
     const res = await request(app).post(`${base}/resume`);
 
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "WRONG_LIFECYCLE_STATE", state: "complete" });
-    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
   });
 
   it("launch answers DELIVERY_RECORD_PRESENT for a v3 record", async () => {
@@ -932,13 +885,12 @@ describe("launch, resume and attach over a record of contract 3", () => {
     const res = await request(app).post(`${base}/attach`);
 
     expect(res.status).toBe(201);
-    expect(res.body.token).toBe("token-9");
+    expect(live.persisted("demo", 1)?.deliveryTokenHash).toBe(hashDeliveryToken(res.body.token));
   });
 
   it("dcb_tc_111 launch and resume answer DELIVERY_INVALID with the error of a v3 record that fails its check", async () => {
     bench.deliveryBindMode = "launch";
     writeDeliveryRecord(specFolder, { ...v3Record(), phase: 123 });
-    const launcher = await import("../services/delivery-session-launcher.js");
 
     const launch = await request(app).post(`${base}/launch`);
     const resume = await request(app).post(`${base}/resume`);
@@ -948,7 +900,7 @@ describe("launch, resume and attach over a record of contract 3", () => {
       expect(res.body.code).toBe("DELIVERY_INVALID");
       expect(res.body.error).toMatch(/^The delivery record of contract 3\.\d+\.\d+ is invalid/);
     }
-    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
   });
 
   it("attach and resume refuse a record of a major that Roubo does not read", async () => {

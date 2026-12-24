@@ -17,13 +17,11 @@
 // decision and cost equals the record) runs in
 // client/src/components/delivery-v3/RealFeed.test.tsx.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench } from "@roubo/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
   parseDeliveryV3Event,
@@ -32,41 +30,15 @@ import {
 } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
-import { getSession } from "../services/terminal.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
 import { _resetV3EventLogsForTest } from "../services/delivery-v3/event-log.js";
-import { makeBench } from "../test/fixtures.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import deliveryV3Router from "./delivery-v3.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FEED = path.resolve(here, "../../shared/delivery-v3/fixtures/real-feed");
@@ -87,28 +59,21 @@ function feed(): Feed {
   return JSON.parse(fs.readFileSync(path.join(FEED, "events.json"), "utf8")) as Feed;
 }
 
-let tmp: string;
+const live = useLiveProjects();
 let specFolder: string;
-let bench: Bench;
 let app: express.Express;
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-real-feed-"));
-  specFolder = path.join(tmp, ".specifications", "demo-spec");
+  specFolder = path.join(live.dir, ".specifications", "demo-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = makeBench({
-    id: 1,
+  live.addBench({
     projectId: "demo",
-    workspacePath: tmp,
+    workspacePath: live.dir,
     variant: "specbench",
     focusedSpecPath: specFolder,
     deliveryBindMode: "launch",
     deliveryTokenHash: hashDeliveryToken(TOKEN),
   });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
-    projectId === "demo" && id === 1 ? bench : undefined,
-  );
-  vi.mocked(getSession).mockReturnValue(undefined);
   forgetDeliveryEventLog();
   forgetDeliveryControlMemory();
   _resetClientsForTest();
@@ -123,7 +88,6 @@ beforeEach(() => {
 
 afterEach(() => {
   _resetRecordServiceForTest();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {

@@ -2,48 +2,18 @@
 // workspace on disk (DCB-WU-009; DCB-TC-038, DCB-TC-040, DCB-TC-043,
 // DCB-TC-044).
 //
-// What runs for real: the plan route, the v3 control route, the control read
-// of the delivery hooks, the record service and the v3 control store. The bench manager, the state file write, the terminal
-// service and the operator's git identity are stand-ins.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PersistedBench } from "@roubo/shared";
+// The server runs for real, with its state file. The operator that git names is a
+// stand-in.
+import { useV3Bench } from "../test/delivery-v3-bench.js";
+import { describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
-const persisted: PersistedBench[] = [];
-
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn((bench: PersistedBench) => {
-    persisted.push(structuredClone(bench));
-  }),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
 import deliveryV3PlanRouter from "./delivery-v3-plan.js";
-import { useV3Bench } from "../test/delivery-v3-bench.js";
 import { deliveryV3Record } from "../../shared/test/delivery.js";
 
 const v3 = useV3Bench(deliveryV3PlanRouter);
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
 const postConfirm = (body: unknown) => v3.post("plan-confirm", body);
-
-beforeEach(() => {
-  persisted.length = 0;
-});
 
 // The record of a delivery that waits for the confirmation of the plan `hash`.
 function v3Record(patch: Partial<DeliveryV3Record> = {}, hash = "plan-A"): DeliveryV3Record {
@@ -92,7 +62,7 @@ describe("POST /v3/plan-confirm", () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "PLAN_CHANGED", plan_hash: "plan-B" });
     expect(storedCount()).toBe(0);
-    expect(persisted).toEqual([]);
+    expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
   });
 
