@@ -18,10 +18,11 @@ vi.mock("dockerode", () => ({
 
 import router from "./benches.js";
 import { takeComponentSnapshot } from "../lib/bench-config.js";
+import { pluginProcessId } from "../lib/plugin-process-id.js";
 import * as benchManager from "../services/bench-manager.js";
 import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
-import { stopAllProcesses } from "../services/process-manager.js";
+import { getProcessPid, stopAllProcesses } from "../services/process-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
@@ -75,6 +76,12 @@ function loseConfig(): void {
   const file = path.join(live.dir, "repo-p1", ".roubo", "roubo.yaml");
   fs.writeFileSync(file, "components: [");
   expect(projectRegistry.reloadConfig("p1").config).toBeUndefined();
+}
+
+/** What a forced removal of `p1` does with its benches. */
+async function removeBenchesByForce(): Promise<void> {
+  await benchManager.removeProjectBenchWorkspaces("p1", path.join(live.dir, "repo-p1"), []);
+  benchManager.dropProjectBenches("p1");
 }
 
 const copyRepository = useRepository((repository) => {
@@ -405,8 +412,10 @@ describe("the components of a bench", () => {
     afterEach(() => pluginManager.enable("runner"));
 
     it("give their logs", async () => {
-      const res = await request(app).get(`${url}/components/backend/logs`).expect(200);
-      expect(res.body.logs).toMatchObject([{ text: "line 1" }]);
+      await vi.waitFor(async () => {
+        const res = await request(app).get(`${url}/components/backend/logs`).expect(200);
+        expect(res.body.logs).toMatchObject([{ text: "line 1" }]);
+      });
     });
 
     it("stop one at a time", async () => {
@@ -427,8 +436,53 @@ describe("the components of a bench", () => {
 
     it("stop when the project is removed by force", async () => {
       consoleLines();
-      await benchManager.removeProjectBenchWorkspaces("p1", path.join(live.dir, "repo-p1"), []);
+      await removeBenchesByForce();
       expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+  });
+
+  describe.each([
+    ["is ended by the signal", "exec tail -f /dev/null"],
+    [
+      "takes the signal and ends as if it was done",
+      "trap 'exit 0' TERM; while :; do sleep 0.05; done",
+    ],
+  ])("with a setup that runs and %s", (_, rest) => {
+    const inWorkspace = (name: string) => path.join(workspacePath, name);
+    const mainId = pluginProcessId({ pluginId: "runner", projectId: "p1", benchId: 1 }, "backend");
+    let bench: Bench;
+    let started: Promise<unknown>;
+    let setupPid: number;
+
+    beforeEach(async () => {
+      const { plugin, config } = runs();
+      const setup = `echo $$ > setup.tmp; mv setup.tmp setup; ${rest}`;
+      addProject({ components: { backend: { plugin, config: { ...config, setup } } } });
+      bench = addBench();
+      bench.components.backend.setupComplete = false;
+      started = start().then((res) => res);
+      await waitFor(() => fs.existsSync(inWorkspace("setup")));
+      setupPid = Number(fs.readFileSync(inWorkspace("setup"), "utf-8"));
+    });
+
+    it("do not start when the bench is cleared", async () => {
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+      await started;
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
+      expect(bench).toMatchObject({ status: "clearing", notifications: [] });
+      expect(live.persisted("p1", 1)).toBeUndefined();
+    });
+
+    it("do not start when the project is removed by force", async () => {
+      consoleLines();
+      await removeBenchesByForce();
+      await started;
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
     });
   });
 
@@ -713,6 +767,18 @@ describe("the container of a component", () => {
     expect(res.status).toBe(status);
     expect(res.body).toMatchObject(answer);
     expect(live.persisted("p1", 1)?.ports).toEqual({ backend: 5000 });
+  });
+
+  // #2030: with no plugin there is no descriptor, and no process of its own.
+  it("runs on when the plugin of the component is disabled", async () => {
+    await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
+    await pluginManager.disable("runner");
+    try {
+      await benchManager.refreshComponentStatuses();
+      expect(benchManager.getBench("p1", 1)?.components.backend.status).toBe("running");
+    } finally {
+      await pluginManager.enable("runner");
+    }
   });
 
   it("is not taken away twice", async () => {

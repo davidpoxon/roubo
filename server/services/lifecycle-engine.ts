@@ -103,6 +103,12 @@ export interface LifecycleContext {
    * undefined, setup runs if the descriptor declares it.
    */
   setupComplete?: boolean;
+  /**
+   * Whether the bench is going away. What runs then is stopped, and a setup that
+   * is stopped can end with the exit code 0, so the engine starts no further
+   * phase (#2030).
+   */
+  isCancelled?: () => boolean;
 }
 
 /** The connection string resolved for a docker component, when one is templated. */
@@ -215,7 +221,7 @@ async function runDocker(
   // running container, skip compose entirely (the user owns its lifecycle) and
   // only verify it is running, mirroring the built-in assigned-container path.
   if (descriptor.assignedContainerId) {
-    push(ctx, "starting", phases, "Starting container");
+    startPhase(ctx, phases, "Starting container");
     const status = await docker.getContainerStatusById(descriptor.assignedContainerId);
     if (status !== "running") {
       throw new Error(`Assigned container '${descriptor.assignedContainerId}' is not running`);
@@ -245,7 +251,7 @@ async function runDocker(
   // stdout+stderr by the time the terminal `running` push is built.
   const capturedOutput: string[] = [];
 
-  push(ctx, "starting", phases, "Starting container");
+  startPhase(ctx, phases, "Starting container");
   const up = await docker.composeUp({
     composeFile: descriptor.composeFile,
     service: descriptor.service,
@@ -264,14 +270,14 @@ async function runDocker(
   // can reap it even if a later phase throws.
   led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
 
-  push(ctx, "starting", phases, "Waiting for healthy");
+  startPhase(ctx, phases, "Waiting for healthy");
   const healthy = await docker.waitForHealthy(projectName, descriptor.service);
   if (!healthy) {
     throw new Error(`Container '${descriptor.service}' did not become healthy within timeout`);
   }
 
   if (descriptor.initService) {
-    push(ctx, "starting", phases, "Running init component");
+    startPhase(ctx, phases, "Running init component");
     const init = await docker.composeRunInit({
       composeFile: descriptor.composeFile,
       initService: descriptor.initService,
@@ -288,7 +294,7 @@ async function runDocker(
   }
 
   if (descriptor.migration) {
-    push(ctx, "starting", phases, "Running migrations");
+    startPhase(ctx, phases, "Running migrations");
     // `args` are extra arguments appended to the migration command. In argv
     // mode they extend the parsed argv; in shell mode there is no argv to
     // extend (the whole command is one `-c` script), so they extend the command
@@ -382,7 +388,7 @@ async function runProcess(
 
   // Optional one-time setup, skipped on a Stop -> Start cycle (FR-007 parity).
   if (needsSetup) {
-    push(ctx, "starting", phases, "Installing dependencies");
+    startPhase(ctx, phases, "Installing dependencies");
     const setupCommand = descriptor.setup as string;
     const { file, args } = resolveSpawn(setupCommand, descriptor.shell);
     if (!file) {
@@ -400,7 +406,7 @@ async function runProcess(
     }
   }
 
-  push(ctx, "starting", phases, "Starting process");
+  startPhase(ctx, phases, "Starting process");
   const { file, args } = resolveSpawn(descriptor.command, descriptor.shell);
   if (!file) {
     throw new Error("process command is empty");
@@ -432,7 +438,7 @@ async function runOneshot(
   const env = mergeEnv(descriptor.env, descriptor.envFile, ctx.workspacePath);
 
   const phases: ComponentPhase[] = [{ label: "Running", status: "pending" }];
-  push(ctx, "starting", phases, "Running");
+  startPhase(ctx, phases, "Running");
 
   const { file, args } = resolveSpawn(descriptor.command, descriptor.shell);
   if (!file) {
@@ -682,6 +688,12 @@ function describeValidationFailure(raw: unknown, error: { message: string }): st
     }
   }
   return `Invalid ProvisionDescriptor: ${error.message}`;
+}
+
+/** Reports the phase that starts now, or throws when the bench goes away. */
+function startPhase(ctx: LifecycleContext, phases: ComponentPhase[], label: string): void {
+  if (ctx.isCancelled?.()) throw new Error("The bench is being removed");
+  push(ctx, "starting", phases, label);
 }
 
 function push(

@@ -1636,6 +1636,19 @@ describe("imperative component dispatch (#887)", () => {
       },
     });
 
+  it("does not ask a plugin to start when Clear comes right after Start (#2030)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockResolvedValue(undefined);
+
+    benchManager.startAllComponents("test-project", 1);
+    benchManager.teardownBench("test-project", 1);
+    await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+    expect(pluginManager.invoke).not.toHaveBeenCalledWith("process", "start", expect.anything());
+  });
+
   it("keeps the shared ledger entry when a sibling on the same plugin is still live (AC4)", async () => {
     setupExistingBench({ config: twoProcessComponents(), ports: { backend: 5001, worker: 5002 } });
     setupProcessMocks();
@@ -1647,6 +1660,13 @@ describe("imperative component dispatch (#887)", () => {
     // the shared (process, bench) ledger entry) when we stop `backend`.
     const bench = benchManager.getBench("test-project", 1);
     if (bench) bench.components.worker.status = "running";
+    vi.mocked(ledgerService.getEntry).mockReturnValue({
+      pluginId: "process",
+      projectId: "test-project",
+      benchId: 1,
+      processIds: ["process:test-project:1:worker"],
+      composeProjects: [],
+    });
 
     await benchManager.stopComponent("test-project", 1, "backend");
 

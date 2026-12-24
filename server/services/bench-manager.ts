@@ -1107,6 +1107,18 @@ export function isBenchLive(projectId: string, benchId: number): boolean {
 }
 
 /**
+ * Whether the bench is gone or goes away: a Clear runs, or a forced unregister of
+ * its project. Such a bench starts nothing more, and its status is not written.
+ */
+function isGoingAway(bench: Bench): boolean {
+  return (
+    bench.status === "clearing" ||
+    unregisteringProjects.has(bench.projectId) ||
+    !isBenchLive(bench.projectId, bench.id)
+  );
+}
+
+/**
  * Resolves once a bench's worktree has finished provisioning (`git worktree
  * add` has run, so `workspacePath` exists on disk), whether provisioning
  * succeeded or failed. Callers that spawn a process or run a git command with
@@ -1658,9 +1670,15 @@ async function runComponentsInOrder(
   // happens on bench-level Start, and only while the command has not yet run to
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
-    if (!isBenchLive(bench.projectId, bench.id)) return;
+    if (isGoingAway(bench)) return;
     updateStep(bench.provisioningSteps, "bench-setup", "running");
     const result = await runBenchSetupCommand(bench, config, bench.workspacePath);
+    // The setup command can run for up to ten minutes, which is ample time for
+    // the operator to press Clear. Persisting below for a bench that is gone
+    // would re-add the removed record, and because updateBench filters then
+    // pushes on (projectId, id), it would overwrite a new bench that had since
+    // reused this id with the cleared bench's branch, ports and workspace.
+    if (isGoingAway(bench)) return;
     if (result.code !== 0) {
       const errorMsg = result.stderr || `Bench setup failed with exit code ${result.code}`;
       updateStep(bench.provisioningSteps, "bench-setup", "error", errorMsg);
@@ -1671,13 +1689,6 @@ async function runComponentsInOrder(
     updateStep(bench.provisioningSteps, "bench-setup", "done");
     // Setup succeeded: record it so a later Start skips it (#997). A failure
     // returns above without setting the flag, so the next Start retries.
-    //
-    // Re-check liveness first: the setup command above can run for up to ten
-    // minutes, which is ample time for the operator to press Clear. Persisting
-    // unguarded would re-add the removed record, and because updateBench filters
-    // then pushes on (projectId, id), it would overwrite a new bench that had
-    // since reused this id with the cleared bench's branch, ports and workspace.
-    if (!isBenchLive(bench.projectId, bench.id)) return;
     bench.benchSetupComplete = true;
     stateService.updateBench(stateService.toPersistedBench(bench));
   }
@@ -1693,7 +1704,7 @@ async function runComponentsInOrder(
       throw new BenchError(`Invalid component name '${name}'`, "INVALID_COMPONENT");
     }
 
-    if (!isBenchLive(bench.projectId, bench.id)) return;
+    if (isGoingAway(bench)) return;
 
     const componentStatus = bench.components[name];
     updateStep(bench.provisioningSteps, `${COMPONENT_STEP_PREFIX}${name}`, "running");
@@ -1703,14 +1714,19 @@ async function runComponentsInOrder(
     // pushes phases through reportStatus into componentStatus.
     componentStatus.phases = [];
 
+    let failure: Error | undefined;
     try {
       await launchComponent(bench.projectId, bench.id, name);
     } catch (err) {
+      failure = err as Error;
+    }
+    if (isGoingAway(bench)) return;
+    if (failure) {
       // provisionComponent throws when the component's plugin cannot be
       // dispatched (unbound / unconsented / plugin not running) or a launch fails.
       // Record the failure on the provisioning step in every case so the stuck
       // `running` step never survives (#991, AC4).
-      const message = (err as Error).message;
+      const message = failure.message;
       const cs = bench.components[name];
       updateStep(bench.provisioningSteps, `${COMPONENT_STEP_PREFIX}${name}`, "error", message);
       if (!resilient) {
@@ -1731,7 +1747,7 @@ async function runComponentsInOrder(
         bench.status = "idle";
         updateBenchStatus(bench);
         sseService.broadcastBenchStatus(bench);
-        throw err;
+        throw failure;
       }
       // Bench-level Start records the error and continues so a sibling whose plugin
       // IS available (e.g. a translate-less deploy component) still launches (#887).
@@ -3603,6 +3619,7 @@ async function provisionComponent(
     // (AC1, #886).
     reportLog: buildReportLog(projectId, benchId),
     setupComplete: componentStatus.setupComplete,
+    isCancelled: () => isGoingAway(bench),
   };
 
   const result = await runDescriptor(rawDescriptor, lifecycleCtx, {
@@ -3610,6 +3627,7 @@ async function provisionComponent(
     docker: dockerService,
     ledger,
   });
+  if (isGoingAway(bench)) return;
 
   // The engine's reportStatus sink REPLACES bench.components[name] with a fresh
   // object, so re-read the live status here rather than mutate the now-stale
@@ -4687,7 +4705,9 @@ export async function refreshComponentStatuses() {
         // has no answer.
         if (isNotBound(resolveBenchBinding(bench.projectId, bench.id, name))) continue;
         await refreshImperativeComponentStatus(bench, name, pluginId, componentStatus, config);
-      } else if (pluginId) {
+      } else if (pluginId && (descriptor || !bench.assignedContainers?.[name])) {
+        // With no descriptor, a component with an assigned container runs there
+        // and not in a process.
         const procStatus = processManager.getProcessStatus(
           componentProcessId(pluginId, bench, name),
         );

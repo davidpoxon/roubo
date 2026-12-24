@@ -859,11 +859,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     expect(benchManager.getBench("test-project", 1)?.benchSetupComplete).toBe(true);
   });
 
-  it("does not persist bench setup completion when the bench was cleared mid-run (#997)", async () => {
-    // `benches.setup` can run for up to ten minutes, so Clear can land while it
-    // is still going. Persisting unguarded would re-add the removed record, and
-    // because updateBench filters then pushes on (projectId, id) it could also
-    // overwrite a new bench that had since reused this id.
+  /** Press Start, and return with the bench setup running. The return ends it. */
+  async function startUntilBenchSetup() {
     const config = makeConfig({
       benches: { max: 5, setup: "npm ci" },
       components: {
@@ -891,17 +888,48 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     await vi.waitFor(() => {
       expect(execModule.runCommand).toHaveBeenCalled();
     });
+    return async () => {
+      vi.mocked(stateService.updateBench).mockClear();
+      finishSetup({ code: 0, stdout: "", stderr: "" });
+      await oneTurn();
+    };
+  }
 
-    // Clear while setup is still in flight, then let the command succeed.
+  const benchIsGone = () =>
+    vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+  it("does not persist bench setup completion when the bench was cleared mid-run (#997)", async () => {
+    // `benches.setup` can run for up to ten minutes, so Clear can land while it
+    // is still going. Persisting unguarded would re-add the removed record, and
+    // because updateBench filters then pushes on (projectId, id) it could also
+    // overwrite a new bench that had since reused this id.
+    const endBenchSetup = await startUntilBenchSetup();
     benchManager.teardownBench("test-project", 1);
-    await vi.waitFor(() => {
-      expect(benchManager.getBench("test-project", 1)).toBeUndefined();
-    });
-    vi.mocked(stateService.updateBench).mockClear();
-    finishSetup({ code: 0, stdout: "", stderr: "" });
-    await setupRunning;
+    await benchIsGone();
+
+    await endBenchSetup();
 
     expect(stateService.updateBench).not.toHaveBeenCalled();
+  });
+
+  it("starts no component when the bench setup ends while the bench is cleared (#2030)", async () => {
+    const endBenchSetup = await startUntilBenchSetup();
+    let stopped: () => void = () => {};
+    vi.mocked(processManager.stopProcess).mockReturnValue(
+      new Promise((resolve) => {
+        stopped = resolve;
+      }),
+    );
+    const bench = benchManager.teardownBench("test-project", 1);
+    await vi.waitFor(() => expect(processManager.stopProcess).toHaveBeenCalled());
+
+    await endBenchSetup();
+
+    expect(processManager.startProcess).not.toHaveBeenCalled();
+    expect(stateService.updateBench).not.toHaveBeenCalled();
+    expect(bench.status).toBe("clearing");
+    stopped();
+    await benchIsGone();
   });
 
   it("passes a multi-part bench setup command to the login shell as a single script", async () => {

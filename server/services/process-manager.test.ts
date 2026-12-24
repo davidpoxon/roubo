@@ -111,6 +111,18 @@ describe("runProcess", () => {
     await expect(promise).resolves.toEqual({ exitCode: 2, timedOut: false });
   });
 
+  // #2030: with the code 0, a setup that was stopped counted as done.
+  it("resolves with a non-zero code when a signal ends the command", async () => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+    const { runProcess } = await loadModule();
+
+    const promise = runProcess("run-killed", "npm", ["ci"], {}, "/cwd");
+    child.emit("close", null, "SIGTERM");
+
+    await expect(promise).resolves.toEqual({ exitCode: 143, timedOut: false });
+  });
+
   it("reports timedOut false when a process genuinely exits 124 (not sniffed)", async () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child);
