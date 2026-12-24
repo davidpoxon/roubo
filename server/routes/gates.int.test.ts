@@ -35,14 +35,8 @@ import { gate, trackerOf, workUnit } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
-import {
-  makeCase,
-  specDir,
-  writeCaseResults,
-  writePlan,
-  writeWorkUnits,
-} from "../test/spec-folder.js";
-import { caseResult } from "../../shared/test/testbench.js";
+import { specDir, writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
+import { caseResult, oneStepCase } from "../../shared/test/testbench.js";
 
 const app = express();
 app.use(express.json());
@@ -62,7 +56,7 @@ afterEach(() => {
   removeOverrides("p1");
 });
 
-const cases = (...ids: string[]) => ids.map((id) => makeCase(id));
+const cases = (...ids: string[]) => ids.map((id) => oneStepCase(id));
 
 /** Write the plan of a spec with these cases, and a current result for each of these statuses. */
 function verified(
@@ -193,7 +187,7 @@ describe("GET /:projectId/gates/:gateId", () => {
   it("excludes L3/L4 cases from the gating set (AC3)", async () => {
     // TC-002 is L4: it is tracked but excluded from the gate, so even though it is
     // not_started the gate passes on the L1 case alone.
-    verified([makeCase("TC-001"), makeCase("TC-002", { level: 4 })], {
+    verified([oneStepCase("TC-001"), oneStepCase("TC-002", { level: 4 })], {
       "TC-001": "passed",
       "TC-002": "not_started",
     });
@@ -236,7 +230,7 @@ describe("GET /:projectId/gates/:gateId", () => {
   // gating cases has no current result.
   const current = (id: string) => ({
     ...caseResult("passed"),
-    caseCanon: canonicalizeCase(makeCase(id)),
+    caseCanon: canonicalizeCase(oneStepCase(id)),
   });
 
   it("reads stale while one gating case has no current result under stale results", async () => {
@@ -691,7 +685,7 @@ describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", ()
   it("narrows gatingCaseIds by the default policy (excludes L3/L4)", async () => {
     gatesOf("alpha", gate("WU-100", ["TC-001", "TC-002"]));
     // TC-002 is L4: tracked but excluded from the gating set.
-    verified([makeCase("TC-001"), makeCase("TC-002", { level: 4 })], {
+    verified([oneStepCase("TC-001"), oneStepCase("TC-002", { level: 4 })], {
       "TC-001": "passed",
       "TC-002": "not_started",
     });
@@ -768,9 +762,9 @@ describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
 // themselves are locked in server/lib/gate-evaluator.test.ts.
 describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008, SATCA-FR-011)", () => {
   const retired = (id: string) =>
-    makeCase(id, { lifecycle: { state: "retired", reason: "folded in" } });
+    oneStepCase(id, { lifecycle: { state: "retired", reason: "folded in" } });
   const superseded = (id: string, replacement: string) =>
-    makeCase(id, { lifecycle: { state: "superseded", replacement } });
+    oneStepCase(id, { lifecycle: { state: "superseded", replacement } });
 
   async function onlyGate() {
     const res = await request(app).get("/p1/gates");
@@ -784,7 +778,7 @@ describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008,
 
   it("drops a retired case from the projected gating set and lets the gate pass", async () => {
     gatesOf("alpha", gate("WU-100", ["TC-001", "TC-002"]));
-    verified([makeCase("TC-001"), retired("TC-002")], {
+    verified([oneStepCase("TC-001"), retired("TC-002")], {
       "TC-001": "passed",
       "TC-002": "not_started",
     });
@@ -792,7 +786,7 @@ describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008,
   });
 
   it("reads a same-spec supersession through to the replacement's recorded status", async () => {
-    verified([superseded("TC-001", "TC-009"), makeCase("TC-009")], { "TC-009": "failed" });
+    verified([superseded("TC-001", "TC-009"), oneStepCase("TC-009")], { "TC-009": "failed" });
     expect(await onlyGate()).toMatchObject({ status: "failed", unresolvedCaseIds: ["TC-001"] });
   });
 
@@ -800,7 +794,7 @@ describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008,
     verified([retired("TC-001")], { "TC-001": "passed" });
     expect(await onlyGate()).toMatchObject({ status: "no_gating_cases", emptyReason: "lifecycle" });
 
-    verified([makeCase("TC-001", { level: 4 })], { "TC-001": "passed" });
+    verified([oneStepCase("TC-001", { level: 4 })], { "TC-001": "passed" });
     expect(await onlyGate()).toMatchObject({ status: "no_gating_cases", emptyReason: "policy" });
   });
 
@@ -839,7 +833,7 @@ describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008,
     it("reads the replacement's status when its result is current under the target's stale file", async () => {
       writePlan(repo, "beta", cases("TC-009", "TC-010"));
       writeCaseResults(repo, "beta", "an older plan", {
-        "TC-009": { ...caseResult("passed"), caseCanon: canonicalizeCase(makeCase("TC-009")) },
+        "TC-009": { ...caseResult("passed"), caseCanon: canonicalizeCase(oneStepCase("TC-009")) },
         "TC-010": "passed",
       });
       expect(await onlyGate()).toMatchObject({ status: "passed" });

@@ -5,11 +5,11 @@ import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
-  scriptedLayer,
   waitSince,
   type ScriptedStack,
   stackOfTwo,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { stackLayer } from "./_support/delivery-page.js";
 import { listSessions } from "./_support/benches.js";
 
@@ -51,7 +51,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 function wu002Ready(): ScriptedStack["layers"][number] {
-  return scriptedLayer("WU-002", "ready", {
+  return v3Layer("WU-002", "ready", {
     pr: { number: 412, url: PR_URL },
     head: "a1b2c3d4e5",
     checks: "passed",
@@ -145,7 +145,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
   });
 
   await test.step("3. the kernel records WU-002 as merged: the trunk shows it, and the board has no button and no wait for it", async () => {
-    kernel.writeStacks(stackOfTwo(scriptedLayer("WU-002", "merged"), "WU-003"));
+    kernel.writeStacks(stackOfTwo(v3Layer("WU-002", "merged"), "WU-003"));
     const trunk = page.getByTestId("board-trunk");
     await expect(trunk, `${MERGE}: the trunk shows WU-002 as merged`).toHaveAttribute(
       "data-merged",

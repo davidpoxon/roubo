@@ -1,20 +1,21 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
-  useBenchManager,
   benchManager,
-  projectRegistry,
-  stateService,
-  dockerService,
-  processManager,
   componentLogStore,
-  portAllocator,
+  dockerService,
   execModule,
   fs,
   pluginManager,
+  portAllocator,
+  processManager,
+  projectRegistry,
+  setCap,
   setupCreateBenchMocks,
   setupDockerServiceMocks,
-  setupProcessMocks,
   setupExistingBench,
+  setupProcessMocks,
+  stateService,
+  useBenchManager,
 } from "../test/bench-manager.js";
 import type { BenchNotification } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
@@ -1046,17 +1047,6 @@ describe("baseBranch/baseCommit hydration", () => {
 // guard sees exactly what the Benches view renders, and so unregistering hands the
 // project's map entries back to the global cap (#1204).
 describe("getLiveBenchIds / dropProjectBenches (#1204)", () => {
-  function setCap(maxGlobal?: number) {
-    vi.mocked(stateService.loadSettings).mockReturnValue({
-      theme: "dark",
-      benches: {
-        enforceIssueDependencies: false,
-        autoStartComponents: false,
-        ...(maxGlobal === undefined ? {} : { maxGlobal }),
-      },
-    } as any);
-  }
-
   function seedProjects(spec: Array<{ projectId: string; id: number }>) {
     setupCreateBenchMocks({
       project: makeProject({

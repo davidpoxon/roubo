@@ -31,17 +31,13 @@ const live = useLiveDelivery({ "/api/projects": deliveryRouter });
 
 const BASE = () => `${live.origin}/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery`;
 
-async function readSnapshot(): Promise<DeliverySnapshot> {
-  const res = await fetch(BASE());
+async function read<T>(route = ""): Promise<T> {
+  const res = await fetch(BASE() + route);
   expect(res.status).toBe(200);
-  return (await res.json()) as DeliverySnapshot;
+  return (await res.json()) as T;
 }
-
-async function readDigest(): Promise<DeliveryDigest> {
-  const res = await fetch(`${BASE()}/digest`);
-  expect(res.status).toBe(200);
-  return (await res.json()) as DeliveryDigest;
-}
+const readSnapshot = () => read<DeliverySnapshot>();
+const readDigest = () => read<DeliveryDigest>("/digest");
 
 async function markSeen(body: Record<string, unknown> = {}): Promise<Response> {
   return fetch(`${BASE()}/digest/seen`, {

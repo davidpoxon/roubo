@@ -5,9 +5,9 @@ import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
-  scriptedLayer,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The controls of the operator over a whole delivery of contract 3, in the
@@ -107,9 +107,9 @@ function running(): ScriptedStack[] {
     {
       id: "s1",
       layers: [
-        scriptedLayer("WU-001", "merged"),
-        scriptedLayer("WU-002", "open", { base: "WU-001" }),
-        scriptedLayer("WU-003", "open", { base: "WU-002" }),
+        v3Layer("WU-001", "merged"),
+        v3Layer("WU-002", "open", { base: "WU-001" }),
+        v3Layer("WU-003", "open", { base: "WU-002" }),
       ],
     },
   ];
@@ -119,7 +119,7 @@ function merged(): ScriptedStack[] {
   return [
     {
       id: "s1",
-      layers: ["WU-001", "WU-002", "WU-003"].map((unit) => scriptedLayer(unit, "merged")),
+      layers: ["WU-001", "WU-002", "WU-003"].map((unit) => v3Layer(unit, "merged")),
     },
   ];
 }

@@ -5,9 +5,9 @@ import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
-  scriptedLayer,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The changed ledger of the v3 Delivery tab, in the BUILT app (DCB-WU-030).
@@ -43,10 +43,7 @@ test.beforeEach(async ({ request }) => {
 const STACKS: ScriptedStack[] = [
   {
     id: "s1",
-    layers: [
-      scriptedLayer("WU-001", "open"),
-      scriptedLayer("WU-002", "planned", { base: "WU-001" }),
-    ],
+    layers: [v3Layer("WU-001", "open"), v3Layer("WU-002", "planned", { base: "WU-001" })],
   },
 ];
 

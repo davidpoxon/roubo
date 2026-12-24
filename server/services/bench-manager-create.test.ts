@@ -1,25 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  useBenchManager,
-  benchManager,
-  projectRegistry,
-  stateService,
-  dockerService,
-  processManager,
-  portAllocator,
-  execModule,
-  notificationService,
-  sseService,
-  claudeSettingsLocal,
-  gitHelpers,
-  fs,
-  LOGIN_SHELL_FLAGS,
   ABORTABLE,
+  benchManager,
+  claudeSettingsLocal,
+  dockerService,
+  execModule,
+  fs,
+  gitHelpers,
+  LOGIN_SHELL_FLAGS,
+  notificationService,
+  portAllocator,
+  processManager,
+  projectRegistry,
+  setCap,
   setupCreateBenchMocks,
   setupDockerServiceMocks,
-  setupProcessMocks,
-  setupMetaRepoGitmodulesMocks,
   setupExistingBench,
+  setupMetaRepoGitmodulesMocks,
+  setupProcessMocks,
+  sseService,
+  stateService,
+  useBenchManager,
 } from "../test/bench-manager.js";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { oneTurn } from "../test/waits.js";
@@ -1506,18 +1507,6 @@ describe("createBench global cap", () => {
   // lowercase-alphanumeric containment, so a bare id whose preceding word ends in
   // another spec's id_code (the "ap" of "cap" spells AP-) manufactures that prefix
   // and gets read as that spec's case. See #1099.
-
-  // Builds a settings object with the given global cap. Pass undefined for unlimited.
-  function setCap(maxGlobal?: number) {
-    vi.mocked(stateService.loadSettings).mockReturnValue({
-      theme: "dark",
-      benches: {
-        enforceIssueDependencies: false,
-        autoStartComponents: false,
-        ...(maxGlobal === undefined ? {} : { maxGlobal }),
-      },
-    } as any);
-  }
 
   // Seeds `count` benches into the in-memory Map via initialize() (synchronous, no
   // background provisioning), under a project whose per-Project cap is high enough

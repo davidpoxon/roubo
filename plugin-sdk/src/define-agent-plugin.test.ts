@@ -1,45 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { PassThrough } from "node:stream";
-import {
-  createMessageConnection,
-  StreamMessageReader,
-  StreamMessageWriter,
-  type MessageConnection,
-} from "vscode-jsonrpc/node";
 import { defineAgentPlugin } from "./define-agent-plugin.js";
 import { SUPPORTED_AGENT_CONTRACT_VERSION } from "./types.js";
 import type { AgentLaunchContext, AgentLaunchDescriptor, AgentPluginHandle } from "./types.js";
-
-/**
- * Build a paired in-memory JSON-RPC connection: one half is the SDK under test
- * (driving `defineAgentPlugin`), the other half plays the host. Mirrors the
- * pattern in define-component-plugin.test.ts.
- */
-function pairedConnection(): {
-  pluginStreams: { input: PassThrough; output: PassThrough };
-  hostConnection: MessageConnection;
-  dispose: () => void;
-} {
-  const hostToPlugin = new PassThrough();
-  const pluginToHost = new PassThrough();
-
-  const hostReader = new StreamMessageReader(pluginToHost);
-  const hostWriter = new StreamMessageWriter(hostToPlugin);
-  const hostConnection = createMessageConnection(hostReader, hostWriter);
-  hostConnection.listen();
-
-  return {
-    pluginStreams: { input: hostToPlugin, output: pluginToHost },
-    hostConnection,
-    dispose: () => {
-      try {
-        hostConnection.dispose();
-      } catch {
-        /* ignore */
-      }
-    },
-  };
-}
+import { pairedConnection } from "../test/paired-connection.js";
 
 const launchContext: AgentLaunchContext = {
   projectId: "proj-1",

@@ -7,10 +7,10 @@ import { loadAppShell, registerFixtureProject, resetWithScenario } from "./_supp
 import {
   KERNEL_SPEC_SLUG,
   ScriptedKernel,
-  scriptedLayer,
   type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
 import { liveSessions, destroyAllSessions } from "./_support/benches.js";
 import type { TerminalSession } from "@roubo/shared";
@@ -88,10 +88,7 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
     const stacks: ScriptedStack[] = [
       {
         id: "s1",
-        layers: [
-          scriptedLayer("WU-001", "open"),
-          scriptedLayer("WU-002", "planned", { base: "WU-001" }),
-        ],
+        layers: [v3Layer("WU-001", "open"), v3Layer("WU-002", "planned", { base: "WU-001" })],
       },
     ];
 

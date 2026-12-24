@@ -417,6 +417,18 @@ export function setupCreateBenchMocks(overrides?: { project?: ReturnType<typeof 
   return project;
 }
 
+/** Set the cap on the benches of all projects. No number is no cap. */
+export function setCap(maxGlobal?: number): void {
+  vi.mocked(stateService.loadSettings).mockReturnValue({
+    theme: "dark",
+    benches: {
+      enforceIssueDependencies: false,
+      autoStartComponents: false,
+      ...(maxGlobal === undefined ? {} : { maxGlobal }),
+    },
+  });
+}
+
 export function setupDockerServiceMocks() {
   vi.mocked(dockerService.composeUp).mockResolvedValue({
     success: true,

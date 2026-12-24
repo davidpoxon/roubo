@@ -5,11 +5,11 @@ import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
-  scriptedLayer,
   waitSince,
   type ScriptedStack,
   stackOfTwo,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The strip of what needs the operator and the decision cards of the v3
@@ -67,7 +67,7 @@ const DECISION: DeliveryV3Decision = {
   resolved_at: null,
 };
 
-const READY = scriptedLayer("WU-001", "ready", {
+const READY = v3Layer("WU-001", "ready", {
   checks: "passed",
   pr: { number: 501, url: "https://github.com/demo/demo/pull/501" },
   wait: waitSince("operator_merge", 4),
@@ -174,7 +174,7 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
 
   await test.step("4. merge the layer on the forge and let the scripted kernel write the record: nothing needs the operator", async () => {
     kernel.write(
-      record(kernel, scriptedLayer("WU-001", "merged"), {
+      record(kernel, v3Layer("WU-001", "merged"), {
         decisions: [
           {
             ...DECISION,

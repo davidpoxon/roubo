@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { RouboConfig } from "@roubo/shared";
 import SetupTile from "./SetupTile";
 
 const mockNavigate = vi.fn();
@@ -17,32 +16,17 @@ vi.mock("../../hooks/useProjects", () => ({
 
 import { useProjects } from "../../hooks/useProjects";
 import { makeProject } from "../../test/projects";
+import { makeConfig } from "../../../../shared/test/config";
 
-function makeConfig(overrides: Partial<RouboConfig> = {}): RouboConfig {
-  return {
-    project: {
-      name: "test-app",
-      displayName: "Test App",
-      repo: "git@github.com:org/test.git",
-    },
-    layout: { type: "single-repo" },
-    components: {
-      backend: { type: "process" },
-      frontend: { type: "process" },
-    },
-    ports: {
-      backend: { base: 3333 },
-      frontend: { base: 3334 },
-    },
-    benches: { max: 5 },
-    ...overrides,
-  };
-}
+const config = makeConfig({
+  components: { backend: { type: "process" }, frontend: { type: "process" } },
+  ports: { backend: { base: 5000 }, frontend: { base: 3334 } },
+});
 
 describe("SetupTile", () => {
   beforeEach(() => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject({ config: makeConfig() })],
+      data: [makeProject({ config })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     mockNavigate.mockReset();
@@ -50,7 +34,7 @@ describe("SetupTile", () => {
 
   it("renders project name in the yaml preview", () => {
     render(<SetupTile projectId="proj-1" />);
-    expect(screen.getByText(/test-app/)).toBeInTheDocument();
+    expect(screen.getByText(/test-project/)).toBeInTheDocument();
   });
 
   it("renders component names in the yaml preview", () => {
@@ -61,11 +45,11 @@ describe("SetupTile", () => {
 
   it("renders the lowest port base", () => {
     render(<SetupTile projectId="proj-1" />);
-    expect(screen.getByText(/3333/)).toBeInTheDocument();
+    expect(screen.getByText(/3334/)).toBeInTheDocument();
   });
 
   it("renders … when more than 3 components exist", () => {
-    const config = makeConfig({
+    const four = makeConfig({
       components: {
         a: { type: "process" },
         b: { type: "process" },
@@ -74,7 +58,7 @@ describe("SetupTile", () => {
       },
     });
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject({ config })],
+      data: [makeProject({ config: four })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     render(<SetupTile projectId="proj-1" />);
@@ -115,7 +99,7 @@ describe("SetupTile", () => {
 
   it("shows alert when configValid is false even if config exists", () => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject({ config: makeConfig(), configValid: false })],
+      data: [makeProject({ config, configValid: false })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     render(<SetupTile projectId="proj-1" />);

@@ -6,11 +6,11 @@ import {
   createScriptedBench,
   screenFixturePath,
   screenFixtureRecord,
-  scriptedLayer,
   stacksOfSize,
   waitSince,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab, mapNode } from "./_support/delivery-page.js";
 
 // The dependency map of the v3 Delivery tab, in the BUILT app (DCB-WU-020).
@@ -81,22 +81,22 @@ function tc033Stacks(): ScriptedStack[] {
     {
       id: "s1",
       layers: [
-        scriptedLayer("WU-001", "merged"),
-        scriptedLayer("WU-002", "ready", {
+        v3Layer("WU-001", "merged"),
+        v3Layer("WU-002", "ready", {
           pr: { number: 412, url: PR_URL(412) },
           head: "a1b2c3d4e5",
           checks: "passed",
           wait: waitSince("operator_merge", 12),
           owed: { kind: "merge", by: "operator", round: 0, limit: 3 },
         }),
-        scriptedLayer("WU-003", "open", { base: "WU-002" }),
+        v3Layer("WU-003", "open", { base: "WU-002" }),
       ],
     },
     {
       id: "s2",
       layers: [
-        scriptedLayer("WU-004", "merged"),
-        scriptedLayer("WU-005", "open", {
+        v3Layer("WU-004", "merged"),
+        v3Layer("WU-005", "open", {
           wait: waitSince("dependency", 8, ["WU-002"]),
         }),
       ],
@@ -258,7 +258,7 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
     const bench = await createScriptedBench(request, "dcb-tc-124-buttons");
     const kernel = new ScriptedKernel(bench, request);
     const ready = (unit: string, number: number) =>
-      scriptedLayer(unit, "ready", {
+      v3Layer(unit, "ready", {
         pr: { number, url: PR_URL(number) },
         checks: "passed",
         wait: waitSince("operator_merge", 10),
@@ -268,13 +268,13 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
         id: "s1",
         layers: [
           ready("WU-002", 412),
-          scriptedLayer("WU-003", "open", { base: "WU-002" }),
-          scriptedLayer("WU-006", "open", { base: "WU-003" }),
+          v3Layer("WU-003", "open", { base: "WU-002" }),
+          v3Layer("WU-006", "open", { base: "WU-003" }),
         ],
       },
       {
         id: "s2",
-        layers: [ready("WU-004", 417), scriptedLayer("WU-005", "open", { base: "WU-004" })],
+        layers: [ready("WU-004", 417), v3Layer("WU-005", "open", { base: "WU-004" })],
       },
     ];
     const record = kernel.recordOf(stacks);

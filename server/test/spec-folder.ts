@@ -40,24 +40,6 @@ function writeFile(repo: string, slug: string, name: string, content: unknown): 
   fs.writeFileSync(path.join(specDir(repo, slug), name), JSON.stringify(content));
 }
 
-/** A case of a plan with one step and one observation, `O1`. */
-export function makeCase(id: string, overrides: Partial<Case> = {}): Case {
-  return {
-    id,
-    title: `Case ${id}`,
-    area: "demo",
-    level: 1,
-    type: "functional",
-    steps: [
-      { id: "S1", instruction: "Open it", observations: [{ id: "O1", expected: "It opens" }] },
-    ],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-    ...overrides,
-  };
-}
-
 /** Write the plan of a spec with these cases. */
 export function writePlan(repo: string, slug: string, cases: Case[]): TestCasesPlan {
   const plan = {

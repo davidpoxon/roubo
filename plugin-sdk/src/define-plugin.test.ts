@@ -1,11 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PassThrough } from "node:stream";
-import {
-  createMessageConnection,
-  StreamMessageReader,
-  StreamMessageWriter,
-  type MessageConnection,
-} from "vscode-jsonrpc/node";
 import { definePlugin } from "./define-plugin.js";
 import { host } from "./host-client.js";
 import type {
@@ -15,36 +8,7 @@ import type {
   ListIssuesResult,
   PluginHandle,
 } from "./types.js";
-
-/**
- * Build a paired in-memory JSON-RPC connection: one half is the SDK
- * under test (driving `definePlugin`), the other half plays the host.
- */
-function pairedConnection(): {
-  pluginStreams: { input: PassThrough; output: PassThrough };
-  hostConnection: MessageConnection;
-  dispose: () => void;
-} {
-  const hostToPlugin = new PassThrough();
-  const pluginToHost = new PassThrough();
-
-  const hostReader = new StreamMessageReader(pluginToHost);
-  const hostWriter = new StreamMessageWriter(hostToPlugin);
-  const hostConnection = createMessageConnection(hostReader, hostWriter);
-  hostConnection.listen();
-
-  return {
-    pluginStreams: { input: hostToPlugin, output: pluginToHost },
-    hostConnection,
-    dispose: () => {
-      try {
-        hostConnection.dispose();
-      } catch {
-        /* ignore */
-      }
-    },
-  };
-}
+import { pairedConnection } from "../test/paired-connection.js";
 
 let handles: PluginHandle[] = [];
 let disposes: Array<() => void> = [];
