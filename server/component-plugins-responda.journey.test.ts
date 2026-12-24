@@ -44,7 +44,7 @@
 //     The integrated normal-stop path (stopComponent/stopAllComponents: status ->
 //     stopped + stopProcess for each recorded PID) needs the integrated bench
 //     registry, out of this hermetic guard's reach; it is asserted instead by
-//     the stopAllComponents test in server/services/bench-manager.test.ts.
+//     the stopAllComponents test in server/services/bench-manager-start-all.test.ts.
 //
 // State isolation: ROUBO_PRODUCTION + a mocked os.homedir pin the ~/.roubo state
 // dir (state.json) into a throwaway dir before any state-touching module resolves
@@ -258,7 +258,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
       "S006 the database logs include migration initService lines and docker compose startup lines",
     processLogs: "S007 the first process component's logs include stdout/stderr lines",
     teardown:
-      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager.test.ts)",
+      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC033_SEQUENCE = [
     TC033_STEPS.createBench,
@@ -509,7 +509,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
     // integrated normal-stop path (stopComponent/stopAllComponents: each component
     // status -> stopped + stopProcess for each recorded PID), which needs the
     // integrated bench registry; that assertion lives in
-    // the stopAllComponents test in server/services/bench-manager.test.ts.
+    // the stopAllComponents test in server/services/bench-manager-start-all.test.ts.
     await track(
       TC033_STEPS.teardown,
       "the run recorded the process ids; after the real orphan sweep no roubo-* compose project remains and the ledger entry is cleared",
@@ -568,7 +568,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
     connectionTemplated:
       "S004 the database connection string contains the allocated port, not a placeholder",
     teardown:
-      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager.test.ts)",
+      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC034_SEQUENCE = [
     TC034_STEPS.createBench,
@@ -664,7 +664,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
     // S005: teardown via the real orphan sweep; no roubo-* compose project remains.
     // As in CP-TC-033, the integrated stopped-transition + PID kill is asserted in
-    // the stopAllComponents test in server/services/bench-manager.test.ts; here we assert the run recorded the process
+    // the stopAllComponents test in server/services/bench-manager-start-all.test.ts; here we assert the run recorded the process
     // id the reap accounts for.
     await track(
       TC034_STEPS.teardown,
