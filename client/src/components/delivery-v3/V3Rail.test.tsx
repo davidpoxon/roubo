@@ -12,11 +12,12 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import type { Case, CaseStatus } from "@roubo/shared/testbench-contracts";
+import type { CaseStatus } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { caseResult, planCase, testbenchPlan } from "../../test/testbench-plan";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { shownRegions } from "../../test/regions";
@@ -81,28 +82,11 @@ function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
   return render(<V3Rail record={rec} now={now} />);
 }
 
-function planCase(id: string, title: string): Case {
-  return {
-    id,
-    title,
-    area: "delivery",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["DCB-FR-007"],
-    linked_user_story_ids: [],
-  };
-}
-
 // `more` gives the result of cases that have none by default.
 function servePlan(more: Record<string, CaseStatus> = {}): void {
-  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
-    plan: {
-      $schema: "x",
-      schemaVersion: "1.2.0",
-      specSlug: "demo-spec",
-      cases: [
+  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+    testbenchPlan(
+      [
         planCase("DCB-TC-017", "Show the digest, the cases and the time split"),
         planCase("DCB-TC-018", "Show the cost with no soft budget"),
         planCase("DCB-TC-019", "Leave out the old views"),
@@ -111,33 +95,27 @@ function servePlan(more: Record<string, CaseStatus> = {}): void {
           lifecycle: { state: "retired", reason: "gone" },
         },
       ],
-    },
-    results: {
-      caseResults: {
-        "DCB-TC-017": { observationMarks: {}, derivedStatus: "passed", notes: [] },
-        "DCB-TC-018": {
-          observationMarks: {},
-          derivedStatus: "passed",
-          statusOverride: {
-            status: "failed",
-            author: { name: "Ada", email: "ada@example.test" },
-            timestamp: "2026-12-15T10:00:00Z",
+      {
+        results: {
+          caseResults: {
+            "DCB-TC-017": caseResult("passed"),
+            "DCB-TC-018": {
+              ...caseResult("passed"),
+              statusOverride: {
+                status: "failed",
+                author: { name: "Ada", email: "ada@example.test" },
+                timestamp: "2026-12-15T10:00:00Z",
+              },
+            },
+            ...Object.fromEntries(
+              Object.entries(more).map(([id, status]) => [id, caseResult(status)]),
+            ),
           },
-          notes: [],
-        },
-        ...Object.fromEntries(
-          Object.entries(more).map(([id, derivedStatus]) => [
-            id,
-            { observationMarks: {}, derivedStatus, notes: [] },
-          ]),
-        ),
+          updatedAt: "2026-12-15T10:00:00Z",
+        } as api.TestbenchPlanResponse["results"],
       },
-      updatedAt: "2026-12-15T10:00:00Z",
-    },
-    stale: false,
-    planHash: "h",
-    recovered: false,
-  } as api.TestbenchPlanResponse);
+    ),
+  );
 }
 
 const DIGEST: V3Digest = {
@@ -789,18 +767,9 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     if (fixtureView.contract !== "v3") throw new Error("not v3");
     // The items of the screen are the cases of the fixture, as the fixture
     // bench serves them for the test plan.
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
-      plan: {
-        $schema: "x",
-        schemaVersion: "1.2.0",
-        specSlug: "demo",
-        cases: parsed.fixture.cases.map((item) => planCase(item.id, item.title)),
-      },
-      results: null,
-      stale: false,
-      planHash: "h",
-      recovered: false,
-    } as api.TestbenchPlanResponse);
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+      testbenchPlan(parsed.fixture.cases.map((item) => planCase(item.id, item.title))),
+    );
     await act(async () => {
       renderWithProviders(
         <V3DeliveryTab

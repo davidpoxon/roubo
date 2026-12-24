@@ -2,9 +2,9 @@
 // each case. V3Rail.test.tsx has the results of the cases (DCB-TC-017).
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Case } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { caseResult, planCase, testbenchPlan } from "../../test/testbench-plan";
 import V3CasesView from "./V3CasesView";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
@@ -12,40 +12,22 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   fetchTestbenchPlan: vi.fn(),
 }));
 
-function planOf(ids: string[], current: string[]): api.TestbenchPlanResponse {
-  const cases: Case[] = ids.map((id) => ({
-    id,
-    title: `What ${id} shows`,
-    area: "delivery",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: [],
-    linked_user_story_ids: [],
-  }));
-  return {
-    plan: { $schema: "x", schemaVersion: "1.2.0", specSlug: "demo", cases },
-    results: {
-      caseResults: Object.fromEntries(
-        ids.map((id) => [id, { observationMarks: {}, derivedStatus: "passed", notes: [] }]),
-      ),
-      updatedAt: "2026-12-15T10:00:00Z",
-    },
-    stale: true,
-    currentCaseIds: current,
-    planHash: "h",
-    recovered: false,
-  } as api.TestbenchPlanResponse;
-}
-
 beforeEach(() => {
   vi.mocked(api.fetchTestbenchPlan).mockReset();
 });
 
 describe("the cases view", () => {
   it("marks the result of a case that changed since it was judged", async () => {
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(planOf(["TC-001", "TC-002"], ["TC-002"]));
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+      testbenchPlan([planCase("TC-001", "Changed since"), planCase("TC-002", "As judged")], {
+        results: {
+          caseResults: { "TC-001": caseResult("passed"), "TC-002": caseResult("passed") },
+          updatedAt: "2026-12-15T10:00:00Z",
+        } as api.TestbenchPlanResponse["results"],
+        stale: true,
+        currentCaseIds: ["TC-002"],
+      }),
+    );
     renderWithProviders(<V3CasesView projectId="demo" benchId={4} />);
     const rows = await screen.findAllByRole("listitem");
     expect(rows[0]).toHaveTextContent(/passed, stale$/);
@@ -57,7 +39,7 @@ describe("the cases view", () => {
     vi.mocked(api.fetchTestbenchPlan).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     renderWithProviders(<V3CasesView projectId="demo" benchId={4} />);
     expect(screen.getByRole("status")).toHaveTextContent("Reading the test plan...");
-    answer(planOf([], []));
+    answer(testbenchPlan([]));
     expect(await screen.findByText("The test plan has no case.")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
   });

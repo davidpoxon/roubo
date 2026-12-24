@@ -79,6 +79,25 @@ function renderTab(
   );
 }
 
+/** The model dialog of agent X, and the start that it calls. */
+function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>[0]> = {}) {
+  const onStart = vi.fn();
+  renderWithProviders(
+    <RelaunchModelDialog
+      projectId="demo"
+      agentPluginId="agent-x"
+      savedParams={undefined}
+      pluginError={null}
+      error={null}
+      isStarting={false}
+      onClose={vi.fn()}
+      onStart={onStart}
+      {...props}
+    />,
+  );
+  return onStart;
+}
+
 function line(): HTMLElement {
   const element = document.querySelector<HTMLElement>('[data-region="main-session"]');
   if (element === null) throw new Error("no line Main session");
@@ -358,19 +377,7 @@ describe("the dialogs of the relaunch", () => {
     vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
       agents: [{ ...AGENT, configSchema: { type: "object", properties: {} } }],
     } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
-    const onStart = vi.fn();
-    renderWithProviders(
-      <RelaunchModelDialog
-        projectId="demo"
-        agentPluginId="agent-x"
-        savedParams={undefined}
-        pluginError={null}
-        error={null}
-        isStarting={false}
-        onClose={vi.fn()}
-        onStart={onStart}
-      />,
-    );
+    const onStart = renderModelDialog();
     const dialog = screen.getByRole("dialog");
     expect(
       await within(dialog).findByText(
@@ -385,27 +392,17 @@ describe("the dialogs of the relaunch", () => {
 });
 
 describe("the agent and the setting that a relaunch starts with", () => {
-  function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>[0]>) {
-    const onStart = vi.fn();
-    renderWithProviders(
-      <RelaunchModelDialog
-        projectId="demo"
-        agentPluginId="agent-x"
-        savedParams={undefined}
-        pluginError={null}
-        error={null}
-        isStarting={false}
-        onClose={vi.fn()}
-        onStart={onStart}
-        {...props}
-      />,
-    );
-    return onStart;
-  }
-
   it("names the one agent that can run when the bench chose none", async () => {
     vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
-      agents: [{ ...AGENT, id: "agent-off", name: "Agent off", unavailable: "disabled" }, AGENT],
+      agents: [
+        {
+          ...AGENT,
+          id: "agent-off",
+          name: "Agent off",
+          unavailable: { reason: "not-consented", message: "Acknowledge its permissions first." },
+        },
+        AGENT,
+      ],
     } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
     renderModelDialog({ agentPluginId: undefined });
     expect(await screen.findByRole("button", { name: /Model$/ })).toBeInTheDocument();
@@ -442,27 +439,11 @@ describe("the choice of the model while a choice probe has no answer", () => {
     } as unknown as AgentPluginState;
   }
 
-  function renderModelDialog(onStart: (params: DeliveryAgentParams) => void) {
-    return renderWithProviders(
-      <RelaunchModelDialog
-        projectId="demo"
-        agentPluginId="agent-x"
-        savedParams={{ model: "model-probed", effort: "medium" }}
-        pluginError={null}
-        error={null}
-        isStarting={false}
-        onClose={vi.fn()}
-        onStart={onStart}
-      />,
-    );
-  }
-
   it("dcb_tc_106 the start keeps the kept model of a field whose probe failed", async () => {
     vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
       agents: [probedAgent("failed")],
     } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
-    const onStart = vi.fn();
-    renderModelDialog(onStart);
+    const onStart = renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
     const start = within(dialog).getByRole("button", { name: "Start the host" });
@@ -475,7 +456,7 @@ describe("the choice of the model while a choice probe has no answer", () => {
     vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
       agents: [probedAgent("loading")],
     } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
-    renderModelDialog(vi.fn());
+    renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
     expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeDisabled();
