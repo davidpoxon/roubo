@@ -198,7 +198,7 @@ import type {
   PluginDefaultIntegrationConfig,
   PluginLifecycle,
 } from "./plugin-manifest-schema.js";
-import type { IsolationNotice, PluginStatus } from "./plugin-runtime-types.js";
+import type { IsolationNotice, PluginSource, PluginStatus } from "./plugin-runtime-types.js";
 import type { PluginKind, PluginManifest } from "./plugin-manifest-schema.js";
 
 /**
@@ -714,8 +714,11 @@ export interface ProjectIntegrationState {
     id: string;
     installed: boolean;
     status: PluginStatus | null;
+    /** Where the plugin is on this machine. Absent when it is not installed. */
+    source?: PluginSource;
     manifest: {
       name: string;
+      icon?: string;
       /**
        * JSON-Schema-derived shape describing the per-project config form.
        * Opaque to roubo; rendered by the client's ConfigSchemaForm.

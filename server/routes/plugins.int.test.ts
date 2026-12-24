@@ -38,7 +38,8 @@ const configSchema = {
     sources: { type: "array" },
   },
 };
-const tracker = useLiveTracker("github-com", { permissions, configSchema });
+const icon = "data:image/svg+xml;utf8,<svg/>";
+const tracker = useLiveTracker("github-com", { icon, permissions, configSchema });
 const plugins = useLivePlugins("echo", [{ id: "old", kind: "integration", roubo: "^99.0.0" }]);
 
 /** A folder whose manifest nobody can read. */
@@ -271,7 +272,8 @@ describe("the settings of a plugin for all projects", () => {
         id: "github-com",
         installed: true,
         status: "enabled",
-        manifest: { name: "github-com", configSchema, permissions },
+        source: "user",
+        manifest: { name: "github-com", icon, configSchema, permissions },
       },
     });
   });

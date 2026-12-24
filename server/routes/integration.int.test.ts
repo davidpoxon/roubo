@@ -33,8 +33,10 @@ const configSchema = {
 const permissions = makePermissions({
   credentials: { slots: [{ slot: "token", scope: "read", description: "For API calls" }] },
 });
+const icon = "data:image/svg+xml;utf8,<svg/>";
 const plugin = useLiveTracker("github-com", {
   name: "GitHub.com",
+  icon,
   configSchema,
   permissions,
   defaultIntegrationConfig: { excludedStatusCategories: ["Done"] },
@@ -190,7 +192,8 @@ describe("GET /:projectId/integration", () => {
     expect(res.body.captionKey).toBe("yaml-only");
   });
 
-  // #454: the defaults of the plugin go with it, for the Configure dialog.
+  // #454: the defaults of the plugin go with it, for the Configure dialog. The
+  // header of the dialog draws the icon and the source (IP-TC-109).
   it("answers with the plugin and what its manifest declares", async () => {
     given({ plugin: "github-com" });
 
@@ -200,8 +203,10 @@ describe("GET /:projectId/integration", () => {
       id: "github-com",
       installed: true,
       status: "enabled",
+      source: "user",
       manifest: {
         name: "GitHub.com",
+        icon,
         configSchema,
         permissions,
         defaultIntegrationConfig: { excludedStatusCategories: ["Done"] },
