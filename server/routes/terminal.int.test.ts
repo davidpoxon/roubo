@@ -400,6 +400,30 @@ describe("a launch with a jig", () => {
     expect(prompt()).toBe(`PROJ-45|Billing|${externalUrl}`);
   });
 
+  // The bench keeps the alert with no secret in it, so the tracker is not asked.
+  it("gives a security alert as the bench keeps it", async () => {
+    live.saveConfig("project-1", { integration: { plugin: tracker.id } });
+    addJig({ content: "{{issueNumber}}|{{issueTitle}}|{{issueUrl}}|{{issueBody}}" });
+    const html_url = "https://github.com/owner/repo/security/code-scanning/117";
+    addBench({
+      assignedIssue: {
+        number: 117,
+        integrationId: tracker.id,
+        externalId: "owner/repo#code-scanning-117",
+        title: "SQL injection",
+        issueType: "security-code-scanning",
+        raw: {
+          html_url,
+          most_recent_instance: { location: { path: "src/db.ts", start_line: 12 } },
+        },
+      },
+    });
+    await launch().expect(201);
+    expect(prompt()).toContain(`117|SQL injection|${html_url}|`);
+    expect(prompt()).toContain("**Location:** src/db.ts:12");
+    expect(tracker.calls()).toEqual([]);
+  });
+
   it("drops the jig of a project whose config does not load", async () => {
     addJig();
     fs.writeFileSync(path.join(live.dir, "repo-project-1", ".roubo", "roubo.yaml"), "a: [");
