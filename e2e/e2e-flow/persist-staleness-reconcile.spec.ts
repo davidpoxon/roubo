@@ -7,7 +7,7 @@ import {
   rewriteSpecTestCases,
   showTestBenchCasesView,
 } from "./_support/scenario.js";
-import { markObservation } from "./_support/testbench-marks.js";
+import { markCase } from "./_support/testbench-marks.js";
 import {
   TC_043_OWNING_SLICES,
   TC_043_PLAN,
@@ -88,17 +88,6 @@ async function createSpecBoundBench(page: Page, projectId: string): Promise<numb
   return benchId;
 }
 
-// Open a case's detail pane by clicking its row, and mark its single observation.
-async function markCase(page: Page, caseId: string, result: "pass" | "fail"): Promise<void> {
-  const panel = page.getByRole("tabpanel");
-  await panel.getByTestId("case-row").filter({ hasText: caseId }).click();
-  // The case detail pane opens with one observation mark control (a RadioGroup
-  // whose accessible name starts with "Mark observation pass or fail:"). Only one
-  // case detail is open at a time, so the group is unambiguous within the panel.
-  const group = panel.getByRole("radiogroup", { name: /^Mark observation pass or fail:/ });
-  await markObservation(group, result, `${TC_043_OWNING_SLICES.marks}: ${caseId} marked ${result}`);
-}
-
 // Resolve the case-detail notes surface, returning the "Notes" complementary
 // landmark (the same `<aside aria-label="Notes">` in both layouts). As of #525
 // the detail pane gates the notes between an inline side rail and a bottom
@@ -170,10 +159,10 @@ test("TC-043: persist results, detect staleness, reconcile without data loss", a
 
   // ── Step 1: record marks + a note (TC-A pass, TC-B fail + note, TC-C pass) ──
   await test.step("Step 1: mark TC-A pass, TC-B fail with a note, TC-C pass (#446/#457)", async () => {
-    await markCase(page, "TC-A", "pass");
+    await markCase(page, "TC-A", "pass", TC_043_OWNING_SLICES.marks);
 
     // TC-B: fail + a note via the case detail's notes rail.
-    await markCase(page, "TC-B", "fail");
+    await markCase(page, "TC-B", "fail", TC_043_OWNING_SLICES.marks);
     const notes = await openCaseNotes(page.getByRole("tabpanel"));
     await notes.getByRole("textbox").fill("broken redirect");
     await notes.getByRole("button", { name: "Add note" }).click();
@@ -182,7 +171,7 @@ test("TC-043: persist results, detect staleness, reconcile without data loss", a
       `${TC_043_OWNING_SLICES.notes}: TC-B note appended`,
     ).toBeVisible();
 
-    await markCase(page, "TC-C", "pass");
+    await markCase(page, "TC-C", "pass", TC_043_OWNING_SLICES.marks);
   });
 
   // ── Step 2: reload the tab -> the marks + note persist beside the spec (AC1) ─

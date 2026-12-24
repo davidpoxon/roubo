@@ -84,8 +84,18 @@ async function gotoBenchList(page: Page, projectId: string): Promise<void> {
 // intercepted by that label div. The input itself is the genuine interactive
 // target (it carries the press handler), so a forced click dispatches the toggle
 // correctly without depending on the visual pill's exact geometry.
+//
+// The page shows the new state before the server answers, so the click waits for
+// the save: the next step loads another page, which reads the setting.
 async function clickTestBenchSwitch(toggle: Locator): Promise<void> {
+  const saved = toggle
+    .page()
+    .waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" && response.url().endsWith("/api/settings"),
+    );
   await toggle.click({ force: true });
+  expect((await saved).status(), "the server saved the setting").toBe(200);
 }
 
 // Open the empty-slot option menu on Bench 1, mirroring the sibling create-flow
