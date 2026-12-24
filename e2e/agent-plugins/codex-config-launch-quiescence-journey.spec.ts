@@ -12,7 +12,6 @@ import {
   consentAgent,
   createAppJig,
   deleteAppJig,
-  disablePlugin,
   enablePlugin,
   setAgentConfig,
   setDefaultAgent,
@@ -47,11 +46,8 @@ import { waitUntil } from "./_support/tolerated-wait.js";
 // copied from the real manifest, so the AI Agents card renders the real Model /
 // Reasoning effort / Approval policy / Sandbox selects, and its `translateLaunch`
 // mirrors the real `buildArgs` ordering and the real `waitingDetection` window.
-// The overlay is force-DISABLED by every /test/__reset
-// (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so this spec opts
-// it in and hands it back disabled: consent has no revoke route and outlives the
-// server process, so a second available agent left behind would un-resolve the
-// lone-agent fallback other specs depend on (NFR-018).
+// A reset leaves the overlay disabled unless the spec names it (`enableOnly` in
+// server/routes/test.ts), so this spec enables it after its reset.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay implements the argv
 // mapping, this guard cannot prove the shipped plugin's `buildArgs`. That
@@ -554,12 +550,11 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // Precondition: "The Codex CLI plugin is installed and enabled". The overlay is
-  // force-disabled by every /test/__reset (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS), so
-  // it is enabled here and handed back disabled in afterEach. It also has to be
-  // CONSENTED: `resolveAgent` refuses an unconsented agent before it ever hands
-  // out a connection, so without this the card would read unavailable and the
-  // launch would 403.
+  // Precondition: "The Codex CLI plugin is installed and enabled". The reset does
+  // not name the overlay, so it is enabled here. It also has to be CONSENTED:
+  // `resolveAgent` refuses an unconsented agent before it ever hands out a
+  // connection, so without this the card would read unavailable and the launch
+  // would 403.
   await enablePlugin(request, CODEX_PLUGIN_ID);
   await consentAgent(request, CODEX_PLUGIN_ID);
   await waitForAvailableAgents(request, [CODEX_PLUGIN_ID]);
@@ -624,9 +619,6 @@ test.afterEach(async ({ request }) => {
   await setJigSettings(request, { autoInject: true, autoExecute: true });
   if (jigId !== "") await deleteAppJig(request, jigId);
   await setDefaultAgent(request, null);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CODEX_PLUGIN_ID);
   clearCapturedCodexArgv();
 });
 

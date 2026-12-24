@@ -15,7 +15,7 @@ const NOW = "2026-05-26T09:00:00.000Z";
 const INSTANCE = "https://ghe.example.com";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["ghe"] });
 });
 
 test("section title and instance URL reflect the GHE plugin manifest and effective config", async ({

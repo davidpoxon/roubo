@@ -52,7 +52,7 @@ const BOUND_COMPONENT = "deploy";
 // The errored component-plugin fixture (e2e/fixtures/errored-component-stub):
 // a valid manifest whose entry file is intentionally absent, so plugin-manager's
 // pre-spawn host check (#760) fails it closed into `errored` with a real
-// missing-entry lastError. Force-disabled at boot (FAILURE_FIXTURE_PLUGIN_IDS in
+// missing-entry lastError. Force-disabled at boot (`enableOnly` in
 // server/routes/test.ts), so the guard enables it on demand to reach that state.
 const ERRORED_PLUGIN_ID = "errored-component-stub";
 // The substring of the shipped #760 missing-entry message the banner renders.
@@ -151,7 +151,7 @@ async function seedErroredComponentPlugin(request: APIRequestContext): Promise<P
 }
 
 test.beforeEach(async ({ request }) => {
-  const res = await request.post("/test/__reset", { data: {} });
+  const res = await request.post("/test/__reset", { data: { plugins: ["clasp-deploy-stub"] } });
   expect(res.status(), "POST /test/__reset").toBe(200);
 });
 

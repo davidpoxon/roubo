@@ -13,7 +13,7 @@ const SCENARIO = "connect-configure-button";
 const NOW = "2026-05-26T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com"] });
 });
 
 test("the single primary action flips Connect → Configure → Sign in again with state", async ({

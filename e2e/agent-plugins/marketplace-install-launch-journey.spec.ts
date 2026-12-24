@@ -4,7 +4,6 @@ import { makeObserve, type JourneyStep } from "../component-plugins/_support/ste
 import {
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -83,11 +82,10 @@ const observe = makeObserve("AP-TC-115");
 //      guard deliberately does not restate it.
 //
 //      The "moves into the Installed section" half of S004 IS driven: the
-//      overlay is force-disabled by every /test/__reset
-//      (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so before
-//      consent its card carries the unavailable notice, and consenting plus
-//      enabling is what clears it. The before/after pair is read on the real
-//      screen.
+//      reset does not name the overlay and so disables it (`enableOnly` in
+//      server/routes/test.ts), so before consent its card carries the
+//      unavailable notice, and consenting plus enabling is what clears it. The
+//      before/after pair is read on the real screen.
 //
 //   4. S005-O02 expects the plugin status to show "Configured". No such status
 //      ships: AgentPluginCard renders `Ready` for an available agent and
@@ -356,8 +354,8 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // The overlay is force-disabled by the reset above
-  // (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS), which is the harness's stand-in for
+  // The reset above does not name the overlay and so disables it
+  // (`enableOnly`), which is the harness's stand-in for
   // "not installed yet": the journey's own S004 is what enables it. Nothing here
   // consents or enables it.
   //
@@ -368,9 +366,8 @@ test.beforeEach(async ({ request }) => {
   await clearAgentConfig(request, PLUGIN_ID);
 
   // Pin the default agent rather than leaning on the "exactly one available
-  // agent" fallback, which this spec removes for itself by making a second agent
-  // available. The launch menu's built-in section names the default agent, so
-  // S006 needs one resolved. This is a settings write only; the agent is still
+  // agent" fallback. The launch menu's built-in section names the default agent,
+  // so S006 needs one resolved. This is a settings write only; the agent is still
   // disabled at this point.
   await setDefaultAgent(request, PLUGIN_ID);
 
@@ -399,11 +396,9 @@ test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
   // Hand the environment back the way it was found (NFR-018): the default agent
   // lives in settings.json and the saved defaults in `agents/_global/`, neither
-  // of which /test/__reset clears, and the overlay is opt-in per spec so the
-  // single-available-agent fallback other guards depend on stays intact.
+  // of which /test/__reset clears.
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, PLUGIN_ID);
-  await disablePlugin(request, PLUGIN_ID);
 });
 
 test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, configure it, and launch it (S001-S007)", async ({
@@ -516,8 +511,8 @@ test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, confi
 
   // --- S004: accepting the prompt installs and enables the plugin ------------
   await consentAgent(request, PLUGIN_ID);
-  // The harness's analogue of the install commit: the overlay is force-disabled
-  // by every reset, so enabling it here is what turns an inert record into a
+  // The harness's analogue of the install commit: the reset does not name
+  // the overlay and so disables it, so enabling it here is what turns an inert record into a
   // running, resolvable agent.
   await enablePlugin(request, PLUGIN_ID);
   await waitForAvailableAgents(request, [PLUGIN_ID]);

@@ -6,15 +6,10 @@ kind: agent
 roubo: ^1.0.0
 entry: ./index.mjs
 contractVersion: 1
-# OPT-IN, not ambient. Every POST /test/__reset forces this id disabled, via
-# OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts, for the same reason
-# the sibling codex-cli overlay is force-disabled: consent has no revoke route
-# and outlives both the reset and the server process, so the enable ledger is
-# the only lever that stops a spec which consented this agent from leaving an
-# EXTRA available agent behind. "Exactly one available agent" is a resolution
-# fallback several specs depend on (AP-TC-087, NFR-018). A spec that wants this
-# overlay enables it (POST /api/plugins/gemini-cli/enable) and hands it back
-# disabled.
+# OPT-IN, not ambient. A POST /test/__reset disables each plugin that it does not
+# name, via `enableOnly` in server/routes/test.ts, on the same terms as the
+# codex-cli overlay. A spec that wants this overlay names it in its reset, or
+# enables it afterwards (POST /api/plugins/gemini-cli/enable).
 #
 # The window below is NOT re-based on a shipped plugin, because no Gemini agent
 # plugin exists in roubo-plugins/plugins/ yet. It reproduces AP-TC-115 S002's
@@ -44,9 +39,9 @@ agentCompatibility:
 # overlay's (model / effort / mode / extraArgs). The AP-TC-087 guard counts
 # `config-field-<key>` test ids PAGE-WIDE while every agent card mounts its form
 # expanded, so a `model` property here would make that guard read two controls
-# where it expects one and fail on a fixture artefact. The force-disable on every
-# reset is the first protection; these key names are the second, so neither
-# alone has to hold.
+# where it expects one and fail on a fixture artefact. The disable at each
+# reset that does not name the overlay is the first protection; these key names
+# are the second, so neither alone has to hold.
 configSchema:
   type: object
   properties:

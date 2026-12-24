@@ -49,7 +49,7 @@ test.beforeEach(async ({ request }) => {
   // __reset wipes the integrations dir, so the per-user override this spec
   // writes is cleaned before the next run; the committed roubo.yaml is never
   // mutated, so no fixture restore is needed.
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
   await registerProject(request);
 });
 

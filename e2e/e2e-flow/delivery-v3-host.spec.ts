@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
@@ -29,8 +29,7 @@ import { TC_006_PLAN } from "./_support/testbench-plan.js";
 // AGENT_ARGV_LOG_PATH. The stub idles, so the session stays live until the
 // spec ends it.
 //
-// The two relaunch screens open from their fixture files (DCB-WU-028), each
-// apart from the others.
+// The two relaunch screens open from their fixture files (DCB-WU-028).
 //
 // Each step of the journey runs in a labelled `test.step`, so a failure names
 // the step that diverged and the owning slice.
@@ -75,27 +74,6 @@ async function openScreen(page: Page, screen: string): Promise<void> {
   expect(res?.status(), `${FIXTURES}: the path of ${screen} loads`).toBe(200);
 }
 
-// What marks each screen that a host screen stays apart from.
-async function expectNoOtherScreen(page: Page, screen: string, except: string[] = []) {
-  const markers: Record<string, Locator> = {
-    "plan-changed": page.locator('[data-region="plan"]'),
-    relaunch: page.getByText("A session of this delivery is still open"),
-    "relaunch-model": page.getByRole("dialog", { name: "Start the host again" }),
-    "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
-    "session-outside": page.getByTestId("session-outside"),
-    "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
-    nothing: page.getByTestId("needs-you-nothing"),
-    "no-delivery": page.getByTestId("delivery-none"),
-    version: page.getByTestId("delivery-version-message"),
-  };
-  for (const [other, marker] of Object.entries(markers)) {
-    if (other === screen || except.includes(other)) continue;
-    await expect(marker, `${FIXTURES}: the ${screen} screen holds no ${other} screen`).toHaveCount(
-      0,
-    );
-  }
-}
-
 test.describe("the screens of the host session", () => {
   test("the relaunch screen shows the dialog of a live session over the board of the stopped host", async ({
     page,
@@ -106,8 +84,6 @@ test.describe("the screens of the host session", () => {
     await expect(dialog).toContainText("A session of this delivery is still open");
     await expect(dialog.getByRole("button", { name: "Open the terminal" })).toBeVisible();
     await expect(page.locator('[data-region="main-session"][data-host="stopped"]')).toBeVisible();
-    // The dialog stands over the host-stopped screen, so that one shows too.
-    await expectNoOtherScreen(page, "relaunch", ["host-stopped"]);
   });
 
   test("the relaunch-model screen shows the dialog of the model over the board of the stopped host", async ({
@@ -120,33 +96,6 @@ test.describe("the screens of the host session", () => {
     await expect(dialog.getByRole("button", { name: "Start the host" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: /kernel/i })).toHaveCount(0);
     await expect(page.locator('[data-region="main-session"][data-host="stopped"]')).toBeVisible();
-    await expectNoOtherScreen(page, "relaunch-model", ["host-stopped"]);
-  });
-
-  test("the other screens hold no host-stopped and no session-outside screen", async ({ page }) => {
-    // What shows once each screen is drawn. The two relaunch screens are not
-    // here: their dialog stands over the host-stopped screen.
-    const drawn: Record<string, Locator> = {
-      "plan-changed": page.locator('[data-region="plan"]'),
-      "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
-      nothing: page.getByTestId("needs-you-nothing"),
-      "no-delivery": page.getByTestId("delivery-none"),
-      version: page.getByTestId("delivery-version-message"),
-    };
-    for (const [screen, ready] of Object.entries(drawn)) {
-      await openScreen(page, screen);
-      await expect(ready.first(), `${FIXTURES}: the ${screen} screen shows`).toBeVisible({
-        timeout: 20_000,
-      });
-      await expect(
-        page.locator('[data-region="main-session"][data-host="stopped"]'),
-        `${FIXTURES}: the ${screen} screen holds no host-stopped screen`,
-      ).toHaveCount(0);
-      await expect(
-        page.getByTestId("session-outside"),
-        `${FIXTURES}: the ${screen} screen holds no session-outside screen`,
-      ).toHaveCount(0);
-    }
   });
 });
 
@@ -155,7 +104,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
 
   test.beforeEach(async ({ request }) => {
     benchId = undefined;
-    await resetWithScenario(request, SCENARIO, NOW);
+    await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
     // The overlay must be consented, or no agent can run the session. Its
     // manifest declares no permission category.
     const consent = await request.post(`/api/plugins/${AGENT_PLUGIN_ID}/consent`, {

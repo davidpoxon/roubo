@@ -6,7 +6,6 @@ import {
   CODEX_PLUGIN_ID,
   DEFAULT_AGENT_BINDING,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   readAppAgentTools,
   setAppAgentTools,
@@ -143,7 +142,7 @@ async function openJigsTab(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code and Codex CLI are both installed and configured"
@@ -174,10 +173,6 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
-  // Hand the environment back with exactly one available agent again: the second
-  // overlay is opt-in per spec, and AP-TC-087's single-available-agent fallback
-  // depends on it being off.
-  await disablePlugin(request, CODEX_PLUGIN_ID);
 });
 
 test("AP-TC-025: bind an agent tool to the default agent, override params, save (S001-S003)", async ({

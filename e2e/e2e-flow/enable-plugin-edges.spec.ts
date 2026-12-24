@@ -16,7 +16,7 @@ const NOW = "2026-05-27T09:30:00.000Z";
 const PROJECT_ID = "enable-prompt-edges";
 
 async function setupGreenfield(request: import("@playwright/test").APIRequestContext) {
-  await resetWithScenario(request, SCENARIO, NOW, { bundledPluginsDisabled: true });
+  await resetWithScenario(request, SCENARIO, NOW);
   await registerFixtureProject(request, { projectId: PROJECT_ID, plugin: "github-com" });
 }
 

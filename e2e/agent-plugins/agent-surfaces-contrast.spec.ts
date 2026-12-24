@@ -4,7 +4,6 @@ import {
   CLAUDE_PLUGIN_ID,
   CODEX_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -40,12 +39,12 @@ import {
 // overlay at e2e/fixtures/bundled-overlays/codex-cli/, added by AP-TC-113 (#1095)
 // and reused here exactly as default-agent-tiles.spec.ts (#1101) reuses it.
 //
-// The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts). Consent has no
+// The reset does not name the overlay and so disables it (see `enableOnly` in
+// server/routes/test.ts). Consent has no
 // revoke route and outlives the server process, so a second consented agent left
 // enabled would leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
-// opts in, and hands the environment back the way it found it.
+// opts in.
 
 const SETTINGS_PATH = "/settings";
 
@@ -56,7 +55,7 @@ async function openSettingsTab(page: Page, hash: string): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   await enablePlugin(request, CODEX_PLUGIN_ID);
@@ -73,7 +72,6 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   await setDefaultAgent(request, null);
-  await disablePlugin(request, CODEX_PLUGIN_ID);
 });
 
 test("AP-TC-127 S003: the AI Agents screen meets WCAG AA color-contrast in both themes", async ({

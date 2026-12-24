@@ -328,11 +328,11 @@ async function captureToast(page: Page, contains: string): Promise<string | null
 test.beforeEach(async ({ request }) => {
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code is the default agent". The overlay is discovered
-  // under ROUBO_BUNDLED_PLUGINS_DIR and defaults to enabled, but it must be
+  // under ROUBO_BUNDLED_PLUGINS_DIR and the reset above enables it, but it must be
   // CONSENTED: `resolveAgent` refuses an unconsented agent before it ever hands
   // out a connection, so without this the launch menu would offer nothing.
   //

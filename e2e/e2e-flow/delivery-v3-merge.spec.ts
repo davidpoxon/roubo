@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/argv-log.js";
+import { consentAgent, waitForAvailableAgents } from "../agent-plugins/_support/agent-env.js";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
@@ -40,7 +41,10 @@ const STRIP_BUTTON = "Merge WU-002 on GitHub, opens in the browser";
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  // The agent must be able to start, or the check for 0 starts could not fail.
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
+  await consentAgent(request, "claude-code");
+  await waitForAvailableAgents(request, ["claude-code"]);
   clearCapturedArgv();
 });
 

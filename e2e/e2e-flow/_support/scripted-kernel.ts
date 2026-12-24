@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -178,6 +179,9 @@ export interface ScriptedControlRead {
 export class ScriptedKernel {
   private seq = 0;
   private descriptor: DeliveryLaunchDescriptor | undefined;
+  // Each delivery has its own id, as the server keeps the events of a delivery
+  // under it. A repeat of a test on the same server starts another delivery.
+  private readonly deliveryId = `scripted-${randomUUID()}`;
 
   constructor(
     private readonly bench: ScriptedBench,
@@ -232,6 +236,7 @@ export class ScriptedKernel {
     this.seq += 1;
     return {
       ...base,
+      delivery_id: this.deliveryId,
       spec_slug: KERNEL_SPEC_SLUG,
       seq: this.seq,
       updated_at: now,

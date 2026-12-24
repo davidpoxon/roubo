@@ -32,7 +32,7 @@ const PAGE_SIZE = 10;
 const LATENCY_BUDGET_MS = 2_000;
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("JSS-TC-022: a developer finds a source by searching instead of scrolling", async ({

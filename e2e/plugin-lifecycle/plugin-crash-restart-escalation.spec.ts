@@ -23,7 +23,7 @@ const NOW = "2026-05-27T09:00:00.000Z";
 const STUB_PLUGIN_ID = "e2e-stub";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 // Three crashes use up the restart budget, and the plugin stays errored.

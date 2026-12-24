@@ -9,21 +9,20 @@ kind: agent
 roubo: ^1.6.0
 entry: ./index.mjs
 contractVersion: 1
-# OPT-IN, not ambient. Every POST /test/__reset forces this id disabled, via
-# OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts, for the same reason
-# the sibling codex-cli and gemini-cli overlays are force-disabled: consent has
-# no revoke route and outlives both the reset and the server process, so the
-# enable ledger is the only lever that stops a spec which consented this agent
-# from leaving an EXTRA available agent behind. "Exactly one available agent" is
-# a resolution fallback several specs depend on (AP-TC-087, NFR-018). A spec
-# that wants this overlay enables it (POST /api/plugins/agent-choice-probe/enable)
-# and hands it back disabled.
+# OPT-IN, not ambient. A POST /test/__reset disables each plugin that it does not
+# name, via `enableOnly` in server/routes/test.ts. As for the sibling codex-cli
+# and gemini-cli overlays, that matters because consent has no revoke route and
+# outlives both the reset and the server process, so the enable ledger is the only
+# lever that stops a spec which consented this agent from leaving an EXTRA
+# available agent behind. "Exactly one available agent" is a resolution fallback
+# (AP-TC-087, NFR-018). A spec that wants this overlay names it in its reset, or
+# enables it afterwards (POST /api/plugins/agent-choice-probe/enable).
 #
 # The field mirrors the unit fixture's `model` field and its `dash-line-pairs`
 # choice probe, under a different KEY: the AP-TC-087 guard counts
 # `config-field-model` test ids PAGE-WIDE, so a second `model` control would
-# break it on a fixture artefact. The force-disable is the first protection and
-# the key name is the second, as for the gemini-cli overlay.
+# break it on a fixture artefact. The disable at a reset is the first protection
+# and the key name is the second, as for the gemini-cli overlay.
 #
 # The probe names the e2e stub rather than `probe-agent`: `importLoginShellEnv()`
 # prepends `~/.local/bin`, so a binary of that name on a developer machine would

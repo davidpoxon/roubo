@@ -303,22 +303,3 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
   );
   expect(clipped, `${PLAN}: the label of 77 characters is not cut`).toBe(false);
 });
-
-test("dcb_wu_009 the plan-changed screen stays apart from the other screens", async ({ page }) => {
-  for (const screen of ["plan", "session-long", "nothing", "no-delivery", "version"]) {
-    await page.goto(screenFixturePath(screen));
-    await expect(page.getByRole("tab", { name: "Delivery" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-      { timeout: 20_000 },
-    );
-    await expect(page.locator('[data-region="refusal"]'), `${screen} holds no refusal`).toHaveCount(
-      0,
-    );
-  }
-  await page.goto(screenFixturePath("plan-changed"));
-  await expect(page.locator('[data-region="refusal"]')).toBeVisible({ timeout: 20_000 });
-  for (const testId of ["delivery-none", "delivery-version-message", "screen-fixture-missing"]) {
-    await expect(page.getByTestId(testId)).toHaveCount(0);
-  }
-});

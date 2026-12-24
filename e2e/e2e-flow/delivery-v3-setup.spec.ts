@@ -64,7 +64,7 @@ let createdBenchId: number | undefined;
 
 test.beforeEach(async ({ request }) => {
   createdBenchId = undefined;
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
   const consent = await request.post(`/api/plugins/${AGENT_PLUGIN_ID}/consent`, {
     data: { acknowledgedCategories: [] },
   });

@@ -71,17 +71,16 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     plugin's configSchema, argv mapping and quiescence window, and its stub
 //     captures argv to its OWN CODEX_ARGV_LOG_PATH under the same
 //     ROUBO_E2E_AGENT_ARGV_LOG gate, so the two guards' evidence cannot race.
-//     It is installed but UNCONSENTED and force-disabled by every
-//     `/test/__reset` unless a spec opts in, which keeps
-//     `resolveLaunchAgentId`'s lone-available-agent fallback on Claude Code.
+//     It is installed but UNCONSENTED, and a `/test/__reset` disables every
+//     plugin that it does not name, so no agent is available to a spec that
+//     does not ask for one.
 //     A third agent-kind overlay, `gemini-cli` with `roubo-e2e-gemini-stub`
 //     (#1127), sits alongside both for the AP-TC-115 marketplace-install-to-
 //     launch guard. It is the only one of the three declaring a configSchema
 //     (S005 asks for a schema-rendered form), and its property keys deliberately
 //     avoid the claude-code overlay's model / effort / mode / extraArgs so the
-//     page-wide `config-field-*` count AP-TC-087 reads cannot move. Like
-//     `codex-cli` it is force-disabled by every /test/__reset and its stub never
-//     writes the argv log.
+//     page-wide `config-field-*` count AP-TC-087 reads cannot move. Its stub
+//     never writes the argv log.
 //     A fourth, `agent-choice-probe` with `roubo-e2e-probe-stub` (#1306), backs
 //     the APCC-TC-022 axe audit of the AI Agents screen. Its `probedModel`
 //     field is populated by a choice probe that runs the stub, and the stub
@@ -90,13 +89,12 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     constant rather than an env var, because the probe spawn strips every
 //     ROUBO_* variable and an env value must not steer a filesystem path, so no
 //     config change is needed here. /test/__reset empties the probe cache so
-//     each test's mode is read afresh, and force-disables the overlay.
+//     each test's mode is read afresh.
 //     A fifth, `cursor-cli` with `roubo-e2e-cursor-stub` (#1349), backs the
 //     APCC-TC-038 set-a-posture-and-rules-then-launch guard. It mirrors the
 //     shipped Cursor plugin's posture table, its two rule tiers and its
 //     `.cursor/cli.json` rules write, and its stub captures argv to its OWN
-//     CURSOR_ARGV_LOG_PATH under the ROUBO_E2E_AGENT_ARGV_LOG gate. It is
-//     force-disabled by every /test/__reset like `codex-cli`. The same overlay
+//     CURSOR_ARGV_LOG_PATH under the ROUBO_E2E_AGENT_ARGV_LOG gate. The same overlay
 //     also carries the APCC-TC-011 configure-a-Cursor-model guard: it mirrors
 //     the shipped `model` field, its `choiceProbes` entry and the model and
 //     extra-arguments half of the argv mapping, and the stub answers
@@ -120,9 +118,9 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     `[input-watcher]` apply lines through GET /test/__input-watcher-log.
 //     Their bench legs rely on the `process` component overlay under
 //     ROUBO_BUNDLED_PLUGINS_DIR, which mirrors the real plugin's translate
-//     mapping. Every fixture project binds a component to `process`, so the
-//     overlay is force-disabled by every /test/__reset, and each spec enables
-//     and consents it before it sets up a bench.
+//     mapping. Every fixture project binds a component to `process`, so a
+//     component starts only in a spec that enables and consents the overlay
+//     before it sets up a bench.
 //   - project-settings: same built-app surface, holds the IP-WU-068 specs
 //     (IP-TC-177/178/179/182). These rely on the `bundled-overlays/` stub
 //     plugins replacing the real github-com / ghe / jira-self-hosted under

@@ -1,11 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { auditPageBothThemes, injectAxe } from "../e2e-flow/_support/axe-contrast.js";
-import {
-  consentAgent,
-  disablePlugin,
-  enablePlugin,
-  waitForAvailableAgents,
-} from "./_support/agent-env.js";
+import { consentAgent, enablePlugin, waitForAvailableAgents } from "./_support/agent-env.js";
 import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-mode.js";
 
 // E2E (#1306): the real-browser accessibility audit of the AI Agents screen in
@@ -32,11 +27,10 @@ import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-m
 //   - `/test/__reset` empties the host's probe cache, so each test's first warm
 //     spawns the stub again and reads the mode that test has just written.
 //
-// The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts): consent outlives
-// the reset, so a second available agent left enabled would un-resolve the
-// default AP-TC-087's single-available-agent fallback depends on (NFR-018). This
-// spec opts in, and hands the environment back the way it found it.
+// The reset does not name the overlay and so disables it (see `enableOnly` in
+// server/routes/test.ts): consent outlives the reset, so a second available agent
+// left enabled would un-resolve the default AP-TC-087's single-available-agent
+// fallback depends on (NFR-018). This spec opts in.
 
 const PLUGIN_ID = "agent-choice-probe";
 const FIELD = "probedModel";
@@ -109,7 +103,6 @@ test.afterEach(async ({ request }) => {
   await expect
     .poll(() => readProbeState(request), { timeout: PROBE_SETTLE_TIMEOUT_MS })
     .not.toBe("loading");
-  await disablePlugin(request, PLUGIN_ID);
   clearProbeMode();
 });
 

@@ -12,7 +12,7 @@ const PROJECT_ID = "split-button-geometry";
 const BENCH_ID = 1;
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // A consented, available agent, so the primary segment carries its label

@@ -4,7 +4,6 @@ import {
   CURSOR_AGENT_NAME,
   CURSOR_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
@@ -39,9 +38,8 @@ const observe = makeObserve("APCC-TC-052");
 // restart. The gate drops its cached detection when it refuses a launch below
 // the floor, so the second launch in S004 probes the stub afresh.
 //
-// The overlay is force-DISABLED by every /test/__reset (OPT_IN_AGENT_FIXTURE_
-// PLUGIN_IDS in server/routes/test.ts), so this spec opts in and hands the
-// environment back the way it found it.
+// The reset does not name the overlay and so disables it (`enableOnly` in
+// server/routes/test.ts), so this spec opts in.
 
 const PLUGIN_ID = CURSOR_PLUGIN_ID;
 const AGENT_NAME = CURSOR_AGENT_NAME;
@@ -273,9 +271,6 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, PLUGIN_ID);
   clearCursorBuild();
 });
 

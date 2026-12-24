@@ -223,12 +223,12 @@ function sessionTab(page: Page, label: string) {
 test.beforeEach(async ({ request }) => {
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code agent plugin is installed and marked Configured".
-  // The overlay is discovered under ROUBO_BUNDLED_PLUGINS_DIR and defaults to
-  // enabled, but it does have to be CONSENTED (`resolveAgent` refuses an
+  // The overlay is discovered under ROUBO_BUNDLED_PLUGINS_DIR and the reset above
+  // enables it, but it does have to be CONSENTED (`resolveAgent` refuses an
   // unconsented agent before it hands out a connection) and it has to carry
   // application-level defaults, which is what "Configured" means here and what
   // S001-O02's argv is read against. `clearAgentConfig` first so a previous

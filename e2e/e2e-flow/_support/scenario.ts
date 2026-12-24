@@ -21,22 +21,17 @@ export interface ConnectionStateLogEntry {
  * through this helper so that the calling shape is uniform and the assertion
  * about the 200 response is centralised.
  *
- * IP-WU-066 (IP-TC-171/IP-TC-172): pass `{ bundledPluginsDisabled: true }` to land the
- * spec in a greenfield-like state (bundled plugin ids written as "disabled"
- * in plugins-state.json) so the project-load Enable-plugin prompt fires. The
- * default preserves the IP-WU-068 behaviour of force-enabling bundled plugins.
+ * `plugins` names each plugin that the spec needs, and no other plugin runs
+ * (#1973): starting and stopping one takes time in every reset. A project whose
+ * integration is a plugin that is not in the list shows the Enable-plugin prompt.
  */
 export async function resetWithScenario(
   request: APIRequestContext,
   scenario: string,
   now: string,
-  opts: { bundledPluginsDisabled?: boolean } = {},
+  { plugins = [] }: { plugins?: string[] } = {},
 ): Promise<void> {
-  const data: Record<string, unknown> = { scenario, now };
-  if (opts.bundledPluginsDisabled) {
-    data.bundledPluginsDisabled = true;
-  }
-  const res = await request.post("/test/__reset", { data });
+  const res = await request.post("/test/__reset", { data: { scenario, now, plugins } });
   expect(res.status()).toBe(200);
 }
 

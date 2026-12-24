@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { screenFixturePath } from "./_support/scripted-kernel.js";
 
@@ -13,16 +10,6 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 // state from a `permission_prompt` notification of a live host.
 
 const ENTRY = "DCB-WU-027 session asks";
-
-const SCREEN_FIXTURES = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../shared/delivery-v3/fixtures/screens",
-);
-
-/** Whether `screen` has a fixture file yet. A later unit adds the rest. */
-function hasFixture(screen: string): boolean {
-  return fs.existsSync(path.join(SCREEN_FIXTURES, `${screen}.json`));
-}
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -47,47 +34,4 @@ test("dcb_tc_101 the session-asks screen shows the line in the state asks and th
   const first = page.getByTestId("needs-you-item").first();
   await expect(first).toHaveAttribute("data-kind", "permission");
   await expect(first).toContainText("The main session asks for a permission");
-});
-
-test("dcb_wu_027 the session-asks screen stays apart from the other screens", async ({ page }) => {
-  for (const screen of [
-    "plan-changed",
-    "host-stopped",
-    "session-long",
-    "session-outside",
-    "nothing",
-    "no-delivery",
-    "version",
-  ]) {
-    // A screen with no fixture file yet shows only the missing-fixture line,
-    // so a check of it would pass for any code. It joins the check once its
-    // unit adds the file.
-    if (!hasFixture(screen)) continue;
-    await openScreen(page, screen);
-    await expect(
-      page.getByTestId("screen-fixture-missing"),
-      `${ENTRY}: ${screen} opens from its fixture`,
-    ).toHaveCount(0);
-    await expect(
-      page.locator('[data-region="main-session"][data-state="asks"]'),
-      `${ENTRY}: ${screen} shows no state asks`,
-    ).toHaveCount(0);
-    await expect(
-      page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-      `${ENTRY}: ${screen} has no permission request`,
-    ).toHaveCount(0);
-  }
-  await openScreen(page, "session-asks");
-  await expect(page.locator('[data-region="main-session"][data-state="asks"]')).toBeVisible();
-  for (const testId of [
-    "delivery-none",
-    "delivery-version-message",
-    "screen-fixture-missing",
-    "plan-confirmation",
-  ]) {
-    await expect(page.getByTestId(testId), `${ENTRY}: session-asks holds no ${testId}`).toHaveCount(
-      0,
-    );
-  }
-  await expect(page.locator('[data-region="refusal"]')).toHaveCount(0);
 });

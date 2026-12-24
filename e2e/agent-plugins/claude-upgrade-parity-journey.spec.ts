@@ -230,7 +230,7 @@ async function openAgentsScreen(page: Page): Promise<void> {
 test.beforeEach(async ({ request }) => {
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "The user is upgrading from a build that had built-in agent

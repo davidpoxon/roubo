@@ -5,11 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  AGENT_TOOL_DEFAULT_AGENT,
-  BUNDLED_PLUGIN_IDS,
-  DEFAULT_PROJECT_SETTINGS,
-} from "@roubo/shared";
+import { AGENT_TOOL_DEFAULT_AGENT, DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
 import * as pluginManager from "../services/plugin-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as inputWatcher from "../services/input-watcher.js";
@@ -313,20 +309,19 @@ benches:
 interface ResetBody {
   scenario?: unknown;
   now?: unknown;
-  bundledPluginsDisabled?: unknown;
+  plugins?: unknown;
 }
 
 interface ParsedResetConfig {
   scenario: string | null;
   now: string | null;
-  // WU-066 (TC-171/TC-172): when true, the reset writes every bundled plugin
-  // id as "disabled" in plugins-state.json instead of force-enabling them, so
-  // the project-load Enable-plugin prompt fires for the next spec.
-  bundledPluginsDisabled: boolean;
+  // The plugins that run after the reset (#1973). Each other plugin is disabled.
+  plugins: string[];
 }
 
-// Parse the optional { scenario, now } body that Playwright specs pass to pin
-// the stubbed plugin to a specific scenario pack and frozen-now ISO. Returns
+// Parse the optional { scenario, now, plugins } body that Playwright specs pass to
+// pin the stubbed plugin to a specific scenario pack and frozen-now ISO, and to
+// name the plugins that the spec needs. Returns
 // the parsed config on success; returns an error message on validation failure
 // so the caller can respond with 400.
 // WU-069: helper for the /__reset path; safely truncates the on-disk state
@@ -423,10 +418,10 @@ function wipePersistedTestState(): void {
 function parseResetBody(body: ResetBody | undefined): ParsedResetConfig | string {
   const scenarioRaw = body?.scenario;
   const nowRaw = body?.now;
-  const bundledRaw = body?.bundledPluginsDisabled;
+  const pluginsRaw = body?.plugins;
   let scenario: string | null = null;
   let now: string | null = null;
-  let bundledPluginsDisabled = false;
+  let plugins: string[] = [];
   if (scenarioRaw !== undefined && scenarioRaw !== null) {
     if (typeof scenarioRaw !== "string" || !SCENARIO_NAME_RE.test(scenarioRaw)) {
       return "scenario must be a kebab-case string matching /^[a-z][a-z0-9-]*$/";
@@ -439,119 +434,35 @@ function parseResetBody(body: ResetBody | undefined): ParsedResetConfig | string
     if (Number.isNaN(parsed.getTime())) return "now must be a parseable ISO-8601 string";
     now = nowRaw;
   }
-  if (bundledRaw !== undefined && bundledRaw !== null) {
-    if (typeof bundledRaw !== "boolean") {
-      return "bundledPluginsDisabled must be a boolean";
+  if (pluginsRaw !== undefined && pluginsRaw !== null) {
+    if (!Array.isArray(pluginsRaw) || !pluginsRaw.every((id) => typeof id === "string")) {
+      return "plugins must be an array of plugin ids";
     }
-    bundledPluginsDisabled = bundledRaw;
+    plugins = pluginsRaw;
   }
-  return { scenario, now, bundledPluginsDisabled };
+  return { scenario, now, plugins };
 }
 
-// WU-068 (#251): mark every bundled plugin id (`github-com`, `ghe`,
-// `jira-self-hosted`) as enabled in `~/.roubo/plugins-state.json`. The first
-// `migrate.run()` on a greenfield install seeds these as "disabled" so the
-// migration banner can prompt the user to opt-in; the e2e harness needs them
-// running so the bundled-overlay slots (e2e/fixtures/bundled-overlays/) can
-// surface stub scenario data. Called from `__reset` only, behind the
-// ROUBO_E2E gate.
-function ensureBundledPluginsEnabled(): void {
-  for (const id of BUNDLED_PLUGIN_IDS) {
-    pluginEnableState.setPluginEnabled(id, true);
-  }
-}
-
-// TC-154 (#261): fixture plugins under e2e/fixtures/bundled-overlays/ whose
-// entry script intentionally exits non-zero. Without an explicit "disabled"
-// entry these would auto-enable at boot (isPluginEnabled defaults missing
-// entries to enabled), crash on spawn, and land in `errored` status. The
-// EnablePluginPromptModal gate (BenchDashboard.tsx) requires `disabled`, so
-// the failure-path spec needs these to start disabled. Forcing them disabled
-// in /__reset also keeps unrelated specs free of spawn-failure noise.
+// Write which plugins run after a reset: the ones that the spec asked for, and no
+// other (#1973). Each plugin that runs is a process that the next reset stops, and
+// most specs need none or one of them.
 //
-// CPHM-TC-082 (#875): `errored-component-stub` is a component-kind fixture whose
-// entry file (./dist/index.js) is intentionally absent. Left enabled it would
-// fail the #760 pre-spawn host check at every boot and land `errored` in every
-// spec's plugin list; forcing it disabled here keeps it out of unrelated specs.
-// The errored-banner drift guard enables it on demand (POST /api/plugins/
-// errored-component-stub/enable) to drive the real missing-entry errored state.
-const FAILURE_FIXTURE_PLUGIN_IDS = ["broken-plugin", "errored-component-stub"] as const;
-function disableFailureFixturePlugins(): void {
-  for (const id of FAILURE_FIXTURE_PLUGIN_IDS) {
-    pluginEnableState.setPluginEnabled(id, false);
+// A plugin that nobody asked for is written as "disabled", because a plugin with
+// no entry counts as enabled. That also keeps out what one spec would leave to
+// the next: a plugin that a spec installed, a fixture that fails at its start on
+// purpose (`broken-plugin`, `errored-component-stub`), and a second agent.
+// `resolveLaunchAgentId` takes "exactly one available agent" as the default agent
+// (AP-TC-087), and consent has no revoke route and outlives a reset, so only this
+// file stops a second agent from being available.
+//
+// With a disabled plugin in the integration of its project, a spec gets the
+// Enable-plugin prompt when it opens the project (TC-171, TC-172, TC-154).
+function enableOnly(asked: string[], known: string[]): void {
+  for (const id of new Set([...known, ...asked])) {
+    pluginEnableState.setPluginEnabled(id, asked.includes(id));
   }
 }
 
-// AP-TC-018 (#1101): agent-kind fixtures that exist to be a SECOND agent, and so
-// must be opted into rather than ambiently present. `resolveLaunchAgentId` treats
-// "exactly one available agent" as the default whether or not anything is
-// persisted, so a second consented agent left running would silently un-resolve
-// the default for every spec that never chose one (AP-TC-087). Consent has no
-// revoke route and outlives both /__reset and the server process, so the enable
-// ledger is the lever: forcing these disabled at every reset makes a second agent
-// something a spec asks for (POST /api/plugins/codex-cli/enable) and cannot leak
-// (NFR-018), even if an earlier run was interrupted mid-spec.
-//
-// AP-TC-115 (#1127) adds a third agent-kind fixture (gemini-cli) on the same
-// terms, for the marketplace-install-to-launch journey. Its overlay declares a
-// configSchema, which the other two deliberately do not, so leaving it enabled
-// would also add config controls to every page that renders the AI Agents
-// screen; the force-disable keeps that opt-in too.
-//
-// APCC-TC-022 (#1306) adds a fourth, agent-choice-probe, whose `probedModel`
-// field is populated by a choice probe. Left enabled it would add a probed
-// control to every AI Agents screen and spawn its stub on every agent read, so
-// it is opt-in on the same terms.
-//
-// APCC-TC-038 (#1349) adds a fifth, cursor-cli, the Cursor overlay whose
-// permission postures and two-tier rules back the permissions journey. Since
-// APCC-TC-011 its `model` field is populated by a choice probe too, so left
-// enabled it would also spawn its stub on every agent read.
-const OPT_IN_AGENT_FIXTURE_PLUGIN_IDS = [
-  "codex-cli",
-  "gemini-cli",
-  "agent-choice-probe",
-  "cursor-cli",
-] as const;
-function disableOptInAgentFixturePlugins(): void {
-  for (const id of OPT_IN_AGENT_FIXTURE_PLUGIN_IDS) {
-    pluginEnableState.setPluginEnabled(id, false);
-  }
-}
-
-// HR-TC-001 S004: the `process` component overlay
-// (e2e/fixtures/bundled-overlays/process/) lets a new bench start a process
-// component. Every e2e fixture project binds a component to `process`, so the
-// overlay stays opt-in: forced disabled at every reset, and enabled and
-// consented by the spec that needs a process component to start. A spec that
-// does not ask keeps the component unstarted, as before the overlay existed.
-const OPT_IN_COMPONENT_FIXTURE_PLUGIN_IDS = ["process"] as const;
-function disableOptInComponentFixturePlugins(): void {
-  for (const id of OPT_IN_COMPONENT_FIXTURE_PLUGIN_IDS) {
-    pluginEnableState.setPluginEnabled(id, false);
-  }
-}
-
-// WU-066 (TC-171/TC-172): inverse of `ensureBundledPluginsEnabled`. Writes
-// every bundled plugin id as "disabled" so the project-load Enable-plugin
-// prompt fires when the next spec navigates to a project that references one
-// of those ids. Selected via the optional `{ bundledPluginsDisabled: true }`
-// body param on /__reset; the default (force-enabled) is preserved so
-// existing project-settings specs are unaffected.
-function ensureBundledPluginsDisabled(): void {
-  for (const id of BUNDLED_PLUGIN_IDS) {
-    pluginEnableState.setPluginEnabled(id, false);
-  }
-}
-
-// POST /test/__reset (FR-079): wipe module-level singletons so Playwright
-// specs can start from a clean state without restarting the server. Gated by
-// ROUBO_E2E so production builds return 404 for this URL. The e2e harness
-// sets ROUBO_E2E=1 when launching the test server.
-//
-// Optional JSON body { scenario?, now? } pins the stubbed plugin (WU-063): the
-// values are passed to plugin-manager so the next spawn appends them as
-// --scenario / --now argv. Omitting the body resets the pinning to defaults.
 router.post("/__reset", async (req: Request, res: Response) => {
   if (process.env.ROUBO_E2E !== "1") {
     return res.status(404).end();
@@ -580,6 +491,12 @@ router.post("/__reset", async (req: Request, res: Response) => {
     // HR-TC-001 / HR-TC-045: and the mirror of the input-watcher apply lines, so
     // a spec counts only the lines its own saves wrote.
     inputWatcher.__test.resetE2EApplyLogTap();
+    // The ledger as well: after a reset that failed once the plugins had stopped,
+    // no plugin is installed, and the ledger still holds what that reset kept on.
+    const knownPlugins = [
+      ...pluginManager.listInstalled().map(({ id }) => id),
+      ...Object.keys(pluginEnableState.loadEnableState()?.plugins ?? {}),
+    ];
     await pluginManager.shutdown();
     // Drop any fixture projects registered via /test/__register-fixture-project
     // BEFORE clearing the in-memory map. Removing the projects.json rows now
@@ -653,26 +570,13 @@ router.post("/__reset", async (req: Request, res: Response) => {
     // initialize: initialize() is what spawns the plugin processes, and the
     // pinning must be in place at spawn time so spawnPlugin sees it.
     pluginManager.__test.setE2EConfig({ scenario: parsed.scenario, now: parsed.now });
-    // WU-068 (#251): force-enable the bundled plugin ids before initialize()
-    // runs. The migrate seed (greenfield install path) writes them as
-    // "disabled" by default, which suppresses spawn under ROUBO_E2E too, so
-    // /api/plugins/github-com/connection-status would otherwise return
-    // { state: "disabled" } and the project-settings specs that target the
-    // bundled-overlay slot (github-com / ghe / jira-self-hosted) could never
-    // observe a connected state. Doing this in __reset keeps the override
-    // scoped to the e2e gate.
-    // WU-066 (TC-171/TC-172): when the caller passes { bundledPluginsDisabled:
-    // true }, write the inverse instead: every bundled id is disabled so the
-    // project-load Enable-plugin prompt fires for the spec.
-    if (parsed.bundledPluginsDisabled) {
-      ensureBundledPluginsDisabled();
-    } else {
-      ensureBundledPluginsEnabled();
-    }
-    disableFailureFixturePlugins();
-    disableOptInAgentFixturePlugins();
-    disableOptInComponentFixturePlugins();
+    // Before initialize(), which starts each enabled plugin.
+    enableOnly(parsed.plugins, knownPlugins);
     await pluginManager.initialize();
+    const unknown = parsed.plugins.filter((id) => pluginManager.getRecord(id) === undefined);
+    if (unknown.length > 0) {
+      return res.status(400).json({ error: `No plugin with the id ${unknown.join(", ")}` });
+    }
     res.status(200).json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

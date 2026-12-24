@@ -15,7 +15,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 //     silently satisfy the next one's precondition (NFR-018).
 //   - `plugins-consent.json`. Consent has no revoke route and survives the
 //     server process, which is why the second-agent fixture is gated on the
-//     ENABLE ledger instead: see `OPT_IN_AGENT_FIXTURE_PLUGIN_IDS` in
+//     ENABLE ledger instead: see `enableOnly` in
 //     server/routes/test.ts.
 //   - the app-level jig files under `<rouboDir>/jigs/*.md`. `/test/__reset`
 //     drops `projects.json`, `state.json`, the marketplace tree and the
@@ -29,16 +29,16 @@ export const CLAUDE_AGENT_NAME = "Claude Code";
 
 /**
  * The second agent overlay (added for AP-TC-113), reused here so the
- * default-agent picker has a choice to make (AP-TC-018). Force-disabled by every
- * `/test/__reset`, so a spec that wants it must call {@link enablePlugin} first
- * and hand it back disabled.
+ * default-agent picker has a choice to make (AP-TC-018). A `/test/__reset`
+ * disables it unless the spec names it, so a spec that wants it names it there or
+ * calls {@link enablePlugin} afterwards.
  */
 export const CODEX_PLUGIN_ID = "codex-cli";
 export const CODEX_AGENT_NAME = "Codex CLI";
 
 /**
- * The Cursor CLI agent overlay (APCC-TC-038, APCC-TC-011, APCC-TC-046). Force-disabled by every
- * `/test/__reset` on the same terms as {@link CODEX_PLUGIN_ID}.
+ * The Cursor CLI agent overlay (APCC-TC-038, APCC-TC-011, APCC-TC-046). Disabled
+ * by a `/test/__reset` on the same terms as {@link CODEX_PLUGIN_ID}.
  */
 export const CURSOR_PLUGIN_ID = "cursor-cli";
 export const CURSOR_AGENT_NAME = "Cursor CLI";
@@ -93,7 +93,7 @@ function jigsPayload(current: JigSettings | undefined, defaultAgentPluginId: str
  * Pin (or, with `null`, clear) the app-level default agent. Every spec here sets
  * it explicitly instead of leaning on the "exactly one available agent is the
  * default" fallback, because a spec that installs a second agent removes that
- * fallback for itself and for whatever runs next.
+ * fallback for itself.
  */
 export async function setDefaultAgent(
   request: APIRequestContext,
@@ -266,12 +266,6 @@ export async function readProjectAgents(
 export async function enablePlugin(request: APIRequestContext, pluginId: string): Promise<void> {
   const res = await request.post(`/api/plugins/${pluginId}/enable`);
   expect(res.status(), `POST /api/plugins/${pluginId}/enable`).toBe(204);
-}
-
-/** Disable a plugin through the real route. Answers 204. */
-export async function disablePlugin(request: APIRequestContext, pluginId: string): Promise<void> {
-  const res = await request.post(`/api/plugins/${pluginId}/disable`);
-  expect(res.status(), `POST /api/plugins/${pluginId}/disable`).toBe(204);
 }
 
 /** One custom jig as `POST /api/jigs` accepts it (`JigCreateRequest`). */

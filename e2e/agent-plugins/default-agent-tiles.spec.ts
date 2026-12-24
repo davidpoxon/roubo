@@ -6,7 +6,6 @@ import {
   CODEX_AGENT_NAME,
   CODEX_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -44,12 +43,12 @@ const observe = makeObserve("AP-TC-018");
 // guard's evidence. It does carry a configSchema since #1128, which is why every
 // `config-field-*` read in this directory is scoped to its own agent card.
 //
-// The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts). Consent has no
+// The reset does not name the overlay and so disables it (see `enableOnly` in
+// server/routes/test.ts). Consent has no
 // revoke route and outlives the server process, so a second consented agent
 // would otherwise leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
-// opts in, and hands the environment back the way it found it.
+// opts in.
 
 const SETTINGS_PATH = "/settings";
 
@@ -78,7 +77,7 @@ async function openJigsTab(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: both agents installed and configured. The reset left the
@@ -97,10 +96,8 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  // Hand the environment back: no default agent pinned, and the second agent
-  // switched off again so the next spec sees exactly one available agent.
+  // Settings outlive the reset, so no default agent may stay pinned.
   await setDefaultAgent(request, null);
-  await disablePlugin(request, CODEX_PLUGIN_ID);
 });
 
 test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", async ({ page }) => {

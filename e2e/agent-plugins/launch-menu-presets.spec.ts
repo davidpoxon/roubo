@@ -8,7 +8,6 @@ import {
   DEFAULT_AGENT_BINDING,
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setAppAgentTools,
   setDefaultAgent,
@@ -217,7 +216,7 @@ async function readPresetSummaries(page: Page, ids: string[]): Promise<Record<st
 test.beforeEach(async ({ request }) => {
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code and Codex CLI are both installed and configured"
@@ -278,10 +277,6 @@ test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
-  // Hand the environment back with exactly one available agent again, the way
-  // default-agent-tiles.spec.ts does: the second overlay is opt-in per spec, and
-  // AP-TC-087's single-available-agent fallback depends on it being off.
-  await disablePlugin(request, CODEX_PLUGIN_ID);
   clearCapturedArgv();
 });
 

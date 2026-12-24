@@ -11,7 +11,6 @@ import {
   consentAgent,
   createAppJig,
   deleteAppJig,
-  disablePlugin,
   enablePlugin,
   setAppAgentTools,
   setDefaultAgent,
@@ -52,14 +51,10 @@ const observe = makeObserve("AP-TC-020");
 // `resolveLaunchAgentId` (server/services/agent-launch-pipeline.ts) falls back to
 // it whenever no layer names an agent, which would make S005 pass without the
 // default ever being consulted. The second agent is the `codex-cli` bundled
-// overlay at e2e/fixtures/bundled-overlays/codex-cli/, force-DISABLED by every
-// /test/__reset (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so
-// this spec opts it in, consents it, and hands it back disabled: consent has no
-// revoke route and outlives the server process, so a second available agent left
-// behind would un-resolve the lone-agent fallback AP-TC-087 depends on
-// (NFR-018). Unlike AP-TC-018, this spec really does LAUNCH through the overlay,
-// which it can: its `translateLaunch` answers a real descriptor naming
-// `roubo-e2e-codex-stub`, and that stub idles.
+// overlay at e2e/fixtures/bundled-overlays/codex-cli/, which this spec enables
+// and consents after its reset. Unlike AP-TC-018, this spec really does LAUNCH
+// through the overlay, which it can: its `translateLaunch` answers a real
+// descriptor naming `roubo-e2e-codex-stub`, and that stub idles.
 //
 // HOW THE TWO-JIG PRECONDITION IS MET. "Custom jigs 'Refactor pass' and 'Issue
 // triage' exist" needs real app-level jigs, and jigs are NOT among the things
@@ -314,7 +309,7 @@ test.beforeEach(async ({ request }) => {
 
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code and Codex CLI are both installed and configured".
@@ -394,7 +389,7 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   // Hand the environment back the way it was found: no sessions, no presets, no
-  // default agent, no custom jigs, and exactly one available agent again.
+  // default agent and no custom jigs.
   await destroyAllSessions(request);
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
@@ -402,7 +397,6 @@ test.afterEach(async ({ request }) => {
   if (triageJigId) await deleteAppJig(request, triageJigId);
   refactorJigId = "";
   triageJigId = "";
-  await disablePlugin(request, CODEX_PLUGIN_ID);
   // The Claude stub writes the shared argv log on every launch above; unlink it
   // so AP-TC-087 can never read one of ours.
   clearCapturedArgv();

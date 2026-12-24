@@ -76,7 +76,7 @@
 // recordProvenance()/listingProvenance() map to the one amber Unverified treatment across
 // list, card, and drawer. A distinct, non-bundled, non-first-party plugin id keeps the
 // journey the clean list -> unverified -> install -> provenance path
-// CPHMTP-TC-090 specifies (in the e2e harness `ghe` is a bundled, force-enabled plugin
+// CPHMTP-TC-090 specifies (in the e2e harness `ghe` is a bundled plugin
 // AND a first-party seed entry, so a workplace `ghe` entry would collide cross-source and
 // read as already-installed).
 //

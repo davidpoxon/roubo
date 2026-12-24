@@ -15,7 +15,6 @@ import {
   clearAgentConfig,
   consentAgent,
   createProjectJig,
-  disablePlugin,
   enablePlugin,
   readAgentConfig,
   readBenchWorkspacePath,
@@ -52,9 +51,8 @@ const observeInstall = makeObserve("APCC-TC-056");
 // notification wiring. Its stub (e2e/fixtures/bin/roubo-e2e-cursor-stub) plays
 // the Cursor CLI: it records the argv it received and the directory it runs in,
 // and it finishes its turn when the spec drops a finish-turn file into its
-// worktree. The overlay is force-DISABLED by every /test/__reset
-// (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so each test opts
-// in and the environment is handed back with it disabled.
+// worktree. The reset does not name the overlay and so disables it (`enableOnly`
+// in server/routes/test.ts), so each test opts in.
 //
 // PARTIAL CIRCULARITY, stated plainly and inherited from the sibling Cursor
 // guards: because the overlay mirrors the plugin, this guard cannot prove the
@@ -491,9 +489,6 @@ test.afterEach(async ({ request }) => {
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CURSOR_PLUGIN_ID);
   clearCapturedCursorArgv();
   clearCapturedCursorCwd();
 });

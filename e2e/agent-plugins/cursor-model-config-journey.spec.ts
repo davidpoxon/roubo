@@ -6,7 +6,6 @@ import {
   CURSOR_PLUGIN_ID,
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   readAgentConfig,
   waitForAvailableAgents,
@@ -36,9 +35,9 @@ const observe = makeObserve("APCC-TC-011");
 // configSchema and `model` choice probe are copied from the real manifest, and
 // its `translateLaunch` mirrors the real `buildArgs`. Every command it names is
 // `roubo-e2e-cursor-stub` (e2e/fixtures/bin/), which answers `--list-models`
-// with an excerpt of a recorded real `agent --list-models` listing. The overlay
-// is force-DISABLED by every /test/__reset (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in
-// server/routes/test.ts), so this spec opts it in and hands it back disabled.
+// with an excerpt of a recorded real `agent --list-models` listing. The reset
+// does not name the overlay and so disables it (`enableOnly` in
+// server/routes/test.ts), so this spec opts it in.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay implements the argv
 // mapping, S004 cannot prove the shipped plugin's `buildArgs`. That mapping is
@@ -268,9 +267,9 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // Precondition: the Cursor plugin is installed. The overlay is force-disabled
-  // by every reset, so it is enabled here, and consented, because `resolveAgent`
-  // refuses an unconsented agent.
+  // Precondition: the Cursor plugin is installed. The reset does not name the
+  // overlay, so it is enabled here, and consented, because `resolveAgent` refuses
+  // an unconsented agent.
   await enablePlugin(request, CURSOR_PLUGIN_ID);
   await consentAgent(request, CURSOR_PLUGIN_ID);
   await waitForAvailableAgents(request, [CURSOR_PLUGIN_ID]);
@@ -309,9 +308,6 @@ test.afterEach(async ({ request }) => {
     .not.toBe("loading");
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
   await setJigAutoInject(request, true);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CURSOR_PLUGIN_ID);
   clearCapturedCursorArgv();
 });
 
