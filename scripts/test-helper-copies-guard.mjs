@@ -14,6 +14,8 @@
 //
 // Two different helpers may have one name. A copy that has a new name and is
 // partly rewritten passes: the guard cannot tell it from a second helper.
+// A renamed copy of a helper that calls itself and also a method of its own name
+// passes too.
 //
 // The guard compares the syntax trees, so comments and layout do not count.
 //
