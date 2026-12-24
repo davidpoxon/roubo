@@ -14,6 +14,18 @@ import { computePackageDigest } from "../services/marketplace-integrity.js";
 import { addSource } from "../services/marketplace-sources-state.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
 
+/** Run this while the installer cannot make a folder for a new plugin. */
+export async function whileStagingFails(action: () => Promise<void>): Promise<void> {
+  const staging = pluginInstaller.__test.stagingRoot();
+  await rm(staging, { recursive: true, force: true });
+  await writeFile(staging, "");
+  try {
+    await action();
+  } finally {
+    await rm(staging);
+  }
+}
+
 const tmpDirs: string[] = [];
 
 /** A new temporary directory, which goes away after the last test of the file. */

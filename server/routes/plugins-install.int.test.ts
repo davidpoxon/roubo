@@ -3,10 +3,9 @@
 // is the stand-in. `plugins.int.test.ts` has the routes of an installed plugin.
 import { addCatalog, publish, putOnline } from "../test/live-catalogs.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
 import router from "./plugins.js";
 import { isNotBound, resolveBinding } from "../services/component-plugin-registry.js";
@@ -22,11 +21,12 @@ import {
   manifestYaml,
   runProgram,
   useLivePlugins,
+  useShippedPlugins,
   writePlugin,
   type LiveManifest,
 } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
-import { buildArtifact, releaseEntry } from "../test/marketplace-install.js";
+import { buildArtifact, releaseEntry, whileStagingFails } from "../test/marketplace-install.js";
 import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../test/plugins.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
@@ -36,20 +36,11 @@ const live = useLiveProjects();
 const frames = useStreamedFrames();
 const notices = () => inputEventsOf(frames).map((event) => event.summary);
 
-// Two plugins that ship with the app, one for the test that replaces it. The
-// plugin manager looks for them when it starts, so this comes before the folder
-// of the user plugins.
-beforeAll(() => {
-  const bundled = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-bundled-"));
-  for (const id of ["shipped", "copied"]) {
-    writePlugin(path.join(bundled, id), "echo", { id, kind: "component" });
-  }
-  process.env.ROUBO_BUNDLED_PLUGINS_DIR = bundled;
-  return () => {
-    delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
-    fs.rmSync(bundled, { recursive: true, force: true });
-  };
-});
+// One of them is for the test that replaces it.
+useShippedPlugins("echo", [
+  { id: "shipped", kind: "component" },
+  { id: "copied", kind: "component" },
+]);
 const plugins = useLivePlugins("echo", []);
 
 afterEach(async () => {
@@ -177,15 +168,10 @@ describe("POST /install", () => {
   });
 
   it("answers 500 when it has no place for the plugin", async () => {
-    const staging = pluginInstaller.__test.stagingRoot();
-    fs.rmSync(staging, { recursive: true, force: true });
-    fs.writeFileSync(staging, "");
-    try {
+    await whileStagingFails(async () => {
       const { body } = await install("local", folderOf("redis")).expect(500);
       expect(body).toEqual({ error: expect.stringContaining("EEXIST"), code: "internal" });
-    } finally {
-      fs.rmSync(staging);
-    }
+    });
   });
 });
 

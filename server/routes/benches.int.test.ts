@@ -361,15 +361,16 @@ describe("the components of a bench", () => {
 
   // The start and the stop each write to the state file what runs.
   it.each([
-    ["start", () => {}],
-    ["stop", () => start().expect(200)],
+    ["/components/backend/start", () => {}],
+    ["/components/backend/stop", () => start().expect(200)],
+    ["/stop", () => start().expect(200)],
   ])("answer 500 when the state file cannot be written at %s", async (action, prepare) => {
     addProject();
     addBench();
     await prepare();
 
     const res = await whileWriteFails(path.join(state.getRouboDir(), "state.json"), async () =>
-      request(app).post(`${url}/components/backend/${action}`),
+      request(app).post(`${url}${action}`),
     );
 
     expect(res.status).toBe(500);

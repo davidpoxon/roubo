@@ -3,7 +3,6 @@
 // `plugins-install.int.test.ts` has the routes that install and remove one.
 import { keychain } from "../test/live-keychain.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import request from "supertest";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +15,7 @@ import * as pluginManager from "../services/plugin-manager.js";
 import { clearPluginStale, markPluginStale } from "../services/plugin-swap-state.js";
 import { getRouboDir } from "../services/state.js";
 import { appWith } from "../test/app.js";
-import { useLivePlugins, writePlugin } from "../test/live-plugins.js";
+import { useLivePlugins, useShippedPlugins, writePlugin } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
@@ -25,18 +24,7 @@ import { makePermissions } from "../test/plugins.js";
 const app = appWith("/", router);
 const live = useLiveProjects();
 
-// A plugin that ships with the app. The plugin manager looks for it when it
-// starts, so this comes before the plugins of the user.
-beforeAll(() => {
-  const bundled = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-bundled-"));
-  writePlugin(path.join(bundled, "shipped"), "echo", { id: "shipped", kind: "integration" });
-  process.env.ROUBO_BUNDLED_PLUGINS_DIR = bundled;
-  return () => {
-    delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
-    fs.rmSync(bundled, { recursive: true, force: true });
-  };
-});
-
+useShippedPlugins("echo", [{ id: "shipped", kind: "integration" }]);
 const permissions = makePermissions({
   network: { hosts: ["api.github.com"] },
   credentials: { slots: [{ slot: "token", scope: "read", description: "Reads issues" }] },

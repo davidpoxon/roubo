@@ -21,7 +21,12 @@ import { getRouboDir } from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { catalogEntry } from "../test/catalog.js";
 import { manifestYaml, useLivePlugins } from "../test/live-plugins.js";
-import { buildArtifact, releaseEntry, type Artifact } from "../test/marketplace-install.js";
+import {
+  buildArtifact,
+  releaseEntry,
+  whileStagingFails,
+  type Artifact,
+} from "../test/marketplace-install.js";
 import { consoleLines } from "../test/output.js";
 import { whileWriteFails } from "../test/write-fails.js";
 
@@ -232,15 +237,10 @@ describe.each([
 
   it("answers 500 when it has no place for the release", async () => {
     await publish([released(id)]);
-    const staging = pluginInstaller.__test.stagingRoot();
-    fs.rmSync(staging, { recursive: true, force: true });
-    fs.writeFileSync(staging, "");
-    try {
+    await whileStagingFails(async () => {
       const { body } = await post().expect(500);
       expect(body).toEqual({ error: expect.stringContaining("EEXIST"), code: "internal" });
-    } finally {
-      fs.rmSync(staging);
-    }
+    });
   });
 
   // CPHMTP-FR-005 (#966): the client offers one choice for each source.

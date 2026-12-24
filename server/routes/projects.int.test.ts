@@ -183,6 +183,12 @@ describe("a folder that the user names", () => {
     const missing = await scan(gone).expect(404);
     expect(missing.body).toEqual({ error: `Directory not found: ${gone}` });
   });
+
+  it("is not scanned when its .gitmodules cannot be read", async () => {
+    fs.mkdirSync(path.join(folder, ".gitmodules"));
+    const { body } = await scan().expect(500);
+    expect(body.error).toMatch(/^EISDIR/);
+  });
 });
 
 describe("POST /validate-config", () => {
