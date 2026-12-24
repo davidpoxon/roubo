@@ -1434,22 +1434,14 @@ describe("createBenchAndAssignFromIssue", () => {
   });
 
   describe("security alert", () => {
-    function makeBench() {
-      return {
+    function setup() {
+      const bench = makeBench({
         id: 3,
         projectId: "project1",
         branch: "",
         workspacePath: "/workspace",
-        ports: { backend: 5000 },
-        createdAt: "2026-01-01",
-        assignedContainers: {},
         components: {},
-        notifications: [],
-      } as any;
-    }
-
-    function setup() {
-      const bench = makeBench();
+      });
       vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
       vi.mocked(benchManager.createBench).mockReturnValue(bench);
       // Branch does not yet exist -> rev-parse --verify fails (non-zero).
@@ -1475,7 +1467,7 @@ describe("createBenchAndAssignFromIssue", () => {
         issueType: "security-code-scanning",
       });
       // The persisted raw is the redacted clone passed in (never re-fetched).
-      expect(bench.assignedIssue.raw).toEqual(codeScanningAlert().raw);
+      expect(bench.assignedIssue?.raw).toEqual(codeScanningAlert().raw);
     });
 
     it("does not run the open-check for an alert", async () => {
@@ -1527,22 +1519,14 @@ describe("createBenchAndAssignFromIssue", () => {
   });
 
   describe("key-based plugin issue (e.g. Jira)", () => {
-    function makeBench() {
-      return {
+    function setup() {
+      const bench = makeBench({
         id: 4,
         projectId: "project1",
         branch: "",
         workspacePath: "/workspace",
-        ports: { backend: 5000 },
-        createdAt: "2026-01-01",
-        assignedContainers: {},
         components: {},
-        notifications: [],
-      } as any;
-    }
-
-    function setup() {
-      const bench = makeBench();
+      });
       vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
       vi.mocked(benchManager.createBench).mockReturnValue(bench);
       // Branch does not yet exist -> rev-parse --verify fails (non-zero).
@@ -1569,9 +1553,9 @@ describe("createBenchAndAssignFromIssue", () => {
         externalUrl: "https://jira.example.com/browse/PROJ-45",
       });
       // No GitHub-style number for a Jira key.
-      expect(bench.assignedIssue.number).toBeUndefined();
+      expect(bench.assignedIssue?.number).toBeUndefined();
       // Non-github-com integrations persist raw (re-injection re-hydrates).
-      expect(bench.assignedIssue.raw).toEqual({ key: "PROJ-45" });
+      expect(bench.assignedIssue?.raw).toEqual({ key: "PROJ-45" });
     });
 
     it("injects the issue key, title, body, url and comments into the session jig", async () => {
