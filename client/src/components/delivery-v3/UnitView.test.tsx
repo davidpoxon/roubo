@@ -136,7 +136,7 @@ describe("the unit view", () => {
       vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
       const user = userEvent.setup();
       renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-      await user.click(openLayer("WU-003"));
+      await user.click(within(unitElement("WU-003")).getByRole("button"));
       expect(await screen.findByRole("alert")).toBeInTheDocument();
 
       // The next read does not answer yet.
