@@ -12,6 +12,7 @@ import {
 import { ageText, type DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
+import { useHeldAnswer } from "../../hooks/useHeldAnswer";
 import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 import { FactRow, ForgeFactRows } from "./ForgeFacts";
@@ -68,12 +69,14 @@ export default function UnitView({
   unit: string;
   onBack: () => void;
 }) {
-  const timeline = useQuery({
-    queryKey: timelineQueryKey(projectId, benchId, unit),
-    queryFn: () => api.fetchDeliveryV3Timeline(projectId, benchId, unit),
-    retry: false,
-    refetchInterval: DELIVERY_VIEW_REFETCH_MS,
-  });
+  const timeline = useHeldAnswer(
+    useQuery({
+      queryKey: timelineQueryKey(projectId, benchId, unit),
+      queryFn: () => api.fetchDeliveryV3Timeline(projectId, benchId, unit),
+      retry: false,
+      refetchInterval: DELIVERY_VIEW_REFETCH_MS,
+    }),
+  );
   const events = timeline.data?.events ?? [];
   const facts = selectUnitFacts(view.record, unit, view.now, view.forgeOrigin);
 

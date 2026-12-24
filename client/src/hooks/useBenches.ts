@@ -6,6 +6,7 @@ import type {
   SpecBenchDecisionMode,
 } from "@roubo/shared";
 import * as api from "../lib/api";
+import { useHeldAnswer } from "./useHeldAnswer";
 
 function hasActiveOperation(benches: { status: string }[] | undefined): boolean {
   return !!benches?.some((b) => b.status === "clearing" || b.status === "preparing");
@@ -29,15 +30,19 @@ export function useProjectBenches(projectId: string | undefined) {
   });
 }
 
+// The answer is held while the query reads again, so a bench that is not there
+// does not go back to loading every 5 seconds (useHeldAnswer).
 export function useBenchDetail(projectId: string, benchId: number) {
-  return useQuery({
-    queryKey: ["bench", projectId, benchId],
-    queryFn: () => api.fetchBench(projectId, benchId),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "clearing" || status === "preparing" ? 1000 : 5000;
-    },
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: ["bench", projectId, benchId],
+      queryFn: () => api.fetchBench(projectId, benchId),
+      refetchInterval: (query) => {
+        const status = query.state.data?.status;
+        return status === "clearing" || status === "preparing" ? 1000 : 5000;
+      },
+    }),
+  );
 }
 
 export function useCreateBench() {

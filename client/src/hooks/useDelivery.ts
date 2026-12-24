@@ -3,13 +3,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Bench, SpecBenchDecisionMode, TerminalSession } from "@roubo/shared";
 import * as api from "../lib/api";
 import { deliveryCrossCheckQueryKey } from "./useDeliveryCrossCheck";
+import { useHeldAnswer } from "./useHeldAnswer";
 import { useTerminalSessions } from "./useTerminal";
 
 // React Query hooks for a Spec Bench's delivery read (SB-FR-009). The server
 // validates the record on every read, so the query refetches on an interval: a
 // record fixed on disk shows up without a reload, and one that stops conforming
 // takes its controls away. `retry: false` because a 409 is an answer, not a
-// transient failure.
+// transient failure, and for the same reason the answer is held while the query
+// reads again (useHeldAnswer).
 
 export const DELIVERY_REFETCH_MS = 5_000;
 
@@ -18,12 +20,14 @@ export function deliveryQueryKey(projectId: string, benchId: number) {
 }
 
 export function useDelivery(projectId: string, benchId: number) {
-  return useQuery({
-    queryKey: deliveryQueryKey(projectId, benchId),
-    queryFn: () => api.fetchDelivery(projectId, benchId),
-    retry: false,
-    refetchInterval: DELIVERY_REFETCH_MS,
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: deliveryQueryKey(projectId, benchId),
+      queryFn: () => api.fetchDelivery(projectId, benchId),
+      retry: false,
+      refetchInterval: DELIVERY_REFETCH_MS,
+    }),
+  );
 }
 
 // How often the time split is read again while no event lands, so the open

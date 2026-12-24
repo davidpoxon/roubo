@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
+import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
+import { passTime, useFakeClock } from "../../test/fake-clock";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3DeliveryTab from "./V3DeliveryTab";
@@ -142,6 +144,29 @@ describe("the unit view", () => {
       expect(rounds.querySelector('[data-round="1"]')).toHaveTextContent("Round 1agent returned"),
     );
     expect(rounds.querySelector('[data-round="2"]')).toHaveTextContent("Round 2in progress");
+  });
+
+  it("keeps saying that the timeline cannot be read while it reads it again", async () => {
+    useFakeClock();
+    try {
+      vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
+      const user = userEvent.setup();
+      renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
+      await user.click(openLayer("WU-003"));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+      // The next read does not answer yet.
+      vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
+      vi.mocked(api.fetchDeliveryV3Timeline).mockReturnValue(new Promise(() => {}));
+      await passTime(DELIVERY_VIEW_REFETCH_MS);
+
+      expect(api.fetchDeliveryV3Timeline).toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The timeline of this unit cannot be read now",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the facts of the unit when its timeline cannot be read", async () => {
