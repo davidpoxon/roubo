@@ -13,7 +13,7 @@ The SDK now names the bench's project on every host broker call. Nothing is requ
 ### Changed
 
 - **`projectId` on host broker calls** (#1499). Bench ids restart at 1 in each project, so `benchId` alone does not name one bench when two projects share a component plugin. Every `host.*` request and notification a lifecycle handler makes now carries the `projectId` of the in-flight call's `BenchContext` beside its `benchId`, and the host routes the call to that project's bench. `host.capability.query` is not bench-routed and is unchanged.
-- **The docs of `getFacetOptions` say when the host calls it** (#1915). The host asks for the options of each `enum-async` facet when the cut list loads, and not when the user opens the filter, as the docs said. The behaviour of the host is unchanged.
+- **The docs of `getFacetOptions` say when the host calls it** (#1915). The host asks for the options of each `enum-async` facet when the cut list loads, and again when the user opens the filter with options older than 5 minutes. The docs said that it asks only when the user opens the filter. The behaviour of the host is unchanged.
 
 ### Compatibility
 
