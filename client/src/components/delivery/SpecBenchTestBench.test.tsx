@@ -18,7 +18,11 @@ import {
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
-import { fourUnitRecord } from "../../test/delivery-fixtures";
+import {
+  deliveryReadError,
+  fourUnitRecord,
+  NO_DELIVERY_RECORD,
+} from "../../test/delivery-fixtures";
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { pasteInto } from "../../test/fields";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
@@ -1262,10 +1266,12 @@ describe("Spec Bench test bench tab", () => {
     it("shows the read-only TestBench under the error when the delivery record cannot be read, with no claim about the sitting", async () => {
       server.answer(
         FETCH_DELIVERY,
-        refusal(409, { error: "Delivery record is not valid", code: "DELIVERY_NONCONFORMANT" }),
+        refusal(409, deliveryReadError({ ...fourUnitRecord(), budget: undefined })),
       );
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
-      expect(await screen.findByRole("alert")).toHaveTextContent("Delivery record is not valid");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The delivery record is missing its budget section",
+      );
       const line = screen.getByTestId("specbench-no-sitting");
       expect(line).toHaveTextContent(UNREAD_SITTING_NOTICE);
       expect(line).not.toHaveTextContent("No gate sitting is open");
@@ -1275,10 +1281,7 @@ describe("Spec Bench test bench tab", () => {
 
     it("shows the delivery as starting, not as an error, while the session has not written its record, with the cases readable", async () => {
       const user = userEvent.setup();
-      server.answer(
-        FETCH_DELIVERY,
-        refusal(409, { code: "DELIVERY_RECORD_MISSING", error: "No delivery record yet" }),
-      );
+      server.answer(FETCH_DELIVERY, refusal(409, NO_DELIVERY_RECORD));
       const onOpenDelivery = vi.fn();
       renderWithProviders(<SpecBenchTestBench bench={bench} onOpenDelivery={onOpenDelivery} />);
       const starting = await screen.findByTestId("specbench-delivery-starting");
@@ -1297,10 +1300,7 @@ describe("Spec Bench test bench tab", () => {
     it("keeps the cases mounted while it reads the record again, and says when the session has not started", async () => {
       useFakeClock();
       try {
-        const missing = refusal(409, {
-          code: "DELIVERY_RECORD_MISSING",
-          error: "No delivery record yet",
-        });
+        const missing = refusal(409, NO_DELIVERY_RECORD);
         server.answer(FETCH_DELIVERY, missing);
         renderWithProviders(<SpecBenchTestBench bench={bench} />);
         expect(await screen.findByText("Starting the delivery")).toBeInTheDocument();
@@ -1320,10 +1320,7 @@ describe("Spec Bench test bench tab", () => {
     });
 
     it("does not show a failed launch as a wait", async () => {
-      server.answer(
-        FETCH_DELIVERY,
-        refusal(409, { code: "DELIVERY_RECORD_MISSING", error: "No delivery record yet" }),
-      );
+      server.answer(FETCH_DELIVERY, refusal(409, NO_DELIVERY_RECORD));
       renderWithProviders(
         <SpecBenchTestBench
           bench={{
@@ -1350,15 +1347,11 @@ describe("Spec Bench test bench tab", () => {
     it("titles a typed read error by its cause", async () => {
       server.answer(
         FETCH_DELIVERY,
-        refusal(409, {
-          code: "DELIVERY_NONCONFORMANT",
-          error: "The record is missing its budget section",
-          section: "budget",
-        }),
+        refusal(409, deliveryReadError({ ...fourUnitRecord(), units: {} })),
       );
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "The delivery record is missing its budget section",
+        "The delivery record has an invalid units field",
       );
       expect(screen.queryByTestId("specbench-delivery-starting")).toBeNull();
     });

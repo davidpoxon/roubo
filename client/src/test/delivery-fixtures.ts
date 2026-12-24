@@ -14,6 +14,11 @@ import {
   type DeliveryControlStatus,
 } from "@roubo/shared/delivery-control-contract";
 import type { DeliveryOutboxControl } from "@roubo/shared";
+import {
+  checkDeliveryRecord,
+  DELIVERY_RECORD_FILE,
+  type DeliveryReadError,
+} from "@roubo/shared/delivery-bench";
 import type {
   DeliveryCrossCheckResponse,
   DeliveryEventsResponse,
@@ -50,6 +55,22 @@ function baseRecord(units: Units, stacks: Record<string, string[]>, gates: Gates
     last_event_seq: 7,
     updated_at: "2026-10-16T09:30:00Z",
   };
+}
+
+/** The refusal of each delivery read while the workspace holds no record. */
+export const NO_DELIVERY_RECORD = {
+  code: "DELIVERY_RECORD_MISSING",
+  error: `No delivery record yet: ${DELIVERY_RECORD_FILE} is not in the spec folder of the bench workspace`,
+} satisfies DeliveryReadError;
+
+/**
+ * The refusal of each delivery read when the record file holds `document`. The
+ * check that the server runs writes it.
+ */
+export function deliveryReadError(document: object) {
+  const read = checkDeliveryRecord(JSON.parse(JSON.stringify(document)));
+  if (read.ok) throw new Error("The bench can read this record");
+  return { ...read.error };
 }
 
 /** Four units A, B, C and D; a stack of A, B and C; gates after B and after C. */

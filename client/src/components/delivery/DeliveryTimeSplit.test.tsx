@@ -9,6 +9,7 @@ import { axe } from "vitest-axe";
 import type { DeliveryTimeSplit as DeliveryTimeSplitData } from "@roubo/shared/delivery-time-split";
 import { DELIVERY_TIME_REFETCH_MS } from "../../hooks/useDelivery";
 import { expectNoAxeFindings } from "../../test/axe";
+import { NO_DELIVERY_RECORD } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import DeliveryTimeSplit from "./DeliveryTimeSplit";
 import { refusal, server } from "../../test/fake-server";
@@ -171,14 +172,7 @@ describe("DeliveryTimeSplit", () => {
   });
 
   it("says why when the split cannot be read", async () => {
-    server.answer(
-      FETCH_DELIVERY_TIME,
-      refusal(409, {
-        error:
-          "No delivery record yet: delivery-observation.json is not in the spec folder of the bench workspace",
-        code: "DELIVERY_RECORD_MISSING",
-      }),
-    );
+    server.answer(FETCH_DELIVERY_TIME, refusal(409, NO_DELIVERY_RECORD));
     renderWithProviders(<DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The time split could not be read: No delivery record yet: delivery-observation.json is not in the spec folder of the bench workspace",

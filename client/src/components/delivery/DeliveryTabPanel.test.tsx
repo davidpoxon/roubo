@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
-import { type DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
+import {
+  DELIVERY_RECORD_SCHEMA_VERSION,
+  type DeliveryRecord,
+} from "@roubo/shared/delivery-observation-contract";
 import { createDeliveryReducer } from "@roubo/shared/delivery-reducer";
-import type { DeliveryReadError } from "@roubo/shared/delivery-bench";
 import type { CaseResult, TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { refusal, server } from "../../test/fake-server";
 import { ApiError, type TestbenchPlanResponse } from "../../lib/api";
 import {
+  deliveryReadError,
+  NO_DELIVERY_RECORD,
   noDeliveryDigest,
   noDeliveryEvents,
   noDeliveryTime,
@@ -64,7 +68,7 @@ function snapshot() {
   return createDeliveryReducer().fold({ record: record(), events: [] });
 }
 
-const readError = (error: DeliveryReadError) => refusal(409, { ...error });
+const unreadable = (change: object) => refusal(409, deliveryReadError({ ...record(), ...change }));
 
 function expectNoControls() {
   for (const id of [
@@ -101,15 +105,7 @@ beforeEach(() => {
 
 describe("DeliveryTabPanel", () => {
   it("shows the conformance error naming budget and no control, then the snapshot and controls once restored", async () => {
-    server.answer(
-      FETCH_DELIVERY,
-      readError({
-        code: "DELIVERY_NONCONFORMANT",
-        error: "The delivery record is missing its budget section",
-        section: "budget",
-        sections: ["budget"],
-      }),
-    );
+    server.answer(FETCH_DELIVERY, unreadable({ budget: undefined }));
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
 
@@ -139,15 +135,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("shows the validation error naming units and exposes no control", async () => {
-    server.answer(
-      FETCH_DELIVERY,
-      readError({
-        code: "DELIVERY_INVALID",
-        error: "The delivery record has an invalid units: Invalid input: expected array",
-        field: "units",
-        errors: ["units: Invalid input: expected array, received object"],
-      }),
-    );
+    server.answer(FETCH_DELIVERY, unreadable({ units: {} }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     const callout = await screen.findByTestId("delivery-read-error");
@@ -156,25 +144,18 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("shows the version mismatch and exposes no control", async () => {
-    server.answer(
-      FETCH_DELIVERY,
-      readError({
-        code: "DELIVERY_VERSION_MISMATCH",
-        error: "The delivery record is at contract version 2.0.0",
-        found: "2.0.0",
-        supported: "1.0.0",
-      }),
-    );
+    server.answer(FETCH_DELIVERY, unreadable({ schemaVersion: "2.0.0" }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     const callout = await screen.findByTestId("delivery-read-error");
-    expect(callout).toHaveTextContent(/version 2\.0\.0, and this bench reads 1\.0\.0/);
+    expect(callout).toHaveTextContent(
+      `version 2.0.0, and this bench reads ${DELIVERY_RECORD_SCHEMA_VERSION}`,
+    );
     expectNoControls();
   });
 
   describe("a record the session has not written yet", () => {
-    const missing = () =>
-      readError({ code: "DELIVERY_RECORD_MISSING", error: "No delivery record yet" });
+    const missing = () => refusal(409, NO_DELIVERY_RECORD);
     const launchBench = (over: Partial<Bench> = {}): Bench => ({
       ...bench,
       status: "active",
@@ -390,15 +371,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("offers no launch control on a launch-mode bench whose record does not conform", async () => {
-    server.answer(
-      FETCH_DELIVERY,
-      readError({
-        code: "DELIVERY_NONCONFORMANT",
-        error: "The delivery record is missing its budget section",
-        section: "budget",
-        sections: ["budget"],
-      }),
-    );
+    server.answer(FETCH_DELIVERY, unreadable({ budget: undefined }));
     renderWithProviders(
       <DeliveryTabPanel bench={{ ...bench, status: "active", deliveryBindMode: "launch" }} />,
     );
