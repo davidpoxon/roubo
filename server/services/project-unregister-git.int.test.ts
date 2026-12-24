@@ -34,7 +34,7 @@ vi.mock("./plugin-manager.js", () => ({
   getComponentManifests: vi.fn(() => []),
   registerComponentPluginHooks: vi.fn(),
   getRecord: vi.fn(),
-  unregisterBrokerContext: vi.fn(),
+  unregisterBrokerContextsOfBench: vi.fn(),
 }));
 
 vi.mock("./cut-list-query-service.js", () => ({

@@ -191,7 +191,7 @@ describe("HostComponentBroker live wiring accumulates audit entries (#686)", () 
       PLUGIN,
       buildBenchContext(1, new Set<BrokerPermissionCategory>(["process"])),
     );
-    pluginManager.unregisterBrokerContext(PLUGIN, PROJECT, 1);
+    pluginManager.unregisterBrokerContextsOfBench(PROJECT, 1);
 
     // With no context bound, a privileged call fails internal-error rather than
     // crashing the host, and nothing is recorded.

@@ -392,16 +392,16 @@ export function registerBrokerContext(pluginId: string, ctx: BrokerContext): voi
 }
 
 /**
- * Drop the per-bench BrokerContext for `(pluginId, projectId, benchId)`. Called
- * by bench-manager on bench teardown alongside clearAuditLog, so a torn-down
- * bench's context does not leak into a later bench that reuses the same id.
+ * Drop each BrokerContext of `projectId`'s bench `benchId`, whatever plugin
+ * registered it. Called by bench-manager on bench teardown alongside
+ * clearAuditLog, so a torn-down bench's context does not leak into a later bench
+ * that reuses the same id. The contexts are found here and not through the
+ * config of the project, which can be gone by then (#1886).
  */
-export function unregisterBrokerContext(
-  pluginId: string,
-  projectId: string,
-  benchId: number,
-): void {
-  brokerContexts.delete(brokerContextKey(pluginId, projectId, benchId));
+export function unregisterBrokerContextsOfBench(projectId: string, benchId: number): void {
+  for (const [key, ctx] of brokerContexts) {
+    if (ctx.projectId === projectId && ctx.benchId === benchId) brokerContexts.delete(key);
+  }
 }
 
 /**

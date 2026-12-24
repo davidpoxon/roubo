@@ -192,7 +192,7 @@ vi.mock("../services/plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   registerComponentPluginHooks: vi.fn(),
   registerBrokerContext: vi.fn(),
-  unregisterBrokerContext: vi.fn(),
+  unregisterBrokerContextsOfBench: vi.fn(),
 }));
 
 // The missing-plugin enrichment (#978) resolves which marketplace sources

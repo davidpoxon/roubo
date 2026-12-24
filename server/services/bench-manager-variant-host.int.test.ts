@@ -67,7 +67,7 @@ vi.mock("./plugin-manager.js", () => ({
     return undefined;
   }),
   registerBrokerContext: vi.fn(),
-  unregisterBrokerContext: vi.fn(),
+  unregisterBrokerContextsOfBench: vi.fn(),
 }));
 
 vi.mock("./lifecycle-engine.js", () => ({
