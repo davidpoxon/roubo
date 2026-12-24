@@ -165,7 +165,7 @@ router.get("/plugins", async (req, res) => {
     });
     // Forward the first-party catalog's provenance so the client can render the
     // offline / staleness banner when the marketplace was unreachable (the
-    // catalog degraded to cache/seed, source !== "network"; #851), plus the
+    // catalog degraded to its cache, source !== "network"; #851), plus the
     // per-source status of every source in the fan-out so a single dead source
     // renders as unavailable while the rest list normally (#962).
     const body: MarketplaceCatalogResponse = {

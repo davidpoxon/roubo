@@ -375,10 +375,9 @@ export interface MarketplaceCatalogEntry {
 /**
  * The signed catalog payload. The hosted-marketplace catalog carries
  * `schemaVersion` / `generatedAt` / `keyId` (the `keyId` resolves the
- * operational signing key through the signed key-ring, CPHM-FR-007); the legacy
- * bundled seed catalog omits them and is verified directly against the bundled
- * first-party key. Both shapes are accepted, so these provenance fields are
- * optional.
+ * operational signing key through the signed key-ring, CPHM-FR-007). They are
+ * optional here because the catalog client reads the payload before
+ * it verifies the signature.
  */
 export interface SignedMarketplaceCatalogPayload {
   entries: MarketplaceCatalogEntry[];
@@ -391,9 +390,8 @@ export interface SignedMarketplaceCatalogPayload {
  * The signed catalog envelope as authored in the static manifest. `signature`
  * is a base64-encoded detached ed25519 signature over the canonical bytes of
  * `payload` (see the server's marketplace-integrity service). The server
- * verifies the signature (against the key-ring-resolved operational key for the
- * hosted catalog, or the bundled key for the seed) and fails closed (zero
- * listings) on any mismatch.
+ * verifies the signature against the operational key that the key-ring resolves,
+ * and fails closed on any mismatch.
  */
 export interface SignedMarketplaceCatalog {
   payload: SignedMarketplaceCatalogPayload;

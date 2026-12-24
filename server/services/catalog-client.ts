@@ -471,7 +471,7 @@ export interface ThirdPartyCatalogClientOptions {
    * Directory the per-source cache file lives in. Defaults to
    * `<rouboDir>/marketplace/sources/<source.id>`, so each source is namespaced
    * under its own id and never collides with another source or the first-party
-   * cache/seed (CPHMTP-TC-043 / TC-060 / TC-061).
+   * cache (CPHMTP-TC-043 / TC-060 / TC-061).
    */
   cacheDir?: string;
   /**

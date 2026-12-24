@@ -411,7 +411,7 @@ describe("annotate enrichment: declared permissions + lifecycle (#883)", () => {
     // pointing at the __fixtures__ one-shot component fixture), complementing the
     // client render test in client/src/components/marketplace/Marketplace.test.tsx.
     // The fixture lives under server/services/__fixtures__ (a test-only path),
-    // never the shipped seed catalog, so nothing user-visible is introduced.
+    // never the published catalog, so nothing user-visible is introduced.
     listInstalled.mockReturnValue([]);
     setCatalog("network", [
       ...ENTRIES,

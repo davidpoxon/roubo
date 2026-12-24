@@ -438,7 +438,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // Fetch + verify the hosted marketplace catalog on launch so the first
   // Plugins-view open serves a fresh, verified catalog and the on-disk cache is
   // warmed for offline degrade (CPHM-FR-001 / FR-009). Fire-and-forget: the
-  // client degrades to cache/seed internally and never throws, so this must not
+  // client degrades to its cache internally and never throws, so this must not
   // block or crash boot.
   void catalogClient.prefetch();
 
