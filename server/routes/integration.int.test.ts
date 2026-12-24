@@ -17,7 +17,6 @@ import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../test/plugins.js";
-import { oneTurn } from "../test/waits.js";
 
 const app = appWith("/", router);
 
@@ -893,7 +892,7 @@ describe("GET /:projectId/integration/source-options", () => {
     onTestFinished(() => void vi.useRealTimers());
 
     const answer = requests.read("source-options?category=board").then((res) => res);
-    while (plugin.callsOf("getSourceOptions").length === 0) await oneTurn();
+    await vi.waitFor(() => expect(plugin.callsOf("getSourceOptions")).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(5_000);
 
     const res = await answer;
