@@ -6,6 +6,7 @@ import {
   resetWithScenario,
   showTestBenchCasesView,
 } from "./_support/scenario.js";
+import { markObservation } from "./_support/testbench-marks.js";
 import {
   SATCA_A11Y_LIVE_CASE_ID,
   SATCA_A11Y_MARK_FAIL_EXPECTATION,
@@ -82,13 +83,9 @@ async function gotoBenchList(page: Page, projectId: string): Promise<void> {
 }
 
 // Mark ONE observation of the open case detail pane, addressed by its `expected`
-// text (the mark control's accessible name is
-// `Mark observation pass or fail: ${expected}`), so a case carrying several
-// observations can be marked per observation rather than as a whole. React
-// Aria's ToggleButton hosts the press responder on the visible "Pass"/"Fail"
-// label, so that text is the click target; awaiting the checked state is what
-// proves the mark round-tripped to the sidecar before the case is retired.
-async function markObservation(
+// text, so a case carrying several observations can be marked per observation
+// rather than as a whole.
+async function markExpectation(
   panel: Locator,
   expected: string,
   result: "pass" | "fail",
@@ -96,12 +93,7 @@ async function markObservation(
   const group = panel.getByRole("radiogroup", {
     name: `Mark observation pass or fail: ${expected}`,
   });
-  const label = result === "pass" ? "Pass" : "Fail";
-  await group.getByText(label, { exact: true }).click();
-  await expect(
-    group.getByRole("radio", { name: label }),
-    `observation "${expected}" marked ${result}`,
-  ).toBeChecked();
+  await markObservation(group, result, `observation "${expected}" marked ${result}`);
 }
 
 test.beforeEach(async ({ request }) => {
@@ -237,8 +229,8 @@ test.describe(() => {
       // seeded-results seam synthesizes an empty observationMarks map, and
       // ObservationMarks renders nothing for one.
       await panel.getByTestId("case-row").filter({ hasText: SATCA_A11Y_MARKED_CASE_ID }).click();
-      await markObservation(panel, SATCA_A11Y_MARK_PASS_EXPECTATION, "pass");
-      await markObservation(panel, SATCA_A11Y_MARK_FAIL_EXPECTATION, "fail");
+      await markExpectation(panel, SATCA_A11Y_MARK_PASS_EXPECTATION, "pass");
+      await markExpectation(panel, SATCA_A11Y_MARK_FAIL_EXPECTATION, "fail");
     });
 
     const markedEntry = archivedSection.getByTestId(`archived-case-${SATCA_A11Y_MARKED_CASE_ID}`);

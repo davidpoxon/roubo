@@ -7,6 +7,7 @@ import {
   rewriteSpecTestCases,
   showTestBenchCasesView,
 } from "./_support/scenario.js";
+import { markObservation } from "./_support/testbench-marks.js";
 import {
   TC_043_OWNING_SLICES,
   TC_043_PLAN,
@@ -87,8 +88,7 @@ async function createSpecBoundBench(page: Page, projectId: string): Promise<numb
   return benchId;
 }
 
-// Open a case's detail pane by clicking its row, mark its single observation, and
-// wait for the mark to round-trip (the segment renders aria-checked once set).
+// Open a case's detail pane by clicking its row, and mark its single observation.
 async function markCase(page: Page, caseId: string, result: "pass" | "fail"): Promise<void> {
   const panel = page.getByRole("tabpanel");
   await panel.getByTestId("case-row").filter({ hasText: caseId }).click();
@@ -96,16 +96,7 @@ async function markCase(page: Page, caseId: string, result: "pass" | "fail"): Pr
   // whose accessible name starts with "Mark observation pass or fail:"). Only one
   // case detail is open at a time, so the group is unambiguous within the panel.
   const group = panel.getByRole("radiogroup", { name: /^Mark observation pass or fail:/ });
-  const label = result === "pass" ? "Pass" : "Fail";
-  // React Aria's Radio is a <label> hosting the press responder with a hidden
-  // native input; the visible "Pass"/"Fail" text is the click target. Clicking
-  // the role=radio input directly does not fire the press handler, so target the
-  // label text and assert the underlying radio becomes checked.
-  await group.getByText(label, { exact: true }).click();
-  await expect(
-    group.getByRole("radio", { name: label }),
-    `${TC_043_OWNING_SLICES.marks}: ${caseId} marked ${result}`,
-  ).toBeChecked();
+  await markObservation(group, result, `${TC_043_OWNING_SLICES.marks}: ${caseId} marked ${result}`);
 }
 
 // Resolve the case-detail notes surface, returning the "Notes" complementary
