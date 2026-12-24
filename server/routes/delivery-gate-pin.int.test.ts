@@ -265,8 +265,11 @@ beforeEach(async () => {
     setupAtStart.push(
       Object.fromEntries(names.map((name) => [name, bench.components[name].setupComplete])),
     );
-    // A launch from the pin saves the bench with its pin.
-    if (bench.gatePin !== undefined) stateService.updateBench(stateService.toPersistedBench(bench));
+    // The first start of a component saves the bench in the app: its setup ran,
+    // or it has an error to notify.
+    if (names.some((name) => !bench.components[name].setupComplete)) {
+      stateService.updateBench(stateService.toPersistedBench(bench));
+    }
     startEntered?.();
     if (holdStart !== undefined) await holdStart;
     for (const name of names) {
