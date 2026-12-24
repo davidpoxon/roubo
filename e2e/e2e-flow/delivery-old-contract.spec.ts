@@ -340,12 +340,13 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
         ended_at: new Date().toISOString(),
       },
     } as DeliveryRecord);
-    // The old views read the record again only every 5 seconds, so load them again.
+    // An open tab reads the record again every 5 seconds, and a DOM test holds that
+    // (DeliveryTabPanel.test.tsx), so this one loads the page again.
     await page.reload();
-    await expect(
-      page.getByTestId("delivery-lifecycle"),
-      `${OLD_VIEWS}: the delivery shows as complete`,
-    ).toHaveText("complete", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Cost, health and controls" }).click();
+    const lifecycle = page.getByTestId("delivery-lifecycle");
+    await expect(lifecycle, `${OLD_VIEWS}: the cost view shows the state`).toBeVisible();
+    await expect(lifecycle, `${OLD_VIEWS}: the delivery shows as complete`).toHaveText("complete");
     await expect(page.getByTestId("v3-delivery-tab")).toHaveCount(0);
   });
 });

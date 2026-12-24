@@ -25,6 +25,11 @@ on:
         description: "Identifier used to namespace the artifacts of the run. Free-form string."
         required: true
         type: string
+      hold_time_limit:
+        description: "Whether a test over its time limit fails the run (docs/testing.md)."
+        required: false
+        default: true
+        type: boolean
     outputs:
       duration_seconds:
         description: "Seconds of the `npx playwright test` steps of the four shards, added up. Excludes checkout, install, and build."
@@ -111,11 +116,13 @@ jobs:
       # the upload, so that the summary lists the slow tests of a run that fails
       # here. It uses the keyring like the step above.
       - name: Hold each test against its time limit
+        id: time-limit
+        if: ${{ inputs.hold_time_limit }}
         run: dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npm run test:e2e:limit'
       # The trace of each failed test, so that a failure that does not come
       # again can still be read (#1922).
       - name: Upload the traces of a failed shard
-        if: ${{ failure() && steps.run-playwright.conclusion == 'failure' }}
+        if: ${{ failure() && (steps.run-playwright.conclusion == 'failure' || steps.time-limit.conclusion == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-traces-${{ inputs.run_index }}-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
@@ -143,7 +150,7 @@ jobs:
           pattern: playwright-times-${{ inputs.run_index }}-shard-*
       - name: Add the test times to the summary
         if: ${{ hashFiles('.playwright/shards/**/times.json') != '' }}
-        run: node scripts/e2e-time-summary.mjs .playwright/shards
+        run: node scripts/e2e-time-summary.mjs .playwright/shards 4
       - name: Fail unless every shard passed
         if: ${{ needs.shard.result != 'success' }}
         run: |

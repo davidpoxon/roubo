@@ -817,6 +817,27 @@ describe("DeliveryTabPanel", () => {
     expect(document.activeElement).toBe(within(rail).getByTestId("delivery-crosscheck"));
   });
 
+  it("shows a record that changed on disk within 5 seconds, with no reload", async () => {
+    useFakeClock();
+    try {
+      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      renderWithProviders(<DeliveryTabPanel bench={bench} />);
+      await passTime(0);
+      const state = screen.getByTestId("delivery-lifecycle");
+      expect(state).toHaveTextContent("running");
+
+      const ended = record();
+      ended.lifecycle = { ...ended.lifecycle, state: "complete" };
+      vi.mocked(api.fetchDelivery).mockResolvedValue(
+        createDeliveryReducer().fold({ record: ended, events: [] }),
+      );
+      await passTime(5_000);
+      await waitFor(() => expect(state).toHaveTextContent("complete"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("SB-TC-074 reads the cross-check again after exactly 5 seconds, so the rail lists what a restart reconciled within 5 seconds", async () => {
     expect(DELIVERY_CROSS_CHECK_REFETCH_MS).toBe(5_000);
     // Only the query's interval runs on the test's clock; every other timer is
