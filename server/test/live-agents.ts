@@ -72,6 +72,46 @@ export function useScriptedAgent(manifest: AgentManifest): ScriptedAgent {
   return agent;
 }
 
+/**
+ * An agent whose command names its models: `m-alpha` and `m-beta`. The schema
+ * takes each text for a model, and has a list of its own for the effort.
+ */
+export const LISTING_AGENT = {
+  id: "cursor-cli",
+  name: "Cursor CLI",
+  configSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      model: { type: "string", title: "Model" },
+      effort: {
+        type: "string",
+        title: "Effort",
+        oneOf: [
+          { const: "low", title: "Low" },
+          { const: "high", title: "High" },
+        ],
+      },
+    },
+  },
+  choiceProbes: {
+    model: {
+      command: "/bin/echo",
+      args: ["m-alpha - Alpha\nm-beta - Beta"],
+      parse: "dash-line-pairs",
+    },
+  },
+} satisfies AgentManifest;
+
+/** The model of `LISTING_AGENT` in a schema that has the models of the command. */
+export const LISTED_MODEL = {
+  ...LISTING_AGENT.configSchema.properties.model,
+  oneOf: [
+    { const: "m-alpha", title: "Alpha" },
+    { const: "m-beta", title: "Beta" },
+  ],
+};
+
 /** The wiring of an agent that posts its waiting events with its session id. */
 export const HTTP_HOOK: NotificationWiring = {
   kind: "http-hook",

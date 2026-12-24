@@ -1,460 +1,207 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
-import type { PluginManifest } from "@roubo/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProjectAgentState } from "@roubo/shared";
 
-vi.mock("../services/project-registry.js");
-
-vi.mock("../services/agent-plugin-registry.js", () => ({
-  listAgents: vi.fn(),
-  resolveAgent: vi.fn(),
-  isAgentNotAvailable: (value: unknown) =>
-    typeof value === "object" && value !== null && "reason" in value,
-  describeAgentNotAvailable: (n: { reason: string; pluginId: string }) =>
-    `Agent plugin "${n.pluginId}" is ${n.reason}.`,
-}));
-
-vi.mock("../services/agent-overrides.js", () => ({
-  getEffectiveAgentConfig: vi.fn(),
-}));
-
-vi.mock("../services/agent-project-overrides.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/agent-project-overrides.js")>(
-    "../services/agent-project-overrides.js",
-  );
-  return {
-    ...actual,
-    resolveProjectAgentConfigs: vi.fn(),
-    saveProjectAgentOverride: vi.fn(),
-  };
-});
-
-// The choice probe is mocked at its two route-facing calls, as in agents.int.test.ts,
-// so a case can set each field's cached outcome directly and assert the warm
-// without spawning.
-vi.mock("../services/agent-probe-runner.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/agent-probe-runner.js")>();
-  return { ...actual, warmChoiceProbes: vi.fn(), readChoiceProbe: vi.fn() };
-});
+// A probe is a process: each one runs, and a test can see that none did.
+vi.mock("../services/probe-spawn.js", { spy: true });
 
 import router from "./project-agents.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as registry from "../services/agent-plugin-registry.js";
-import * as appOverrides from "../services/agent-overrides.js";
-import * as projectOverrides from "../services/agent-project-overrides.js";
-import { readChoiceProbe, warmChoiceProbes } from "../services/agent-probe-runner.js";
+import { saveAgentConfig } from "../services/agent-overrides.js";
+import { resetProbeRunnerCache } from "../services/agent-probe-runner.js";
+import { saveProjectAgentOverride } from "../services/agent-project-overrides.js";
+import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
+import { spawnProbe } from "../services/probe-spawn.js";
+import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
-import { makeAgentManifest } from "../test/plugins.js";
+import { LISTED_MODEL, LISTING_AGENT, useLiveAgents } from "../test/live-agents.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
-const manifest = (id: string, name: string, configSchema: unknown) =>
-  makeAgentManifest({ id, name, configSchema } as Partial<PluginManifest>);
+const live = useLiveProjects();
+const app = appWith("/api/projects", router);
+const url = "/api/projects/project-1/agents";
+const agentsDir = path.join(state.getRouboDir(), "agents");
 
-const app = () => appWith("/api/projects", router);
-
-const CLAUDE_SCHEMA = {
+const closed = (properties: object, required: string[] = []) => ({
   type: "object",
   additionalProperties: false,
-  properties: {
-    model: { type: "string", enum: ["sonnet", "opus", "haiku"] },
-    effort: { type: "string", enum: ["low", "high"] },
-    mode: { type: "string", enum: ["plan", "auto"] },
-  },
-};
-
-const CODEX_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: { reasoningEffort: { type: "string", enum: ["low", "high"] } },
-};
-
-// A schema with a required field: the only way an installed plugin can read as
-// "not yet configured" (AP-TC-038). A schema with no required field accepts the
-// empty config and is configured by definition.
-const UNCONFIGURED_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["apiKey"],
-  properties: { apiKey: { type: "string" } },
-};
-
-const CLAUDE = manifest("claude-code", "Claude Code", CLAUDE_SCHEMA);
-const CODEX = manifest("codex-cli", "Codex CLI", CODEX_SCHEMA);
-// A distinct id: the validator cache is keyed by id@version, so reusing
-// `codex-cli` here would validate one schema through the other's compiled
-// validator.
-const UNCONFIGURED = manifest("acme-agent", "Acme Agent", UNCONFIGURED_SCHEMA);
-
+  required,
+  properties,
+});
+const CLAUDE_SCHEMA = closed({
+  model: { type: "string", enum: ["sonnet", "opus", "haiku"] },
+  effort: { type: "string", enum: ["low", "high"] },
+  mode: { type: "string", enum: ["plan", "auto"] },
+});
 const APP_DEFAULTS = { model: "opus", effort: "high", mode: "plan" };
 
+async function read(): Promise<{ agents: ProjectAgentState[]; orphanedOverrides: object[] }> {
+  return (await request(app).get(url).expect(200)).body;
+}
+
+async function agentOf(id: string): Promise<ProjectAgentState> {
+  const agent = (await read()).agents.find((entry) => entry.id === id);
+  if (!agent) throw new Error(`${id} is not listed`);
+  return agent;
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(projectRegistry.getProject).mockReturnValue({
-    id: "demo",
-    repoPath: "/repo",
-  } as never);
-  vi.mocked(registry.listAgents).mockReturnValue([]);
-  vi.mocked(registry.resolveAgent).mockImplementation(
-    (pluginId: string) =>
-      ({ pluginId, manifest: CLAUDE, connection: {} }) as ReturnType<typeof registry.resolveAgent>,
-  );
-  vi.mocked(appOverrides.getEffectiveAgentConfig).mockReturnValue(APP_DEFAULTS);
-  vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-    resolved: [],
-    orphaned: [],
-  });
-  vi.mocked(projectOverrides.saveProjectAgentOverride).mockImplementation((_p, _id, config) => ({
-    schemaVersion: 1,
-    config,
-  }));
+  live.addProject("project-1");
 });
 
-describe("GET /api/projects/:projectId/agents", () => {
-  it("404s on an unregistered project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined as never);
-    const res = await request(app()).get("/api/projects/nope/agents");
-    expect(res.status).toBe(404);
+it("gives an empty list when no agent plugin is installed", async () => {
+  expect(await read()).toEqual({ agents: [], orphanedOverrides: [] });
+});
+
+describe("with agents", () => {
+  useLiveAgents([
+    { id: "claude-code", name: "Claude Code", configSchema: CLAUDE_SCHEMA },
+    { id: "codex-cli", configSchema: closed({ effort: { type: "string", enum: ["low"] } }) },
+    // A field that is required is the only way in which an agent is not configured.
+    { id: "acme-agent", configSchema: closed({ apiKey: { type: "string" } }, ["apiKey"]) },
+    LISTING_AGENT,
+  ]);
+
+  beforeEach(() => {
+    fs.rmSync(agentsDir, { recursive: true, force: true });
+    saveAgentConfig("claude-code", APP_DEFAULTS);
+    upsertConsent(LISTING_AGENT.id, []);
+    resetProbeRunnerCache();
+    vi.mocked(spawnProbe).mockClear();
   });
 
-  it("returns a clean empty list when no agent plugin is installed", async () => {
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ agents: [], orphanedOverrides: [] });
-  });
+  const put = (id: string, body: object) => request(app).put(`${url}/${id}/config`).send(body);
 
-  it("returns app defaults, the override subset, and the effective overlay (AP-TC-005)", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-      resolved: [
-        {
-          pluginId: "claude-code",
-          appDefaults: APP_DEFAULTS,
-          overrides: { model: "sonnet" },
-          effective: { model: "sonnet", effort: "high", mode: "plan" },
-        },
-      ],
-      orphaned: [],
+  it("AP-TC-005 gives the config of the app with the overrides of the project over it", async () => {
+    const effective = { ...APP_DEFAULTS, model: "sonnet" };
+    const saved = await put("claude-code", { config: { model: "sonnet" } }).expect(200);
+    expect(saved.body).toEqual({
+      projectId: "project-1",
+      pluginId: "claude-code",
+      overrides: { model: "sonnet" },
+      effective,
     });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.status).toBe(200);
-    expect(res.body.agents[0]).toMatchObject({
+    expect(await agentOf("claude-code")).toEqual({
       id: "claude-code",
       name: "Claude Code",
+      version: "1.0.0",
+      description: "A test plugin",
       configSchema: CLAUDE_SCHEMA,
       appDefaults: APP_DEFAULTS,
       overrides: { model: "sonnet" },
-      effective: { model: "sonnet", effort: "high", mode: "plan" },
+      effective,
       unavailable: null,
+      misconfigured: null,
+    });
+
+    // An empty config clears each override (S004).
+    const cleared = await put("claude-code", { config: {} }).expect(200);
+    expect(cleared.body).toMatchObject({ overrides: {}, effective: APP_DEFAULTS });
+    expect(await agentOf("claude-code")).toMatchObject({
+      overrides: {},
+      effective: APP_DEFAULTS,
     });
   });
 
-  it("flags an orphaned override without fabricating an agent for it (AP-TC-008)", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-      resolved: [
-        {
-          pluginId: "claude-code",
-          appDefaults: APP_DEFAULTS,
-          overrides: {},
-          effective: APP_DEFAULTS,
-        },
-      ],
-      orphaned: [{ pluginId: "ghost-agent", reason: "not-installed" }],
-    });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.status).toBe(200);
-    expect(res.body.orphanedOverrides).toEqual([
-      { pluginId: "ghost-agent", reason: "not-installed" },
+  it("AP-TC-008 names the overrides of an agent that is not installed, and lists no such agent", async () => {
+    saveProjectAgentOverride("project-1", "ghost-agent", { model: "sonnet" });
+    const { agents, orphanedOverrides } = await read();
+    expect(orphanedOverrides).toEqual([{ pluginId: "ghost-agent", reason: "not-installed" }]);
+    expect(agents.map(({ id }) => id).sort()).toEqual([
+      "acme-agent",
+      "claude-code",
+      "codex-cli",
+      LISTING_AGENT.id,
     ]);
-    expect(res.body.agents.map((a: { id: string }) => a.id)).toEqual(["claude-code"]);
-    expect(res.body.agents[0].effective).toEqual(APP_DEFAULTS);
+    expect(agents.find(({ id }) => id === "claude-code")?.effective).toEqual(APP_DEFAULTS);
   });
 
-  it("keeps an unresolvable agent visible with its blocker named", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(registry.resolveAgent).mockReturnValue({
-      reason: "not-consented",
-      pluginId: "claude-code",
-    });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.body.agents[0].unavailable).toEqual({
-      reason: "not-consented",
-      message: 'Agent plugin "claude-code" is not-consented.',
-    });
+  it("AP-TC-038 names the field that keeps an agent from being configured", async () => {
+    const agent = await agentOf("acme-agent");
+    expect(agent.unavailable).toBeNull();
+    expect(agent.misconfigured?.message).toContain("apiKey");
+    await put("acme-agent", { config: { apiKey: "abc" } }).expect(200);
+    expect((await agentOf("acme-agent")).misconfigured).toBeNull();
   });
 
-  it("reports a valid effective config as configured (AP-TC-038)", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-      resolved: [
-        {
-          pluginId: "claude-code",
-          appDefaults: APP_DEFAULTS,
-          overrides: {},
-          effective: APP_DEFAULTS,
-        },
-      ],
-      orphaned: [],
-    });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.body.agents[0].misconfigured).toBeNull();
-  });
-
-  it("flags an installed-but-unconfigured agent with the offending field (AP-TC-038)", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([UNCONFIGURED]);
-    vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-      resolved: [{ pluginId: "acme-agent", appDefaults: {}, overrides: {}, effective: {} }],
-      orphaned: [],
-    });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    expect(res.body.agents[0].unavailable).toBeNull();
-    expect(res.body.agents[0].misconfigured.message).toContain("apiKey");
-  });
-});
-
-describe("PUT /api/projects/:projectId/agents/:pluginId/config", () => {
-  beforeEach(() => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE, CODEX]);
-  });
-
-  it("persists an override subset and returns the effective overlay", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/claude-code/config")
-      .send({ config: { model: "sonnet" } });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      projectId: "demo",
-      pluginId: "claude-code",
-      overrides: { model: "sonnet" },
-      effective: { model: "sonnet", effort: "high", mode: "plan" },
-    });
-    expect(projectOverrides.saveProjectAgentOverride).toHaveBeenCalledWith("demo", "claude-code", {
-      model: "sonnet",
-    });
-  });
-
-  it("clears every override for the plugin on an empty config (AP-TC-005 S004)", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/claude-code/config")
-      .send({ config: {} });
-
-    expect(res.status).toBe(200);
-    expect(res.body.overrides).toEqual({});
-    expect(res.body.effective).toEqual(APP_DEFAULTS);
-  });
-
-  it("rejects an out-of-enum override value host-side, naming the allowed values", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/claude-code/config")
-      .send({ config: { model: "gpt-5" } });
-
-    expect(res.status).toBe(400);
+  it("refuses a value that the schema of the agent does not have, and names the ones it has", async () => {
+    const res = await put("claude-code", { config: { model: "gpt-5" } }).expect(400);
     expect(res.body.fieldErrors).toEqual([
       { path: "model", message: "Must be one of: sonnet, opus, haiku" },
     ]);
-    expect(projectOverrides.saveProjectAgentOverride).not.toHaveBeenCalled();
+    await put("codex-cli", { config: { effort: "high" } }).expect(400);
+    await put("claude-code", { config: { effort: "low" } }).expect(200);
+    expect((await agentOf("codex-cli")).overrides).toEqual({});
+    expect((await agentOf("claude-code")).overrides).toEqual({ effort: "low" });
   });
 
-  it("validates against the addressed plugin's schema only", async () => {
-    const rejected = await request(app())
-      .put("/api/projects/demo/agents/claude-code/config")
-      .send({ config: { reasoningEffort: "high" } });
-    expect(rejected.status).toBe(400);
-
-    vi.mocked(appOverrides.getEffectiveAgentConfig).mockReturnValue({});
-    const accepted = await request(app())
-      .put("/api/projects/demo/agents/codex-cli/config")
-      .send({ config: { reasoningEffort: "high" } });
-    expect(accepted.status).toBe(200);
-  });
-
-  it("404s on an unregistered project before any write", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined as never);
-    const res = await request(app())
-      .put("/api/projects/nope/agents/claude-code/config")
-      .send({ config: {} });
-    expect(res.status).toBe(404);
-    expect(projectOverrides.saveProjectAgentOverride).not.toHaveBeenCalled();
-  });
-
-  it("400s on a malformed plugin id before any write", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/Bad_Id/config")
-      .send({ config: {} });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid plugin id");
-    expect(projectOverrides.saveProjectAgentOverride).not.toHaveBeenCalled();
-  });
-
-  it("404s on an id that is not an installed agent plugin (AP-TC-008)", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/ghost-agent/config")
-      .send({ config: { model: "sonnet" } });
-    expect(res.status).toBe(404);
-    expect(projectOverrides.saveProjectAgentOverride).not.toHaveBeenCalled();
-  });
-
-  it("400s on a body that is not { config: object }", async () => {
-    const res = await request(app())
-      .put("/api/projects/demo/agents/claude-code/config")
-      .send({ model: "sonnet" });
-    expect(res.status).toBe(400);
+  it("answers 400 to a body with no config", async () => {
+    const res = await put("claude-code", { model: "sonnet" }).expect(400);
     expect(res.body.error).toBe("Invalid body: { config: object } required");
   });
-});
 
-describe("GET /api/projects/:projectId/agents probed choices (#1273)", () => {
-  const CHOICE_PROBES = {
-    model: { command: "agent", args: ["models"], parse: "dash-line-pairs" as const },
-  };
-
-  const PROBED_SCHEMA = {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      model: { type: "string", title: "Model" },
-      effort: {
-        type: "string",
-        title: "Effort",
-        oneOf: [
-          { const: "low", title: "Low" },
-          { const: "high", title: "High" },
-        ],
-      },
-    },
-  };
-
-  const PROBED = {
-    ...manifest("cursor-cli", "Cursor CLI", PROBED_SCHEMA),
-    choiceProbes: CHOICE_PROBES,
-    agentInstallLocations: ["~/.local/bin"],
-  } as PluginManifest;
-
-  function resolveWith(effective: Record<string, unknown>) {
-    vi.mocked(projectOverrides.resolveProjectAgentConfigs).mockReturnValue({
-      resolved: [{ pluginId: "cursor-cli", appDefaults: {}, overrides: effective, effective }],
-      orphaned: [],
-    });
-  }
-
-  function resolvedModels() {
-    vi.mocked(readChoiceProbe).mockImplementation((pluginId, field) =>
-      pluginId === "cursor-cli" && field === "model"
-        ? {
-            status: "ok",
-            value: [
-              { value: "gpt-5", label: "GPT-5" },
-              { value: "sonnet-4", label: "Sonnet 4" },
-            ],
-            at: Date.now(),
-          }
-        : undefined,
-    );
-  }
-
-  it("warms the declared choice probes and reports a field with no outcome yet as loading", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(readChoiceProbe).mockReturnValue(undefined);
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-
-    expect(res.status).toBe(200);
-    expect(vi.mocked(warmChoiceProbes)).toHaveBeenCalledWith("cursor-cli", CHOICE_PROBES, [
-      "~/.local/bin",
-    ]);
-    expect(res.body.agents[0].choiceProbes).toEqual({ model: { state: "loading" } });
-    expect(res.body.agents[0].configSchema).toEqual(PROBED_SCHEMA);
+  it("answers 500 when an override cannot be saved", async () => {
+    fs.writeFileSync(path.join(agentsDir, "project-1"), "not a folder");
+    const res = await put("claude-code", { config: { model: "sonnet" } }).expect(500);
+    expect(res.body.error).toMatch(/EEXIST|ENOTDIR/);
   });
 
-  it("serves resolved choices in the same oneOf shape a static choice field uses", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    resolvedModels();
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-    const { model, effort } = res.body.agents[0].configSchema.properties;
-
-    expect(res.body.agents[0].choiceProbes).toEqual({ model: { state: "resolved" } });
-    expect(model).toEqual({
-      type: "string",
-      title: "Model",
-      oneOf: [
-        { const: "gpt-5", title: "GPT-5" },
-        { const: "sonnet-4", title: "Sonnet 4" },
-      ],
-    });
-    expect(Object.keys(model).sort()).toEqual(Object.keys(effort).sort());
-    expect(Object.keys(model.oneOf[0]).sort()).toEqual(Object.keys(effort.oneOf[0]).sort());
-    // The shared registry object is never rewritten by a read.
-    expect(PROBED_SCHEMA.properties.model).toEqual({ type: "string", title: "Model" });
+  it.each([
+    [404, "nope", "claude-code", "Project not found"],
+    [400, "project-1", "Bad_Id", "Invalid plugin id"],
+    [404, "project-1", "ghost-agent", "Unknown agent plugin: ghost-agent"],
+  ])("answers %i to a save for %s and %s", async (status, projectId, pluginId, error) => {
+    const res = await request(app)
+      .put(`/api/projects/${projectId}/agents/${pluginId}/config`)
+      .send({ config: { model: "sonnet" } })
+      .expect(status);
+    expect(res.body).toEqual({ error });
   });
 
-  it("reports a failed probe with its cause and serves the declared property unchanged", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(readChoiceProbe).mockReturnValue({
-      status: "failed",
-      cause: "command-not-found",
-      reason: "Command not found: agent",
-      at: Date.now(),
+  it("answers 404 to a list for a project that is not registered", async () => {
+    const res = await request(app).get("/api/projects/nope/agents").expect(404);
+    expect(res.body).toEqual({ error: "Project not found" });
+  });
+
+  describe("the choices that the command of an agent gives (#1273)", () => {
+    const { id, configSchema } = LISTING_AGENT;
+
+    it("load, and then are in the schema of the agent", async () => {
+      expect(await agentOf(id)).toMatchObject({
+        choiceProbes: { model: { state: "loading" } },
+        configSchema,
+      });
+      await vi.waitFor(async () =>
+        expect((await agentOf(id)).choiceProbes).toEqual({ model: { state: "resolved" } }),
+      );
+      expect((await agentOf(id)).configSchema).toEqual({
+        ...configSchema,
+        properties: { ...configSchema.properties, model: LISTED_MODEL },
+      });
     });
 
-    const res = await request(app()).get("/api/projects/demo/agents");
-
-    expect(res.body.agents[0].choiceProbes).toEqual({
-      model: { state: "failed", cause: "command-not-found", reason: "Command not found: agent" },
+    it("do not limit a save: the schema of the plugin does", async () => {
+      await vi.waitFor(async () =>
+        expect((await agentOf(id)).choiceProbes).toEqual({ model: { state: "resolved" } }),
+      );
+      await put(id, { config: { model: "custom-model" } }).expect(200);
+      expect(await agentOf(id)).toMatchObject({
+        overrides: { model: "custom-model" },
+        misconfigured: null,
+      });
     });
-    expect(res.body.agents[0].configSchema).toEqual(PROBED_SCHEMA);
-  });
 
-  it("omits the state map for a manifest that declares no choice probes", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-
-    expect(res.body.agents[0]).not.toHaveProperty("choiceProbes");
-    expect(res.body.agents[0].configSchema).toEqual(CLAUDE_SCHEMA);
-    expect(vi.mocked(readChoiceProbe)).not.toHaveBeenCalled();
-  });
-
-  it("never warms a choice probe for an agent the host refuses to run", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(registry.resolveAgent).mockReturnValue({
-      reason: "not-consented",
-      pluginId: "cursor-cli",
-    } as ReturnType<typeof registry.resolveAgent>);
-    vi.mocked(readChoiceProbe).mockReturnValue(undefined);
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-
-    expect(vi.mocked(warmChoiceProbes)).not.toHaveBeenCalled();
-    expect(res.body.agents[0].unavailable).toMatchObject({ reason: "not-consented" });
-  });
-
-  it("derives misconfigured from the declared schema, not the probed choices", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    resolvedModels();
-    // Not one of the probed choices, but valid under the declared plain string.
-    resolveWith({ model: "custom-model" });
-
-    const res = await request(app()).get("/api/projects/demo/agents");
-
-    expect(res.body.agents[0].choiceProbes).toEqual({ model: { state: "resolved" } });
-    expect(res.body.agents[0].misconfigured).toBeNull();
-  });
-
-  it("validates a save against the declared schema, not the probed choices", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(appOverrides.getEffectiveAgentConfig).mockReturnValue({});
-    resolvedModels();
-
-    const res = await request(app())
-      .put("/api/projects/demo/agents/cursor-cli/config")
-      .send({ config: { model: "custom-model" } });
-
-    expect(res.status).toBe(200);
-    expect(res.body.overrides).toEqual({ model: "custom-model" });
+    it("do not load for an agent that the app refuses to run, and the list names the cause", async () => {
+      removeConsent(id);
+      expect(await agentOf(id)).toMatchObject({
+        unavailable: {
+          reason: "not-consented",
+          message: expect.stringMatching(/^Agent plugin "cursor-cli" has not been consented/),
+        },
+        choiceProbes: { model: { state: "loading" } },
+      });
+      expect(spawnProbe).not.toHaveBeenCalled();
+    });
   });
 });

@@ -50,8 +50,13 @@ function startInstalls(): void {
       upsertConsent(manifest.id, []);
     }
     await pluginManager.initialize();
-    for (const { id, status, lastError } of pluginManager.listInstalled()) {
-      if (status !== "enabled") throw new Error(`${id} is ${status}: ${lastError?.message}`);
+    for (const { manifest } of installs) {
+      const { status, lastError } = pluginManager.getRecord(manifest.id) ?? {};
+      // A manifest that names its range can ask for a host that this one is not.
+      const refused = manifest.roubo !== undefined && status === "incompatible";
+      if (status !== "enabled" && !refused) {
+        throw new Error(`${manifest.id} is ${status}: ${lastError?.message}`);
+      }
     }
   });
   afterAll(async () => {
