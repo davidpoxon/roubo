@@ -1,18 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
-  KeyRingEntry,
   MarketplaceCatalogEntry,
   SignedKeyRing,
   SignedMarketplaceCatalog,
 } from "@roubo/shared";
-import { canonicalize } from "../lib/canonical-json.js";
-import { fingerprintKeyId } from "./marketplace-integrity.js";
 import { createCatalogClient } from "./catalog-client.js";
 import { oversizedEntries, spkiPem, catalogEntry } from "../test/catalog.js";
+import { buildCatalog, buildKeyRing, makeKeys } from "../test/signed-catalog.js";
 
 const sampleEntries = () => [catalogEntry("ghe", { kind: "integration", verified: true })];
 
@@ -24,54 +21,6 @@ const sampleEntries = () => [catalogEntry("ghe", { kind: "integration", verified
 // empty listing (the first-party SEED channel was retired, #993).
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-interface Keys {
-  rootPub: KeyObject;
-  rootPriv: KeyObject;
-  opPub: KeyObject;
-  opPriv: KeyObject;
-  keyId: string;
-}
-
-function makeKeys(): Keys {
-  const root = generateKeyPairSync("ed25519");
-  const op = generateKeyPairSync("ed25519");
-  return {
-    rootPub: root.publicKey,
-    rootPriv: root.privateKey,
-    opPub: op.publicKey,
-    opPriv: op.privateKey,
-    keyId: fingerprintKeyId(op.publicKey),
-  };
-}
-
-function buildKeyRing(keys: Keys, status: "active" | "revoked" = "active"): SignedKeyRing {
-  const entries: KeyRingEntry[] = [
-    { keyId: keys.keyId, publicKeyPem: spkiPem(keys.opPub), status },
-  ];
-  const payload = { keys: entries, generatedAt: "2026-06-28T00:00:00.000Z" };
-  const signature = sign(null, Buffer.from(canonicalize(payload), "utf8"), keys.rootPriv).toString(
-    "base64",
-  );
-  return { payload, signature };
-}
-
-function buildCatalog(
-  keys: Keys,
-  entries: MarketplaceCatalogEntry[],
-  keyId = keys.keyId,
-): SignedMarketplaceCatalog {
-  const payload = {
-    schemaVersion: 1,
-    generatedAt: "2026-06-28T00:00:00.000Z",
-    keyId,
-    entries,
-  };
-  const signature = sign(null, Buffer.from(canonicalize(payload), "utf8"), keys.opPriv).toString(
-    "base64",
-  );
-  return { payload, signature };
-}
 
 // Serve a real, streamable `Response` (a serialized body + content-length),
 // exactly as the production e2e seam and plugin-installer paths build them, so

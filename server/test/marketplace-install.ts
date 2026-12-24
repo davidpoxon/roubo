@@ -1,6 +1,6 @@
 // An install from the marketplace: the artifact that a source serves, its
-// catalog, and what the installer leaves on the disk. The test file mocks
-// `undici`, `plugin-manager` and `catalog-client`.
+// catalog, and what the installer leaves on the disk. `fakeDownload` and
+// `serveCatalogs` need a test file that mocks `undici` and `catalog-client`.
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

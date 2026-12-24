@@ -1,7 +1,7 @@
 // The bench routes over real projects and benches, real git workspaces, and two
 // plugins that run as processes: a tracker, and a component plugin whose processes
 // the server starts and stops. Docker and the internet are the stand-ins.
-import { serveCatalog } from "../test/live-catalogs.js";
+import { addCatalog } from "../test/live-catalogs.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -385,22 +385,19 @@ describe("the components of a bench", () => {
   it("name the source that has the plugin when it is not installed", async () => {
     addProject({ components: { backend: runs("google-clasp") } });
     addBench();
-    const sourceId = await serveCatalog([catalogEntry("google-clasp")]);
-    const lines = consoleLines();
+    const sourceId = await addCatalog([catalogEntry("google-clasp")]);
 
     const res = await start().expect(400);
 
     expect(res.body).toEqual({
-      error: expect.stringMatching(/not installed; it is available from 127\.0\.0\.1.*registered/),
+      error: expect.stringMatching(/not installed; it is available from acme\.example.*registered/),
       code: "COMPONENT_NOT_BOUND",
       resolution: {
         pluginId: "google-clasp",
         state: "single-source",
-        source: { sourceId, label: expect.stringContaining("127.0.0.1"), registered: true },
+        source: { sourceId, label: "acme.example", registered: true },
       },
     });
-    // The catalog of Roubo is out of reach.
-    expect(lines).toEqual([expect.stringContaining("catalog fetch failed")]);
   });
 
   // #991: the bench page asks for the consent that the answer names.

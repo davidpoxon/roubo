@@ -30,32 +30,43 @@ let root = "";
 const dirOf = (id: string) => path.join(root, id);
 const programFile = (id: string) => path.join(dirOf(id), "index.cjs");
 
+/** The code of a plugin that runs this fixture from any folder. */
+export const runProgram = (program: string): string =>
+  `require(${JSON.stringify(path.join(PLUGIN_FIXTURES, program, "index.cjs"))});\n`;
+
 function writeProgram(id: string): void {
   const program = installs.find((install) => install.manifest.id === id)?.program;
   if (program === undefined) throw new Error(`the test file did not install ${id}`);
-  const entry = path.join(PLUGIN_FIXTURES, program, "index.cjs");
-  fs.writeFileSync(programFile(id), `require(${JSON.stringify(entry)});\n`);
+  fs.writeFileSync(programFile(id), runProgram(program));
+}
+
+/** The `roubo-plugin.yaml` of a plugin whose code is in `index.cjs`. */
+export function manifestYaml(manifest: LiveManifest): string {
+  return stringify(
+    makeManifest({
+      name: manifest.id,
+      roubo: "^1.4.0",
+      entry: "./index.cjs",
+      contractVersion: 1,
+      ...manifest,
+    } as Partial<PluginManifest>),
+  );
+}
+
+/** Write the folder of a plugin that runs this fixture, and answer the folder. */
+export function writePlugin(dir: string, program: string, manifest: LiveManifest): string {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "roubo-plugin.yaml"), manifestYaml(manifest));
+  fs.writeFileSync(path.join(dir, "index.cjs"), runProgram(program));
+  return dir;
 }
 
 function startInstalls(): void {
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-live-plugins-"));
     process.env.ROUBO_USER_PLUGINS_DIR = root;
-    for (const { manifest } of installs) {
-      fs.mkdirSync(dirOf(manifest.id));
-      fs.writeFileSync(
-        path.join(dirOf(manifest.id), "roubo-plugin.yaml"),
-        stringify(
-          makeManifest({
-            name: manifest.id,
-            roubo: "^1.4.0",
-            entry: "./index.cjs",
-            contractVersion: 1,
-            ...manifest,
-          } as Partial<PluginManifest>),
-        ),
-      );
-      writeProgram(manifest.id);
+    for (const { program, manifest } of installs) {
+      writePlugin(dirOf(manifest.id), program, manifest);
       upsertConsent(manifest.id, []);
     }
     await pluginManager.initialize({ restartBackoffMs: [1] });
