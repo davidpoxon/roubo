@@ -25,7 +25,7 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 import { useTestbenchPlan } from "../../hooks/useTestbenchPlan";
 import TestBenchPanel from "./TestBenchPanel";
-import { benchResults, testCase } from "../../../../shared/test/testbench";
+import { benchResults, makeCase } from "../../../../shared/test/testbench";
 import { planQuery } from "../../test/testbench-plan";
 
 const mockUseTestbenchPlan = vi.mocked(useTestbenchPlan);
@@ -70,9 +70,9 @@ describe("TestBenchPanel", () => {
     mockUseTestbenchPlan.mockReturnValue(
       planQuery(
         [
-          testCase("c1", { title: "Sign in flow" }),
-          testCase("c2", { priority: "P1", title: "Sign out flow" }),
-          testCase("c3", { level: 2, title: "Token parser" }),
+          makeCase("c1", { title: "Sign in flow" }),
+          makeCase("c2", { priority: "P1", title: "Sign out flow" }),
+          makeCase("c3", { level: 2, title: "Token parser" }),
         ],
         {
           results: benchResults({
@@ -96,7 +96,7 @@ describe("TestBenchPanel", () => {
 
   it("never serialises raw plan/result JSON into the DOM", () => {
     mockUseTestbenchPlan.mockReturnValue(
-      planQuery([testCase("c1", { title: "Sign in flow" })], {
+      planQuery([makeCase("c1", { title: "Sign in flow" })], {
         results: benchResults({
           c1: {
             observationMarks: {

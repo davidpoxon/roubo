@@ -33,7 +33,7 @@ vi.mock("../../hooks/useTestbenchNotes", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
-import { testCase } from "../../../../shared/test/testbench";
+import { makeCase } from "../../../../shared/test/testbench";
 import { planQuery } from "../../test/testbench-plan";
 
 const setPlan = (...args: Parameters<typeof planQuery>) =>
@@ -48,7 +48,7 @@ beforeEach(() => {
     "roubo-bench-view-state",
     JSON.stringify({ "p1:1": { testbenchViewMode: "cases" } }),
   );
-  setPlan([testCase("c1"), testCase("c2")]);
+  setPlan([makeCase("c1"), makeCase("c2")]);
 });
 
 describe("TestBenchPanel case-list collapse (#525)", () => {
@@ -94,7 +94,7 @@ describe("TestBenchPanel case-list collapse (#525)", () => {
     await user.click(screen.getByRole("button", { name: "Collapse list" }));
     unmount();
 
-    setPlan([testCase("c1"), testCase("c2")]);
+    setPlan([makeCase("c1"), makeCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={1} />);
     await user.click(screen.getByText("case c1"));
     // The persisted collapse applies immediately on the next selection.

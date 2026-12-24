@@ -7,7 +7,7 @@ import {
   caseObservationProgress,
   type RollupModel,
 } from "./rollup";
-import { benchResults, retired, testCase } from "../../../../shared/test/testbench";
+import { benchResults, retired, makeCase } from "../../../../shared/test/testbench";
 
 function result(partial: Partial<CaseResult>): CaseResult {
   return {
@@ -53,9 +53,9 @@ describe("effectiveCaseStatus", () => {
 describe("buildRollup grouping", () => {
   it("groups cases by level then priority", () => {
     const cases = [
-      testCase("a", { priority: "P1" }),
-      testCase("b"),
-      testCase("c", { level: 2, priority: "P1" }),
+      makeCase("a", { priority: "P1" }),
+      makeCase("b"),
+      makeCase("c", { level: 2, priority: "P1" }),
     ];
     const model = buildRollup(cases, null);
     expect(model.levels.map((l) => l.level)).toEqual(["1", "2"]);
@@ -68,7 +68,7 @@ describe("buildRollup grouping", () => {
   });
 
   it("buckets cases with no priority under the Unprioritized group", () => {
-    const cases = [testCase("a", { priority: undefined }), testCase("b")];
+    const cases = [makeCase("a", { priority: undefined }), makeCase("b")];
     const model = buildRollup(cases, null);
     const level1 = model.levels.find((l) => l.level === "1");
     expect(level1?.priorities.map((p) => p.priority)).toEqual(["P0", "Unprioritized"]);
@@ -78,10 +78,10 @@ describe("buildRollup grouping", () => {
 
   it("rolls per-priority, per-level and overall counts that sum to total", () => {
     const cases = [
-      testCase("a"),
-      testCase("b"),
-      testCase("c", { priority: "P1" }),
-      testCase("d", { level: 2 }),
+      makeCase("a"),
+      makeCase("b"),
+      makeCase("c", { priority: "P1" }),
+      makeCase("d", { level: 2 }),
     ];
     const r = benchResults({
       a: result({ derivedStatus: "passed" }),
@@ -115,7 +115,7 @@ describe("buildRollup grouping", () => {
   });
 
   it("excludes orphaned results from the rollup (FR-013)", () => {
-    const cases = [testCase("a")];
+    const cases = [makeCase("a")];
     const r = benchResults({
       a: result({ derivedStatus: "passed" }),
       // "ghost" is an orphaned result whose case was removed from the plan.
@@ -146,7 +146,7 @@ describe("buildRollup grouping", () => {
 describe("buildRollup lifecycle exclusion (#1161)", () => {
   function superseded(id: string, replacement: string, reason?: string, level = 1): Case {
     return {
-      ...testCase(id, { level }),
+      ...makeCase(id, { level }),
       lifecycle: reason
         ? { state: "superseded", replacement, reason }
         : { state: "superseded", replacement },
@@ -160,7 +160,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
   it("SATCA-TC-013: retiring a passed case drops the denominator and the passed count only", () => {
     // Ten cases, six of them passed.
     const ids = Array.from({ length: 10 }, (_, i) => `c${i}`);
-    const live = ids.map((id) => testCase(id));
+    const live = ids.map((id) => makeCase(id));
     const r = benchResults(
       Object.fromEntries(
         ids.map((id, i) => [id, result({ derivedStatus: i < 6 ? "passed" : "not_started" })]),
@@ -174,7 +174,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
 
     // Retire c0, which had passed. Nothing else about the plan changes.
     const after = buildRollup(
-      live.map((c) => (c.id === "c0" ? retired(testCase("c0"), "covered by c1") : c)),
+      live.map((c) => (c.id === "c0" ? retired(makeCase("c0"), "covered by c1") : c)),
       r,
       "spec",
     );
@@ -190,8 +190,8 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
 
   it("SATCA-TC-014: a retired and a superseded case are absent from the case list", () => {
     const cases = [
-      testCase("live-1"),
-      retired(testCase("gone"), "no longer applicable"),
+      makeCase("live-1"),
+      retired(makeCase("gone"), "no longer applicable"),
       superseded("old", "live-1", "folded into live-1"),
     ];
     const model = buildRollup(cases, null, "spec");
@@ -210,7 +210,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
   });
 
   it("SATCA-TC-018: a plan whose cases are all non-live rolls up to zero live cases", () => {
-    const cases = [retired(testCase("a"), "obsolete"), superseded("b", "other-spec:TC-9")];
+    const cases = [retired(makeCase("a"), "obsolete"), superseded("b", "other-spec:TC-9")];
     const model = buildRollup(cases, null, "spec");
 
     expect(model.levels).toEqual([]);
@@ -226,7 +226,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
 
   it("carries the reason, the verbatim pointer, and the retained status", () => {
     const cases = [
-      retired(testCase("a"), "duplicate of c1"),
+      retired(makeCase("a"), "duplicate of c1"),
       superseded("b", "c1", "split into c1"),
       superseded("c", "c1"),
     ];
@@ -289,8 +289,8 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
       superseded("to-retired", "dead"),
       superseded("to-superseded", "chained"),
       superseded("cross", "other-spec:live-1"),
-      testCase("live-1"),
-      retired(testCase("dead"), "obsolete"),
+      makeCase("live-1"),
+      retired(makeCase("dead"), "obsolete"),
       superseded("chained", "live-1"),
     ];
     const model = buildRollup(cases, null, "spec");
@@ -311,7 +311,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
   });
 
   it("#1165: a retired case, which carries no pointer, is never revealable", () => {
-    const model = buildRollup([retired(testCase("a"), "obsolete")], null, "spec");
+    const model = buildRollup([retired(makeCase("a"), "obsolete")], null, "spec");
     expect(model.archived[0].isSameSpec).toBe(false);
     expect(model.archived[0].isRevealable).toBe(false);
   });
@@ -319,7 +319,7 @@ describe("buildRollup lifecycle exclusion (#1161)", () => {
 
 describe("flattenRollup", () => {
   it("emits a level header, priority subheader, then case rows in order", () => {
-    const cases = [testCase("a"), testCase("b")];
+    const cases = [makeCase("a"), makeCase("b")];
     const flat = flattenRollup(buildRollup(cases, null));
     expect(flat.map((f) => f.kind)).toEqual(["level", "priority", "case", "case"]);
     expect(flat.map((f) => f.key)).toEqual(["level:1", "priority:1:P0", "case:a", "case:b"]);
@@ -328,7 +328,7 @@ describe("flattenRollup", () => {
   it("produces unique keys across all rows for a 500-case plan", () => {
     const cases: Case[] = [];
     for (let i = 0; i < 500; i++) {
-      cases.push(testCase(`c${i}`, { level: (i % 3) + 1, priority: `P${i % 4}` }));
+      cases.push(makeCase(`c${i}`, { level: (i % 3) + 1, priority: `P${i % 4}` }));
     }
     const model: RollupModel = buildRollup(cases, null);
     const flat = flattenRollup(model);
@@ -339,7 +339,7 @@ describe("flattenRollup", () => {
   });
 
   it("#510: carries the owning level on each case row (for collapse filtering)", () => {
-    const cases = [testCase("a"), testCase("b", { level: 2 })];
+    const cases = [makeCase("a"), makeCase("b", { level: 2 })];
     const flat = flattenRollup(buildRollup(cases, null));
     const caseRows = flat.filter((f) => f.kind === "case");
     expect(caseRows.map((r) => (r.kind === "case" ? r.level : null))).toEqual(["1", "2"]);
@@ -349,7 +349,7 @@ describe("flattenRollup", () => {
 describe("caseObservationProgress (#510)", () => {
   function caseWithObservations(observationCount: number): Case {
     return {
-      ...testCase("TC"),
+      ...makeCase("TC"),
       steps: [
         {
           id: "S1",

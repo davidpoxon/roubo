@@ -18,7 +18,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { testCase } from "../../../../shared/test/testbench";
+import { makeCase } from "../../../../shared/test/testbench";
 import { testbenchPlan } from "../../test/testbench-plan";
 import DecisionCard from "./DecisionCard";
 import V3DecisionsView from "./V3DecisionsView";
@@ -332,7 +332,7 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
       testbenchPlan([
         {
-          ...testCase("DCB-TC-013", {
+          ...makeCase("DCB-TC-013", {
             title: "Find what needs the operator and act on it from the strip",
           }),
           steps: [

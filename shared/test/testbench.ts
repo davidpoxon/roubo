@@ -10,7 +10,7 @@ import {
 } from "../testbench-contracts.js";
 
 /** The case `id`, of level 1 and priority P0, with no step. */
-export function testCase(id: string, overrides: Partial<Case> = {}): Case {
+export function makeCase(id: string, overrides: Partial<Case> = {}): Case {
   return {
     id,
     title: `case ${id}`,
@@ -26,11 +26,11 @@ export function testCase(id: string, overrides: Partial<Case> = {}): Case {
   };
 }
 
-/** `testCase` with one step, which has one observation. */
+/** `makeCase` with one step, which has one observation. */
 export function oneStepCase(id: string, overrides: Partial<Case> = {}): Case {
   const observations = [{ id: "O1", expected: "The only observation holds" }];
   const steps = [{ id: "S1", instruction: "Do the only thing", observations }];
-  return testCase(id, { steps, ...overrides });
+  return makeCase(id, { steps, ...overrides });
 }
 
 /** `entry` after it was retired. */
@@ -40,7 +40,7 @@ export const retired = (entry: Case, reason: string): Case => ({
 });
 
 /** The plan of the spec `demo` with these cases. */
-export function testPlan(cases: Case[]): TestCasesPlan {
+export function makePlan(cases: Case[]): TestCasesPlan {
   const schema = { $schema: TEST_CASES_SCHEMA_ID, schemaVersion: TEST_CASES_SCHEMA_VERSION };
   return { ...schema, specSlug: "demo", cases };
 }

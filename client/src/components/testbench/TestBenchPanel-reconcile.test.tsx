@@ -43,7 +43,7 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
-import { testCase } from "../../../../shared/test/testbench";
+import { makeCase } from "../../../../shared/test/testbench";
 import { planQuery } from "../../test/testbench-plan";
 
 const FOCUSED = "/repo/.specifications/demo/test-cases.json";
@@ -71,14 +71,14 @@ beforeEach(() => {
 
 describe("TestBenchPanel reconcile wiring (#487)", () => {
   it("does not render the staleness banner when the plan is not stale", () => {
-    setPlan([testCase("TC-A")], { stale: false });
+    setPlan([makeCase("TC-A")], { stale: false });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.queryByTestId("staleness-banner")).not.toBeInTheDocument();
   });
 
   it("renders the banner when stale, and opens the reconcile dialog on Reconcile", async () => {
     const user = userEvent.setup();
-    setPlan([testCase("TC-A")], { stale: true });
+    setPlan([makeCase("TC-A")], { stale: true });
     mockPreviewMutate.mockImplementation((_vars, opts) => {
       opts.onSuccess({ classification: CLASSIFICATION, applied: false });
     });
@@ -111,7 +111,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
       derivedStatus: "passed" as const,
       notes: [],
     };
-    setPlan([testCase("TC-A"), testCase("TC-C")], {
+    setPlan([makeCase("TC-A"), makeCase("TC-C")], {
       results: { caseResults: { "TC-A": passed, "TC-C": passed }, updatedAt: "t" },
       stale: true,
       currentCaseIds: ["TC-A"],
@@ -140,7 +140,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
 
   it("labels no case when the server sends no per-case currency", () => {
     const passed = { observationMarks: {}, derivedStatus: "passed" as const, notes: [] };
-    setPlan([testCase("TC-A")], {
+    setPlan([makeCase("TC-A")], {
       results: { caseResults: { "TC-A": passed }, updatedAt: "t" },
       stale: true,
     });
@@ -161,7 +161,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
       },
       updatedAt: "2026-06-08T09:00:00.000Z",
     };
-    setPlan([testCase("TC-A")], { results: benchResults, stale: false });
+    setPlan([makeCase("TC-A")], { results: benchResults, stale: false });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("archived-case-TC-B")).toBeInTheDocument();
   });

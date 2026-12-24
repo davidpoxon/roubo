@@ -53,7 +53,7 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
-import { testCase } from "../../../../shared/test/testbench";
+import { makeCase } from "../../../../shared/test/testbench";
 import { planQuery } from "../../test/testbench-plan";
 import { specLifecycle } from "../../test/testbench-specs";
 
@@ -109,7 +109,7 @@ beforeEach(() => {
     error: null,
   });
   mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
-  setPlan([testCase("c1")]);
+  setPlan([makeCase("c1")]);
 });
 
 describe("TestBenchPanel re-point header", () => {

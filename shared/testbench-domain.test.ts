@@ -9,7 +9,7 @@ import {
 } from "./testbench-domain.js";
 import { canonicalizeCase } from "./testbench-canonicalize.js";
 import type { Author, BenchResults, Case, ObservationMark } from "./testbench-domain-types.js";
-import { testPlan } from "./test/testbench.js";
+import { makePlan } from "./test/testbench.js";
 
 const author: Author = { name: "Dev", email: "dev@example.com" };
 
@@ -89,7 +89,7 @@ describe("reconcile (spike-407 AC3 classification)", () => {
   it("buckets added (plan-only), removed (result-only), unchanged, changed", () => {
     const unchangedCase = buildCase("TC-001", "obs one");
     const changedCase = buildCase("TC-002", "reworded obs");
-    const plan = testPlan([unchangedCase, changedCase, buildCase("TC-004", "new obs")]);
+    const plan = makePlan([unchangedCase, changedCase, buildCase("TC-004", "new obs")]);
 
     const results: BenchResults = {
       caseResults: {
@@ -127,7 +127,7 @@ describe("reconcile (spike-407 AC3 classification)", () => {
 
   it("a result with no stored snapshot is conservatively classified changed", () => {
     const planCase = buildCase("TC-001", "obs one");
-    const plan = testPlan([planCase]);
+    const plan = makePlan([planCase]);
     const results: BenchResults = {
       caseResults: {
         "TC-001": { observationMarks: { O1: mark("pass") }, derivedStatus: "passed", notes: [] },
@@ -149,7 +149,7 @@ describe("reconcile (spike-407 AC3 classification)", () => {
     const liveTwo = buildCase("TC-002", "obs two");
     const liveThree = buildCase("TC-003", "obs three");
 
-    const plan = testPlan([
+    const plan = makePlan([
       { ...liveOne, lifecycle: { state: "retired", reason: "Behaviour was removed" } },
       { ...liveTwo, lifecycle: { state: "superseded", replacement: "TC-009" } },
       buildCase("TC-003", "reworded obs three"),
@@ -190,7 +190,7 @@ describe("reconcile (spike-407 AC3 classification)", () => {
 
   it("does not mutate the input results", () => {
     const planCase = buildCase("TC-001", "obs one");
-    const plan = testPlan([]); // TC-001 removed from plan
+    const plan = makePlan([]); // TC-001 removed from plan
     const results: BenchResults = {
       caseResults: {
         "TC-001": {
@@ -215,7 +215,7 @@ describe("reconcile (spike-407 AC3 classification)", () => {
     const tc003 = buildCase("TC-003", "obs three");
     const tc004 = buildCase("TC-004", "obs four");
 
-    const newPlan = testPlan([tc001, tc002New, tc004]);
+    const newPlan = makePlan([tc001, tc002New, tc004]);
 
     const results: BenchResults = {
       caseResults: {
@@ -323,7 +323,7 @@ describe("purgeOrphans (spike-407 AC5, separate explicit operation)", () => {
 
   it("purge is decoupled from reconcile: reconcile orphans, purge deletes", () => {
     const tc001 = buildCase("TC-001", "obs one");
-    const plan = testPlan([]); // TC-001 removed from plan
+    const plan = makePlan([]); // TC-001 removed from plan
     const results: BenchResults = {
       caseResults: {
         "TC-001": {
@@ -364,7 +364,7 @@ describe("reconcile under stale results (#1407)", () => {
       updatedAt: "T0",
     };
 
-    const { classification, nextResults } = reconcile(testPlan([newBody]), results, {
+    const { classification, nextResults } = reconcile(makePlan([newBody]), results, {
       fresh: false,
     });
 
@@ -383,7 +383,7 @@ describe("reconcile under stale results (#1407)", () => {
       updatedAt: "T0",
     };
 
-    const { nextResults } = reconcile(testPlan([body]), results, { fresh: false });
+    const { nextResults } = reconcile(makePlan([body]), results, { fresh: false });
 
     expect(nextResults.caseResults["TC-001"].caseCanon).toBeUndefined();
   });
@@ -397,7 +397,7 @@ describe("reconcile under stale results (#1407)", () => {
       updatedAt: "T0",
     };
 
-    const { nextResults } = reconcile(testPlan([body]), results, { fresh: true });
+    const { nextResults } = reconcile(makePlan([body]), results, { fresh: true });
 
     expect(nextResults.caseResults["TC-001"].caseCanon).toBe(canonicalizeCase(body));
   });
@@ -416,7 +416,7 @@ describe("per-case result currency (#1407)", () => {
     ...buildCase("TC-005", "reworded"),
     lifecycle: { state: "superseded", replacement: "TC-001" },
   };
-  const plan = testPlan([live, edited, noSnapshot, retired, superseded]);
+  const plan = makePlan([live, edited, noSnapshot, retired, superseded]);
 
   function result(caseCanon?: string) {
     return {

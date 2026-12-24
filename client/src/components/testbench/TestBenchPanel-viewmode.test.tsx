@@ -31,7 +31,7 @@ vi.mock("./GatesOverview", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
-import { testCase } from "../../../../shared/test/testbench";
+import { makeCase } from "../../../../shared/test/testbench";
 import { planQuery } from "../../test/testbench-plan";
 
 const STORAGE_KEY = "roubo-bench-view-state";
@@ -48,7 +48,7 @@ const casesShown = () => screen.queryByText("Overall") !== null;
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  setPlan([testCase("c1"), testCase("c2")]);
+  setPlan([makeCase("c1"), makeCase("c2")]);
 });
 
 describe("TestBenchPanel Cases/Batches view (#842)", () => {
@@ -90,7 +90,7 @@ describe("TestBenchPanel Cases/Batches view (#842)", () => {
     // Navigate away and back: the panel unmounts and remounts, and the remembered
     // Cases view is restored rather than reverting to the Batches default.
     unmount();
-    setPlan([testCase("c1"), testCase("c2")]);
+    setPlan([makeCase("c1"), makeCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={1} />);
     expect(casesShown()).toBe(true);
     expect(batchesShown()).toBe(false);
@@ -105,7 +105,7 @@ describe("TestBenchPanel Cases/Batches view (#842)", () => {
     one.unmount();
 
     // A different bench independently falls back to the Batches default.
-    setPlan([testCase("c1"), testCase("c2")]);
+    setPlan([makeCase("c1"), makeCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={2} />);
     expect(batchesShown()).toBe(true);
     expect(casesShown()).toBe(false);

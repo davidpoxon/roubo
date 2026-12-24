@@ -1,7 +1,7 @@
 // The test plan of a workspace, as GET .../testbench/plan answers it, for a test
 // of a screen that shows the cases. The cases are in `shared/test/testbench.ts`.
 import type { Case } from "@roubo/shared/testbench-contracts";
-import { testPlan } from "../../../shared/test/testbench";
+import { makePlan } from "../../../shared/test/testbench";
 import type { TestbenchPlanResponse } from "../lib/api";
 
 /** The answer for a plan of `cases`, with no result unless `patch` gives some. */
@@ -10,7 +10,7 @@ export function testbenchPlan(
   patch: Partial<TestbenchPlanResponse> = {},
 ): TestbenchPlanResponse {
   return {
-    plan: testPlan(cases),
+    plan: makePlan(cases),
     results: null,
     stale: false,
     planHash: "h",

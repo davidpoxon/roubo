@@ -4,7 +4,7 @@ import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { caseResult, testCase } from "../../../../shared/test/testbench";
+import { caseResult, makeCase } from "../../../../shared/test/testbench";
 import { testbenchPlan } from "../../test/testbench-plan";
 import V3CasesView from "./V3CasesView";
 
@@ -22,8 +22,8 @@ describe("the cases view", () => {
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
       testbenchPlan(
         [
-          testCase("TC-001", { title: "Changed since" }),
-          testCase("TC-002", { title: "As judged" }),
+          makeCase("TC-001", { title: "Changed since" }),
+          makeCase("TC-002", { title: "As judged" }),
         ],
         {
           results: {
