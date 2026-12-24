@@ -24,7 +24,6 @@ import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import NeedsYouStrip from "./NeedsYouStrip";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import V3DeliveryTab from "./V3DeliveryTab";
-import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -523,9 +522,8 @@ describe("the nothing screen", () => {
     );
   }
 
-  it("says that nothing needs the operator, with the regions of the delivery screen", () => {
+  it("says that nothing needs the operator, and what the delivery does", () => {
     openNothing();
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("needs-you-nothing")).toHaveTextContent(/^Nothing needs you$/);
     expect(screen.getByTestId("needs-you-nothing-note")).toHaveTextContent(
       "2 agents work, 2 layers wait for checks",

@@ -166,6 +166,8 @@ describe("DCB-TC-103: run one host session for each bench", () => {
     expect(dialog).toHaveTextContent("A session of this delivery is still open");
     expect(dialog).toHaveTextContent("It shows no sign of life for 2 minutes.");
     expect(dialog).toHaveTextContent("A second host session is not possible on this bench.");
+    // What the operator must do before a new start.
+    expect(dialog).toHaveTextContent("To start again, end that session in the terminal.");
     expect(api.resumeDelivery).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "Open the terminal" }));

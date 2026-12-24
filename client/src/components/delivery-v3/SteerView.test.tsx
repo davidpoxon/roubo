@@ -187,18 +187,9 @@ describe("the steer view (the demonstration)", () => {
     expect(sentControl).toHaveAttribute("data-control-status", "applied");
   });
 
-  it("puts the control that goes back above the panels of the screen, in two columns", async () => {
+  it("says which settings the delivery has now", async () => {
     renderWithProviders(tab(viewOf(record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
-    const region = screen.getByRole("region", { name: "Steer and control" });
-    expect(region.firstElementChild).toContainElement(
-      within(region).getByRole("button", { name: "Back to the board" }),
-    );
-    expect(
-      within(region)
-        .getAllByRole("heading", { level: 3 })
-        .map((heading) => heading.textContent),
-    ).toEqual(["Steering note", "Delivery control", "Settings", "Controls that you sent"]);
     expect(screen.getByTestId("steer-settings-now")).toHaveTextContent(
       "Now: open cap 5, round limit 3. The other settings stay as init set them.",
     );

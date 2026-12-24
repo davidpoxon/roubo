@@ -18,7 +18,6 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import OpenCapPrompt from "./OpenCapPrompt";
 import { screenFixtureBench } from "./screen-fixture-bench";
-import { shownRegions } from "../../test/regions";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
@@ -105,7 +104,6 @@ function afterMergeOfWu002(record: DeliveryV3Record): DeliveryV3Record {
 describe("DCB-TC-015 the prompt at the open cap of five", () => {
   it("test_dcb_tc_015_the_ready_cap_screen_shows_the_prompt_and_5_of_5_open_2_ready", () => {
     renderTab(readyCapView());
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("v3-header-open")).toHaveTextContent("5 of 5 open · 2 ready");
 
     const prompt = within(strip()).getByTestId("open-cap-prompt");

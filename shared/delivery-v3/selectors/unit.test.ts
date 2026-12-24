@@ -98,6 +98,26 @@ describe("selectUnitRounds", () => {
     ]);
   });
 
+  it.each(["passed", "failed"] as const)(
+    "gives the checks of the layer as the result of a round when they %s",
+    (checks) => {
+      const record = fixture();
+      const layer = record.stacks.flatMap((stack) => stack.layers)[0];
+      if (layer === undefined) throw new Error("no layer");
+      const events = [
+        owedEvent(1, "WU-005", 1),
+        {
+          ...HEAD,
+          seq: 2,
+          kind: "layer.state",
+          subject: "WU-005",
+          data: { stack: "s2", layer: { ...layer, unit: "WU-005", checks } },
+        } as DeliveryV3Event,
+      ];
+      expect(selectUnitRounds(record, "WU-005", events)[0]?.result).toBe(`checks ${checks}`);
+    },
+  );
+
   it("keeps each round of the record when its events are missing", () => {
     const record = fixture();
     const units = record.units.map((unit) =>

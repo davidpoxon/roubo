@@ -18,7 +18,6 @@ import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import PlanConfirmation from "./PlanConfirmation";
 import V3DeliveryTab from "./V3DeliveryTab";
-import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -118,14 +117,13 @@ describe("the plan in full (the demonstration)", () => {
     renderWithProviders(<V3DeliveryTab view={viewOf(record())} projectId="demo" benchId={1} />);
     expect(screen.getByTestId("plan-confirmation")).toBeTruthy();
     expect(screen.queryByTestId("stack-layer")).toBeNull();
-    expect(shownRegions()).toEqual(["header", "main-session", "plan", "confirm"]);
   });
 
-  it("dcb_wu_009_the_plan_changed_screen_shows_the_refusal_before_the_plan", () => {
+  it("dcb_wu_009_the_plan_changed_screen_shows_the_refusal_and_the_plan", () => {
     renderWithProviders(
       <V3DeliveryTab view={screenView("plan-changed")} projectId="demo" benchId={1} />,
     );
-    expect(shownRegions()).toEqual(["header", "main-session", "refusal", "plan", "confirm"]);
+    expect(screen.getByTestId("plan-confirmation")).toBeVisible();
     expect(screen.getByTestId("plan-refusal-reason").textContent).toContain(
       "the plan changed before the confirmation",
     );
@@ -198,7 +196,11 @@ describe("DCB-TC-133: the warning of the modes manual and dontAsk", () => {
 describe("DCB-TC-038: confirm with a changed model, a budget and a mode", () => {
   it("test_dcb_tc_038_sends_one_confirmation_with_wu_003_only_the_budget_the_mode_and_the_hash", async () => {
     renderWithProviders(plan(viewOf(record())));
+    // The confirmation sums up what the operator changed.
+    const changes = screen.getByText("Your changes").nextElementSibling;
+    expect(changes).toHaveTextContent(/^none$/);
     await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-b");
+    expect(changes).toHaveTextContent(/^WU-003 model-a to model-b$/);
     expect(within(unitRow("WU-003")).getByTestId("plan-unit-edited").textContent).toBe(
       "your change",
     );
@@ -491,7 +493,7 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
       "Plan plan-B has 3 changes: WU-002 changed, WU-007 is new, and WU-001 now needs WU-007.",
     );
     expect(unitRow("WU-001").getAttribute("data-changed")).toBe("false");
-    expect(within(unitRow("WU-001")).queryByTestId("plan-changed-mark")).toBeNull();
+    expect(within(unitRow("WU-001")).queryByText("changed")).toBeNull();
     expect(within(unitRow("WU-001")).queryByTestId("plan-unit-change")).toBeNull();
   });
 
@@ -518,9 +520,7 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
       "Plan plan-B has 2 changes: WU-002 changed and WU-007 is new.",
     );
     // The marks are on the units: the estimates of the plan carry none.
-    expect(
-      within(screen.getByTestId("plan-estimates")).queryAllByTestId("plan-changed-mark"),
-    ).toHaveLength(0);
+    expect(within(screen.getByTestId("plan-estimates")).queryByText("changed")).toBeNull();
     // The hash B is not sent before the operator has seen the new plan: the
     // bench offers no confirmation, and Enter in the form sends none.
     expect(screen.queryByTestId("plan-confirm")).toBeNull();

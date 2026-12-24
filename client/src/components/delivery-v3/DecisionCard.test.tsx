@@ -21,6 +21,7 @@ import {
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
+import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import DecisionCard from "./DecisionCard";
 import { screenFixtureBench } from "./screen-fixture-bench";
@@ -28,7 +29,6 @@ import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import V3DecisionsView from "./V3DecisionsView";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
-import { region, shownRegions } from "../../test/regions";
 import { pasteInto } from "../../test/paste";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
@@ -892,7 +892,7 @@ describe("the two panels of the decisions screen", () => {
 });
 
 describe("the decisions screen and the ways to it", () => {
-  it("opens from the fixture of the decisions screen with header, main session and decisions in column 1", () => {
+  it("opens the card that the way to the screen names", () => {
     const view = screenView("decisions");
     const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, "decisions.json"), "utf8"));
     const parsed = parseScreenFixture(raw);
@@ -905,9 +905,6 @@ describe("the decisions screen and the ways to it", () => {
         countOn={false}
       />,
     );
-    const regions = shownRegions();
-    expect(regions).toEqual(["header", "main-session", "decisions"]);
-    // The card the screen opens on holds the primary action.
     expect(openedCards().map((card) => card.dataset.decision)).toEqual(["D-2"]);
   });
 

@@ -12,7 +12,7 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import type { Case } from "@roubo/shared/testbench-contracts";
+import type { Case, CaseStatus } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
@@ -95,7 +95,8 @@ function planCase(id: string, title: string): Case {
   };
 }
 
-function servePlan(): void {
+// `more` gives the result of cases that have none by default.
+function servePlan(more: Record<string, CaseStatus> = {}): void {
   vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
     plan: {
       $schema: "x",
@@ -124,6 +125,12 @@ function servePlan(): void {
           },
           notes: [],
         },
+        ...Object.fromEntries(
+          Object.entries(more).map(([id, derivedStatus]) => [
+            id,
+            { observationMarks: {}, derivedStatus, notes: [] },
+          ]),
+        ),
       },
       updatedAt: "2026-12-15T10:00:00Z",
     },
@@ -587,6 +594,33 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
   });
 
+  it("counts a case in progress apart from the cases that passed", async () => {
+    servePlan({ "DCB-TC-019": "in_progress" });
+    await openDigest();
+    expect(await screen.findByTestId("v3-cases-counts")).toHaveTextContent(
+      /^1 of 3 passed · 1 failed · 1 in progress$/,
+    );
+  });
+
+  it("names a change of the spec in the digest", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      ...DIGEST,
+      entries: [
+        {
+          kind: "drift",
+          id: "DR-1",
+          label: "One requirement amended",
+          status: "amended",
+          events: ["drift.added"],
+          lastSeq: 44,
+          lastAt: "2026-12-15T09:38:00Z",
+        },
+      ],
+    });
+    await openDigest();
+    expect(await screen.findByText("Spec change: One requirement amended")).toBeVisible();
+  });
+
   it("test_dcb_tc_017_the_time_split_adds_up_to_the_total_of_phase_times", async () => {
     await openDigest();
     const split = await screen.findByTestId("v3-time-split");
@@ -618,10 +652,10 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(await screen.findByRole("heading", { name: "Timeline of WU-002" })).toBeInTheDocument();
   });
 
-  it("lays out the digest screen: the header, the main session, then the digest region", async () => {
+  it("shows the digest in place of the board, and goes back to the board", async () => {
     await openDigest();
     await screen.findByTestId("v3-digest");
-    expect(shownRegions()).toEqual(["header", "main-session", "digest"]);
+    expect(shownRegions()).not.toContain("stack-board");
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     expect(shownRegions()).toContain("stack-board");
   });

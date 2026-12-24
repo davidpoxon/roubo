@@ -1,6 +1,7 @@
 // The regions of a delivery screen: the elements with `data-region`, which name
-// the parts of the page that the design of the screen names. Most have no role,
-// and their order is the layout, so a test reads them here.
+// the parts of the page. Most have no role, so a test reads here which part the
+// tab shows, such as the map in place of the board. No test compares the order
+// or the place of the regions with a design (docs/testing.md).
 
 /** The names of the regions on the page, in the order of the document. */
 export function shownRegions(): string[] {
