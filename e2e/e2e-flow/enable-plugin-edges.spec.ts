@@ -20,16 +20,23 @@ async function setupGreenfield(request: import("@playwright/test").APIRequestCon
   await registerFixtureProject(request, { projectId: PROJECT_ID, plugin: "github-com" });
 }
 
+function projectRow(page: import("@playwright/test").Page) {
+  return page.locator(`[data-project-id="${PROJECT_ID}"] >> role=button`).first();
+}
+
 async function openProjectModal(page: import("@playwright/test").Page) {
   await loadAppShell(page);
-  await page.locator(`[data-project-id="${PROJECT_ID}"] >> role=button`).first().click();
+  await projectRow(page).click();
   const modal = page.getByTestId("enable-plugin-modal");
   await expect(modal).toBeVisible();
   return modal;
 }
 
 test.describe("EnablePluginPromptModal edges", () => {
-  test("Cancel dismisses the modal and leaves the plugin disabled", async ({ page, request }) => {
+  test("IP-TC-152: Escape dismisses the modal, gives the focus back and leaves the plugin disabled", async ({
+    page,
+    request,
+  }) => {
     await setupGreenfield(request);
     const modal = await openProjectModal(page);
 
@@ -42,6 +49,7 @@ test.describe("EnablePluginPromptModal edges", () => {
     // path the click-Cancel button takes.
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
+    await expect(projectRow(page)).toBeFocused();
 
     // The plugin is still disabled; the persisted state was never touched.
     const pluginsRes = await request.get("/api/plugins");

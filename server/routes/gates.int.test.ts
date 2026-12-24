@@ -190,6 +190,28 @@ describe("GET /:projectId/gates/:gateId", () => {
     expect(res.body.coveringUnitIds).toEqual(["WU-001", "WU-002"]);
   });
 
+  it("VG-TC-017: a failed gate names its unresolved case and the units that it covers", async () => {
+    vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
+      loaded(
+        "alpha",
+        gate("WU-040", ["TC-019", "TC-020", "TC-024"], ["WU-031", "WU-032", "WU-033"]),
+      ),
+    ]);
+    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
+      planAndResults([planCase("TC-019", 1), planCase("TC-020", 1), planCase("TC-024", 1)], {
+        "TC-019": caseResult("failed"),
+        "TC-020": caseResult("passed"),
+        "TC-024": caseResult("passed"),
+      }) as never,
+    );
+    const res = await request(app).get("/p1/gates/WU-040");
+    expect(res.body).toMatchObject({
+      status: "failed",
+      unresolvedCaseIds: ["TC-019"],
+      coveringUnitIds: ["WU-031", "WU-032", "WU-033"],
+    });
+  });
+
   it("excludes L3/L4 cases from the gating set (AC3)", async () => {
     // TC-002 is L4: it is tracked but excluded from the gate, so even though it is
     // not_started the gate passes on the L1 case alone.

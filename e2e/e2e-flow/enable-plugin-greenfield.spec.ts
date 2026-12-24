@@ -21,7 +21,7 @@ test.beforeEach(async ({ request }) => {
   await registerFixtureProject(request, { projectId: PROJECT_ID, plugin: "github-com" });
 });
 
-test("greenfield → Enable lands the project loaded and flips github-com to enabled", async ({
+test("IP-TC-152: greenfield → the modal keeps the focus, and Enter enables github-com and loads the project", async ({
   page,
   request,
 }) => {

@@ -150,7 +150,7 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
     ).toEqual([GATING_CASE_ID]);
   });
 
-  it("S002: file fix issue & block gate -> #452 created and blocks gate #451 (S002-O01, S002-O02)", async () => {
+  it("S002: file fix issue & block gate -> #452 created and blocks gate #451 (S002-O01, S002-O02, VG-TC-050)", async () => {
     // S002: enter notes and click 'File fix issue & block gate'. Drive the REAL
     // fileFixIssueAndBlock (#735) over the REAL gateway (#734), faking only the
     // plugin RPC. createIssue mints #452, then addBlockedBy links it as a blocker on

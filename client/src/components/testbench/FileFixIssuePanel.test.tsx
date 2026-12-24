@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 describe("FileFixIssuePanel (VG-TC-045: file a fix issue that blocks the gate)", () => {
-  it("files with the entered notes and confirms the blocked refs on a complete filing", async () => {
+  it("files with the entered notes and confirms the blocked refs on a complete filing (VG-TC-050)", async () => {
     const user = userEvent.setup();
     const mutate = vi.fn(
       (_body: unknown, opts: { onSuccess?: (r: unknown) => void; onSettled?: () => void }) => {
