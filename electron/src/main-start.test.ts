@@ -19,10 +19,10 @@ function fakeElectron({ lock = true } = {}) {
   const answers: Error[] = [];
 
   class FakeWindow extends EventEmitter {
-    webContents = {
+    webContents = Object.assign(new EventEmitter(), {
       setWindowOpenHandler: vi.fn(),
       send: (channel: string, ...args: unknown[]) => toPage.emit(channel, {}, ...args),
-    };
+    });
     restore = vi.fn();
     focus = vi.fn();
     isFocused = () => false;
@@ -116,8 +116,13 @@ async function openWindow() {
   return electron.windows[0];
 }
 
-/** The page of the window loads, and gets what the preload script gives it. */
+/**
+ * The page of the window loads, or loads again, and gets what the preload script
+ * gives it. The listeners of the page before it are gone.
+ */
 async function loadPage() {
+  electron.module.ipcRenderer.removeAllListeners();
+  electron.windows[0]?.webContents.emit("did-navigate");
   await import("./preload.cjs");
   const { roubo } = electron.page;
   if (!roubo) throw new Error("the preload script gave the page nothing");
@@ -177,6 +182,7 @@ describe("the start of the desktop app", () => {
     await launch();
     await openWindow();
     electron.app.emit("window-all-closed");
+    await new Promise((resolve) => setImmediate(resolve));
     expect(shutdown).toHaveBeenCalled();
     expect(electron.app.quit).not.toHaveBeenCalled();
     serverStopped();
@@ -188,6 +194,7 @@ describe("a second start", () => {
   it("quits when Roubo runs already", async () => {
     await launch({ lock: false });
     electron.setReady();
+    await electron.app.whenReady();
     expect(electron.app.quit).toHaveBeenCalled();
     expect(resolveBootstrap).not.toHaveBeenCalled();
   });
@@ -211,7 +218,7 @@ describe("a second start", () => {
   });
 });
 
-describe("a link that starts the app (#1981)", () => {
+describe("a link that arrives before the page listens (#1981)", () => {
   it("reaches the page once the page listens, on macOS", async () => {
     await launch();
     electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
@@ -227,6 +234,17 @@ describe("a link that starts the app (#1981)", () => {
     await openWindow();
     const opened = vi.fn();
     (await loadPage()).onDeepLink(opened);
+    expect(opened.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("reaches the page that listens next, when it arrives while the page loads again", async () => {
+    await launch();
+    await openWindow();
+    (await loadPage()).onDeepLink(vi.fn());
+    const roubo = await loadPage();
+    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    const opened = vi.fn();
+    roubo.onDeepLink(opened);
     expect(opened.mock.calls).toEqual([[LINK]]);
   });
 
@@ -286,10 +304,11 @@ describe("what the page gets from the desktop app", () => {
     expect(opened.mock.calls).toEqual([[LINK]]);
   });
 
-  it("puts a mark on the dock icon on macOS, and takes it off", async () => {
+  it("knows that it runs on macOS, and puts a mark on the dock icon and takes it off", async () => {
     stubProcess({ platform: "darwin" });
     await launch();
     const roubo = await loadPage();
+    expect(roubo.platform).toBe("darwin");
     roubo.setBadgeCount(2);
     roubo.setBadgeCount(0);
     expect(electron.app.dock.setBadge.mock.calls).toEqual([["•"], [""]]);

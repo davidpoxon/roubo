@@ -201,6 +201,10 @@ if (!app.requestSingleInstanceLock()) {
       win = null;
       isReady = false;
     });
+    // A new page, also the same one loaded again, does not listen yet.
+    newWin.webContents.on("did-navigate", () => {
+      isReady = false;
+    });
     newWin.webContents.setWindowOpenHandler(windowOpenHandler);
     if (retryUntilReady) {
       // Dev mode: Vite dev server may not be ready yet — poll until it responds.
