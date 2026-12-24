@@ -30,6 +30,7 @@ import { useLiveProjects } from "../test/live-projects.js";
 import { buildArtifact, releaseEntry, whileStagingFails } from "../test/marketplace-install.js";
 import { makePermissions } from "../../shared/test/plugins.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { waitFor } from "../test/waits.js";
 import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
@@ -69,6 +70,16 @@ async function installed(id: string): Promise<PluginRecord> {
   const record = await pluginManager.registerInstalled(
     writePlugin(plugins.dirOf(id), "echo", manifest),
   );
+  await pluginManager.invoke(id, "ping", {});
+  return record;
+}
+
+/** Install a plugin that runs this code when it is told to stop. */
+async function installedWithStop(id: string, code: string): Promise<PluginRecord> {
+  const dir = writePlugin(plugins.dirOf(id), "echo", { id, kind: "component", version: "1.1.0" });
+  const handler = `process.on("SIGTERM", () => {\n${code}\n});\n`;
+  fs.writeFileSync(path.join(dir, "index.cjs"), handler + runProgram("echo"));
+  const record = await pluginManager.registerInstalled(dir);
   await pluginManager.invoke(id, "ping", {});
   return record;
 }
@@ -230,6 +241,40 @@ describe("POST /install/:token/confirm", () => {
     expect(notices()).toEqual(["Plugin redis updated to 1.2.0. 1 bench kept its components."]);
   });
 
+  it("updates a plugin that writes to its log for the first time when it stops", async () => {
+    const { pluginDir } = await installedWithStop(
+      "redis",
+      `process.stderr.write("the plugin stops\\n", () => process.exit(0));`,
+    );
+    await publish([await release("releases.example")]);
+    const { stagingToken } = await marketplace.update("redis");
+    expectConsole("info", applied("swap"));
+
+    const { body } = await confirm(stagingToken).expect(201);
+
+    expect(body.plugin).toMatchObject({ manifest: { version: "1.2.0" }, status: "enabled" });
+    expect(fs.existsSync(path.join(pluginDir, "logs"))).toBe(false);
+  });
+
+  it("keeps the old version running when it cannot move its folder aside", async () => {
+    await installed("redis");
+    await publish([await release("releases.example")]);
+    const { stagingToken } = await marketplace.update("redis");
+    const taken = path.join(pluginInstaller.__test.stagingRoot(), `${stagingToken}-prev`);
+    fs.mkdirSync(path.join(taken, "in-the-way"), { recursive: true });
+
+    const { body } = await confirm(stagingToken).expect(500);
+
+    fs.rmSync(taken, { recursive: true });
+    expect(body).toEqual({
+      error: expect.stringMatching(/^Failed to back up existing plugin: /),
+      code: "internal",
+    });
+    expect(pluginManager.getRecord("redis")?.manifest?.version).toBe("1.1.0");
+    expect(await pluginManager.invoke("redis", "ping", {})).toBe("pong");
+    expect(notices()).toEqual([]);
+  });
+
   it("does not update a plugin in a way that breaks a bench that uses it", async () => {
     await installed("redis");
     ledger.recordComposeProject("redis", "p1", 2, "roubo-p1-bench-2");
@@ -285,6 +330,28 @@ describe("DELETE /:id", () => {
     expect(fs.existsSync(pluginDir)).toBe(false);
     expect(notices()).toEqual(["Plugin redis removed."]);
     expect(lines).toHaveLength(1);
+  });
+
+  it("installs a plugin again whose last line came after it was removed", async () => {
+    const wrote = path.join(live.dir, "wrote");
+    // The process that writes the line lives longer than the plugin.
+    const child = `setTimeout(() => process.stderr.write("late\\n", () =>
+      require("fs").writeFileSync(${JSON.stringify(wrote)}, "")), 100)`;
+    await installedWithStop(
+      "redis",
+      `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], {
+        detached: true, stdio: ["ignore", "ignore", "inherit"],
+      });
+      process.exit(0);`,
+    );
+    expectConsole("info", applied("unregister"));
+    await remove("redis").expect(200);
+    await waitFor(() => fs.existsSync(wrote));
+    await pluginManager.__test.flushLogs();
+
+    const { body } = await install("local", folderOf("redis")).expect(200);
+    expectConsole("info", applied("register"));
+    await confirm(body.stagingToken).expect(201);
   });
 
   // HR-TC-017 (`plugin-swap.int.test.ts` has its test)
