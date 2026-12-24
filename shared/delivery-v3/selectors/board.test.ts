@@ -12,19 +12,13 @@ import {
   type DeliveryV3Record,
 } from "../contract";
 import { MOVE_TEXT, WAIT_REASON_TEXT, selectBoard, waitLine, type BoardModel } from "./board";
+import { at } from "../../test/items.js";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../fixtures/delivery-record.running.valid.json",
 );
 const NOW = "2026-12-15T09:40:00Z";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
 
 function rawFixture(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(RECORD, "utf8")) as Record<string, unknown>;

@@ -11,13 +11,7 @@ import {
   v3AcceptedSeq,
   v3Timeline,
 } from "./event-log.js";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../../../shared/test/items.js";
 
 function phaseEvent(seq: number, deliveryId = "demo-delivery-3"): DeliveryV3Event {
   return {

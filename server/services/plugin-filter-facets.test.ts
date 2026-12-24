@@ -8,14 +8,9 @@ import {
   getPluginFilterFacets,
 } from "./plugin-filter-facets.js";
 import * as pluginManager from "./plugin-manager.js";
+import { methodNotFound } from "../test/plugins.js";
 
 const PLUGIN_ID = "github-com";
-
-function methodNotFound(method: string): Error & { code: string } {
-  const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-  err.code = "MethodNotFound";
-  return err;
-}
 
 beforeEach(() => {
   vi.mocked(pluginManager.invoke).mockReset();

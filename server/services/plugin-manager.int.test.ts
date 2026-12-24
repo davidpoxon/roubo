@@ -10,7 +10,7 @@ import type {
   PluginRecord,
 } from "@roubo/shared";
 import type { ConnectionStatus } from "@roubo/plugin-sdk";
-import { oneTurn, quiet } from "../test/waits.js";
+import { oneTurn, quiet, waitFor } from "../test/waits.js";
 
 vi.mock("./project-registry.js", () => ({
   getProjects: vi.fn(() => []),
@@ -258,6 +258,7 @@ beforeEach(() => {
 import * as pluginManager from "./plugin-manager.js";
 import * as projectRegistry from "./project-registry.js";
 import * as activePlugin from "./active-plugin.js";
+import { need } from "../../shared/test/items.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_ROOT = path.join(here, "__fixtures__", "plugins");
@@ -309,15 +310,6 @@ async function makeSandbox(opts: { bundled?: string[]; user?: string[] }): Promi
   };
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
-
 async function waitForProcessGone(pid: number): Promise<void> {
   await waitFor(() => {
     try {
@@ -327,13 +319,6 @@ async function waitForProcessGone(pid: number): Promise<void> {
       return true;
     }
   }, 5_000);
-}
-
-function need<T>(value: T | undefined | null, label: string): T {
-  if (value === null || value === undefined) {
-    throw new Error(`expected ${label} to be defined`);
-  }
-  return value;
 }
 
 function findRecord(records: PluginRecord[], id: string, source?: string): PluginRecord {

@@ -71,11 +71,14 @@ import { _resetForTest as resetComponentLogStore } from "./services/component-lo
 import * as dockerService from "./services/docker.js";
 import * as ledger from "./services/resource-ownership-ledger.js";
 import * as benchManager from "./services/bench-manager.js";
+import { stepsOf } from "../shared/test/journey.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
 const OWNING_SLICES =
   "host-owns vs plugin-owns component lifecycle spike, host-RPC broker granularity + capability versioning spike, lifecycle-parity test matrix, HostComponentBroker RPC surface, LifecycleEngine, bundled process component plugin, bundled database component plugin, remove component-type dispatch from bench-manager, roubo and responda configs on plugin components, ComponentTypeKnowledgeGuard CI check";
+
+const step = stepsOf("e2e_flow", OWNING_SLICES);
 
 // ── State isolation: pin ~/.roubo into a throwaway HOME ──
 //
@@ -229,26 +232,6 @@ function makeFakeProcessManager(startOrder: string[]): ProcessManagerLike {
     runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
     getProcessLogLines: vi.fn(() => []),
   };
-}
-
-// ── FR-020 failure-output wrapper ──
-//
-// Each e2e_flow step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a
-// failure is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `e2e_flow step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
 }
 
 // Run one component end to end through the engine, returning its terminal result

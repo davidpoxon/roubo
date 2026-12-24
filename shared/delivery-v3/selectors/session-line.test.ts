@@ -20,6 +20,7 @@ import {
   hostStopped,
   selectSessionLine,
 } from "./session-line";
+import { at as nth } from "../../test/items.js";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -30,13 +31,6 @@ function fixture(): DeliveryV3Record {
   const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
   if (!read.ok) throw new Error(read.errors.join("; "));
   return read.data;
-}
-
-// The item at `index`, which the test knows is there.
-function nth<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
 }
 
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };

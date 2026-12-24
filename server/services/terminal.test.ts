@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { EventEmitter } from "node:events";
+import { createMockPty } from "../test/terminal.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -81,31 +81,6 @@ vi.mock("./pty-preflight.js", async (importOriginal) => {
     withSpawnHelperDiagnosis: (...args: [string]) => mockWithSpawnHelperDiagnosis(...args),
   };
 });
-
-function createMockPty() {
-  const emitter = new EventEmitter();
-  const mock = {
-    // node-pty spawns at 80x24 and reports its current size on cols and rows.
-    cols: 80,
-    rows: 24,
-    write: vi.fn(),
-    resize: vi.fn((cols: number, rows: number) => {
-      mock.cols = cols;
-      mock.rows = rows;
-    }),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-  return mock;
-}
 
 function createMockWs(overrides: Record<string, unknown> = {}) {
   const sent: string[] = [];

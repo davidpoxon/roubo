@@ -53,14 +53,10 @@
 // authoritative cases in .specifications/agent-plugins/test-cases.json forces this
 // test to be updated.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadStream, mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import * as tar from "tar";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
-import type { VerifiedCatalog } from "./catalog-client.js";
 
 // The state dir the real consent ledger writes to. Created eagerly and hoisted so
 // the state.js mock factory (also hoisted) can close over it.
@@ -120,9 +116,14 @@ import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as consentState from "./plugin-consent-state.js";
-import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
-import { resolveWithin } from "../lib/safe-path.js";
+import {
+  buildArtifact,
+  fakeDownload,
+  listStaging,
+  trackTmp,
+  catalogOf,
+} from "../test/marketplace-install.js";
 
 const PLUGIN_ID = "gemini-cli";
 const ASSET_URL = "https://releases.example.invalid/gemini-cli-0.4.0.tgz";
@@ -163,62 +164,9 @@ permissions:
   docker: false
 `;
 
-type FetchResult = Awaited<ReturnType<typeof fetch>>;
-
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the marketplace serves
 let dirDigest: string; // computePackageDigest of the unpacked artifact = catalog `integrity`
-const tmpDirs: string[] = [];
-
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
-// Build the published agent artifact on disk, then pack it into a REAL gzipped
-// tarball. The unpacked-directory digest is the catalog entry's `integrity`, the
-// value the host re-verifies before commit.
-async function buildAgentArtifact(): Promise<void> {
-  const src = await trackTmp("roubo-ap522-src-");
-  await mkdir(path.join(src, "dist"), { recursive: true });
-  await writeFile(path.join(src, "roubo-plugin.yaml"), MANIFEST, "utf8");
-  await writeFile(
-    path.join(src, "dist", "index.js"),
-    "module.exports = { plugin: { id: 'gemini-cli' } };\n",
-    "utf8",
-  );
-  await writeFile(
-    path.join(src, "package.json"),
-    `${JSON.stringify({ name: PLUGIN_ID, version: "0.4.0", type: "commonjs", main: "dist/index.js" }, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(path.join(src, "README.md"), "# Gemini CLI\n", "utf8");
-
-  dirDigest = await computePackageDigest(src);
-
-  const out = await trackTmp("roubo-ap522-tgz-");
-  assetTgz = path.join(out, "asset.tgz");
-  await tar.c({ gzip: true, file: assetTgz, cwd: src }, [
-    "roubo-plugin.yaml",
-    "dist/index.js",
-    "package.json",
-    "README.md",
-  ]);
-}
-
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
 function agentEntry(integrity: string): MarketplaceCatalogEntry {
   return {
     id: PLUGIN_ID,
@@ -234,11 +182,7 @@ function agentEntry(integrity: string): MarketplaceCatalogEntry {
 }
 
 function setCatalog(integrity: string) {
-  const catalog: VerifiedCatalog = {
-    entries: [agentEntry(integrity)],
-    source: "network",
-    fetchedAt: "2026-08-01T00:00:00.000Z",
-  };
+  const catalog = catalogOf(agentEntry(integrity));
   vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalog);
 }
 
@@ -271,25 +215,9 @@ function installedAgentRecord(): PluginRecord {
   } as PluginRecord;
 }
 
-async function listStaging(): Promise<string[]> {
-  try {
-    return await readdir(resolveWithin(pluginInstaller.__test.stagingRoot()));
-  } catch {
-    return [];
-  }
-}
-
 beforeAll(async () => {
-  sandbox.root = mkdtempSync(path.join(tmpdir(), "roubo-ap522-state-"));
-  tmpDirs.push(sandbox.root);
-  await buildAgentArtifact();
-});
-
-afterAll(async () => {
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
+  sandbox.root = await trackTmp("roubo-ap522-state-");
+  ({ tgz: assetTgz, digest: dirDigest } = await buildArtifact(PLUGIN_ID, "0.4.0", MANIFEST));
 });
 
 beforeEach(async () => {

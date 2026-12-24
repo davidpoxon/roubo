@@ -5,7 +5,6 @@
 // spec folder with test-results.json. The delivery record lives in the bench
 // workspace and goes with it; the checkout's spec folder is never written.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -90,6 +89,7 @@ import router from "../routes/benches.js";
 import { registerSpecbenchVariantHost } from "../lib/specbench-variant-host.js";
 import { unregisterVariantHost } from "./variant-host-registry.js";
 import { whenDeliveryBound } from "./delivery-session-launcher.js";
+import { git } from "../../shared/test/git.js";
 
 const DELIVERY_FIELDS = [
   "deliveryBindMode",
@@ -105,10 +105,6 @@ const DELIVERY_FIELDS = [
   "deliveryFirstSeenBlockingClass",
   "deliveryCrossCheckMemory",
 ];
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
 
 let tmp: string;
 let repo: string;

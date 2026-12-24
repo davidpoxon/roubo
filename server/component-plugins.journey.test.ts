@@ -72,11 +72,14 @@ import * as ledger from "./services/resource-ownership-ledger.js";
 import * as componentRegistry from "./services/component-plugin-registry.js";
 import * as dockerService from "./services/docker.js";
 import * as benchManager from "./services/bench-manager.js";
+import { stepsOf } from "../shared/test/journey.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
 const OWNING_SLICES =
   "component manifest kind + permissions, ProvisionDescriptor shared union, ComponentContract + defineComponentPlugin SDK, HostComponentBroker RPC surface, LifecycleEngine, ResourceOwnershipLedger, plugin-manager component kind + binding resolution, roubo.yaml components map as plugin bindings, crash cleanup + teardown, permission consent dialog + consent gate, plugin-backed component status/logs parity";
+
+const step = stepsOf("CP-TC-027", OWNING_SLICES);
 
 const PLUGIN_ID = "my-redis-plugin";
 const PROJECT_ID = "sample-app";
@@ -192,26 +195,6 @@ const TC027_SEQUENCE = [
   TC027_STEPS.logsReturned,
   TC027_STEPS.teardown,
 ];
-
-// ── FR-020 failure-output wrapper ──
-//
-// Each CP-TC-027 step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a
-// failure is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `CP-TC-027 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
-}
 
 // ── Scaffolding helpers (the author + consumer file operations) ──
 

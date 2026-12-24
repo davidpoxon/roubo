@@ -43,6 +43,7 @@ import {
   type CaseStatus,
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
+import { p95 } from "../../shared/test/stats.js";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const SPEC_COUNT = 25;
@@ -67,13 +68,6 @@ const ARCHIVED_COUNT = SPEC_COUNT / ARCHIVED_EVERY;
 // tally splits evenly (500 / 5 = 100 each) and the status loop exercises every
 // branch.
 const CASE_STATUSES: CaseStatus[] = ["not_started", "in_progress", "passed", "failed", "blocked"];
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
 
 function zeroCounts(): SpecStatusCounts {
   return { not_started: 0, in_progress: 0, passed: 0, failed: 0, blocked: 0 };

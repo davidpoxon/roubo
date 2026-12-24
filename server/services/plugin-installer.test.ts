@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import path from "node:path";
 import * as tar from "tar";
-import type { PluginRecord } from "@roubo/shared";
 
 vi.mock("./exec.js", () => ({
   runCommand: vi.fn(),
@@ -42,6 +40,8 @@ import * as pluginManager from "./plugin-manager.js";
 import * as pluginProvenanceState from "./plugin-provenance-state.js";
 import { fetch } from "undici";
 import { resolveWithin } from "../lib/safe-path.js";
+import { makePluginRecord as mockRecord } from "../test/plugins.js";
+import { fakeDownload, listStaging, trackTmp } from "../test/marketplace-install.js";
 
 const ECHO_MANIFEST = `id: echo
 name: Echo
@@ -81,15 +81,6 @@ permissions:
 `;
 
 let pluginsRoot: string;
-// Temp directories created by the tarball fixtures, cleaned up after each test.
-const tmpDirs: string[] = [];
-
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
 beforeEach(async () => {
   pluginInstaller.__test.reset();
   pluginsRoot = await mkdtemp(path.join(tmpdir(), "roubo-installer-test-"));
@@ -108,20 +99,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(pluginsRoot, { recursive: true, force: true });
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
 });
-
-async function listStaging(): Promise<string[]> {
-  const stagingDir = pluginInstaller.__test.stagingRoot();
-  try {
-    return await readdir(resolveWithin(stagingDir));
-  } catch {
-    return [];
-  }
-}
 
 function fakeClone(manifest: string) {
   // Pretend `git clone <url> <dest>` succeeded by writing a manifest into dest.
@@ -909,20 +887,6 @@ async function makeRawTypedTarball(
   return tgz;
 }
 
-// Mock undici.fetch to stream the given tarball; a fresh read stream per call so
-// the body can be consumed more than once across re-staging.
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
 function fakeDownloadStatus(status: number) {
   vi.mocked(fetch).mockResolvedValue({
     ok: status >= 200 && status < 300,
@@ -1481,18 +1445,3 @@ describe("first-party install behaviour is unchanged (CPHMTP-NFR-001, #961)", ()
     expect(exec.runCommand).toHaveBeenCalled();
   });
 });
-
-function mockRecord(overrides: Partial<PluginRecord>): PluginRecord {
-  return {
-    id: "echo",
-    manifest: null,
-    manifestPath: "/p/echo/roubo-plugin.yaml",
-    pluginDir: "/p/echo",
-    source: "user",
-    status: "disabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
-  };
-}

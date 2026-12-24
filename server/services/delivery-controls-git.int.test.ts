@@ -6,12 +6,10 @@
 // loader, the event log and the outbox are real; the state file write and the
 // agent launch executor are stand-ins.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
@@ -123,29 +121,20 @@ import { mintDeliveryToken, revokeDeliveryToken } from "./delivery-token-registr
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { resolveGitIdentity } from "./git-helpers.js";
+import { git } from "../../shared/test/git.js";
+import { deliveryRecord as fixtureRecord } from "../../shared/test/delivery.js";
 
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
 const DELIVERY_ID = "demo-delivery-1";
 // The fixture record's open decision, and the one an agent already decided.
 const OPEN_DECISION = "decision-1";
 const DECIDED_DECISION = "decision-2";
 const OPTION = "one file per unit";
 
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
-
 let tmp: string;
 let repo: string;
 let specFolder: string;
 let app: express.Express;
 let launches: DeliveryLaunchRequest[];
-
-function fixtureRecord(): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as Record<string, unknown>;
-}
 
 function workspaceSpecFolder(bench: Bench): string {
   return path.join(bench.workspacePath, ".specifications", "fixture-spec");

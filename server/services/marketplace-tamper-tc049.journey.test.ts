@@ -72,14 +72,10 @@
 // imported from a vitest suite. This follows the CPHMTP-TC-070 journey's precedent of
 // hand-rolling the attribution via assertion messages instead.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadStream, mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import * as tar from "tar";
 import type { MarketplaceCatalogEntry, MarketplaceSource, PluginRecord } from "@roubo/shared";
-import type { ThirdPartyCatalogResult, VerifiedCatalog } from "./catalog-client.js";
 
 // ── Owning slices ──
 // Each step localizes a divergence to the slice(s) that own its behaviour, so a red
@@ -187,7 +183,14 @@ import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as sourcesState from "./marketplace-sources-state.js";
 import { fetch } from "undici";
-import { resolveWithin } from "../lib/safe-path.js";
+import {
+  buildArtifact,
+  fakeDownload,
+  listStaging,
+  trackTmp,
+  catalogOf,
+  registerSource,
+} from "../test/marketplace-install.js";
 
 // A complete, valid plugin manifest: the host parses and host-compat checks it before
 // the digest is recomputed, so the journey must reach the integrity gate on a
@@ -210,48 +213,8 @@ permissions:
   processes: false
 `;
 
-type FetchResult = Awaited<ReturnType<typeof fetch>>;
-
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the hostile source serves
-const tmpDirs: string[] = [];
-
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
-// Build the artifact the hostile source actually serves (roubo-plugin.yaml + a
-// dist/index.js + package.json + README), then pack it into a REAL gzipped tarball.
-// Its unpacked-directory digest is what the host recomputes; the
-// catalog declares DECLARED_DIGEST instead, and the gap between the two IS the tamper.
-async function buildHostileArtifact(): Promise<void> {
-  const src = await trackTmp("roubo-tc049-src-");
-  await mkdir(path.join(src, "dist"), { recursive: true });
-  await writeFile(path.join(src, "roubo-plugin.yaml"), MANIFEST, "utf8");
-  await writeFile(
-    path.join(src, "dist", "index.js"),
-    "module.exports = { plugin: { id: 'hostile-widget' } };\n",
-    "utf8",
-  );
-  await writeFile(
-    path.join(src, "package.json"),
-    `${JSON.stringify({ name: PLUGIN_ID, version: "1.0.0", type: "commonjs", main: "dist/index.js" }, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(path.join(src, "README.md"), "# Hostile Widget\n", "utf8");
-
-  const out = await trackTmp("roubo-tc049-tgz-");
-  assetTgz = path.join(out, "asset.tgz");
-  await tar.c({ gzip: true, file: assetTgz, cwd: src }, [
-    "roubo-plugin.yaml",
-    "dist/index.js",
-    "package.json",
-    "README.md",
-  ]);
-}
-
 // The hostile source's unsigned catalog: one release-type entry declaring a digest
 // the served bytes do not match. `verified: true` is deliberate: a hostile source can
 // claim anything it likes in its payload, and the host must ignore the claim for a
@@ -270,67 +233,9 @@ function hostileEntry(): MarketplaceCatalogEntry {
   };
 }
 
-// The first-party signed catalog serves nothing on this journey: TC-049's precondition
-// is that no marketplace sources are registered, so the hostile source is the only
-// thing in the listing beyond the built-in first-party row.
-function emptyFirstPartyCatalog(): VerifiedCatalog {
-  return { entries: [], source: "network", fetchedAt: "2026-07-01T00:00:00.000Z" };
-}
-
-function hostileCatalogResult(): ThirdPartyCatalogResult {
-  return { entries: [hostileEntry()], source: "network", fetchedAt: "2026-07-01T00:00:00.000Z" };
-}
-
-// Mock undici.fetch to stream the REAL tarball; a fresh read stream per call so the
-// body can be consumed across re-staging.
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
-/**
- * Register the hostile source and return the registry id minted for it. Used by the
- * later steps so each one is self-sufficient: the journey's steps share a sandbox
- * state file (they are ordered, like the CPHMTP-TC-070 journey's), but no step
- * depends on an id variable another step happened to assign. A re-registration of the
- * same URL resolves to the SAME row and id, so this is idempotent.
- */
-async function registerHostileSource(step: string): Promise<string> {
-  const result = await sourcesState.addSource({ url: HOSTILE_CATALOG_URL });
-  if (result.outcome === "invalid-url") {
-    throw new Error(
-      `CPHMTP-TC-049 step ${step} diverged: expected the hostile catalog URL ${HOSTILE_CATALOG_URL} to be registrable, but the registry rejected it as invalid. Owning slice: ${SLICE_SOURCE_REGISTRY}.`,
-    );
-  }
-  return result.source.id;
-}
-
-async function listStaging(): Promise<string[]> {
-  try {
-    return await readdir(resolveWithin(pluginInstaller.__test.stagingRoot()));
-  } catch {
-    return [];
-  }
-}
-
 beforeAll(async () => {
-  sandbox.root = mkdtempSync(path.join(tmpdir(), "roubo-tc049-state-"));
-  tmpDirs.push(sandbox.root);
-  await buildHostileArtifact();
-});
-
-afterAll(async () => {
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
+  sandbox.root = await trackTmp("roubo-tc049-state-");
+  ({ tgz: assetTgz } = await buildArtifact(PLUGIN_ID, "1.0.0", MANIFEST));
 });
 
 beforeEach(async () => {
@@ -414,10 +319,10 @@ describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed wit
   it("S003: open the Marketplace -> the hostile plugin lists with its source provenance and NO first-party verified styling (S003-O02)", async () => {
     // The registry row persists across the journey's steps; re-registering resolves to
     // the same row and id, so this step stands on its own.
-    const sourceId = await registerHostileSource("S003");
-    vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(emptyFirstPartyCatalog());
+    const sourceId = await registerSource({ url: HOSTILE_CATALOG_URL });
+    vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf());
     vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
-      getCatalog: async () => hostileCatalogResult(),
+      getCatalog: async () => catalogOf(hostileEntry()),
     });
 
     // Opening the Marketplace fans the listing out over the registered sources.
@@ -467,10 +372,10 @@ describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed wit
   });
 
   it("S004/S005: click Install -> guarded-fetch downloads, sha256 is recomputed, the mismatch is detected and the install fails closed (S004-O01/O02, S005-O01/O02/O03)", async () => {
-    await registerHostileSource("S004");
-    vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(emptyFirstPartyCatalog());
+    await registerSource({ url: HOSTILE_CATALOG_URL });
+    vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf());
     vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
-      getCatalog: async () => hostileCatalogResult(),
+      getCatalog: async () => catalogOf(hostileEntry()),
     });
     fakeDownload(assetTgz);
 

@@ -18,7 +18,6 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, BenchNotification } from "@roubo/shared";
@@ -27,7 +26,6 @@ import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
   type DeliveryEvent,
-  type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
 
 vi.mock("../services/bench-manager.js", () => ({
@@ -59,10 +57,7 @@ import { _resetClientsForTest, getClientCount } from "../services/sse.js";
 import { makeBench } from "../test/fixtures.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import notificationsRouter from "./notifications.js";
-
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
+import { deliveryRecord as fixtureRecord } from "../../shared/test/delivery.js";
 
 const PROJECT_ID = "demo";
 const BENCH_ID = 1;
@@ -73,10 +68,6 @@ let server: http.Server;
 let origin: string;
 let bench: Bench;
 let stream: AbortController | undefined;
-
-function fixtureRecord(): DeliveryRecord {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-}
 
 function unitChanged(seq: number, unitId: string, status: string): DeliveryEvent {
   return {

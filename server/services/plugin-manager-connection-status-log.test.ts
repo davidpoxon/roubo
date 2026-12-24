@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as pluginManager from "./plugin-manager.js";
+import { captureOutput as withCapture, allOutput as allEmissions } from "../test/output.js";
 
 // TC-153 / NFR-023 assertion harness. Forces a connected → auth-problem
 // transition and asserts the host structured logger emitted exactly the
@@ -27,75 +28,6 @@ const TOKEN_MARKER = "tc153-secret-token-do-not-log-marker";
 // be a spec violation.
 const ALLOWED_KEYS = ["event", "pluginId", "previousState", "newState", "trigger", "at"].sort();
 const FORBIDDEN_SUBSTRINGS = ["token", "secret", "credential", "password"];
-
-interface Captured {
-  console: string[];
-  stdout: string[];
-  stderr: string[];
-}
-
-function stringifyArgs(args: unknown[]): string {
-  return args
-    .map((a) => {
-      if (a == null) return String(a);
-      if (typeof a === "string") return a;
-      if (a instanceof Buffer) return a.toString("utf-8");
-      if (a instanceof Uint8Array) return Buffer.from(a).toString("utf-8");
-      try {
-        return JSON.stringify(a);
-      } catch {
-        return String(a);
-      }
-    })
-    .join(" ");
-}
-
-// Modelled on plugin-enable-state-telemetry.int.test.ts (TC-149). Scoped to the
-// action so the vitest reporter's own writes between tests are not captured
-// and not suppressed; forwarding stdout/stderr to the originals keeps the
-// reporter functional during the action too.
-async function withCapture(action: () => Promise<void> | void): Promise<Captured> {
-  const captured: Captured = { console: [], stdout: [], stderr: [] };
-
-  const consoleSpies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
-    vi.spyOn(console, m).mockImplementation((...args: unknown[]) => {
-      captured.console.push(stringifyArgs(args));
-    }),
-  );
-
-  const stdoutOrig = process.stdout.write.bind(process.stdout);
-  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(((
-    chunk: unknown,
-    encoding?: unknown,
-    cb?: unknown,
-  ) => {
-    captured.stdout.push(stringifyArgs([chunk]));
-    return stdoutOrig(chunk as never, encoding as never, cb as never);
-  }) as typeof process.stdout.write);
-
-  const stderrOrig = process.stderr.write.bind(process.stderr);
-  const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(((
-    chunk: unknown,
-    encoding?: unknown,
-    cb?: unknown,
-  ) => {
-    captured.stderr.push(stringifyArgs([chunk]));
-    return stderrOrig(chunk as never, encoding as never, cb as never);
-  }) as typeof process.stderr.write);
-
-  try {
-    await action();
-  } finally {
-    for (const s of consoleSpies) s.mockRestore();
-    stdoutSpy.mockRestore();
-    stderrSpy.mockRestore();
-  }
-  return captured;
-}
-
-function allEmissions(c: Captured): string[] {
-  return [...c.console, ...c.stdout, ...c.stderr];
-}
 
 type InvokerArgs = [string, string, unknown, { timeoutMs?: number } | undefined];
 let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;

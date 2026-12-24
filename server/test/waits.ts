@@ -93,3 +93,6 @@ export function answerAfter(ms: number): Promise<void> {
   }
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
+
+/** Poll `pred` until it holds, and throw after the deadline. For a file whose timeout needs no detail. */
+export const waitFor = makeWaitFor(() => "the condition did not hold", 10_000);

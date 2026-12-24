@@ -9,6 +9,7 @@ import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { MERGE_NOTE } from "./can-merge";
 import { STRIP_KINDS, selectNothingNote, selectStrip } from "./strip";
+import { at as nth } from "../../test/items.js";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,12 +20,6 @@ function fixture(): DeliveryV3Record {
   const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
   if (!read.ok) throw new Error(read.errors.join("; "));
   return read.data;
-}
-
-function nth<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
 }
 
 const NOW = "2026-12-15T10:00:00.000Z";

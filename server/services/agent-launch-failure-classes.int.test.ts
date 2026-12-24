@@ -17,7 +17,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import type { AgentLaunchFailure, PluginManifest, PluginRecord } from "@roubo/shared";
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 
@@ -99,6 +98,7 @@ import {
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
 import { resetAgentVersionProbeCache } from "./agent-version-probe.js";
 import { AgentCommandNotFoundError } from "./env.js";
+import { createMockPty as mockPty } from "../test/terminal.js";
 
 const VERSION_PROBE = {
   args: ["--version"],
@@ -107,23 +107,6 @@ const VERSION_PROBE = {
   testedCeiling: "2.1.205",
 };
 
-function mockPty() {
-  const emitter = new EventEmitter();
-  return {
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
 type MockPty = ReturnType<typeof mockPty>;
 
 function lastPty(): MockPty {

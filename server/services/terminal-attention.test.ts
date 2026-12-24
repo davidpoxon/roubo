@@ -11,7 +11,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import type { Bench, PluginManifest } from "@roubo/shared";
 import type { AgentLaunchDescriptor } from "@roubo/shared/agent-launch-descriptor-schema";
 
@@ -58,47 +57,7 @@ import {
 import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { broadcastDeliveryFrame } from "./sse.js";
-
-function createMockPty() {
-  const emitter = new EventEmitter();
-  return {
-    cols: 80,
-    rows: 24,
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
-
-function lastPty(): ReturnType<typeof createMockPty> {
-  const results = spawnMock.mock.results;
-  return results[results.length - 1]?.value as ReturnType<typeof createMockPty>;
-}
-
-function createMockWs() {
-  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  return {
-    readyState: 1,
-    OPEN: 1,
-    send: vi.fn(),
-    close: vi.fn(),
-    on: (event: string, handler: (...args: unknown[]) => void) => {
-      listeners.set(event, [...(listeners.get(event) ?? []), handler]);
-    },
-    _trigger: (event: string, ...args: unknown[]) => {
-      for (const fn of listeners.get(event) ?? []) fn(...args);
-    },
-  };
-}
+import { createMockPty, createMockWs, lastPtyOf } from "../test/terminal.js";
 
 const HTTP_HOOK_NOTIFICATION = {
   kind: "http-hook",
@@ -252,7 +211,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     host(session.id, true);
     expect(noteWaitingNotification(bench, session.id, "idle_prompt")).toBe(false);
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    lastPtyOf(spawnMock)._emit("data", "done");
     vi.advanceTimersByTime(60_000);
     expect(notificationService.createNotification).not.toHaveBeenCalled();
   });
@@ -261,7 +220,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     const session = await launch();
     host(session.id, true);
     noteWaitingNotification(bench, session.id, "permission_prompt");
-    lastPty()._emit("exit", { exitCode: 0 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
     expect(getSessionAttention(session.id)).toBeNull();
   });
 });
@@ -315,7 +274,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(noteWaitingNotification(bench, session.id, undefined)).toBe(true);
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    lastPtyOf(spawnMock)._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -331,7 +290,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "idle_prompt");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    lastPtyOf(spawnMock)._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -348,7 +307,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "agent_completed");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    lastPtyOf(spawnMock)._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,

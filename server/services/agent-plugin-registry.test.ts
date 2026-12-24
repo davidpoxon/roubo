@@ -2,30 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { PluginManifest, PluginRecord } from "@roubo/shared";
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 
-function makeManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "claude-code",
-    kind: "agent",
-    roubo: "^1.4.0",
-    ...overrides,
-  } as PluginManifest;
-}
-
-function makeRecord(overrides: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "claude-code",
-    manifest: makeManifest(),
-    manifestPath: "/tmp/plugin/roubo-plugin.yaml",
-    pluginDir: "/tmp/plugin",
-    source: "bundled" as PluginRecord["source"],
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
-  };
-}
-
 const pluginManagerMocks = vi.hoisted(() => ({
   getConnection: vi.fn<(id: string) => JsonRpcConnection | null>(() => null),
   getRecord: vi.fn<(id: string) => PluginRecord | undefined>(),
@@ -47,6 +23,10 @@ import {
   requestLaunchDescriptor,
   resolveAgent,
 } from "./agent-plugin-registry.js";
+import {
+  makeAgentManifest as makeManifest,
+  makeAgentRecord as makeRecord,
+} from "../test/plugins.js";
 
 const fakeConnection = {} as JsonRpcConnection;
 

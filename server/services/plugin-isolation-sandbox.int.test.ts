@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import type { IsolationCapabilities, PluginManifest } from "@roubo/shared";
+import type { IsolationCapabilities } from "@roubo/shared";
 import {
   buildEgressSetupScript,
   buildSandboxedSpawn,
@@ -20,6 +20,10 @@ import {
   EGRESS_RERESOLVE_INTERVAL_SECONDS,
   type IsolationProbes,
 } from "./plugin-isolation-sandbox.js";
+import { makeManifest, makePermissions } from "../test/plugins.js";
+
+const manifest = (hosts: string[] = []) =>
+  makeManifest({ id: "demo", permissions: makePermissions({ network: { hosts } }) });
 
 // dockerode is lazy-imported inside the docker probe and ensureImage; mock it so
 // the probe and image-pull helpers can be exercised without a live daemon.
@@ -69,24 +73,6 @@ vi.mock("dockerode", () => ({
     };
   },
 }));
-
-function manifest(hosts: string[] = []): PluginManifest {
-  return {
-    id: "demo",
-    name: "Demo",
-    version: "1.0.0",
-    description: "demo component plugin",
-    kind: "component",
-    roubo: "1.x",
-    entry: "index.js",
-    permissions: {
-      network: { hosts },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes: false,
-    },
-  } as PluginManifest;
-}
 
 const allOff: IsolationCapabilities = { vzVm: false, appleContainer: false, docker: false };
 

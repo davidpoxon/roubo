@@ -1,11 +1,5 @@
-import { readFileSync } from "node:fs";
 import { assert, describe, expect, it } from "vitest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  validateDeliveryRecord,
-  type DeliveryEvent,
-} from "@roubo/shared/delivery-observation-contract";
+import { validateDeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import {
   foldDeliveryJson,
@@ -13,32 +7,9 @@ import {
   forgetDelivery,
   summarizeDelivery,
 } from "./delivery-snapshot.js";
+import { deliveryEvent as rawEvent, deliveryRecord } from "../../shared/test/delivery.js";
 
-const rawRecord = (): Record<string, unknown> =>
-  JSON.parse(
-    readFileSync(
-      new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-      "utf8",
-    ),
-  ) as Record<string, unknown>;
-
-function rawEvent(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-  unit_id?: string,
-): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
-    ...(unit_id !== undefined ? { unit_id } : {}),
-  };
-}
+const rawRecord = () => deliveryRecord() as Record<string, unknown>;
 
 describe("foldDeliveryJson", () => {
   it("rejects an invalid record with field-named errors", () => {

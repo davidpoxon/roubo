@@ -4,14 +4,9 @@ vi.mock("./plugin-manager.js", () => ({ invoke: vi.fn() }));
 
 import { getPluginSortFields } from "./plugin-sort-fields.js";
 import * as pluginManager from "./plugin-manager.js";
+import { methodNotFound } from "../test/plugins.js";
 
 const PLUGIN_ID = "github-com";
-
-function methodNotFound(method: string): Error & { code: string } {
-  const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-  err.code = "MethodNotFound";
-  return err;
-}
 
 let infoSpy: ReturnType<typeof vi.spyOn>;
 

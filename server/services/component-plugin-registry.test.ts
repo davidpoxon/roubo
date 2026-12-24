@@ -2,25 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { PluginRecord, RegisteredProject, RouboConfig } from "@roubo/shared";
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 
-// A minimal installed PluginRecord. Only `status` and `manifest.roubo` are read
-// by resolveBinding; the rest satisfies the type. `status` defaults to a healthy
-// value so the existence gate passes and existing consent/connection tests still
-// exercise the binding path.
-function makeRecord(overrides: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "db-plugin",
-    manifest: { roubo: "^1.0.0" } as PluginRecord["manifest"],
-    manifestPath: "/tmp/plugin/manifest.yaml",
-    pluginDir: "/tmp/plugin",
-    source: "bundled" as PluginRecord["source"],
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
-  };
-}
-
 const pluginManagerMocks = vi.hoisted(() => ({
   getConnection: vi.fn<(id: string) => JsonRpcConnection | null>(() => null),
   // Default to an installed record so the pre-existing tests clear the existence
@@ -43,6 +24,16 @@ const consentMocks = vi.hoisted(() => ({
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 import { resolveBinding, isNotBound } from "./component-plugin-registry.js";
+import { makeManifest, makePluginRecord } from "../test/plugins.js";
+
+// The record of an installed component plugin that is healthy.
+const makeRecord = (overrides: Partial<PluginRecord> = {}) =>
+  makePluginRecord({
+    id: "db-plugin",
+    manifest: makeManifest({ kind: "component" }),
+    status: "enabled",
+    ...overrides,
+  });
 
 // A throwaway object standing in for the live JSON-RPC connection. Identity is
 // all that matters: the registry must hand back exactly what getConnection

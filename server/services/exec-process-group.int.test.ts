@@ -3,15 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runCommand } from "./exec.js";
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { isAlive } from "../test/process.js";
 
 // A killed child can still be exiting, or not yet reaped, when the command it
 // belongs to has already closed, and a signal check counts it alive until then

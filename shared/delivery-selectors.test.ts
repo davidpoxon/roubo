@@ -1,12 +1,5 @@
-import { readFileSync } from "node:fs";
 import { assert, describe, expect, it } from "vitest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  validateDeliveryRecord,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "./delivery-observation-contract.js";
+import { type DeliveryEvent, type DeliveryRecord } from "./delivery-observation-contract.js";
 import {
   DELIVERY_CONTROL_SCHEMA_ID,
   DELIVERY_CONTROL_SCHEMA_VERSION,
@@ -44,33 +37,7 @@ import {
   selectUnitsInStackOrder,
 } from "./delivery-selectors.js";
 import type { CaseResult, TestCasesPlan } from "./testbench-contracts.js";
-
-const fixtureRecord = (): DeliveryRecord => {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL("./__fixtures__/delivery-record.json", import.meta.url), "utf8"),
-  );
-  const parsed = validateDeliveryRecord(raw);
-  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
-  return parsed.data;
-};
-
-function event(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-  unit_id?: string,
-): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
-    ...(unit_id !== undefined ? { unit_id } : {}),
-  };
-}
+import { deliveryRecord as fixtureRecord, deliveryEvent as event } from "./test/delivery.js";
 
 describe("delivery selectors", () => {
   it("selectDecisionHolds holds the units that build on a decision and lets the rest continue", () => {

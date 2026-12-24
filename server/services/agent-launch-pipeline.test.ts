@@ -52,33 +52,12 @@ import {
   resolveLaunchAgentId,
 } from "./agent-launch-pipeline.js";
 import { AgentDescriptorError } from "./agent-launch-executor.js";
+import {
+  makeAgentManifest as makeManifest,
+  makeAgentRecord as makeRecord,
+} from "../test/plugins.js";
 
 const fakeConnection = {} as JsonRpcConnection;
-
-function makeManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "claude-code",
-    name: "Claude Code",
-    kind: "agent",
-    roubo: "^1.4.0",
-    ...overrides,
-  } as PluginManifest;
-}
-
-function makeRecord(overrides: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "claude-code",
-    manifest: makeManifest(),
-    manifestPath: "/tmp/plugin/roubo-plugin.yaml",
-    pluginDir: "/tmp/plugin",
-    source: "bundled" as PluginRecord["source"],
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
-  };
-}
 
 function makeDescriptor(overrides: Record<string, unknown> = {}) {
   return {

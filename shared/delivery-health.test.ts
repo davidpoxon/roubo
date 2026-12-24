@@ -2,15 +2,7 @@
 // SB-FR-020, SB-NFR-006): the reducer folds the events that move them, and the
 // shared selectors give every view one reading of the burn, the jams, the drift
 // ledger and the staleness.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  validateDeliveryRecord,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "./delivery-observation-contract.js";
 import {
   DELIVERY_STALE_AFTER_MS,
   computeStaleness,
@@ -25,34 +17,7 @@ import {
   selectJammedUnits,
   selectStaleness,
 } from "./delivery-selectors.js";
-
-function fixtureRecord(): DeliveryRecord {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL("./__fixtures__/delivery-record.json", import.meta.url), "utf8"),
-  );
-  const parsed = validateDeliveryRecord(raw);
-  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
-  return parsed.data;
-}
-
-function event(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-  unitId?: string,
-  ts = "2026-10-16T10:00:00Z",
-): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts,
-    payload,
-    ...(unitId !== undefined ? { unit_id: unitId } : {}),
-  };
-}
+import { deliveryRecord as fixtureRecord, deliveryEvent as event } from "./test/delivery.js";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -207,7 +172,7 @@ describe("staleness", () => {
   it("SB-TC-053: is stale 2 minutes after the last event, shows the record's age, and the next event clears it", () => {
     const record = fixtureRecord();
     const lastEvent = "2026-10-16T10:00:00Z";
-    const events = [event(8, "unit.changed", { status: "running" }, "C", lastEvent)];
+    const events = [event(8, "unit.changed", { status: "running" }, "C", { ts: lastEvent })];
     const snapshot = foldDelivery({ record, events, now: at(lastEvent) });
     expect(snapshot.staleness).toEqual({
       updatedAt: "2026-10-16T09:30:00Z",
@@ -229,13 +194,9 @@ describe("staleness", () => {
     });
 
     // Step 2: one event, of any type, clears it.
-    const next = event(
-      9,
-      "seam.ran",
-      { seam: "plan", status: "ok" },
-      undefined,
-      "2026-10-16T10:02:00Z",
-    );
+    const next = event(9, "seam.ran", { seam: "plan", status: "ok" }, undefined, {
+      ts: "2026-10-16T10:02:00Z",
+    });
     const cleared = foldDelivery({ record, events: [...events, next] });
     expect(selectStaleness(cleared, later).stale).toBe(false);
     expect(selectHealth(cleared, later).word).toBe("fresh");
@@ -265,7 +226,7 @@ describe("staleness", () => {
     expect(selectHealth(snapshot, late, { disconnected: true }).word).toBe("disconnected");
     const jammed = foldDelivery({
       record,
-      events: [event(8, "unit.changed", { status: "blocked" }, "B", record.updated_at)],
+      events: [event(8, "unit.changed", { status: "blocked" }, "B", { ts: record.updated_at })],
     });
     expect(selectHealth(jammed, late).word).toBe("blocked");
   });
@@ -278,7 +239,9 @@ describe("staleness", () => {
     // Without the attach, the same quiet delivery reads stale.
     expect(selectHealth(quiet, late).word).toBe("stale");
 
-    const first = event(8, "unit.changed", { status: "running" }, "C", "2026-10-16T09:31:00Z");
+    const first = event(8, "unit.changed", { status: "running" }, "C", {
+      ts: "2026-10-16T09:31:00Z",
+    });
     const moving = foldDelivery({ record, events: [first] });
     expect(selectHealth(moving, at(first.ts), { attached: true }).word).toBe("fresh");
   });

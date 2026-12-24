@@ -1,0 +1,62 @@
+// The records and the events of a delivery, for the tests of every part.
+import fs from "node:fs";
+import path from "node:path";
+import {
+  DELIVERY_EVENT_SCHEMA_ID,
+  DELIVERY_EVENT_SCHEMA_VERSION,
+  type DeliveryEvent,
+  type DeliveryRecord,
+} from "../delivery-observation-contract.js";
+import type { DeliveryV3Record } from "../delivery-v3/contract.js";
+
+// The URL global of jsdom is not the one that fileURLToPath takes, so each path
+// is joined.
+const RECORD = path.join(import.meta.dirname, "../__fixtures__/delivery-record.json");
+const V3_RECORD = path.join(
+  import.meta.dirname,
+  "../delivery-v3/fixtures/delivery-record.running.valid.json",
+);
+
+/** A new copy of the fixture record of contract 2: `demo-delivery-1`, with `last_event_seq` 7. */
+export function deliveryRecord(): DeliveryRecord {
+  return JSON.parse(fs.readFileSync(RECORD, "utf8")) as DeliveryRecord;
+}
+
+/** A new copy of the running fixture record of contract 3. */
+export function deliveryV3Record(): DeliveryV3Record {
+  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
+}
+
+/**
+ * One event of `demo-delivery-1`, the delivery of `deliveryRecord()`. `over`
+ * replaces fields of the envelope, such as `delivery_id` or `ts`.
+ */
+export function deliveryEvent(
+  seq: number,
+  type: string,
+  payload: Record<string, unknown> = {},
+  unitId?: string,
+  over: Partial<DeliveryEvent> = {},
+): DeliveryEvent {
+  return {
+    $schema: DELIVERY_EVENT_SCHEMA_ID,
+    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
+    delivery_id: "demo-delivery-1",
+    type,
+    seq,
+    ts: "2026-10-16T10:00:00Z",
+    ...(unitId !== undefined && { unit_id: unitId }),
+    payload,
+    ...over,
+  };
+}
+
+/** `deliveryEvent` at the current time, for a test that posts to a running server. */
+export function deliveryEventNow(
+  seq: number,
+  type: string,
+  payload: Record<string, unknown>,
+  unitId?: string,
+): DeliveryEvent {
+  return deliveryEvent(seq, type, payload, unitId, { ts: new Date().toISOString() });
+}

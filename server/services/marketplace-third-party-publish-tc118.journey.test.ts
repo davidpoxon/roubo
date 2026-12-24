@@ -82,15 +82,11 @@
 // issue from this unit's blocked_by/covers set, so a red run localises the drift to
 // one attributable slice rather than to "the journey".
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadStream, mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import * as tar from "tar";
 import { parseManifest } from "@roubo/shared";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
-import type { VerifiedCatalog } from "./catalog-client.js";
 
 // The state dir the journey writes to. Created eagerly and hoisted so the state.js
 // mock factory (also hoisted) can close over it.
@@ -152,6 +148,7 @@ import * as pluginManager from "./plugin-manager.js";
 import * as consentState from "./plugin-consent-state.js";
 import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
+import { buildArtifact, catalogOf, fakeDownload, trackTmp } from "../test/marketplace-install.js";
 
 // ── Owning slices (AP-FR-020) ──
 //
@@ -265,65 +262,10 @@ defineAgentPlugin({
 });
 `;
 
-type FetchResult = Awaited<ReturnType<typeof fetch>>;
-
 let pluginsRoot: string;
 let publishedDir: string; // the unpacked artifact the author packs
 let assetTgz: string; // the REAL gzipped tarball the marketplace serves
 let publishedDigest: string; // computePackageDigest of the artifact = catalog `integrity`
-const tmpDirs: string[] = [];
-
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
-/**
- * Build the published artifact on disk exactly as an author's `npm pack`-style
- * release would, then pack it into a REAL gzipped tarball. The digest over the
- * UNPACKED directory is the catalog entry's `integrity`, which is the value the
- * host recomputes and re-verifies before it commits anything.
- */
-async function publishArtifact(): Promise<void> {
-  publishedDir = await trackTmp("roubo-ap118-src-");
-  await mkdir(path.join(publishedDir, "dist"), { recursive: true });
-  await mkdir(path.join(publishedDir, "src"), { recursive: true });
-  await writeFile(path.join(publishedDir, "roubo-plugin.yaml"), MANIFEST, "utf8");
-  await writeFile(path.join(publishedDir, "dist", "index.js"), PLUGIN_BUILT_ENTRY, "utf8");
-  await writeFile(path.join(publishedDir, "src", "index.ts"), PLUGIN_SOURCE, "utf8");
-  await writeFile(
-    path.join(publishedDir, "package.json"),
-    `${JSON.stringify(PLUGIN_PACKAGE_JSON, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(path.join(publishedDir, "README.md"), "# ACME Agent\n", "utf8");
-
-  publishedDigest = await computePackageDigest(publishedDir);
-
-  const out = await trackTmp("roubo-ap118-tgz-");
-  assetTgz = path.join(out, "asset.tgz");
-  await tar.c({ gzip: true, file: assetTgz, cwd: publishedDir }, [
-    "roubo-plugin.yaml",
-    "dist/index.js",
-    "src/index.ts",
-    "package.json",
-    "README.md",
-  ]);
-}
-
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
 /**
  * The published entry as the hosted marketplace serves it: a release artifact,
  * carrying the compatibility window the author declared in the manifest at S003.
@@ -366,12 +308,7 @@ function readableManifestEntry(integrity: string): MarketplaceCatalogEntry {
 }
 
 function setCatalog(entry: MarketplaceCatalogEntry) {
-  const catalog: VerifiedCatalog = {
-    entries: [entry],
-    source: "network",
-    fetchedAt: "2026-08-03T00:00:00.000Z",
-  };
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalog);
+  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf(entry));
 }
 
 function installedRecord(): PluginRecord {
@@ -404,16 +341,15 @@ function installedRecord(): PluginRecord {
 }
 
 beforeAll(async () => {
-  sandbox.root = mkdtempSync(path.join(tmpdir(), "roubo-ap118-state-"));
-  tmpDirs.push(sandbox.root);
-  await publishArtifact();
-});
-
-afterAll(async () => {
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
+  sandbox.root = await trackTmp("roubo-ap118-state-");
+  const artifact = await buildArtifact(PLUGIN_ID, PLUGIN_VERSION, MANIFEST, {
+    "dist/index.js": PLUGIN_BUILT_ENTRY,
+    "src/index.ts": PLUGIN_SOURCE,
+    "package.json": `${JSON.stringify(PLUGIN_PACKAGE_JSON, null, 2)}\n`,
+  });
+  publishedDir = artifact.dir;
+  assetTgz = artifact.tgz;
+  publishedDigest = artifact.digest;
 });
 
 beforeEach(async () => {

@@ -60,14 +60,7 @@ import { forgetDeliveryEventLog, ingestDeliveryEvents } from "../services/delive
 import { computePlanHash } from "../lib/testbench-store.js";
 import { canonicalizeCase } from "@roubo/shared/testbench-canonicalize";
 import router from "./delivery.js";
-
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
-
-function fixtureRecord(): DeliveryRecord {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-}
+import { deliveryRecord as fixtureRecord } from "../../shared/test/delivery.js";
 
 function recordWithout(section: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fixtureRecord()).filter(([key]) => key !== section));

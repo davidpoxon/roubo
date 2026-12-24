@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +37,7 @@ vi.mock("./notification.js", () => ({
 import * as benchManager from "./bench-manager.js";
 import * as projectRegistry from "./project-registry.js";
 import { assignIssue } from "./issue-assignment.js";
+import { git } from "../../shared/test/git.js";
 
 const BRANCH = "issue-7-pin-b";
 
@@ -46,10 +46,6 @@ let workspace: string;
 let repoPath: string;
 let pinA: string;
 let pinB: string;
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
-}
 
 function issue(): NormalizedIssue {
   return {

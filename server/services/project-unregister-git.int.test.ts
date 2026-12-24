@@ -3,7 +3,6 @@
 // server/index.ts wires them, so the test sees what actually stays on disk:
 // the bench workspaces and git's admin dirs for them under .git/worktrees/.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,10 +51,7 @@ import * as state from "./state.js";
 import * as terminal from "./terminal.js";
 import * as registry from "./project-registry.js";
 import * as benchManager from "./bench-manager.js";
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
+import { git } from "../../shared/test/git.js";
 
 function persisted(id: number, workspacePath: string, branch: string): PersistedBench {
   return {

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
@@ -25,17 +24,9 @@ import { selectProvisionalMarks, selectReviewStack } from "./delivery-selectors.
 import type { GateLifecycle } from "./gate-evaluator.js";
 import type { Resolution } from "./lifecycle-resolver.js";
 import type { Case, CaseResult, CaseStatus, TestCasesPlan } from "./testbench-contracts.js";
+import { deliveryRecord as fixtureRecord } from "./test/delivery.js";
 
 // ── Fixtures ──
-
-const fixtureRecord = (): DeliveryRecord => {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL("./__fixtures__/delivery-record.json", import.meta.url), "utf8"),
-  );
-  const parsed = validateDeliveryRecord(raw);
-  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
-  return parsed.data;
-};
 
 // The fixture's `last_event_seq` is 7, so its stream continues at 8.
 let nextSeq = 8;

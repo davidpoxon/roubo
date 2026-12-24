@@ -32,13 +32,7 @@ import {
   readBenchDeliveryView,
   recordServiceCounters,
 } from "./record-service.js";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../../../shared/test/items.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const V3_RECORD = path.resolve(

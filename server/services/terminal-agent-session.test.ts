@@ -12,7 +12,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import type { PluginManifest } from "@roubo/shared";
 import type { AgentLaunchDescriptor } from "@roubo/shared/agent-launch-descriptor-schema";
 
@@ -91,24 +90,7 @@ import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { AgentCommandNotFoundError } from "./env.js";
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
-
-function createMockPty() {
-  const emitter = new EventEmitter();
-  return {
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number; signal?: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
+import { createMockPty, lastPtyOf } from "../test/terminal.js";
 
 const manifest = { id: "acme-agent", name: "Acme Agent", kind: "agent" } as PluginManifest;
 
@@ -856,12 +838,6 @@ const HTTP_HOOK_NOTIFICATION = {
   correlation: { field: "session_id", source: "agent-native" },
 } as const;
 
-/** The PTY the last spawn handed back, so a test can drive its data/exit events. */
-function lastPty(): ReturnType<typeof createMockPty> {
-  const results = spawnMock.mock.results;
-  return results[results.length - 1].value as ReturnType<typeof createMockPty>;
-}
-
 describe("hook notification eligibility (AP-TC-069, AP-TC-084)", () => {
   it("makes a session whose descriptor declares an http-hook eligible", async () => {
     prepare({ capabilities: { notification: HTTP_HOOK_NOTIFICATION } });
@@ -906,7 +882,7 @@ describe("hook notification eligibility (AP-TC-069, AP-TC-084)", () => {
     const session = await launch();
     expect(isHookNotificationEligible(session.id)).toBe(true);
 
-    lastPty()._emit("exit", { exitCode: 0 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
 
     // The record survives so the scrollback is still readable, but the token
     // it carried is spent.
@@ -1035,7 +1011,7 @@ describe("spawned-notifier launch wiring (#1113)", () => {
     const session = await launch();
     expect(isNotifierNotificationEligible(session.id)).toBe(true);
 
-    lastPty()._emit("exit", { exitCode: 0 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
 
     // The record survives so the scrollback is still readable, but the token
     // it carried is spent (AP-TC-084).
@@ -1071,7 +1047,7 @@ describe("spawned-notifier launch wiring (#1113)", () => {
     // The record outlives the PTY so the scrollback stays readable, but the
     // token it held is spent, so it must not block the next launch for the rest
     // of the process (the conflict test above is about LIVE ownership only).
-    lastPty()._emit("exit", { exitCode: 0 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
 
     prepare({ capabilities: { notification: spawnedNotifier(constantToken) } });
     const second = await launch();
@@ -1086,7 +1062,7 @@ describe("spawned-notifier launch wiring (#1113)", () => {
 
     const session = await launch();
     vi.useFakeTimers();
-    lastPty()._emit("data", "working");
+    lastPtyOf(spawnMock)._emit("data", "working");
 
     // The generic 2000ms terminal debounce must not fire: turn-complete is the
     // primary signal, so quiescence gets the same 8000ms window a hook gets.
@@ -1247,7 +1223,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
 
     const session = await launch();
     vi.useFakeTimers();
-    lastPty()._emit("data", "waiting for you");
+    lastPtyOf(spawnMock)._emit("data", "waiting for you");
 
     vi.advanceTimersByTime(3499);
     expect(notificationService.createNotification).not.toHaveBeenCalled();
@@ -1271,7 +1247,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
 
     const session = await launch();
     vi.useFakeTimers();
-    lastPty()._emit("data", "thinking");
+    lastPtyOf(spawnMock)._emit("data", "thinking");
 
     // The default 8000ms fallback must not fire for an agent that declared its own.
     vi.advanceTimersByTime(11_999);
@@ -1296,7 +1272,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
 
     await launch();
     vi.useFakeTimers();
-    lastPty()._emit("data", "thinking");
+    lastPtyOf(spawnMock)._emit("data", "thinking");
 
     vi.advanceTimersByTime(7999);
     expect(notificationService.createNotification).not.toHaveBeenCalled();
@@ -1310,7 +1286,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
 
     const session = await launch();
     vi.useFakeTimers();
-    lastPty()._emit("data", "$ ");
+    lastPtyOf(spawnMock)._emit("data", "$ ");
 
     vi.advanceTimersByTime(2000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
@@ -1328,7 +1304,7 @@ describe("agent exit notification (AP-TC-066)", () => {
     const onAgentExit = vi.fn();
 
     const session = await launch({ onAgentExit });
-    lastPty()._emit("exit", { exitCode: 137 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 137 });
 
     expect(onAgentExit).toHaveBeenCalledWith(session.id);
     expect(getSession(session.id)?.exitCode).toBe(137);
@@ -1338,7 +1314,7 @@ describe("agent exit notification (AP-TC-066)", () => {
     prepare({ command: "acme" });
 
     const session = await launch();
-    expect(() => lastPty()._emit("exit", { exitCode: 0 })).not.toThrow();
+    expect(() => lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 })).not.toThrow();
     expect(getSession(session.id)?.status).toBe("ended");
   });
 });
@@ -1373,8 +1349,11 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     prepare({ command: "acme" });
     const session = await launch();
 
-    lastPty()._emit("data", "\u001b[31merror: unexpected argument '--yolo-mode' found\u001b[0m");
-    lastPty()._emit("exit", { exitCode: 2 });
+    lastPtyOf(spawnMock)._emit(
+      "data",
+      "\u001b[31merror: unexpected argument '--yolo-mode' found\u001b[0m",
+    );
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 2 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     expect(failure.class).toBe("launch-failure");
@@ -1389,8 +1368,8 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
 
     const socket = fakeSocket();
     handleWebSocket(session.id, socket.ws as never);
-    lastPty()._emit("data", "error: unknown option '--nope'");
-    lastPty()._emit("exit", { exitCode: 1 });
+    lastPtyOf(spawnMock)._emit("data", "error: unknown option '--nope'");
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 1 });
 
     const exitFrame = socket.frames.find((f) => f.type === "exit");
     expect((exitFrame?.launchFailure as Record<string, unknown>).class).toBe("launch-failure");
@@ -1400,7 +1379,7 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     prepare({ command: "acme" });
     const session = await launch();
 
-    lastPty()._emit("exit", { exitCode: 1 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 1 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     expect(failure.class).toBe("missing-binary");
@@ -1409,10 +1388,10 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
   it("writes the launch failure to disk at exit time, not only on replay", async () => {
     prepare({ command: "acme" });
     const session = await launch();
-    lastPty()._emit("data", "error: unknown option '--nope'");
+    lastPtyOf(spawnMock)._emit("data", "error: unknown option '--nope'");
     stateMocks.atomicWrite.mockClear();
 
-    lastPty()._emit("exit", { exitCode: 2 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 2 });
 
     const written = JSON.parse(stateMocks.atomicWrite.mock.calls.at(-1)?.[1] as string);
     expect(written.session.id).toBe(session.id);
@@ -1423,7 +1402,7 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     prepare({ command: "acme" });
     const session = await launch();
 
-    lastPty()._emit("exit", { exitCode: 0, signal: 9 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0, signal: 9 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     expect(failure.message).toContain("ended by SIGKILL");
@@ -1435,8 +1414,8 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     prepare({ command: "acme" });
     const session = await launch();
 
-    lastPty()._emit("data", "2.1.207 (Claude Code)");
-    lastPty()._emit("exit", { exitCode: 0 });
+    lastPtyOf(spawnMock)._emit("data", "2.1.207 (Claude Code)");
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
 
     expect(replayFor(session.id).launchFailure).toBeUndefined();
   });
@@ -1451,7 +1430,7 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     // reads elapsed wall time rather than waiting on a timer.
     const realNow = Date.now;
     vi.spyOn(Date, "now").mockImplementation(() => realNow() + 6000);
-    lastPty()._emit("exit", { exitCode: 3 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 3 });
     vi.mocked(Date.now).mockRestore();
 
     expect(replayFor(session.id).launchFailure).toBeUndefined();
@@ -1470,7 +1449,7 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
 function exitAfter(ms: number, exit: { exitCode: number; signal?: number }): void {
   const realNow = Date.now;
   vi.spyOn(Date, "now").mockImplementation(() => realNow() + ms);
-  lastPty()._emit("exit", exit);
+  lastPtyOf(spawnMock)._emit("exit", exit);
   vi.mocked(Date.now).mockRestore();
 }
 
@@ -1583,7 +1562,7 @@ describe("unexpected exit after launch", () => {
 
     spawnMock.mockClear().mockImplementation(() => createMockPty());
     const early = await launch();
-    lastPty()._emit("exit", { exitCode: 137 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 137 });
     expect(getSession(early.id)?.unexpectedExit).toBeUndefined();
     expect((replayFor(early.id).launchFailure as Record<string, unknown>).class).toBe(
       "launch-failure",
@@ -1711,8 +1690,8 @@ describe("compatibility notice in the session scrollback (AP-FR-014)", () => {
     );
     const session = await launch();
 
-    lastPty()._emit("data", "error: unknown option '--effort'");
-    lastPty()._emit("exit", { exitCode: 1 });
+    lastPtyOf(spawnMock)._emit("data", "error: unknown option '--effort'");
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 1 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     expect(failure.guidance).toContain("stale");
@@ -1727,8 +1706,8 @@ describe("compatibility notice in the session scrollback (AP-FR-014)", () => {
     );
     const session = await launch();
 
-    lastPty()._emit("data", "error: unknown option '--effort'");
-    lastPty()._emit("exit", { exitCode: 1 });
+    lastPtyOf(spawnMock)._emit("data", "error: unknown option '--effort'");
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 1 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     // The notice is a preamble in the replay buffer, not something the agent said.
@@ -1751,7 +1730,7 @@ describe("compatibility notice in the session scrollback (AP-FR-014)", () => {
     // Zero bytes from the child: the launch-failure spike's direct-spawn exec-failure arm. The
     // notice must not satisfy the classifier's nonempty-output signal and turn
     // this into a launch-failure attributed to the agent's arguments.
-    lastPty()._emit("exit", { exitCode: 1 });
+    lastPtyOf(spawnMock)._emit("exit", { exitCode: 1 });
 
     const failure = replayFor(session.id).launchFailure as Record<string, unknown>;
     expect(failure.class).toBe("missing-binary");

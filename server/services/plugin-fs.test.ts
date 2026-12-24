@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ResponseError } from "vscode-jsonrpc/node";
-import type { PluginManifest, PluginRecord } from "@roubo/shared";
+import type { PluginRecord } from "@roubo/shared";
 import {
   assertPathAllowed,
   isPathAllowed,
@@ -11,39 +11,13 @@ import {
   resolveRealPath,
 } from "./plugin-fs.js";
 import { thrownBy } from "../test/thrown.js";
+import { makeManifest, makePermissions, makePluginRecord } from "../test/plugins.js";
 
-function makeManifest(paths: string[]): PluginManifest {
-  return {
-    id: "jira-plugin",
-    name: "Jira",
-    version: "1.0.0",
-    description: "Jira integration",
-    kind: "integration",
-    roubo: "^1.0.0",
-    entry: "dist/index.js",
-    permissions: {
-      network: { hosts: [] },
-      credentials: { slots: [] },
-      filesystem: { paths },
-      processes: false,
-    },
-  };
-}
-
-function makeRecord(pluginDir: string, paths: string[] = []): PluginRecord {
-  const manifest = makeManifest(paths);
-  return {
-    id: manifest.id,
-    manifest,
-    manifestPath: path.join(pluginDir, "roubo-plugin.yaml"),
+const makeRecord = (pluginDir: string, paths: string[] = []) =>
+  makePluginRecord({
     pluginDir,
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 1234,
-  };
-}
+    manifest: makeManifest({ permissions: makePermissions({ filesystem: { paths } }) }),
+  });
 
 describe("plugin-fs", () => {
   describe("resolveAllowedRoots", () => {

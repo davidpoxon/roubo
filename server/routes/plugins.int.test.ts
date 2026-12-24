@@ -91,25 +91,20 @@ import * as pluginInstaller from "../services/plugin-installer.js";
 import * as integrationOverrides from "../services/integration-overrides.js";
 import * as integrationTest from "../services/integration-test.js";
 import * as pluginConsentState from "../services/plugin-consent-state.js";
+import { makePluginRecord, makePluginRecord as stubRecord } from "../test/plugins.js";
+
+const record = (overrides: Partial<PluginRecord> = {}) =>
+  makePluginRecord({
+    id: "github-com",
+    source: "bundled",
+    status: "enabled",
+    pid: 1234,
+    ...overrides,
+  });
 
 const app = express();
 app.use(express.json());
 app.use("/", router);
-
-function record(overrides: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "github-com",
-    manifest: null,
-    manifestPath: "/p/github-com/roubo-plugin.yaml",
-    pluginDir: "/p/github-com",
-    source: "bundled",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 1234,
-    ...overrides,
-  };
-}
 
 describe("GET /", () => {
   it("returns hostApiVersion and installed plugins", async () => {
@@ -719,21 +714,6 @@ function stubManifest(
       processes: false,
     },
     ...(configSchema ? { configSchema } : {}),
-  };
-}
-
-function stubRecord(overrides: Partial<PluginRecord>): PluginRecord {
-  return {
-    id: "echo",
-    manifest: null,
-    manifestPath: "/p/echo/roubo-plugin.yaml",
-    pluginDir: "/p/echo",
-    source: "user",
-    status: "disabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
   };
 }
 

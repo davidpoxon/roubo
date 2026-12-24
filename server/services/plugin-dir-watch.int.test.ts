@@ -119,6 +119,7 @@ import {
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
+import { isAlive } from "../test/process.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -174,15 +175,6 @@ function outcomeLines(dirName: string, outcome: string): string[] {
 
 function summaries(): string[] {
   return hoisted.events.map((e) => e.summary);
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function manifestYaml(

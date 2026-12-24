@@ -13,7 +13,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { EventEmitter } from "node:events";
 import express from "express";
 import request from "supertest";
 import type { Bench, PluginManifest } from "@roubo/shared";
@@ -59,6 +58,7 @@ import {
   isLiveV3DeliveryHost,
   readBenchDeliveryView,
 } from "../services/delivery-v3/record-service.js";
+import { createMockPty, createMockWs } from "../test/terminal.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const V3_RECORD = path.resolve(
@@ -69,41 +69,6 @@ const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record
 
 function v3Record(): DeliveryV3Record {
   return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
-}
-
-function createMockPty() {
-  const emitter = new EventEmitter();
-  return {
-    cols: 80,
-    rows: 24,
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-  };
-}
-
-function createMockWs() {
-  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  return {
-    readyState: 1,
-    OPEN: 1,
-    send: vi.fn(),
-    close: vi.fn(),
-    on: (event: string, handler: (...args: unknown[]) => void) => {
-      listeners.set(event, [...(listeners.get(event) ?? []), handler]);
-    },
-    _trigger: (event: string, ...args: unknown[]) => {
-      for (const fn of listeners.get(event) ?? []) fn(...args);
-    },
-  };
 }
 
 const HTTP_HOOK = {

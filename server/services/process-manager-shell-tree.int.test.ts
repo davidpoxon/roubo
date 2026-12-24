@@ -9,6 +9,7 @@ import {
   startProcess,
   stopProcess,
 } from "./process-manager.js";
+import { isAlive } from "../test/process.js";
 
 /**
  * Non-mocked companion to process-manager.test.ts (#1218, AC5).
@@ -32,15 +33,6 @@ function childPids(pid: number): number[] {
   } catch {
     // pgrep exits 1 with no output when nothing matches.
     return [];
-  }
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 

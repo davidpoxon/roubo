@@ -2,7 +2,6 @@
 // that the Set up Spec Bench dialog shows (SB-FR-001, SB-TC-006 step 2), and
 // the delivery record committed where a new bench's worktree would start
 // (SB-FR-003, SB-TC-007 step 2).
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +22,7 @@ import {
   loadCommittedDeliveryRecord,
 } from "../lib/delivery-record-loader.js";
 import router from "./specbench-specs.js";
+import { git } from "../../shared/test/git.js";
 
 const FIXTURE_RECORD = fileURLToPath(
   new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
@@ -33,24 +33,6 @@ function writeRecord(slug: string, body: unknown, root = repo): string {
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, DELIVERY_RECORD_FILE), JSON.stringify(body));
   return path.join(".specifications", slug, DELIVERY_RECORD_FILE);
-}
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      "-c",
-      "core.hooksPath=/dev/null",
-      ...args,
-    ],
-    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
 }
 
 function commitRecord(slug: string, body: unknown, root = repo): void {

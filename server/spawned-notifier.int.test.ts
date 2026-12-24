@@ -20,7 +20,6 @@ import { describe, it, expect, vi, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import express from "express";
@@ -73,29 +72,11 @@ vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
 
 import { createAgentSession, destroyAllSessions } from "./services/terminal.js";
 import hooksRouter from "./routes/hooks.js";
+import { createMockPty as mockPty } from "./test/terminal.js";
 
 const rouboDir = hoisted.rouboDir;
 fs.mkdirSync(rouboDir, { recursive: true });
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-notifier-ws-"));
-
-/** A PTY stand-in: the agent process is never really launched. */
-function mockPty() {
-  const emitter = new EventEmitter();
-  return {
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
 
 afterAll(() => {
   destroyAllSessions();

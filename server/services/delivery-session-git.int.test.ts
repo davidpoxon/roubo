@@ -9,11 +9,9 @@
 // and the record loader are real; the agent launch executor is a recording
 // stand-in, so each test sees exactly the launch requests that reached it.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
@@ -136,24 +134,16 @@ import {
   DELIVERY_EVENT_SPILL_FILE,
 } from "@roubo/shared/delivery-bench";
 import { deliveryAcceptedSeq, forgetDeliveryEventLog } from "./delivery-event-log.js";
+import { git } from "../../shared/test/git.js";
+import { deliveryRecord } from "../../shared/test/delivery.js";
 
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
+const fixtureRecord = () => deliveryRecord() as Record<string, unknown>;
 
 let tmp: string;
 let repo: string;
 let specFolder: string;
 let app: express.Express;
 let launches: DeliveryLaunchRequest[];
-
-function fixtureRecord(): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as Record<string, unknown>;
-}
 
 // The record's place: `.specifications/fixture-spec/` inside the bench workspace.
 function workspaceRecordPath(bench: Bench): string {

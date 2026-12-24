@@ -154,6 +154,7 @@ import { AgentLaunchFailureError } from "./agent-launch-failure.js";
 import { saveAgentConfig } from "./agent-overrides.js";
 import { saveProjectAgentOverride } from "./agent-project-overrides.js";
 import { createAgentSession, destroyAllSessions } from "./terminal.js";
+import { p95 } from "../../shared/test/stats.js";
 
 const ITERATIONS = 100;
 const LAUNCH_BUDGET_MS = 500;
@@ -270,13 +271,6 @@ function makeRecord(id: string): PluginRecord {
     restartHistory: [],
     pid: null,
   };
-}
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
 }
 
 let workspace: string;

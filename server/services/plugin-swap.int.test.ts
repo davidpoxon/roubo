@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PluginEnableState, PluginManifest, ResourceOwnershipEntry } from "@roubo/shared";
-import { quiet } from "../test/waits.js";
+import { quiet, waitFor } from "../test/waits.js";
 
 // Plugin process swap (HR-FR-009) and removal while in use (HR-FR-010), driven
 // through the real plugin-manager with real child processes. The ownership
@@ -61,6 +61,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 import * as pluginManager from "./plugin-manager.js";
 import * as swapState from "./plugin-swap-state.js";
 import { PluginInUseError } from "./plugin-in-use.js";
+import { isAlive } from "../test/process.js";
 
 const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
 
@@ -137,15 +138,6 @@ async function writePlugin(opts: ManifestOptions = {}, entry = ENTRY_SOURCE): Pr
   await writeFile(path.join(pluginDir, "index.cjs"), entry);
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
-
 function record() {
   const r = pluginManager.getRecord("database");
   if (!r) throw new Error("expected the database plugin record");
@@ -171,15 +163,6 @@ async function startDatabase(opts: ManifestOptions = {}): Promise<number> {
   await waitFor(() => record().status === "enabled" && record().pid !== null);
   expect(await pluginManager.invoke("database", "ping", {})).toBe("pong");
   return record().pid as number;
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 const twoBenches = (): ResourceOwnershipEntry[] => [

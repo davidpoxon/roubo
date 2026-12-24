@@ -49,11 +49,14 @@ import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from "vitest";
 import type { Response } from "express";
 import type { RegisteredProject, RouboConfig, PersistedState } from "@roubo/shared";
+import { stepsOf } from "../shared/test/journey.js";
 
 // The slices this journey integrates, from #682's blocked-by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
 const OWNING_SLICES =
   "host-owns vs plugin-owns component lifecycle spike, HostComponentBroker RPC surface, LifecycleEngine, ResourceOwnershipLedger, crash cleanup + teardown, plugin-backed component status/logs parity, AuditLog of privileged broker calls";
+
+const step = stepsOf("CP-TC-061", OWNING_SLICES);
 
 const PROJECT_ID = "test-project";
 const DB_PLUGIN_ID = "database";
@@ -363,26 +366,6 @@ const TC061_SEQUENCE = [
   TC061_STEPS.sseTransition,
   TC061_STEPS.restartBoundary,
 ];
-
-// ── FR-020 failure-output wrapper ──
-//
-// Each CP-TC-061 step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a failure
-// is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `CP-TC-061 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
-}
 
 beforeEach(async () => {
   vi.clearAllMocks();
