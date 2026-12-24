@@ -1,36 +1,38 @@
-import { describe, it, expect, vi } from "vitest";
-import express from "express";
 import request from "supertest";
+import { expect, it, vi } from "vitest";
 
-vi.mock("../services/docker.js");
+// Docker is another program, so its client is a stand-in.
+const listContainers = vi.hoisted(() => vi.fn());
+vi.mock("dockerode", () => ({
+  default: class {
+    listContainers = listContainers;
+  },
+}));
 
 import router from "./containers.js";
-import * as dockerService from "../services/docker.js";
+import { appWith } from "../test/app.js";
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const app = appWith("/", router);
 
-describe("GET /", () => {
-  it("returns 200 with containers", async () => {
-    const containers = [
-      { name: "db-1", status: "running", project: "roubo-project-bench-1" },
-      { name: "db-2", status: "stopped", project: "roubo-project-bench-2" },
-    ];
-    vi.mocked(dockerService.listDatabaseContainers).mockResolvedValue(containers as any);
+it("GET / lists the database containers of Docker", async () => {
+  listContainers.mockResolvedValue([
+    {
+      Id: "0123456789abcdef",
+      Names: ["/db-1"],
+      Image: "postgres:16",
+      State: "running",
+      Ports: [{ PrivatePort: 5432, PublicPort: 15432 }],
+    },
+    { Id: "fedcba9876543210", Names: ["/web"], Image: "nginx:1", State: "running", Ports: [] },
+  ]);
+  const res = await request(app).get("/").expect(200);
+  expect(res.body).toEqual([
+    { id: "0123456789ab", name: "db-1", image: "postgres:16", port: 15432, status: "running" },
+  ]);
+});
 
-    const res = await request(app).get("/");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(containers);
-  });
-
-  it("returns 500 on error", async () => {
-    vi.mocked(dockerService.listDatabaseContainers).mockRejectedValue(
-      new Error("Docker not available"),
-    );
-
-    const res = await request(app).get("/");
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Docker not available");
-  });
+it("GET / gives an empty list when Docker does not run", async () => {
+  listContainers.mockRejectedValue(new Error("connect ENOENT /var/run/docker.sock"));
+  const res = await request(app).get("/").expect(200);
+  expect(res.body).toEqual([]);
 });

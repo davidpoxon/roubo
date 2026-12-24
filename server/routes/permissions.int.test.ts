@@ -1,456 +1,224 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
-
-vi.mock("../services/state.js");
-vi.mock("../services/project-registry.js");
-vi.mock("../services/bench-manager.js", () => ({
-  getBenches: vi.fn(),
-}));
-vi.mock("../services/agent-permissions.js", () => ({
-  applyProjectPermissions: vi.fn(),
-  describeAgentPermissions: vi.fn(),
-}));
-
+import { beforeEach, describe, expect, it } from "vitest";
+import type { AgentCapabilities } from "@roubo/shared/agent-launch-descriptor-schema";
+import type { Bench, ProjectPermissions } from "@roubo/shared";
 import router from "./permissions.js";
+import { removeConsent } from "../services/plugin-consent-state.js";
 import * as state from "../services/state.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as benchManager from "../services/bench-manager.js";
-import * as agentPermissions from "../services/agent-permissions.js";
+import { appWith } from "../test/app.js";
+import { useScriptedAgent } from "../test/live-agents.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const live = useLiveProjects();
+const agent = useScriptedAgent({
+  id: "acme-agent",
+  name: "Acme",
+  agentPermissionRuleTiers: ["allow", "deny"],
+});
+const app = appWith("/", router);
+const url = "/project-1/permissions";
+const permissionsDir = path.join(state.getRouboDir(), "permissions");
+const NONE: ProjectPermissions = { allow: [], deny: [], ask: [] };
 
-const mockProject = {
-  id: "test-project",
-  repoPath: "/some/path",
-  name: "Test Project",
-};
+const put = (body: unknown) =>
+  request(app)
+    .put(url)
+    .send(body as object);
+const saved = async () => (await request(app).get(url).expect(200)).body as ProjectPermissions;
 
-describe("GET /:projectId/permissions", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-  });
-
-  it("returns empty allow/deny/ask when project has no saved permissions", async () => {
-    vi.mocked(state.getProjectPermissions).mockReturnValue({
-      allow: [],
-      deny: [],
-      ask: [],
-    });
-
-    const res = await request(app).get("/test-project/permissions");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: [], deny: [], ask: [] });
-  });
-
-  it("returns saved allow, deny, and ask permissions", async () => {
-    vi.mocked(state.getProjectPermissions).mockReturnValue({
-      allow: ["tool:Bash", "tool:Read"],
-      deny: ["Bash(rm:*)"],
-      ask: ["Edit(.env*)"],
-    });
-
-    const res = await request(app).get("/test-project/permissions");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      allow: ["tool:Bash", "tool:Read"],
-      deny: ["Bash(rm:*)"],
-      ask: ["Edit(.env*)"],
-    });
-  });
-
-  it("returns 404 for unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app).get("/unknown-project/permissions");
-    expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: "Project not found" });
-    expect(state.getProjectPermissions).not.toHaveBeenCalled();
-  });
+beforeEach(() => {
+  fs.rmSync(permissionsDir, { recursive: true, force: true });
+  live.addProject("project-1");
 });
 
-describe("PUT /:projectId/permissions", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-    vi.mocked(state.setProjectPermissions).mockReturnValue(undefined);
-  });
+it.each([
+  ["get", "/unknown/permissions"],
+  ["put", "/unknown/permissions"],
+  ["get", "/unknown/permissions/capabilities"],
+  ["post", "/unknown/permissions/resync"],
+] as const)("%s %s answers 404 for a project that is not there", async (method, target) => {
+  const res = await request(app)[method](target).expect(404);
+  expect(res.body).toEqual({ error: "Project not found" });
+});
 
-  it("replaces permissions and returns updated list", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["tool:Bash"], deny: [] });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: ["tool:Bash"], deny: [], ask: [] });
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: ["tool:Bash"],
-      deny: [],
-      ask: [],
-    });
-  });
+describe("the permissions of a project", () => {
+  it("are empty until they are saved, and each save replaces all of them", async () => {
+    expect(await saved()).toEqual(NONE);
 
-  it("replaces allow and deny together", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["tool:Bash"], deny: ["Bash(rm:*)"] });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: ["tool:Bash"], deny: ["Bash(rm:*)"], ask: [] });
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: ["tool:Bash"],
+    const first = {
+      allow: ["Bash(npm run *)", "Read(./**)", "Edit(**/*.ts)", "mcp__*"],
       deny: ["Bash(rm:*)"],
-      ask: [],
-    });
-  });
-
-  it("accepts empty allow array and defaults deny and ask to []", async () => {
-    const res = await request(app).put("/test-project/permissions").send({ allow: [] });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: [], deny: [], ask: [] });
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: [],
-      deny: [],
-      ask: [],
-    });
-  });
-
-  it("accepts body with all fields omitted and defaults to []", async () => {
-    const res = await request(app).put("/test-project/permissions").send({});
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: [], deny: [], ask: [] });
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: [],
-      deny: [],
-      ask: [],
-    });
-  });
-
-  it("accepts body with only deny provided and defaults others to []", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ deny: ["Bash(rm:*)"] });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: [], deny: ["Bash(rm:*)"], ask: [] });
-  });
-
-  it("accepts ask array", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [], deny: [], ask: ["Edit(.env*)"] });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ allow: [], deny: [], ask: ["Edit(.env*)"] });
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: [],
-      deny: [],
       ask: ["Edit(.env*)"],
-    });
-  });
-
-  it("returns 400 when allow array exceeds 100 entries", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: Array(101).fill("Bash(*)") });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when a rule string exceeds 512 characters", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["x".repeat(513)] });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when allow is not an array", async () => {
-    const res = await request(app).put("/test-project/permissions").send({ allow: "tool:Bash" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-  });
-
-  it("returns 400 when deny is not an array", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [], deny: "Bash(rm:*)" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-  });
-
-  it("returns 400 when ask is not an array", async () => {
-    const res = await request(app).put("/test-project/permissions").send({ ask: "Edit(.env*)" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-  });
-
-  it("returns 400 when body is null", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .set("Content-Type", "application/json")
-      .send("null");
-    expect(res.status).toBe(400);
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when allow contains non-string elements", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [123, true] });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-  });
-
-  it("returns 400 when deny contains non-string elements", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [], deny: [123] });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
-  });
-
-  it("returns 404 for unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app)
-      .put("/unknown-project/permissions")
-      .send({ allow: ["tool:Bash"], deny: [] });
-    expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: "Project not found" });
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("returns 500 when setProjectPermissions throws", async () => {
-    vi.mocked(state.setProjectPermissions).mockImplementation(() => {
-      throw new Error("Disk full");
-    });
-
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["tool:Bash"], deny: [] });
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Disk full");
-  });
-});
-
-describe("POST /:projectId/permissions/resync", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-    vi.mocked(state.getProjectPermissions).mockReturnValue({
-      allow: ["Bash(npm test:*)"],
-      deny: [],
-      ask: [],
-    });
-  });
-
-  it("returns 404 for unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).post("/unknown/permissions/resync");
-    expect(res.status).toBe(404);
-  });
-
-  it("dispatches through the agent seam for each active bench and reports counts", async () => {
-    vi.mocked(benchManager.getBenches).mockReturnValue([
-      { id: 1, workspacePath: "/ws/bench-1", status: "active" } as never,
-      { id: 2, workspacePath: "/ws/bench-2", status: "idle" } as never,
-    ]);
-    vi.mocked(agentPermissions.applyProjectPermissions).mockResolvedValue({
-      carrier: "agent-plugin",
-      written: [],
-    });
-
-    const res = await request(app).post("/test-project/permissions/resync");
-    const expectedPermissions = { allow: ["Bash(npm test:*)"], deny: [], ask: [] };
-    expect(res.status).toBe(200);
-    expect(res.body.resynced).toBe(2);
-    expect(res.body.skipped).toBe(0);
-    expect(res.body.errors).toEqual([]);
-    expect(agentPermissions.applyProjectPermissions).toHaveBeenCalledTimes(2);
-    expect(agentPermissions.applyProjectPermissions).toHaveBeenCalledWith({
-      projectId: "test-project",
-      benchId: 1,
-      workspacePath: "/ws/bench-1",
-      permissions: expectedPermissions,
-    });
-    expect(agentPermissions.applyProjectPermissions).toHaveBeenCalledWith({
-      projectId: "test-project",
-      benchId: 2,
-      workspacePath: "/ws/bench-2",
-      permissions: expectedPermissions,
-    });
-  });
-
-  it("skips benches that are clearing (AP-TC-080)", async () => {
-    vi.mocked(benchManager.getBenches).mockReturnValue([
-      { id: 1, workspacePath: "/ws/bench-1", status: "clearing" } as never,
-    ]);
-
-    const res = await request(app).post("/test-project/permissions/resync");
-    expect(res.status).toBe(200);
-    expect(res.body.resynced).toBe(0);
-    expect(res.body.skipped).toBe(1);
-    expect(res.body.errors).toEqual([]);
-    expect(agentPermissions.applyProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("counts an agent that carries no rules as skipped, not resynced", async () => {
-    vi.mocked(benchManager.getBenches).mockReturnValue([
-      { id: 1, workspacePath: "/ws/bench-1", status: "active" } as never,
-    ]);
-    vi.mocked(agentPermissions.applyProjectPermissions).mockResolvedValue({
-      carrier: "none",
-      written: [],
-    });
-
-    const res = await request(app).post("/test-project/permissions/resync");
-    expect(res.status).toBe(200);
-    expect(res.body.resynced).toBe(0);
-    expect(res.body.skipped).toBe(1);
-  });
-
-  it("records per-bench errors without failing the request", async () => {
-    vi.mocked(benchManager.getBenches).mockReturnValue([
-      { id: 1, workspacePath: "/ws/bench-1", status: "active" } as never,
-      { id: 2, workspacePath: "/ws/bench-2", status: "active" } as never,
-    ]);
-    vi.mocked(agentPermissions.applyProjectPermissions)
-      .mockResolvedValueOnce({ carrier: "built-in", written: [] })
-      .mockRejectedValueOnce(new Error("No space left"));
-
-    const res = await request(app).post("/test-project/permissions/resync");
-    expect(res.status).toBe(200);
-    expect(res.body.resynced).toBe(1);
-    expect(res.body.errors).toHaveLength(1);
-    expect(res.body.errors[0].benchId).toBe(2);
-    expect(res.body.errors[0].message).toBe("No space left");
-  });
-});
-
-describe("permissions posture and rule guard (AP-FR-016, AP-TC-081)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-    vi.mocked(state.setProjectPermissions).mockReturnValue(undefined);
-  });
-
-  it("stores and returns the universal posture", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [], deny: [], ask: [], posture: "auto-edit" });
-    expect(res.status).toBe(200);
-    expect(res.body.posture).toBe("auto-edit");
-    expect(state.setProjectPermissions).toHaveBeenCalledWith("test-project", {
-      allow: [],
-      deny: [],
-      ask: [],
       posture: "auto-edit",
-    });
+    };
+    expect((await put(first).expect(200)).body).toEqual(first);
+    expect(await saved()).toEqual(first);
+
+    const second = { ...NONE, deny: ["Bash(rm:*)"] };
+    expect((await put({ deny: second.deny }).expect(200)).body).toEqual(second);
+    expect(await saved()).toEqual(second);
+
+    expect((await put({}).expect(200)).body).toEqual(NONE);
+    expect(await saved()).toEqual(NONE);
   });
 
-  it("leaves the posture absent when none is supplied", async () => {
-    const res = await request(app).put("/test-project/permissions").send({ allow: [] });
-    expect(res.status).toBe(200);
-    expect(res.body.posture).toBeUndefined();
+  it.each([
+    ["an allow that is no list", { allow: "tool:Bash" }],
+    ["a deny that is no list", { deny: "Bash(rm:*)" }],
+    ["an ask that is no list", { ask: "Edit(.env*)" }],
+    ["an allow rule that is no string", { allow: [123, true] }],
+    ["a deny rule that is no string", { deny: [123] }],
+    ["more than 100 rules", { allow: Array(101).fill("Bash(*)") }],
+    ["a rule of more than 512 characters", { allow: ["x".repeat(513)] }],
+  ])("are refused with 400 for %s", async (_case, body) => {
+    const res = await put(body).expect(400);
+    expect(res.body.error).toMatch(/allow, deny, and ask must be arrays of strings/i);
+    expect(await saved()).toEqual(NONE);
   });
 
-  it("returns 400 for an unknown posture", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: [], posture: "yolo" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/posture must be one of/i);
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
+  it("are refused with 400 for an unknown posture", async () => {
+    const res = await put({ posture: "yolo" }).expect(400);
+    expect(res.body.error).toMatch(/posture must be one of read-only, guarded/i);
+    expect(await saved()).toEqual(NONE);
   });
 
-  it("rejects a rule with a traversal segment (AP-TC-081)", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["Read(../../../../etc/**)"] });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/path segment/i);
-    expect(res.body.rule).toBe("Read(../../../../etc/**)");
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
-  });
-
-  it("rejects an absolute-path rule in either access-granting group (AP-TC-081)", async () => {
-    for (const body of [{ allow: ["Read(/etc/**)"] }, { ask: ["Edit(/var/log/**)"] }]) {
-      const res = await request(app).put("/test-project/permissions").send(body);
-      expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/absolute or home-rooted path/i);
-    }
-    expect(state.setProjectPermissions).not.toHaveBeenCalled();
+  it.each([
+    ["allow", "Read(../../../../etc/**)", /path segment/i],
+    ["allow", "Read(/etc/**)", /absolute or home-rooted path/i],
+    ["ask", "Edit(/var/log/**)", /absolute or home-rooted path/i],
+  ])("AP-TC-081 refuse an %s rule that leaves the workspace: %s", async (group, rule, error) => {
+    const res = await put({ [group]: [rule] }).expect(400);
+    expect(res.body).toEqual({ error: expect.stringMatching(error), rule });
+    expect(await saved()).toEqual(NONE);
   });
 
   // A deny rule cannot grant reach outside the workspace, only remove it, so
   // guarding it would take away the user's only way to forbid an outside path.
-  it("stores an outside-path deny rule rather than rejecting it", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ deny: ["Read(~/.ssh/**)", "Read(../../etc/**)"] });
-    expect(res.status).toBe(200);
-    expect(state.setProjectPermissions).toHaveBeenCalledWith(
-      "test-project",
-      expect.objectContaining({ deny: ["Read(~/.ssh/**)", "Read(../../etc/**)"] }),
-    );
+  it("keep a deny rule that names a path outside the workspace", async () => {
+    const deny = ["Read(~/.ssh/**)", "Read(../../etc/**)"];
+    await put({ deny }).expect(200);
+    expect((await saved()).deny).toEqual(deny);
   });
 
-  it("still accepts ordinary workspace-scoped patterns", async () => {
-    const res = await request(app)
-      .put("/test-project/permissions")
-      .send({ allow: ["Bash(npm run *)", "Read(./**)", "Edit(**/*.ts)", "mcp__*"] });
-    expect(res.status).toBe(200);
-    expect(state.setProjectPermissions).toHaveBeenCalled();
+  it("answer 500 when they cannot be saved", async () => {
+    fs.writeFileSync(permissionsDir, "not a folder");
+    const res = await put({ allow: ["Read"] }).expect(500);
+    expect(res.body.error).toMatch(/EEXIST|ENOTDIR/);
   });
 });
 
-describe("GET /:projectId/permissions/capabilities", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-  });
+/** An agent whose rules go to `.acme/settings.json` of the workspace. */
+function rulesCapability(resync: boolean): AgentCapabilities {
+  return {
+    workspaceWrites: [
+      {
+        relPath: ".acme/settings.json",
+        format: "json",
+        ops: [{ op: "unionArray", path: "permissions.allow", values: ["Bash(npm test:*)"] }],
+      },
+    ],
+    permissions: {
+      postures: { "read-only": { args: ["--plan"] }, "full-auto": {} },
+      rules: { carrier: "workspace-write", resync },
+    },
+  };
+}
 
-  it("reports what the resolved agent honours", async () => {
-    vi.mocked(agentPermissions.describeAgentPermissions).mockResolvedValue({
-      agentPluginId: "claude-code",
-      agentName: "Claude Code",
-      postures: ["read-only", "guarded", "auto-edit", "full-auto"],
+describe("GET /:projectId/permissions/capabilities", () => {
+  const read = async () => (await request(app).get(`${url}/capabilities`).expect(200)).body;
+
+  it("reports what the agent of the project honours", async () => {
+    agent.launchWith({ capabilities: rulesCapability(true) });
+    expect(await read()).toEqual({
+      agentPluginId: agent.id,
+      agentName: "Acme",
+      postures: ["read-only", "full-auto"],
       rules: true,
+      // The tier list rides the same response, so the screen can hide a tier the
+      // agent would drop without a second request (#1345).
       ruleTiers: ["allow", "deny"],
       resync: true,
     });
-
-    const res = await request(app).get("/test-project/permissions/capabilities");
-    expect(res.status).toBe(200);
-    expect(res.body.agentPluginId).toBe("claude-code");
-    expect(res.body.rules).toBe(true);
-    // The tier list rides the same response, so the screen can hide a tier the
-    // agent would drop without a second request (#1345).
-    expect(res.body.ruleTiers).toEqual(["allow", "deny"]);
+    expect(agent.requests()[0].context).toMatchObject({
+      projectId: "project-1",
+      workspacePath: path.join(live.dir, "repo-project-1"),
+    });
   });
 
-  it("degrades to the built-in carrier when the probe fails", async () => {
-    vi.mocked(agentPermissions.describeAgentPermissions).mockRejectedValue(new Error("no rpc"));
-
-    const res = await request(app).get("/test-project/permissions/capabilities");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+  // Each of the two fails open: a project that already uses a tier keeps it.
+  it.each([
+    ["has no agent", () => removeConsent(agent.id), false],
+    ["has an agent that does not answer", () => agent.refuse("no launch"), true],
+  ])("reports each rule tier when the project %s", async (_case, arrange, resync) => {
+    arrange();
+    expect(await read()).toEqual({
       agentPluginId: null,
       agentName: null,
       postures: [],
       rules: true,
-      // Fails open, exactly as `rules` does: a probe that never answered must
-      // not take a tier away from a project that already uses it.
       ruleTiers: ["allow", "ask", "deny"],
-      resync: true,
+      resync,
     });
   });
+});
 
-  it("returns 404 for unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).get("/unknown/permissions/capabilities");
-    expect(res.status).toBe(404);
+describe("POST /:projectId/permissions/resync", () => {
+  const resync = async () => (await request(app).post(`${url}/resync`).expect(200)).body;
+
+  /** A bench with a workspace of its own, and the file that the agent keeps its rules in. */
+  function addBench(id: number, runtime?: Partial<Bench>) {
+    const workspacePath = path.join(live.dir, `bench-${id}`);
+    fs.mkdirSync(workspacePath);
+    live.addBench({ id, projectId: "project-1", workspacePath }, runtime);
+    return { workspacePath, rules: path.join(workspacePath, ".acme", "settings.json") };
+  }
+
+  it("writes the rules of the project in the workspace of each bench", async () => {
+    agent.launchWith({ capabilities: rulesCapability(true) });
+    const permissions = { allow: ["Bash(npm test:*)"], deny: [], ask: [], posture: "read-only" };
+    await put(permissions).expect(200);
+    const benches = [addBench(1), addBench(2)];
+
+    expect(await resync()).toEqual({ resynced: 2, skipped: 0, errors: [] });
+    const { posture, ...rules } = permissions;
+    expect(agent.requests()).toMatchObject(
+      benches.map(({ workspacePath }, i) => ({
+        config: { permissions: { posture, rules } },
+        context: { projectId: "project-1", benchId: i + 1, workspacePath },
+      })),
+    );
+    for (const { rules: file } of benches) {
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({
+        permissions: { allow: ["Bash(npm test:*)"] },
+      });
+    }
+  });
+
+  it("AP-TC-080 skips a bench that is being cleared", async () => {
+    agent.launchWith({ capabilities: rulesCapability(true) });
+    const { rules } = addBench(1, { status: "clearing" });
+    expect(await resync()).toEqual({ resynced: 0, skipped: 1, errors: [] });
+    expect(fs.existsSync(rules)).toBe(false);
+  });
+
+  it("counts a bench as skipped when the agent takes no rules after its launch", async () => {
+    agent.launchWith({ capabilities: rulesCapability(false) });
+    const { rules } = addBench(1);
+    expect(await resync()).toEqual({ resynced: 0, skipped: 1, errors: [] });
+    expect(fs.existsSync(rules)).toBe(false);
+  });
+
+  it("reports the bench that it cannot write, and writes the others", async () => {
+    agent.launchWith({ capabilities: rulesCapability(true) });
+    const [first, second] = [addBench(1), addBench(2)];
+    fs.writeFileSync(path.dirname(first.rules), "not a folder");
+    expect(await resync()).toEqual({
+      resynced: 1,
+      skipped: 0,
+      errors: [{ benchId: 1, message: expect.stringMatching(/EEXIST|ENOTDIR/) }],
+    });
+    expect(fs.existsSync(second.rules)).toBe(true);
   });
 });

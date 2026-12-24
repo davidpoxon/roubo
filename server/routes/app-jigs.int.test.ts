@@ -1,364 +1,204 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import express from "express";
 import request from "supertest";
-
-vi.mock("../services/jig-manager.js", () => ({
-  listGlobalJigs: vi.fn(),
-  createAppJig: vi.fn(),
-  getAppJig: vi.fn(),
-  updateAppJig: vi.fn(),
-  deleteAppJig: vi.fn(),
-  resolveJigContent: vi.fn((content: string) =>
-    content.replace("{{bench.branch}}", "feature/resolved"),
-  ),
-  JigError: class JigError extends Error {
-    constructor(
-      message: string,
-      public code: string,
-      public data?: unknown,
-    ) {
-      super(message);
-      this.name = "JigError";
-    }
-  },
-}));
-
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-}));
-
-vi.mock("../services/jig-preview.js", () => ({
-  buildPreviewContext: vi.fn(async () => ({
-    ports: { server: 4000 },
-    portHttps: { server: false },
-    workspace: "/real/workspace",
-    components: {},
-    benchId: 2,
-    benchBranch: "feature/real-branch",
-    projectName: "My Project",
-  })),
-  getSampleResolveContext: vi.fn(() => ({
-    ports: { server: 3000 },
-    portHttps: { server: false },
-    workspace: "~/.roubo/workspaces/my-app/bench-1",
-    components: {},
-    benchId: 1,
-    benchBranch: "feature/my-change",
-    projectName: "my-app",
-    issueNumber: 42,
-    issueTitle: "Fix login bug",
-    issueBody: "Sample body",
-    issueUrl: "https://github.com/org/repo/issues/42",
-    comments: "",
-  })),
-  findUnresolvedVariables: vi.fn(() => []),
-}));
-
+import { describe, expect, it } from "vitest";
 import router from "./app-jigs.js";
-import * as jigManager from "../services/jig-manager.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as benchManager from "../services/bench-manager.js";
-import * as jigPreview from "../services/jig-preview.js";
-import { makeJigError } from "../test/jigs.js";
+import * as state from "../services/state.js";
+import { APP_JIGS_DIR, JIG, useNoJigs } from "../test/jigs.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
+const live = useLiveProjects();
+useNoJigs();
 const app = express();
 app.use(express.json({ limit: "210kb" }));
 app.use("/", router);
 
-const MOCK_META = {
-  id: "my-jig",
-  name: "My Jig",
-  description: "A test jig",
-  icon: "file-text",
-  source: "app" as const,
-  createdAt: "2024-01-01T00:00:00.000Z",
-  updatedAt: "2024-01-01T00:00:00.000Z",
-  approxTokens: 10,
-};
-
-const MOCK_DETAIL = {
-  ...MOCK_META,
-  content: "Hello {{project.name}}",
-  sizeBytes: 23,
-  sizeWarning: false,
-};
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+const create = (body: object = JIG) => request(app).post("/").send(body);
+const jigFile = (id: string) => path.join(APP_JIGS_DIR, `${id}.md`);
+const listed = async () =>
+  ((await request(app).get("/").expect(200)).body as { id: string }[]).map((jig) => jig.id);
 
 describe("GET /", () => {
-  it("returns the list of global jigs", async () => {
-    vi.mocked(jigManager.listGlobalJigs).mockReturnValue([MOCK_META]);
-    const res = await request(app).get("/");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual([MOCK_META]);
+  it("lists the built-in default jig and each app jig, without the content", async () => {
+    await create().expect(201);
+    const res = await request(app).get("/").expect(200);
+    expect(res.body).toMatchObject([
+      { id: "__global_default__" },
+      { id: "my-jig", name: JIG.name, description: JIG.description, source: "app" },
+    ]);
+    expect(res.body[1]).not.toHaveProperty("content");
   });
 });
 
 describe("POST /", () => {
-  it("creates a jig and returns 201", async () => {
-    vi.mocked(jigManager.createAppJig).mockReturnValue(MOCK_DETAIL);
-    const res = await request(app)
-      .post("/")
-      .send({ name: "My Jig", description: "A test jig", content: "hello" });
-    expect(res.status).toBe(201);
-    expect(res.body).toEqual(MOCK_DETAIL);
+  it("creates a jig in the app folder, and answers 201 with it", async () => {
+    const res = await create({ ...JIG, icon: "bug", agentPluginId: "codex" }).expect(201);
+    expect(res.body).toMatchObject({
+      ...JIG,
+      id: "my-jig",
+      icon: "bug",
+      agentPluginId: "codex",
+      source: "app",
+      sizeWarning: false,
+    });
+    expect((await request(app).get("/my-jig").expect(200)).body).toEqual(res.body);
+    expect(fs.readFileSync(jigFile("my-jig"), "utf8")).toContain(JIG.content);
   });
 
-  it("returns 400 when name is missing", async () => {
-    vi.mocked(jigManager.createAppJig).mockImplementation(() => {
-      throw makeJigError("INVALID_NAME", "name is required");
-    });
-    const res = await request(app).post("/").send({ name: "", description: "d", content: "c" });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ code: "INVALID_NAME" });
+  it.each([
+    [400, "INVALID_NAME", { ...JIG, name: "" }],
+    [400, "INVALID_DESCRIPTION", { ...JIG, description: " " }],
+    [400, "INVALID_ICON", { ...JIG, icon: "" }],
+    [400, "INVALID_AGENT_PLUGIN_ID", { ...JIG, agentPluginId: "Codex CLI" }],
+    [400, "INVALID_CONTENT", { ...JIG, content: "x".repeat(200 * 1024 + 1) }],
+    [400, "RESERVED_ID", { ...JIG, name: "Default" }],
+  ])("answers %i with the code %s", async (status, code, body) => {
+    const res = await create(body).expect(status);
+    expect(res.body).toMatchObject({ code, error: expect.any(String) });
+    expect(await listed()).toEqual(["__global_default__"]);
   });
 
-  it("returns 400 when content is too large", async () => {
-    vi.mocked(jigManager.createAppJig).mockImplementation(() => {
-      throw makeJigError("INVALID_CONTENT", "content exceeds the maximum size");
-    });
-    const res = await request(app)
-      .post("/")
-      .send({ name: "x", description: "d", content: "too-large-content" });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ code: "INVALID_CONTENT" });
+  it("answers 409 for a second jig with the id or the name of a jig", async () => {
+    await create().expect(201);
+    expect((await create({ ...JIG, name: "My  Jig" }).expect(409)).body.code).toBe("DUPLICATE_ID");
+
+    // A file that was renamed by hand keeps the name and has another id.
+    fs.renameSync(jigFile("my-jig"), jigFile("other"));
+    expect((await create().expect(409)).body.code).toBe("DUPLICATE_NAME");
   });
 
-  it("returns 409 on duplicate id", async () => {
-    vi.mocked(jigManager.createAppJig).mockImplementation(() => {
-      throw makeJigError("DUPLICATE_ID", "already exists");
-    });
-    const res = await request(app)
-      .post("/")
-      .send({ name: "My Jig", description: "d", content: "c" });
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "DUPLICATE_ID" });
-  });
-
-  it("returns 409 on duplicate name", async () => {
-    vi.mocked(jigManager.createAppJig).mockImplementation(() => {
-      throw makeJigError("DUPLICATE_NAME", "name already exists");
-    });
-    const res = await request(app)
-      .post("/")
-      .send({ name: "My Jig", description: "d", content: "c" });
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "DUPLICATE_NAME" });
-  });
-
-  it("returns 500 on unexpected error", async () => {
-    vi.mocked(jigManager.createAppJig).mockImplementation(() => {
-      throw new Error("disk full");
-    });
-    const res = await request(app).post("/").send({ name: "x", description: "d", content: "c" });
-    expect(res.status).toBe(500);
-    expect(res.body).toMatchObject({ error: "Internal server error" });
+  it("answers 500 and no detail when the jig cannot be written", async () => {
+    fs.writeFileSync(APP_JIGS_DIR, "not a folder");
+    const res = await create().expect(500);
+    expect(res.body).toEqual({ error: "Internal server error" });
   });
 });
 
 describe("GET /:id", () => {
-  it("returns a jig by id", async () => {
-    vi.mocked(jigManager.getAppJig).mockReturnValue(MOCK_DETAIL);
-    const res = await request(app).get("/my-jig");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(MOCK_DETAIL);
+  it("returns the built-in default jig for __global_default__", async () => {
+    const res = await request(app).get("/__global_default__").expect(200);
+    expect(res.body).toMatchObject({ id: "__global_default__", content: expect.any(String) });
   });
 
-  it("returns the embedded global default for __global_default__", async () => {
-    vi.mocked(jigManager.getAppJig).mockReturnValue({
-      ...MOCK_DETAIL,
-      id: "__global_default__",
-    });
-    const res = await request(app).get("/__global_default__");
-    expect(res.status).toBe(200);
-    expect(res.body.id).toBe("__global_default__");
-  });
-
-  it("returns 404 when jig not found", async () => {
-    vi.mocked(jigManager.getAppJig).mockReturnValue(null);
-    const res = await request(app).get("/ghost");
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 400 for invalid id with path-traversal characters", async () => {
-    const res = await request(app).get("/..%2Fetc%2Fpasswd");
-    expect(res.status).toBe(400);
-  });
-
-  it("returns 400 for uppercase id", async () => {
-    const res = await request(app).get("/MyJig");
-    expect(res.status).toBe(400);
+  it.each([
+    [404, "ghost", "Jig not found"],
+    [400, "..%2Fetc%2Fpasswd", "Invalid jig id"],
+    [400, "MyJig", "Invalid jig id"],
+  ])("returns %i for the id %s", async (status, id, error) => {
+    const res = await request(app).get(`/${id}`).expect(status);
+    expect(res.body).toEqual({ error });
   });
 });
 
 describe("PUT /:id", () => {
-  it("updates a jig and returns it", async () => {
-    const updated = { ...MOCK_DETAIL, description: "updated" };
-    vi.mocked(jigManager.updateAppJig).mockReturnValue(updated);
-    const res = await request(app).put("/my-jig").send({ description: "updated" });
-    expect(res.status).toBe(200);
-    expect(res.body.description).toBe("updated");
+  it("changes the fields that it gets, and keeps the others", async () => {
+    await create({ ...JIG, agentPluginId: "codex" }).expect(201);
+    const res = await request(app).put("/my-jig").send({ description: "updated" }).expect(200);
+    const expected = { ...JIG, agentPluginId: "codex", description: "updated" };
+    expect(res.body).toMatchObject(expected);
+    expect((await request(app).get("/my-jig")).body).toMatchObject(expected);
   });
 
-  it("returns 400 for invalid id", async () => {
-    const res = await request(app).put("/Invalid-ID").send({ description: "x" });
-    expect(res.status).toBe(400);
+  it.each([
+    [400, "Invalid-ID", undefined],
+    [400, "__global_default__", "RESERVED_ID"],
+    [404, "ghost", "NOT_FOUND"],
+  ])("answers %i for the id %s", async (status, id, code) => {
+    const res = await request(app).put(`/${id}`).send({ description: "x" }).expect(status);
+    expect(res.body.code).toBe(code);
   });
 
-  it("returns 400 when reserved id is updated", async () => {
-    vi.mocked(jigManager.updateAppJig).mockImplementation(() => {
-      throw makeJigError("RESERVED_ID", "reserved");
-    });
-    const res = await request(app).put("/some-id").send({ name: "x" });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ code: "RESERVED_ID" });
-  });
-
-  it("returns 404 when jig does not exist", async () => {
-    vi.mocked(jigManager.updateAppJig).mockImplementation(() => {
-      throw makeJigError("NOT_FOUND", "not found");
-    });
-    const res = await request(app).put("/ghost").send({ content: "x" });
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 409 on name conflict", async () => {
-    vi.mocked(jigManager.updateAppJig).mockImplementation(() => {
-      throw makeJigError("DUPLICATE_NAME", "name exists");
-    });
-    const res = await request(app).put("/my-jig").send({ name: "Other" });
-    expect(res.status).toBe(409);
+  it("answers 409 for the name of another jig", async () => {
+    await create().expect(201);
+    await create({ ...JIG, name: "Other" }).expect(201);
+    const res = await request(app).put("/my-jig").send({ name: "other" }).expect(409);
+    expect(res.body.code).toBe("DUPLICATE_NAME");
+    expect((await request(app).get("/my-jig")).body.name).toBe("My Jig");
   });
 });
 
 describe("DELETE /:id", () => {
   it("deletes a jig and returns 204", async () => {
-    vi.mocked(jigManager.deleteAppJig).mockReturnValue(undefined);
-    const res = await request(app).delete("/my-jig");
-    expect(res.status).toBe(204);
+    await create().expect(201);
+    const res = await request(app).delete("/my-jig").expect(204);
     expect(res.body).toEqual({});
+    expect(await listed()).toEqual(["__global_default__"]);
   });
 
-  it("returns 400 for invalid id", async () => {
-    const res = await request(app).delete("/Bad-ID");
-    expect(res.status).toBe(400);
+  it.each([
+    [400, "Bad-ID", undefined],
+    [400, "__global_default__", "RESERVED_ID"],
+    [404, "ghost", "NOT_FOUND"],
+  ])("answers %i for the id %s", async (status, id, code) => {
+    const res = await request(app).delete(`/${id}`).expect(status);
+    expect(res.body.code).toBe(code);
   });
 
-  it("returns 404 when jig not found", async () => {
-    vi.mocked(jigManager.deleteAppJig).mockImplementation(() => {
-      throw makeJigError("NOT_FOUND", "not found");
+  it("answers 409 with each reference while a setting or a project uses the jig", async () => {
+    await create().expect(201);
+    state.saveSettings({
+      theme: "dark",
+      jigs: { autoInject: true, autoExecute: true, defaultJigId: "my-jig" },
     });
-    const res = await request(app).delete("/ghost");
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 400 when trying to delete the reserved default", async () => {
-    vi.mocked(jigManager.deleteAppJig).mockImplementation(() => {
-      throw makeJigError("RESERVED_ID", "reserved");
+    live.addProject("project-1", {
+      jigs: { defaultJig: "my-jig", issueTypeMappings: { Bug: "my-jig" } },
     });
-    const res = await request(app).delete("/some-id");
-    expect(res.status).toBe(400);
-  });
+    const of = { projectId: "project-1", projectName: "Test Project" };
 
-  it("returns 409 with references when jig is in use", async () => {
-    const refs = [{ type: "app-default" as const }];
-    vi.mocked(jigManager.deleteAppJig).mockImplementation(() => {
-      throw makeJigError("REFERENCED", "Jig is still referenced", refs);
-    });
-    const res = await request(app).delete("/in-use");
-    expect(res.status).toBe(409);
+    const res = await request(app).delete("/my-jig").expect(409);
     expect(res.body).toMatchObject({
       code: "JIG_REFERENCED",
-      references: refs,
+      references: [
+        { type: "app-default" },
+        { type: "project-default", ...of },
+        { type: "issue-type-mapping", ...of, issueType: "Bug" },
+      ],
     });
+    expect(await listed()).toContain("my-jig");
   });
 });
 
 describe("POST /preview", () => {
-  beforeEach(() => {
-    vi.mocked(jigPreview.findUnresolvedVariables).mockReturnValue([]);
+  const content = "{{bench.id}} {{bench.branch}} {{project.name}} {{ports.web}} {{nope}}";
+  const SAMPLE = "1 feature/my-change my-app {{ports.web}} {{nope}}";
+  const preview = (body: object) => request(app).post("/preview").send(body);
+
+  function addBench(): void {
+    live.addProject("project-1", { ports: { web: { base: 4000 } } });
+    live.addBench({ id: 2, projectId: "project-1", branch: "feature/real" });
+  }
+
+  it("resolves the variables of the bench, and names those that it does not know", async () => {
+    addBench();
+    const res = await preview({ content, projectId: "project-1", benchId: 2 }).expect(200);
+    expect(res.body).toEqual({
+      resolved: "2 feature/real Test Project 4001 {{nope}}",
+      unresolvedVariables: ["{{nope}}"],
+    });
   });
 
-  it("uses sample context when no projectId/benchId provided", async () => {
-    const res = await request(app).post("/preview").send({ content: "hello world" });
-    expect(res.status).toBe(200);
-    expect(jigPreview.getSampleResolveContext).toHaveBeenCalled();
-    expect(jigPreview.buildPreviewContext).not.toHaveBeenCalled();
-    expect(res.body).toMatchObject({ resolved: expect.any(String), unresolvedVariables: [] });
+  it.each([
+    ["names no bench", {}],
+    ["names a project that is not there", { projectId: "missing", benchId: 2 }],
+    ["names a bench that is not there", { projectId: "project-1", benchId: 99 }],
+    ["has a project id that is no string", { projectId: 123, benchId: 2 }],
+  ])("resolves sample values when the request %s", async (_case, body) => {
+    addBench();
+    const res = await preview({ content, ...body }).expect(200);
+    expect(res.body).toEqual({
+      resolved: SAMPLE,
+      unresolvedVariables: ["{{ports.web}}", "{{nope}}"],
+    });
   });
 
-  it("uses sample context when project/bench not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app)
-      .post("/preview")
-      .send({ content: "hello", projectId: "missing", benchId: 99 });
-    expect(res.status).toBe(200);
-    expect(jigPreview.getSampleResolveContext).toHaveBeenCalled();
-    expect(jigPreview.buildPreviewContext).not.toHaveBeenCalled();
-  });
-
-  it("uses sample context when bench not found for project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({ id: "proj-1", config: {} } as never);
-    vi.mocked(benchManager.getBench).mockReturnValue(undefined);
-    const res = await request(app)
-      .post("/preview")
-      .send({ content: "hello", projectId: "proj-1", benchId: 99 });
-    expect(res.status).toBe(200);
-    expect(jigPreview.getSampleResolveContext).toHaveBeenCalled();
-  });
-
-  it("builds real context when project and bench exist", async () => {
-    const mockProject = { id: "proj-1", config: {} };
-    const mockBench = { id: 2, projectId: "proj-1", branch: "feature/real" };
-    vi.mocked(projectRegistry.getProject).mockReturnValue(mockProject as never);
-    vi.mocked(benchManager.getBench).mockReturnValue(mockBench as never);
-    const res = await request(app)
-      .post("/preview")
-      .send({ content: "hello", projectId: "proj-1", benchId: 2 });
-    expect(res.status).toBe(200);
-    expect(jigPreview.buildPreviewContext).toHaveBeenCalledWith(mockProject, mockBench);
-    expect(jigPreview.getSampleResolveContext).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when content is missing", async () => {
-    const res = await request(app).post("/preview").send({});
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: "content is required" });
-  });
-
-  it("returns 400 when content is an empty string", async () => {
-    const res = await request(app).post("/preview").send({ content: "" });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: "content is required" });
-  });
-
-  it("falls back to sample context when projectId is not a string", async () => {
-    const res = await request(app)
-      .post("/preview")
-      .send({ content: "hello", projectId: 123, benchId: 2 });
-    expect(res.status).toBe(200);
-    expect(jigPreview.getSampleResolveContext).toHaveBeenCalled();
-    expect(jigPreview.buildPreviewContext).not.toHaveBeenCalled();
+  it.each([{}, { content: "" }])("returns 400 for %j", async (body) => {
+    const res = await preview(body).expect(400);
+    expect(res.body).toEqual({ error: "content is required" });
   });
 
   it("returns 400 when content exceeds 200 KB", async () => {
-    const res = await request(app)
-      .post("/preview")
-      .send({ content: "x".repeat(200 * 1024 + 1) });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: /200 KB/ });
-  });
-
-  it("includes unresolvedVariables from findUnresolvedVariables", async () => {
-    vi.mocked(jigPreview.findUnresolvedVariables).mockReturnValue(["{{ports.server}}"]);
-    const res = await request(app).post("/preview").send({ content: "port is {{ports.server}}" });
-    expect(res.status).toBe(200);
-    expect(res.body.unresolvedVariables).toEqual(["{{ports.server}}"]);
+    const res = await preview({ content: "x".repeat(200 * 1024 + 1) }).expect(400);
+    expect(res.body.error).toMatch(/200 KB/);
   });
 });

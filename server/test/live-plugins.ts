@@ -18,18 +18,18 @@ export interface LivePlugins {
   dirOf(id: string): string;
 }
 
-/**
- * Install and start these plugins for all the tests of the file. `program` is
- * the folder of `services/__fixtures__/plugins` with the code that they run.
- */
-export function useLivePlugins(program: string, manifests: LiveManifest[]): LivePlugins {
-  let root = "";
-  const dirOf = (id: string) => path.join(root, id);
+// The plugins of the test file, each with the program that it runs. The plugin
+// manager reads one folder, so all of them go there before it starts.
+const installs: { program: string; manifest: LiveManifest }[] = [];
+let root = "";
+const dirOf = (id: string) => path.join(root, id);
+
+function startInstalls(): void {
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-live-plugins-"));
     process.env.ROUBO_USER_PLUGINS_DIR = root;
-    const entry = path.join(PLUGIN_FIXTURES, program, "index.cjs");
-    for (const manifest of manifests) {
+    for (const { program, manifest } of installs) {
+      const entry = path.join(PLUGIN_FIXTURES, program, "index.cjs");
       fs.mkdirSync(dirOf(manifest.id));
       fs.writeFileSync(
         path.join(dirOf(manifest.id), "roubo-plugin.yaml"),
@@ -60,5 +60,14 @@ export function useLivePlugins(program: string, manifests: LiveManifest[]): Live
     delete process.env.ROUBO_USER_PLUGINS_DIR;
     fs.rmSync(root, { recursive: true, force: true });
   });
+}
+
+/**
+ * Install and start these plugins for all the tests of the file. `program` is
+ * the folder of `services/__fixtures__/plugins` with the code that they run.
+ */
+export function useLivePlugins(program: string, manifests: LiveManifest[]): LivePlugins {
+  if (installs.length === 0) startInstalls();
+  installs.push(...manifests.map((manifest) => ({ program, manifest })));
   return { dirOf };
 }
