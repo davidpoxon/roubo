@@ -44,7 +44,7 @@ import {
 // revoke route and outlives the server process, so a second consented agent left
 // enabled would leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
-// opts in, and hands the environment back the way it found it.
+// opts in.
 
 const SETTINGS_PATH = "/settings";
 

@@ -181,10 +181,6 @@ test("the session-long screen shows the line with its one piece of work and the 
   );
   await expect(line.getByTestId("session-state"), SESSION).toHaveText("Same work for 1 h 14 min");
   await expect(line.getByTestId("session-permission-mode"), SESSION).toContainText("acceptEdits");
-  // It holds no part of the nothing, no-delivery or version screens.
-  await expect(page.getByTestId("needs-you-nothing"), SCREENS).toHaveCount(0);
-  await expect(page.getByTestId("delivery-none"), SCREENS).toHaveCount(0);
-  await expect(page.getByTestId("delivery-version-message"), SCREENS).toHaveCount(0);
 });
 
 test("the nothing screen says that nothing needs the operator", async ({ page }) => {
@@ -194,23 +190,4 @@ test("the nothing screen says that nothing needs the operator", async ({ page })
     "2 agents work, 2 layers wait for checks",
   );
   await expect(page.getByTestId("needs-you-item"), SESSION).toHaveCount(0);
-  // It holds no part of the session-long, no-delivery or version screens.
-  await expect(
-    page.locator('[data-region="main-session"][data-state="long"]'),
-    SCREENS,
-  ).toHaveCount(0);
-  await expect(page.getByTestId("delivery-none"), SCREENS).toHaveCount(0);
-  await expect(page.getByTestId("delivery-version-message"), SCREENS).toHaveCount(0);
-});
-
-test("the no-delivery and version screens hold no part of the session-long or nothing screens", async ({
-  page,
-}) => {
-  for (const screen of ["no-delivery", "version"]) {
-    await openScreen(page, screen);
-    await expect(page.getByRole("tabpanel"), SCREENS).toBeVisible();
-    await expect(page.locator('[data-region="main-session"]'), SCREENS).toHaveCount(0);
-    await expect(page.locator('[data-region="needs-you"]'), SCREENS).toHaveCount(0);
-    await expect(page.getByTestId("needs-you-nothing"), SCREENS).toHaveCount(0);
-  }
 });

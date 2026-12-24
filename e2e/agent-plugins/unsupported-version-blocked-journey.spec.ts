@@ -39,8 +39,7 @@ const observe = makeObserve("APCC-TC-052");
 // the floor, so the second launch in S004 probes the stub afresh.
 //
 // The overlay is force-DISABLED by every /test/__reset (`enableOnly`
-// in server/routes/test.ts), so this spec opts in and hands the
-// environment back the way it found it.
+// in server/routes/test.ts), so this spec opts in.
 
 const PLUGIN_ID = CURSOR_PLUGIN_ID;
 const AGENT_NAME = CURSOR_AGENT_NAME;

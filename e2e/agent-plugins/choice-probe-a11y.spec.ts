@@ -31,7 +31,7 @@ import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-m
 // `enableOnly` in server/routes/test.ts): consent outlives
 // the reset, so a second available agent left enabled would un-resolve the
 // default AP-TC-087's single-available-agent fallback depends on (NFR-018). This
-// spec opts in, and hands the environment back the way it found it.
+// spec opts in.
 
 const PLUGIN_ID = "agent-choice-probe";
 const FIELD = "probedModel";

@@ -235,8 +235,7 @@ test.beforeEach(async ({ request }) => {
 
   // Precondition: "Claude Code and Codex CLI are both installed and configured".
   // The codex-cli overlay is force-disabled by every /test/__reset
-  // (`enableOnly`), so it has to be enabled here and handed
-  // back disabled in afterEach.
+  // (`enableOnly`), so it has to be enabled here.
   await enablePlugin(request, CODEX_PLUGIN_ID);
   await consentAgent(request, CLAUDE_PLUGIN_ID);
   await consentAgent(request, CODEX_PLUGIN_ID);
