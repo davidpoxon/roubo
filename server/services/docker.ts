@@ -91,18 +91,26 @@ export async function composeStop(
   cwd: string,
   service?: string,
 ): Promise<void> {
+  // Compose finds the containers of a service by their labels. With the file, it
+  // would also ask for each variable that the file needs, and end with an error
+  // when one is missing (#2049).
+  if (service) {
+    await runCommand("docker", ["compose", "-p", projectName, "stop", service], process.cwd());
+    return;
+  }
   const composeDir = path.dirname(path.resolve(cwd, composeFile));
   const composeFileName = path.basename(composeFile);
-
-  // Omit the service arg entirely when none is given: `docker compose stop`
-  // with no service stops the whole project, whereas passing an empty-string
-  // positional arg would be treated as a service filter matching nothing.
-  const args = ["compose", "-f", composeFileName, "-p", projectName, "stop"];
-  if (service) args.push(service);
-
-  await runCommand("docker", args, composeDir);
+  await runCommand(
+    "docker",
+    ["compose", "-f", composeFileName, "-p", projectName, "stop"],
+    composeDir,
+  );
 }
 
+/**
+ * Takes down the services of one compose file, for a plugin that asks for it.
+ * To take down all that a bench started, use `composeDownByProject`.
+ */
 export async function composeDown(
   projectName: string,
   composeFile: string,
@@ -120,14 +128,12 @@ export async function composeDown(
 }
 
 /**
- * Tears a compose project down by project name alone, without a compose file
- * (#657). `docker compose -p <name> down -v` resolves the project from the
- * `com.docker.compose.project` label Docker stamped on every container at
- * `composeUp`, so the original compose file is not needed. This is what the
- * startup orphan sweep uses to reap an escaped `roubo-<projectId>-bench-<N>`
- * project after a hard host kill, where the host no longer holds the compose
- * file path the regular `composeDown` requires. Runs from `process.cwd()`: the
- * directory is irrelevant when the project is selected by name.
+ * Takes a compose project down by its name, with no compose file (#657).
+ * `docker compose -p <name> down -v` finds the containers, the volumes and the
+ * networks by the `com.docker.compose.project` label that `composeUp` gave them.
+ * So it takes down what each compose file of a bench started, and a file that
+ * needs a variable does not stop it (#2048, #2049). Runs from `process.cwd()`:
+ * the directory is irrelevant when the project is selected by name.
  */
 export async function composeDownByProject(projectName: string): Promise<void> {
   await endStartingCommands(projectName);

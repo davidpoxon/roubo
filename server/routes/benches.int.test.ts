@@ -528,6 +528,35 @@ describe("the components of a bench", () => {
     });
   });
 
+  /** The ways in which a bench goes, or loses what it started. */
+  const takedowns: [string, (bench: Bench) => Promise<void>][] = [
+    [
+      "is cleared",
+      async () => {
+        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+        await cleared("p1", 1);
+      },
+    ],
+    [
+      "goes with its project, which is removed by force",
+      async () => {
+        consoleLines();
+        await removeBenchesByForce();
+      },
+    ],
+    [
+      "is cleaned up and set up again",
+      async (bench) => {
+        projectRegistry.updateProjectSettings("p1", {
+          worktreeSource: { branchFromDefault: false, pullLatest: false },
+        });
+        bench.error = "Component 'worker' failed to start";
+        await request(app).post(`${url}/cleanup-and-retry`).expect(200);
+        await benchManager.whenWorkspaceProvisioned("p1", 1);
+      },
+    ],
+  ];
+
   // The stand-in for `docker` starts its container late, as after a long pull.
   describe("with a `docker compose up` that runs", () => {
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
@@ -559,33 +588,6 @@ describe("the components of a bench", () => {
       vi.unstubAllEnvs();
     });
 
-    const stops: [string, () => Promise<void>][] = [
-      [
-        "is cleared",
-        async () => {
-          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
-          await cleared("p1", 1);
-        },
-      ],
-      [
-        "goes with its project, which is removed by force",
-        async () => {
-          consoleLines();
-          await removeBenchesByForce();
-        },
-      ],
-      [
-        "is cleaned up and set up again",
-        async () => {
-          projectRegistry.updateProjectSettings("p1", {
-            worktreeSource: { branchFromDefault: false, pullLatest: false },
-          });
-          bench.error = "Component 'worker' failed to start";
-          await request(app).post(`${url}/cleanup-and-retry`).expect(200);
-          await benchManager.whenWorkspaceProvisioned("p1", 1);
-        },
-      ],
-    ];
     /** Let the `up` go on, and see what it leaves. */
     const containerIsLeft = async () => {
       fs.writeFileSync(inDocker("pulled"), "");
@@ -594,19 +596,95 @@ describe("the components of a bench", () => {
       return fs.existsSync(inDocker("container"));
     };
 
-    it.each(stops)("leave no container when the bench %s (#2043)", async (_, stop) => {
-      await stop();
+    it.each(takedowns)("leave no container when the bench %s (#2043)", async (_, takeDown) => {
+      await takeDown(bench);
       expect(await containerIsLeft()).toBe(false);
     });
 
-    it.each(stops)(
+    it.each(takedowns)(
       "leave no container when the user assigns another one, and the bench %s (#2043)",
-      async (_, stop) => {
+      async (_, takeDown) => {
         listContainers.mockResolvedValue([container]);
         await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
 
-        await stop();
+        await takeDown(bench);
         expect(await containerIsLeft()).toBe(false);
+      },
+    );
+  });
+
+  // The stand-in for `docker` selects containers as Compose does: by the services
+  // of a file, or by the project.
+  describe("with containers", () => {
+    const inDocker = (name: string) => path.join(live.dir, "docker", name);
+    const containers = () => fs.readdirSync(inDocker("containers")).sort();
+    const docker = (service: string) => ({
+      plugin: { id: "runner" },
+      config: {
+        kind: "docker",
+        composeFile: `${service}.yml`,
+        service,
+        env: { NEEDED_PORT: "5432" },
+      },
+    });
+
+    beforeEach(() => {
+      const script = [
+        "#!/bin/sh",
+        `cd "${inDocker("containers")}" || exit 1`,
+        "file=",
+        'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
+        'if [ -n "$file" ] && [ -z "${NEEDED_PORT-$(cat ../default-port)}" ]; then exit 1; fi',
+        "shift 3",
+        'case "$1" in',
+        'up) touch "$3" ;;',
+        'stop) rm -f "$2" ;;',
+        'down) if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
+        "esac",
+      ];
+      fs.mkdirSync(inDocker("containers"), { recursive: true });
+      fs.writeFileSync(inDocker("docker"), script.join("\n"), { mode: 0o755 });
+      fs.writeFileSync(inDocker("default-port"), "5432");
+      vi.stubEnv("PATH", `${inDocker("")}${path.delimiter}${process.env.PATH}`);
+      listContainers.mockResolvedValue([container]);
+      inspectContainer.mockResolvedValue({ State: { Running: true, Status: "running" } });
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("stop the container of a file that asks for a variable (#2049)", async () => {
+      fs.writeFileSync(inDocker("default-port"), "");
+      addWorktree({ db: docker("db"), cache: docker("cache") });
+      await start("db").expect(200);
+      await start("cache").expect(200);
+      expect(containers()).toEqual(["cache", "db"]);
+
+      await request(app).post(`${url}/components/db/stop`).expect(200);
+      expect(containers()).toEqual(["cache"]);
+    });
+
+    it.each(takedowns)("leave no container when the bench %s (#2049)", async (_, takeDown) => {
+      fs.writeFileSync(inDocker("default-port"), "");
+      const bench = addWorktree({ db: docker("db"), cache: docker("cache") });
+      await start("db").expect(200);
+      await start("cache").expect(200);
+
+      await takeDown(bench);
+      expect(containers()).toEqual([]);
+    });
+
+    it.each(takedowns)(
+      "leave no container when the user assigned another one to a component, and the bench %s (#2048)",
+      async (_, takeDown) => {
+        const bench = addWorktree({ db: docker("db"), cache: docker("cache") });
+        await start("db").expect(200);
+        await start("cache").expect(200);
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+
+        await takeDown(bench);
+        expect(containers()).toEqual([]);
       },
     );
   });

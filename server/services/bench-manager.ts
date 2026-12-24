@@ -1332,15 +1332,15 @@ async function removeWorkspacesOf(
   }
   await Promise.all(provisioning);
 
-  // Stop what runs in each bench while its workspace, which holds the compose
-  // file, is still there (#1441). Once the records are dropped nothing stops it.
+  // Stop what runs in each bench while its workspace, which it can use, is still
+  // there (#1441). Once the records are dropped nothing stops it.
   // A bench with only a persisted record has no component map, so the project's
   // configured component names cover it.
   const configured = Object.keys(projectRegistry.getProject(projectId)?.config?.components ?? {});
-  for (const [benchId, workspacePath] of targets) {
+  for (const benchId of targets.keys()) {
     const live = benches.get(benchKey(projectId, benchId));
     const names = new Set([...configured, ...Object.keys(live?.components ?? {})]);
-    await stopBenchForUnregister(projectId, benchId, workspacePath, [...names]);
+    await stopBenchForUnregister(projectId, benchId, [...names]);
   }
 
   const leftovers: string[] = [];
@@ -1384,7 +1384,6 @@ async function removeWorkspacesOf(
 async function stopBenchForUnregister(
   projectId: string,
   benchId: number,
-  workspacePath: string,
   componentNames: string[],
 ): Promise<void> {
   const attempt = async (what: string, step: () => unknown): Promise<boolean> => {
@@ -1405,12 +1404,11 @@ async function stopBenchForUnregister(
   );
 
   // A docker-backed component is left for compose down, as in Clear (#663).
-  const dockerComposeFiles = new Set<string>();
+  let hasDockerComponents = false;
   const processIds = new Set<string>();
   for (const name of componentNames) {
-    const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-    if (descriptor?.kind === "docker") {
-      dockerComposeFiles.add(descriptor.composeFile);
+    if (isDockerComponent(projectId, benchId, name)) {
+      hasDockerComponents = true;
       continue;
     }
     processIds.add(processId(projectId, benchId, name));
@@ -1428,25 +1426,18 @@ async function stopBenchForUnregister(
 
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
   let composeDownFailed = false;
-  const down = async (step: () => Promise<void>) => {
-    if (!(await attempt(`composeDown(${composeProject})`, step))) composeDownFailed = true;
-  };
   // A compose project can be up without a cached descriptor: assigning a
   // container drops the descriptor and leaves the project up.
-  let canBeUp = false;
-  if (dockerComposeFiles.size === 0) {
+  let canBeUp = hasDockerComponents;
+  if (!canBeUp) {
     await attempt("reading the ledger", () => {
       canBeUp = canComposeProjectBeUp(projectId, benchId);
     });
   }
-  if (dockerComposeFiles.size > 0 && fs.existsSync(workspacePath)) {
-    for (const composeFile of dockerComposeFiles) {
-      await down(() => dockerService.composeDown(composeProject, composeFile, workspacePath));
-    }
-  } else if (dockerComposeFiles.size > 0 || canBeUp) {
-    // The compose file went with the workspace, or no descriptor names it, so
-    // select the project by name.
-    await down(() => dockerService.composeDownByProject(composeProject));
+  if (canBeUp) {
+    composeDownFailed = !(await attempt(`composeDown(${composeProject})`, () =>
+      dockerService.composeDownByProject(composeProject),
+    ));
   }
 
   // The ledger is the only record of the compose project once the bench is
@@ -2338,10 +2329,7 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // descriptor and leaves the compose project up, so that counts too.
   const hasDockerComponents =
     canComposeProjectBeUp(projectId, benchId) ||
-    componentNames.some(
-      (name) =>
-        componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
-    );
+    componentNames.some((name) => isDockerComponent(projectId, benchId, name));
 
   bench.status = "clearing";
   bench.teardownSteps = makeTeardownSteps(componentNames, hasDockerComponents, removeWorkspace);
@@ -2430,8 +2418,7 @@ async function runTeardownBackground(
     if (bench.teardownSteps.some((s) => s.id === "stop-components")) {
       updateStep(bench.teardownSteps, "stop-components", "running");
       for (const name of Object.keys(bench.components)) {
-        const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-        if (descriptor?.kind === "docker") continue;
+        if (isDockerComponent(projectId, benchId, name)) continue;
         const pluginId = benchPluginId(projectId, benchId, name);
         if (pluginId) {
           await processManager.stopProcess(componentProcessId(pluginId, bench, name));
@@ -2448,26 +2435,18 @@ async function runTeardownBackground(
       updateStep(bench.teardownSteps, "stop-components", "done");
     }
 
-    // Step 3: Docker compose down. Driven by the cached descriptors (the
-    // plugin's output) rather than a config docker-field: each docker-backed
-    // component's compose file is downed once, scoped to the bench project name.
+    // Step 3: Docker compose down. All components of a bench share one compose
+    // project, so one `down` by its name takes down what each of them started.
     if (bench.teardownSteps.some((s) => s.id === "docker-down")) {
       updateStep(bench.teardownSteps, "docker-down", "running");
-      const downedComposeFiles = new Set<string>();
-      const projectName = dockerService.getComposeProjectName(projectId, benchId);
-      for (const name of Object.keys(bench.components)) {
-        const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-        if (descriptor?.kind !== "docker") continue;
-        if (!downedComposeFiles.has(descriptor.composeFile)) {
-          await dockerService.composeDown(projectName, descriptor.composeFile, bench.workspacePath);
-          downedComposeFiles.add(descriptor.composeFile);
-        }
-        if (bench.components[name]) {
-          bench.components[name].status = "stopped";
-          bench.components[name].containerId = undefined;
-        }
+      await dockerService.composeDownByProject(
+        dockerService.getComposeProjectName(projectId, benchId),
+      );
+      for (const [name, component] of Object.entries(bench.components)) {
+        if (!isDockerComponent(projectId, benchId, name)) continue;
+        component.status = "stopped";
+        component.containerId = undefined;
       }
-      if (downedComposeFiles.size === 0) await dockerService.composeDownByProject(projectName);
       updateStep(bench.teardownSteps, "docker-down", "done");
     }
 
@@ -3117,22 +3096,16 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
       await processManager.stopProcess(id).catch(() => {});
     }
 
-    const downedComposeFiles = new Set<string>();
-    const projectName = dockerService.getComposeProjectName(projectId, benchId);
-    if (fs.existsSync(bench.workspacePath)) {
-      for (const name of Object.keys(priorConfig.components)) {
-        const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-        if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
-          await dockerService
-            .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
-            .catch(() => {});
-          downedComposeFiles.add(descriptor.composeFile);
-        }
-      }
-    }
     // As in Clear: a project can be up with no descriptor that names it.
-    if (downedComposeFiles.size === 0 && canComposeProjectBeUp(projectId, benchId)) {
-      await dockerService.composeDownByProject(projectName).catch(() => {});
+    if (
+      canComposeProjectBeUp(projectId, benchId) ||
+      Object.keys(priorConfig.components).some((name) =>
+        isDockerComponent(projectId, benchId, name),
+      )
+    ) {
+      await dockerService
+        .composeDownByProject(dockerService.getComposeProjectName(projectId, benchId))
+        .catch(() => {});
     }
 
     extractWorkspacePermissions(projectId, bench.workspacePath);
@@ -3308,6 +3281,11 @@ const componentDescriptors = new Map<string, ProvisionDescriptor>();
 
 function descriptorKindKey(projectId: string, benchId: number, componentName: string): string {
   return `${projectId}:${benchId}:${componentName}`;
+}
+
+/** Whether a component runs in a container, by the descriptor that its plugin gave. */
+function isDockerComponent(projectId: string, benchId: number, name: string): boolean {
+  return componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker";
 }
 
 /**

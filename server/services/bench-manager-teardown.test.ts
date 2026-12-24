@@ -93,7 +93,7 @@ describe("teardownBench", () => {
 
     expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
     expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
-    expect(dockerService.composeDown).toHaveBeenCalled();
+    expect(dockerService.composeDownByProject).toHaveBeenCalled();
   });
 
   describe("what only the ledger lists (#2030)", () => {
@@ -1084,7 +1084,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       await benchManager.startComponent("test-project", 1, "db");
       await benchManager.startComponent("test-project", 1, "backend");
       vi.mocked(processManager.stopProcess).mockClear();
-      vi.mocked(dockerService.composeDown).mockClear();
+      vi.mocked(dockerService.composeDownByProject).mockClear();
     }
 
     function repoPresent(order: string[] = []) {
@@ -1108,7 +1108,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       await liveBenchWithComponents();
       const order: string[] = [];
       repoPresent(order);
-      vi.mocked(dockerService.composeDown).mockImplementationOnce(async () => {
+      vi.mocked(dockerService.composeDownByProject).mockImplementationOnce(async () => {
         order.push("compose down");
       });
       // Another project's bench 1 has its own rows, which must survive (#1499).
@@ -1159,13 +1159,9 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
       expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
       expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
-      expect(dockerService.composeDown).toHaveBeenCalledTimes(1);
-      expect(dockerService.composeDown).toHaveBeenCalledWith(
-        "roubo-test-project-bench-1",
-        expect.any(String),
-        workspacePath,
-      );
-      // Compose down reads the compose file from the workspace, so it runs first.
+      expect(dockerService.composeDownByProject).toHaveBeenCalledTimes(1);
+      expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
+      // A container can hold files of the workspace open, so it goes first.
       expect(order.indexOf("compose down")).toBeLessThan(order.indexOf("worktree remove"));
       // This project's bench 1 leaves the ledger; the other project's stays (#1499).
       expect(ledgerService.clearEntry).toHaveBeenCalledTimes(2);
@@ -1204,11 +1200,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
       expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
-      expect(dockerService.composeDown).toHaveBeenCalledWith(
-        "roubo-test-project-bench-1",
-        expect.any(String),
-        workspacePath,
-      );
+      expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
     });
 
     it("takes down a compose project the ledger lists when no descriptor names it", async () => {
@@ -1242,7 +1234,6 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         { id: 1, workspacePath },
       ]);
 
-      expect(dockerService.composeDown).not.toHaveBeenCalled();
       expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
     });
 
@@ -1253,7 +1244,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         throw new Error("pty boom");
       });
       vi.mocked(processManager.stopProcess).mockRejectedValueOnce(new Error("kill boom"));
-      vi.mocked(dockerService.composeDown).mockRejectedValueOnce(new Error("down boom"));
+      vi.mocked(dockerService.composeDownByProject).mockRejectedValueOnce(new Error("down boom"));
       vi.mocked(ledgerService.getAllEntries).mockReturnValue([
         {
           pluginId: "database",
@@ -1284,7 +1275,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         expect(warnings.some((w) => w.includes("Force unregister") && w.includes(boom))).toBe(true);
       }
       // The failures on bench 1 stop neither bench 1's other steps nor bench 7.
-      expect(dockerService.composeDown).toHaveBeenCalled();
+      expect(dockerService.composeDownByProject).toHaveBeenCalled();
       expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
       // The compose project bench 1 could not take down stays in the ledger, so
       // the startup sweep still takes it down.
