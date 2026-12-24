@@ -21,7 +21,6 @@ export function makeConnection(): FakeConnection {
     notifications: new Map<string, Handler>(),
     starHandler: undefined as FakeConnection["starHandler"],
     sendRequest: vi.fn(),
-    sendNotification: vi.fn(),
     onRequest: vi.fn(
       (method: string | NonNullable<FakeConnection["starHandler"]>, handler?: Handler) => {
         if (typeof method === "function") connection.starHandler = method;
