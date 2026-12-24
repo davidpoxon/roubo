@@ -50,8 +50,9 @@ export interface ConnectionStatus {
  * One descriptor returned by `filterFacets`. Core renders generic filter UI
  * from these; for `enum-async` the host requests the options via
  * `getFacetOptions` as soon as it has the descriptors, and does not wait for
- * the user to open the filter. Plugins built against host-API 1.0.0 omit
- * `filterFacets` and core falls back to a fixed common-facet set.
+ * the user to open the filter. It requests them again when the user opens the
+ * filter with options older than 5 minutes. Plugins built against host-API
+ * 1.0.0 omit `filterFacets` and core falls back to a fixed common-facet set.
  */
 export interface FilterFacet {
   id: string;

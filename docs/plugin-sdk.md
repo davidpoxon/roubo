@@ -956,7 +956,7 @@ type FilterFacetOption = {
 Pick a `type` based on how big and stable the option set is:
 
 - `enum`: small, stable set; ship `options` inline. Recommended only when you expect the option set to stay under roughly 100 items.
-- `enum-async`: set is large or remote; omit `options` and implement `getFacetOptions` (below). The host asks for the options when the cut list loads, so that the filter can show them at once.
+- `enum-async`: set is large or remote; omit `options` and implement `getFacetOptions` (below). The host asks for the options when the cut list loads, so that the filter can show them at once, and again when the user opens the filter with options older than 5 minutes.
 - `multi-enum`: multi-select variant of `enum`.
 
 ```js
