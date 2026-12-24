@@ -514,29 +514,35 @@ const DIALOG_LOADED: Partial<Record<string, (page: Page) => Promise<void>>> = {
 };
 
 test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () => {
-  test("DCB-TC-020 dcb_tc_020 each of the 28 screens has no violation of WCAG 2.1 AA in the dark and the light theme", async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(300_000);
+  // Each screen is a test, and all of them use one page: each opens its screen by
+  // its path, and a new page for each would double their time.
+  let page: Page;
+
+  test.beforeAll(async ({ browser, request }) => {
     // The two dialogs offer a model and an effort only when an agent plugin has
     // a consent, which the reset does not give or take away.
     const consent = await request.post("/api/plugins/claude-code/consent", {
       data: { acknowledgedCategories: [] },
     });
     expect(consent.status(), `${A11Y}: consent the agent plugin of the harness`).toBe(200);
-    for (const screen of SCREEN_NAMES) {
-      await test.step(`the ${screen} screen`, async () => {
-        const res = await page.goto(screenFixturePath(screen));
-        expect(res?.status(), `${A11Y}: the path of ${screen} loads`).toBe(200);
-        await expect(page.getByTestId("screen-fixture-bench")).toBeVisible({ timeout: 20_000 });
-        // The fixture, and then what the view reads: a timeline, a digest, the
-        // steps of a case.
-        await expect(page.getByText(/^Reading .+\.\.\.$/)).toHaveCount(0, { timeout: 20_000 });
-        await DIALOG_LOADED[screen]?.(page);
-        await injectAxe(page);
-        await expectNoWcagAaViolationsBothThemes(page, `${A11Y}: the ${screen} screen`);
-      });
-    }
+    page = await browser.newPage();
   });
+
+  test.afterAll(async () => {
+    await page.close();
+  });
+
+  for (const screen of SCREEN_NAMES) {
+    test(`DCB-TC-020 dcb_tc_020 the ${screen} screen has no violation of WCAG 2.1 AA in the dark and the light theme`, async () => {
+      const res = await page.goto(screenFixturePath(screen));
+      expect(res?.status(), `${A11Y}: the path of ${screen} loads`).toBe(200);
+      await expect(page.getByTestId("screen-fixture-bench")).toBeVisible({ timeout: 20_000 });
+      // The fixture, and then what the view reads: a timeline, a digest, the
+      // steps of a case.
+      await expect(page.getByText(/^Reading .+\.\.\.$/)).toHaveCount(0, { timeout: 20_000 });
+      await DIALOG_LOADED[screen]?.(page);
+      await injectAxe(page);
+      await expectNoWcagAaViolationsBothThemes(page, `${A11Y}: the ${screen} screen`);
+    });
+  }
 });
