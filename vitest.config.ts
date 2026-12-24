@@ -8,6 +8,30 @@ const ROOTS = "{server,client/src,scripts,shared,electron,plugin-sdk/src}";
 
 const INTEGRATION = `${ROOTS}/**/*.{int,journey}.test.ts`;
 
+// The libraries that take the most time to load in the `dom` project, each with
+// the libraries that must be the same copy as its own (docs/development.md).
+// Two stay out: `vitest-axe` finds axe-core from the place of its own file, and
+// three tests mock `@dnd-kit/core`, a CommonJS library, by its named exports. The
+// code under test reads a bundled CommonJS library from its default export.
+const BUNDLED = [
+  "react-aria-components",
+  "lucide-react",
+  "zod",
+  "@tanstack/react-query",
+  "@testing-library/dom",
+  "@testing-library/jest-dom/vitest",
+  "@testing-library/react",
+  "@testing-library/user-event",
+  "@codemirror/commands",
+  "@codemirror/lang-markdown",
+  "@codemirror/lang-yaml",
+  "@codemirror/language",
+  "@codemirror/lint",
+  "@codemirror/state",
+  "@codemirror/view",
+  "@lezer/highlight",
+];
+
 export default defineConfig({
   plugins: [react()],
   // The default list leaves out `.cts`, which is the preload script of the desktop
@@ -39,6 +63,9 @@ export default defineConfig({
           environment: "jsdom",
           include: ["client/src/**/*.test.tsx"],
           setupFiles: ["./client/src/test/setup.ts"],
+          // Load these libraries from one bundle, made once for a run, and not
+          // file by file in each test file (docs/development.md).
+          deps: { optimizer: { client: { enabled: true, include: BUNDLED } } },
         },
       },
       {
