@@ -20,7 +20,9 @@ import router from "./benches.js";
 import { takeComponentSnapshot } from "../lib/bench-config.js";
 import * as benchManager from "../services/bench-manager.js";
 import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
+import * as pluginManager from "../services/plugin-manager.js";
 import { stopAllProcesses } from "../services/process-manager.js";
+import * as projectRegistry from "../services/project-registry.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { cleared } from "../test/benches.js";
@@ -60,6 +62,19 @@ function addProject(config: Partial<RouboConfig> = {}): void {
 
 function addBench(record: Partial<PersistedBench> = {}, runtime: Partial<Bench> = {}): Bench {
   return live.addBench({ id: 1, projectId: "p1", workspacePath, ...record }, runtime);
+}
+
+/** A plugin update refuses the config of `p1`, and then its file stops to parse. */
+function loseConfig(): void {
+  const manifest = pluginManager.getRecord("runner")?.manifest;
+  if (!manifest) throw new Error("the plugin has no manifest");
+  manifest.configSchema = { type: "object", required: ["port"] };
+  projectRegistry.revalidateComponentBindings();
+  delete manifest.configSchema;
+  consoleLines();
+  const file = path.join(live.dir, "repo-p1", ".roubo", "roubo.yaml");
+  fs.writeFileSync(file, "components: [");
+  expect(projectRegistry.reloadConfig("p1").config).toBeUndefined();
 }
 
 const copyRepository = useRepository((repository) => {
@@ -368,6 +383,70 @@ describe("the components of a bench", () => {
     expect([first.pid, second.pid].map(isAlive)).toEqual([false, true]);
     expect(await backendOf("p1")).toMatchObject({ status: "stopped" });
     expect(await backendOf("p2")).toEqual({ status: "running", pid: second.pid });
+  });
+
+  // #2030: they run on, and nothing can ask their plugin for them.
+  describe.each([
+    ["the plugin is disabled", () => pluginManager.disable("runner")],
+    ["the project loses its config", loseConfig],
+  ])("that run when %s", (_, change) => {
+    let pids: number[];
+
+    beforeEach(async () => {
+      addProject({ components: { backend: runs(), worker: runs() } });
+      addBench();
+      await start().expect(200);
+      await start("worker").expect(200);
+      const { backend, worker } = benchManager.getBench("p1", 1)?.components ?? {};
+      pids = [Number(backend.pid), Number(worker.pid)];
+      await change();
+    });
+
+    afterEach(() => pluginManager.enable("runner"));
+
+    it("give their logs", async () => {
+      const res = await request(app).get(`${url}/components/backend/logs`).expect(200);
+      expect(res.body.logs).toMatchObject([{ text: "line 1" }]);
+    });
+
+    it("stop one at a time", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+      expect(pids.map(isAlive)).toEqual([false, true]);
+    });
+
+    it("stop with the bench", async () => {
+      await request(app).post(`${url}/stop`).expect(200);
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+
+    it("stop when the bench is cleared", async () => {
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+
+    it("stop when the project is removed by force", async () => {
+      consoleLines();
+      await benchManager.removeProjectBenchWorkspaces("p1", path.join(live.dir, "repo-p1"), []);
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+  });
+
+  it("show as stopped when they end while their plugin is disabled", async () => {
+    addProject();
+    addBench();
+    await start().expect(200);
+    await pluginManager.disable("runner");
+    try {
+      const backend = () => benchManager.getBench("p1", 1)?.components.backend;
+      process.kill(Number(backend()?.pid), "SIGKILL");
+      await vi.waitFor(async () => {
+        await benchManager.refreshComponentStatuses();
+        expect(backend()?.status).toBe("stopped");
+      });
+    } finally {
+      await pluginManager.enable("runner");
+    }
   });
 
   it("do not start in a bench with no workspace", async () => {

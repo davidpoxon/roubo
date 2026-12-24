@@ -47,7 +47,12 @@ import * as pluginManager from "./plugin-manager.js";
 import * as pluginSwapState from "./plugin-swap-state.js";
 import { validateComponentBindings } from "./component-binding-validator.js";
 import * as marketplace from "./marketplace.js";
-import { resolveBinding, isNotBound, type NotBound } from "./component-plugin-registry.js";
+import {
+  boundPluginId,
+  resolveBinding,
+  isNotBound,
+  type NotBound,
+} from "./component-plugin-registry.js";
 import { runDescriptor, type LifecycleContext } from "./lifecycle-engine.js";
 import type { ProvisionDescriptor } from "@roubo/shared/provision-descriptor-schema";
 import * as componentLogStore from "./component-log-store.js";
@@ -254,6 +259,27 @@ function processId(projectId: string, benchId: number, component: string): strin
 function resolveBenchBinding(projectId: string, benchId: number, componentName: string) {
   const snapshot = benches.get(benchKey(projectId, benchId))?.componentSnapshot;
   return resolveBinding(projectId, componentName, snapshot?.components);
+}
+
+/**
+ * The plugin of a component of a bench, whether that plugin runs or not. What
+ * looks for the process of a component asks here, and not `resolveBenchBinding`:
+ * the process runs on when its plugin is disabled, or when the project has no
+ * valid config (#2030). With no definition left, the ledger names the plugin
+ * whose process it lists for the component.
+ */
+function benchPluginId(
+  projectId: string,
+  benchId: number,
+  componentName: string,
+): string | undefined {
+  const snapshot = benches.get(benchKey(projectId, benchId))?.componentSnapshot;
+  return (
+    boundPluginId(projectId, componentName, snapshot?.components) ??
+    ledgerRowsOf(projectId, benchId).find(({ pluginId, processIds }) =>
+      processIds.includes(pluginProcessId({ pluginId, projectId, benchId }, componentName)),
+    )?.pluginId
+  );
 }
 
 /**
@@ -1029,7 +1055,7 @@ function extractWorkspacePermissions(projectId: string, workspacePath: string): 
 }
 
 function makeTeardownSteps(
-  components: Record<string, ComponentConfig>,
+  componentNames: string[],
   hasDockerComponents: boolean,
   removeWorkspace: boolean,
 ): ProvisioningStep[] {
@@ -1040,7 +1066,7 @@ function makeTeardownSteps(
   // process-stop step is shown whenever the bench has any components: stopping a
   // component's engine-spawned process is a no-op when none exists, and a
   // docker-backed component is additionally torn down by the docker-down step.
-  if (Object.keys(components).length > 0) {
+  if (componentNames.length > 0) {
     steps.push({
       id: "stop-components",
       label: "Stopping components",
@@ -1276,22 +1302,24 @@ async function stopBenchForUnregister(
 
   // A docker-backed component is left for compose down, as in Clear (#663).
   const dockerComposeFiles = new Set<string>();
+  const processIds = new Set<string>();
   for (const name of componentNames) {
     const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
     if (descriptor?.kind === "docker") {
       dockerComposeFiles.add(descriptor.composeFile);
       continue;
     }
-    const ids = [processId(projectId, benchId, name)];
-    await attempt(`resolving component ${name}'s plugin`, () => {
-      const binding = resolveBenchBinding(projectId, benchId, name);
-      if (!isNotBound(binding)) {
-        ids.unshift(pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, name));
-      }
+    processIds.add(processId(projectId, benchId, name));
+    await attempt(`finding the plugin of component ${name}`, () => {
+      const pluginId = benchPluginId(projectId, benchId, name);
+      if (pluginId) processIds.add(pluginProcessId({ pluginId, projectId, benchId }, name));
     });
-    for (const id of ids) {
-      await attempt(`stopProcess(${id})`, () => processManager.stopProcess(id));
-    }
+  }
+  await attempt("reading the ledger", () => {
+    for (const id of ledgerProcessIds(projectId, benchId)) processIds.add(id);
+  });
+  for (const id of processIds) {
+    await attempt(`stopProcess(${id})`, () => processManager.stopProcess(id));
   }
 
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
@@ -1304,12 +1332,7 @@ async function stopBenchForUnregister(
   let recorded = false;
   if (dockerComposeFiles.size === 0) {
     await attempt("reading the ledger", () => {
-      recorded = ledger
-        .getAllEntries()
-        .some(
-          (e) =>
-            isLedgerRowOfBench(e, projectId, benchId) && e.composeProjects.includes(composeProject),
-        );
+      recorded = isComposeProjectInLedger(projectId, benchId);
     });
   }
   if (dockerComposeFiles.size > 0 && fs.existsSync(workspacePath)) {
@@ -2198,19 +2221,24 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   }
 
   const project = projectRegistry.getProject(projectId);
-  const components = configOfBench(bench)?.components ?? {};
+  // The components that the bench has, and not the ones of the config: the
+  // project may have none by now (#2030).
+  const componentNames = Object.keys(bench.components);
   // Whether any component the engine provisioned this bench is docker-backed,
   // read from the cached descriptors (the plugin's output) rather than a config
   // docker-field (#663, NFR-006). A never-started bench has no descriptors, so
   // its teardown shows no docker-down step, matching prior behaviour for benches
-  // that never brought a container up.
-  const hasDockerComponents = Object.keys(components).some(
-    (name) =>
-      componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
-  );
+  // that never brought a container up. Assigning a container drops the
+  // descriptor and leaves the compose project up, so the ledger counts too.
+  const hasDockerComponents =
+    isComposeProjectInLedger(projectId, benchId) ||
+    componentNames.some(
+      (name) =>
+        componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
+    );
 
   bench.status = "clearing";
-  bench.teardownSteps = makeTeardownSteps(components, hasDockerComponents, removeWorkspace);
+  bench.teardownSteps = makeTeardownSteps(componentNames, hasDockerComponents, removeWorkspace);
   // A bench whose variant has a host shows that host's teardown as its first
   // step. Every other bench keeps exactly the steps it had before.
   const variantTeardownLabel = variantHosts.teardownLabel(bench);
@@ -2301,13 +2329,18 @@ async function runTeardownBackground(
       for (const name of Object.keys(bench.components)) {
         const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
         if (descriptor?.kind === "docker") continue;
-        const binding = resolveBenchBinding(projectId, benchId, name);
-        if (!isNotBound(binding)) {
-          await processManager.stopProcess(componentProcessId(binding.pluginId, bench, name));
+        const pluginId = benchPluginId(projectId, benchId, name);
+        if (pluginId) {
+          await processManager.stopProcess(componentProcessId(pluginId, bench, name));
         }
         await processManager.stopProcess(processId(projectId, benchId, name));
         bench.components[name].status = "stopped";
         bench.components[name].containerId = undefined;
+      }
+      // What the ledger still lists runs too: a process that a plugin started
+      // under a name of its own, or a setup or a migration.
+      for (const id of ledgerProcessIds(projectId, benchId)) {
+        await processManager.stopProcess(id);
       }
       updateStep(bench.teardownSteps, "stop-components", "done");
     }
@@ -2318,11 +2351,11 @@ async function runTeardownBackground(
     if (bench.teardownSteps.some((s) => s.id === "docker-down")) {
       updateStep(bench.teardownSteps, "docker-down", "running");
       const downedComposeFiles = new Set<string>();
+      const projectName = dockerService.getComposeProjectName(projectId, benchId);
       for (const name of Object.keys(bench.components)) {
         const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
         if (descriptor?.kind !== "docker") continue;
         if (!downedComposeFiles.has(descriptor.composeFile)) {
-          const projectName = dockerService.getComposeProjectName(projectId, benchId);
           await dockerService.composeDown(projectName, descriptor.composeFile, bench.workspacePath);
           downedComposeFiles.add(descriptor.composeFile);
         }
@@ -2331,6 +2364,7 @@ async function runTeardownBackground(
           bench.components[name].containerId = undefined;
         }
       }
+      if (downedComposeFiles.size === 0) await dockerService.composeDownByProject(projectName);
       updateStep(bench.teardownSteps, "docker-down", "done");
     }
 
@@ -2504,6 +2538,24 @@ function ledgerRowBench(entry: ResourceOwnershipEntry): string {
   return entry.projectId === undefined
     ? `bench ${entry.benchId}`
     : `project '${entry.projectId}' bench ${entry.benchId}`;
+}
+
+/** The ledger rows of a bench, one for each plugin that started something in it. */
+function ledgerRowsOf(projectId: string, benchId: number): ResourceOwnershipEntry[] {
+  return ledger.getAllEntries().filter((entry) => isLedgerRowOfBench(entry, projectId, benchId));
+}
+
+/** The processes that the ledger lists for a bench, of every plugin. */
+function ledgerProcessIds(projectId: string, benchId: number): string[] {
+  return ledgerRowsOf(projectId, benchId).flatMap((entry) => entry.processIds);
+}
+
+/** Whether the ledger lists the compose project of a bench, so it can be up. */
+function isComposeProjectInLedger(projectId: string, benchId: number): boolean {
+  const composeProject = dockerService.getComposeProjectName(projectId, benchId);
+  return ledgerRowsOf(projectId, benchId).some((entry) =>
+    entry.composeProjects.includes(composeProject),
+  );
 }
 
 /**
@@ -2945,13 +2997,14 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   // Stop every component's engine-spawned process (a no-op for docker-backed
   // components); no component-type / docker-field branch in core (#663).
   for (const name of Object.keys(bench.components)) {
-    const binding = resolveBenchBinding(projectId, benchId, name);
-    if (!isNotBound(binding)) {
-      await processManager
-        .stopProcess(componentProcessId(binding.pluginId, bench, name))
-        .catch(() => {});
+    const pluginId = benchPluginId(projectId, benchId, name);
+    if (pluginId) {
+      await processManager.stopProcess(componentProcessId(pluginId, bench, name)).catch(() => {});
     }
     await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
+  }
+  for (const id of ledgerProcessIds(projectId, benchId)) {
+    await processManager.stopProcess(id).catch(() => {});
   }
 
   if (fs.existsSync(bench.workspacePath)) {
@@ -3766,8 +3819,7 @@ function benchHasLiveComponentOnPlugin(
   for (const [name, status] of Object.entries(bench.components)) {
     if (name === excludeName) continue;
     if (!LIVE_COMPONENT_STATUSES.has(status.status)) continue;
-    const binding = resolveBenchBinding(projectId, bench.id, name);
-    if (!isNotBound(binding) && binding.pluginId === pluginId) return true;
+    if (benchPluginId(projectId, bench.id, name) === pluginId) return true;
   }
   return false;
 }
@@ -3807,15 +3859,15 @@ export async function stopComponent(
   sseService.broadcastComponentStatusChange(projectId, benchId, componentName, "stopping");
 
   await waitForPluginSwap(projectId, benchId, componentName);
-  const binding = resolveBenchBinding(projectId, benchId, componentName);
+  const pluginId = benchPluginId(projectId, benchId, componentName);
 
   // Imperative (escape-hatch) plugins own their processes/containers, so teardown
   // means driving their stop then cleanup hooks (#887, AC1) rather than the
   // descriptor path (which never ran: there is no translate). The plugin reaps
   // its own resources; the host then clears the bench's ledger entry for the plugin
   // so the orphan sweep does not later try to reap released resources.
-  if (!isNotBound(binding) && getComponentMode(binding.pluginId) === "imperative") {
-    await stopImperativeComponent(projectId, benchId, componentName, binding.pluginId, bench);
+  if (pluginId && getComponentMode(pluginId) === "imperative") {
+    await stopImperativeComponent(projectId, benchId, componentName, pluginId, bench);
     // `url` is deliberately left alone: a reported URL outlives a stop (#1206),
     // so restarting a bench does not lose the access point it minted.
     markComponentStopped(bench.components[componentName] ?? componentStatus);
@@ -3839,8 +3891,8 @@ export async function stopComponent(
     );
   }
 
-  if (!isNotBound(binding)) {
-    await processManager.stopProcess(componentProcessId(binding.pluginId, bench, componentName));
+  if (pluginId) {
+    await processManager.stopProcess(componentProcessId(pluginId, bench, componentName));
   }
   // Also stop the legacy host-id process (idempotent) so a process started
   // before this refactor's id scheme is cleaned up.
@@ -3854,20 +3906,20 @@ export async function stopComponent(
   // ledger keys on (pluginId, projectId, benchId), not per component, so a
   // sibling component bound to the same plugin keeps its rows. The rows of a
   // component are its process, its migration and its setup.
-  if (!isNotBound(binding)) {
+  if (pluginId) {
     for (const phase of [undefined, "migration", "setup"] as const) {
-      const id = componentProcessId(binding.pluginId, bench, componentName, phase);
-      ledger.removeProcess(binding.pluginId, projectId, benchId, id);
+      const id = componentProcessId(pluginId, bench, componentName, phase);
+      ledger.removeProcess(pluginId, projectId, benchId, id);
     }
     // The compose project name is per bench (one project, many services), so drop
     // it only when no other still-live component bound to this plugin shares it.
     if (
       descriptor?.kind === "docker" &&
       !bench.assignedContainers?.[componentName] &&
-      !benchHasLiveComponentOnPlugin(bench, projectId, binding.pluginId, componentName)
+      !benchHasLiveComponentOnPlugin(bench, projectId, pluginId, componentName)
     ) {
       ledger.removeComposeProject(
-        binding.pluginId,
+        pluginId,
         projectId,
         benchId,
         dockerService.getComposeProjectName(projectId, benchId),
@@ -3954,10 +4006,14 @@ async function stopImperativeComponent(
   const siblingStillLive = Object.keys(bench.components).some((name) => {
     if (name === componentName) return false;
     if (bench.components[name]?.status === "stopped") return false;
-    const siblingBinding = resolveBenchBinding(projectId, benchId, name);
-    return !isNotBound(siblingBinding) && siblingBinding.pluginId === pluginId;
+    return benchPluginId(projectId, benchId, name) === pluginId;
   });
   if (!siblingStillLive) {
+    // The hooks stop what the plugin started, but not when the plugin does not
+    // run (#2030). The entry is the only record of it, so stop it first.
+    for (const id of ledger.getEntry(pluginId, projectId, benchId)?.processIds ?? []) {
+      await processManager.stopProcess(id);
+    }
     ledger.clearEntry(pluginId, projectId, benchId);
   }
 }
@@ -4051,6 +4107,11 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
 
   for (const name of ordered) {
     await stopComponent(projectId, benchId, name);
+  }
+  // What a plugin started under a name of its own is in the ledger alone, and
+  // the rows go now.
+  for (const id of ledgerProcessIds(projectId, benchId)) {
+    await processManager.stopProcess(id);
   }
 
   // A full bench stop tears down every component, so no bench-scoped resource
@@ -4304,10 +4365,10 @@ export function getComponentLogs(
   }
   // A declarative plugin-backed component's process logs are captured by
   // process-manager under the engine's id (pluginProcessId).
-  const binding = resolveBenchBinding(projectId, benchId, componentName);
-  const pid = isNotBound(binding)
-    ? processId(projectId, benchId, componentName)
-    : pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, componentName);
+  const pluginId = benchPluginId(projectId, benchId, componentName);
+  const pid = pluginId
+    ? pluginProcessId({ pluginId, projectId, benchId }, componentName)
+    : processId(projectId, benchId, componentName);
   return processManager.getProcessLogLines(pid, tail);
 }
 
@@ -4596,8 +4657,7 @@ export async function refreshComponentStatuses() {
       const descriptor = componentDescriptors.get(
         descriptorKindKey(bench.projectId, bench.id, name),
       );
-      const binding = resolveBenchBinding(bench.projectId, bench.id, name);
-      const pluginId = isNotBound(binding) ? undefined : binding.pluginId;
+      const pluginId = benchPluginId(bench.projectId, bench.id, name);
 
       if (descriptor?.kind === "docker") {
         const projectName = dockerService.getComposeProjectName(bench.projectId, bench.id);
@@ -4623,7 +4683,9 @@ export async function refreshComponentStatuses() {
       } else if (pluginId && getComponentMode(pluginId) === "imperative") {
         // An imperative plugin owns its process/container handles, so the host
         // has no host-id process or descriptor to read: pull its status via the
-        // plugin's health hook instead (#887, AC1).
+        // plugin's health hook instead (#887, AC1). A plugin that does not run
+        // has no answer.
+        if (isNotBound(resolveBenchBinding(bench.projectId, bench.id, name))) continue;
         await refreshImperativeComponentStatus(bench, name, pluginId, componentStatus, config);
       } else if (pluginId) {
         const procStatus = processManager.getProcessStatus(

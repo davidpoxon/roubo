@@ -1652,6 +1652,7 @@ describe("imperative component dispatch (#887)", () => {
 
     // backend's stop + cleanup still ran, but the shared entry must survive.
     expect(pluginManager.invoke).toHaveBeenCalledWith("process", "cleanup", expect.anything());
+    expect(processManager.stopProcess).not.toHaveBeenCalled();
     expect(ledgerService.clearEntry).not.toHaveBeenCalled();
   });
 
@@ -1668,6 +1669,25 @@ describe("imperative component dispatch (#887)", () => {
 
     await benchManager.stopComponent("test-project", 1, "backend");
 
+    expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
+  });
+
+  it("stops what the plugin started itself when the plugin cannot be asked to (#2030)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("the plugin does not run"));
+    vi.mocked(ledgerService.getEntry).mockReturnValue({
+      pluginId: "process",
+      projectId: "test-project",
+      benchId: 1,
+      processIds: ["process:test-project:1:tunnel"],
+      composeProjects: [],
+    });
+
+    await benchManager.stopComponent("test-project", 1, "backend");
+
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:tunnel");
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
   });
 });
