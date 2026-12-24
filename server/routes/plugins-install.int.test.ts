@@ -36,11 +36,14 @@ const live = useLiveProjects();
 const frames = useStreamedFrames();
 const notices = () => inputEventsOf(frames).map((event) => event.summary);
 
-// A plugin that ships with the app. The plugin manager looks for it when it
-// starts, so this comes before the folder of the user plugins.
+// Two plugins that ship with the app, one for the test that replaces it. The
+// plugin manager looks for them when it starts, so this comes before the folder
+// of the user plugins.
 beforeAll(() => {
   const bundled = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-bundled-"));
-  writePlugin(path.join(bundled, "shipped"), "echo", { id: "shipped", kind: "component" });
+  for (const id of ["shipped", "copied"]) {
+    writePlugin(path.join(bundled, id), "echo", { id, kind: "component" });
+  }
   process.env.ROUBO_BUNDLED_PLUGINS_DIR = bundled;
   return () => {
     delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
@@ -334,15 +337,15 @@ describe("DELETE /:id", () => {
 describe("POST /:id/reinstall-shared", () => {
   it("copies a plugin that ships with the app to the folder of the user, and starts it there", async () => {
     consoleLines();
-    const { body } = await request(app).post("/shipped/reinstall-shared").expect(200);
+    const { body } = await request(app).post("/copied/reinstall-shared").expect(200);
     expect(body).toMatchObject({
-      id: "shipped",
+      id: "copied",
       source: "user",
       status: "enabled",
-      pluginDir: plugins.dirOf("shipped"),
+      pluginDir: plugins.dirOf("copied"),
     });
     expect(notices()).toEqual([
-      "Plugin shipped installed. Grant consent in Settings > Plugins to enable it.",
+      "Plugin copied installed. Grant consent in Settings > Plugins to enable it.",
     ]);
   });
 
