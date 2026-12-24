@@ -337,16 +337,14 @@ test("AP-TC-024: save an app-level agent tool preset and launch it from the benc
 
   // The toast is read FIRST and without an intervening await: it self-dismisses
   // after 3s, so anything slower than the toast turns a real confirmation into a
-  // phantom divergence. `role="status"` locates it without matching on the text
-  // the observation is about.
-  const toast = page.getByRole("status");
-  await toast.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
-  const toastText = (
-    (await toast
-      .first()
-      .textContent()
-      .catch(() => "")) ?? ""
-  ).trim();
+  // phantom divergence. Wait for this toast and not for any status message: the
+  // notice of a changed state file has the same role and can come first.
+  const statuses = page.getByRole("status");
+  await statuses
+    .filter({ hasText: SAVED_TOAST })
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .catch(() => {});
+  const statusTexts = (await statuses.allTextContents()).map((text) => text.trim());
   const dialogHidden = await dialog
     .waitFor({ state: "hidden", timeout: 15_000 })
     .then(() => true)
@@ -354,9 +352,9 @@ test("AP-TC-024: save an app-level agent tool preset and launch it from the benc
   observe(
     STEPS.S003,
     "S003-O01",
-    dialogHidden && toastText === SAVED_TOAST,
+    dialogHidden && statusTexts.includes(SAVED_TOAST),
     `the editor closes and a toast confirms ${JSON.stringify(SAVED_TOAST)}`,
-    `dialog hidden=${dialogHidden}, toast=${JSON.stringify(toastText)}`,
+    `dialog hidden=${dialogHidden}, status messages=${JSON.stringify(statusTexts)}`,
   );
 
   // What was PERSISTED, through the real API rather than the list's optimistic
