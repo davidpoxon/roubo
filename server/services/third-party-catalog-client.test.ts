@@ -10,7 +10,7 @@ import type { MarketplaceCatalogEntry, MarketplaceSource } from "@roubo/shared";
 // redirected getRouboDir), and a no-op log sink so the run is silent. It shares
 // the DI fixture shape with catalog-client.test.ts but never touches the signed
 // verify chain: third-party sources are unsigned by construction, so there is no
-// key-ring, no signature, and no seed floor.
+// key-ring and no signature.
 
 // getRouboDir() is redirected at a per-test temp base so the DEFAULT per-source
 // cache path derivation (`<rouboDir>/marketplace/sources/<id>`) is exercised for
@@ -194,7 +194,7 @@ describe("createThirdPartyCatalogClient no-verifier construction (CPHMTP-TC-057)
 });
 
 describe("createThirdPartyCatalogClient cache degrade (CPHMTP-TC-037)", () => {
-  it("serves the source's own per-source cache when the network is down, never a seed", async () => {
+  it("serves the source's own per-source cache when the network is down", async () => {
     const source = makeSource();
     // Phase 1: a successful fetch warms this source's cache.
     await clientFor(source, { fetchImpl: fetchReturning(sampleEntries()) }).getCatalog({

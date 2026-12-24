@@ -128,7 +128,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
     const pluginManager = await import("./plugin-manager.js");
     pluginManager.__test.reset();
 
-    // (a) Validate the *real bundled* github-com manifest against the live
+    // (a) Validate the github-com manifest fixture against the live
     // HOST_API_VERSION. This is the regression heart of the step: every host
     // API bump (1.3.0 for the component kind and its ports/docker categories,
     // 1.4.0 for the agent kind) must remain backward-compatible with the
@@ -138,7 +138,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
 
     expectStep(
       "S001",
-      "the bundled github-com manifest parses + validates",
+      "the github-com manifest parses + validates",
       () => {
         expect(parsed.ok).toBe(true);
       },

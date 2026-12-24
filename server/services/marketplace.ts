@@ -474,7 +474,7 @@ async function fetchSource(row: MarketplaceSource): Promise<SourceResult> {
   try {
     const client = await getThirdPartyClient(row);
     const result = await client.getCatalog();
-    // A third-party source has NO seed floor, so its degrade chain bottoms out at
+    // The degrade chain of a third-party source bottoms out at
     // an empty result stamped with a null fetchedAt (catalog-client.ts): nothing
     // fetched and no usable cache. A null fetchedAt is the marker for that
     // bottomed-out case, but it is not a guarantee the client enforces: its cache

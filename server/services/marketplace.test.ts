@@ -927,8 +927,8 @@ describe("multi-source listing (#962)", () => {
 
   /**
    * What a third-party client resolves to when it can serve nothing at all:
-   * unreachable with no usable cache. There is no third-party seed floor, so the
-   * chain bottoms out at an empty result with a null fetchedAt.
+   * unreachable with no usable cache. The chain bottoms out at an empty result
+   * with a null fetchedAt.
    */
   function unreachable(): ThirdPartyCatalogResult {
     return { entries: [], skippedEntries: 0, source: "cache", fetchedAt: null };

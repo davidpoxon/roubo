@@ -1,4 +1,4 @@
-# Test-only fixture manifest (NOT a shipped plugin, NOT in the marketplace seed
+# Test-only fixture manifest (NOT a shipped plugin, NOT in the marketplace
 # catalog, NOT under e2e/fixtures so the plugin-grid discovery does not pick it
 # up). It exists purely to give marketplace.test.ts a real on-disk component
 # manifest that declares `lifecycle: one-shot`, so the annotate() derivation can

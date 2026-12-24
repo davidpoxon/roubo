@@ -746,7 +746,7 @@ describe("PluginCard: unverified and orphaned badges (#977)", () => {
   });
 
   // An install from the first-party marketplace stamps a first-party provenance
-  // row (#981), and that row is what earns the verified treatment: the badge
+  // row (#966), and that row is what earns the verified treatment: the badge
   // grades the plugin by its ledger row, not its self-asserted id.
   it("shows the verified first-party treatment for a plugin carrying a stamped first-party row", () => {
     render(
