@@ -1,5 +1,4 @@
 import { openAgentSession, openSession, useLiveTerminal } from "../test/live-terminal.js";
-import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +15,7 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { consoleLines } from "../test/output.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -120,13 +120,10 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
 
   it("returns 500 when the alert cannot be saved", async () => {
     const { session } = await launch();
-    fs.mkdirSync(path.join(state.getRouboDir(), "state.json.tmp"));
-    try {
-      const res = await post(bodyOf(session.id)).expect(500);
-      expect(res.body.error).toMatch(/EISDIR/);
-    } finally {
-      fs.rmdirSync(path.join(state.getRouboDir(), "state.json.tmp"));
-    }
+    const res = await whileWriteFails(path.join(state.getRouboDir(), "state.json"), () =>
+      post(bodyOf(session.id)).expect(500),
+    );
+    expect(res.body.error).toMatch(/EISDIR/);
   });
 });
 

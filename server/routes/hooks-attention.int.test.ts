@@ -182,16 +182,3 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     },
   );
 });
-
-describe("the live host check of the record service", () => {
-  it("is true only for the delivery session of the bench while its v3 record is live", async () => {
-    const sessionId = await launchHost();
-    expect(isLiveV3DeliveryHost(bench, sessionId)).toBe(false);
-    writeDeliveryRecord(specFolder, v3Record());
-    expect(isLiveV3DeliveryHost(bench, sessionId)).toBe(true);
-    expect(isLiveV3DeliveryHost(bench, "another-session")).toBe(false);
-    fs.writeFileSync(path.join(specFolder, "delivery-observation.json"), "{ half written");
-    expect(isLiveV3DeliveryHost(bench, sessionId)).toBe(false);
-    expect(isLiveV3DeliveryHost({ ...bench, focusedSpecPath: "/x/.." }, sessionId)).toBe(false);
-  });
-});

@@ -7,6 +7,7 @@ import router from "./settings.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
 const app = appWith("/", router);
 const frames = useStreamedFrames();
@@ -64,13 +65,8 @@ describe("PUT /", () => {
   );
 
   it("returns 500 when the settings file cannot be written", async () => {
-    fs.mkdirSync(`${settingsFile}.tmp`);
-    try {
-      const res = await put({ theme: "light" }).expect(500);
-      expect(res.body.error).toMatch(/settings\.json/);
-    } finally {
-      fs.rmdirSync(`${settingsFile}.tmp`);
-    }
+    const res = await whileWriteFails(settingsFile, () => put({ theme: "light" }).expect(500));
+    expect(res.body.error).toMatch(/settings\.json/);
     expect(saved().theme).toBe("dark");
   });
 

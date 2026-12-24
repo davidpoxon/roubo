@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
@@ -7,8 +6,10 @@ import router from "./project-settings.js";
 import { DEFAULT_BRANCH_RESOLUTION_ERROR } from "../services/git-helpers.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as state from "../services/state.js";
+import { git } from "../../shared/test/git.js";
 import { appWith } from "../test/app.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
 const live = useLiveProjects();
 const app = appWith("/", router);
@@ -20,9 +21,8 @@ const savedSettings = () => state.loadProjects().projects[0].settings;
 
 /** Give the repository an origin whose default branch is `trunk`. */
 function setOriginHead(): void {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: repoPath });
-  git("init", "--quiet");
-  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  git(repoPath, "init", "--quiet");
+  git(repoPath, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
 }
 
 beforeEach(() => {
@@ -97,13 +97,9 @@ describe("PUT /:projectId/settings", () => {
   });
 
   it("returns 500 when the state file cannot be written", async () => {
-    const file = path.join(state.getRouboDir(), "projects.json.tmp");
-    fs.mkdirSync(file);
-    try {
-      const res = await request(app).put(url).send(BOTH_ON).expect(500);
-      expect(res.body.error).toMatch(/projects\.json/);
-    } finally {
-      fs.rmdirSync(file);
-    }
+    const res = await whileWriteFails(path.join(state.getRouboDir(), "projects.json"), () =>
+      request(app).put(url).send(BOTH_ON).expect(500),
+    );
+    expect(res.body.error).toMatch(/projects\.json/);
   });
 });
