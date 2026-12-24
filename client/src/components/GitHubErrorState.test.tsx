@@ -229,10 +229,44 @@ describe("GitHubErrorState", () => {
     expect(screen.getByRole("button", { name: /configure/i })).toBeInTheDocument();
   });
 
-  it("unknown-plugin: shares the integration-not-available copy", () => {
-    render(<GitHubErrorState error={makeApiError("unknown-plugin")} onReconnect={() => {}} />);
-    expect(screen.getByText("Integration not available")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /configure/i })).toBeTruthy();
+  // #1884: none of these plugins is one to enable.
+  it.each([
+    ["is incompatible", "plugin-not-enabled", { pluginStatus: "incompatible" }, /cannot run/],
+    ["is invalid", "plugin-not-enabled", { pluginStatus: "invalid" }, /cannot run/],
+    ["is not installed", "unknown-plugin", {}, /not installed/],
+  ])("points to the Plugins page for a plugin that %s", (_, code, params, title) => {
+    render(
+      <MemoryRouter>
+        <GitHubErrorState
+          error={makeApiError(code, "no plugin", params)}
+          onReconnect={() => {}}
+          onRetry={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.queryByText(/enable/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Plugins" })).toHaveAttribute(
+      "href",
+      "/settings#plugins",
+    );
+    expect(screen.queryByRole("button", { name: /configure/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("offers only Retry while an enabled plugin restarts (#1884)", () => {
+    render(
+      <GitHubErrorState
+        error={makeApiError("plugin-not-enabled", "not running", { pluginStatus: "enabled" })}
+        onReconnect={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Integration plugin is starting")).toBeInTheDocument();
+    expect(screen.queryByText(/enable/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry"]);
   });
 
   it("timeout: shows timed-out title with the underlying message", () => {

@@ -306,6 +306,18 @@ describe("GET /:projectId/issues", () => {
     });
   });
 
+  it.each([{}, { instance: "https://a.example" }])(
+    "answers that the plugin is not installed, with a config of %o (#1884)",
+    async (config) => {
+      addProject();
+      live.saveConfig("p1", { integration: { ...integration, plugin: "ghost", ...config } });
+
+      const { body } = await read("issues").expect(503);
+
+      expect(body).toEqual({ error: "Unknown plugin: ghost", code: "unknown-plugin", params: {} });
+    },
+  );
+
   it("answers with the error of a plugin that runs, although it has a good page", async () => {
     addProject();
     list(["1"]);
