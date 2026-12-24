@@ -118,7 +118,8 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
       return {
         code,
         title: "Integration plugin is not installed",
-        description: "Roubo cannot load issues without the plugin. Open Marketplace to install it.",
+        description:
+          "Roubo cannot load issues without the plugin. Install it from Marketplace, or from Plugins if it comes from a Git URL or a local directory.",
         primaryKind: "page",
         primaryLabel: "Open Marketplace",
         primaryHref: "/settings#marketplace",
