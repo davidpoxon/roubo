@@ -91,10 +91,9 @@ describe("process plugin parity (CP-US-002)", () => {
     const result = await runDescriptor(basic, h.ctx, h.deps);
 
     expect(result.status).toBe("running");
-    // Canonical process id `${pluginId}:${benchId}:${componentName}`: stop and
-    // reconcile key off this same id, so identical to the built-in component.
+    // The id of pluginProcessId: stop and reconcile key off this same id, so identical to the built-in component.
     expect(h.deps.processManager.startProcess).toHaveBeenCalledWith(
-      "process:3:api",
+      "process:proj1:3:api",
       "node",
       ["server.js"],
       { NODE_ENV: "test" },
@@ -104,7 +103,7 @@ describe("process plugin parity (CP-US-002)", () => {
       "process",
       "proj1",
       3,
-      "process:3:api",
+      "process:proj1:3:api",
     );
     const final = h.statuses.at(-1);
     expect(final?.status).toBe("running");
@@ -123,7 +122,7 @@ describe("process plugin parity (CP-US-002)", () => {
     const first = setup("process");
     await runDescriptor(descriptor, first.ctx, first.deps);
     expect(first.deps.processManager.runProcess).toHaveBeenCalledWith(
-      "process:3:api:setup",
+      "process:proj1:3:api:setup",
       "npm",
       ["install"],
       {},
@@ -157,7 +156,7 @@ describe("process plugin parity (CP-US-002)", () => {
     await runDescriptor(descriptor, h.ctx, h.deps);
 
     expect(h.deps.processManager.startProcess).toHaveBeenCalledWith(
-      "process:3:api",
+      "process:proj1:3:api",
       "node",
       ["app.js"],
       { FROM_FILE: "file-value", FROM_ENV: "env-value", SHARED: "from-env" },
@@ -180,7 +179,7 @@ describe("process plugin parity (CP-US-002)", () => {
     await runDescriptor(descriptor, h.ctx, h.deps);
 
     expect(h.deps.processManager.startProcess).toHaveBeenCalledWith(
-      "process:3:api",
+      "process:proj1:3:api",
       "node",
       ["app.js"],
       {},
@@ -225,7 +224,7 @@ describe("database plugin parity (CP-US-002)", () => {
     expect(h.deps.docker.waitForHealthy).toHaveBeenCalledWith("roubo-proj1-bench-3", "postgres");
     expect(h.deps.docker.composeRunInit).toHaveBeenCalledTimes(1);
     expect(h.deps.processManager.runProcess).toHaveBeenCalledWith(
-      "database:3:db:migration",
+      "database:proj1:3:db:migration",
       "npm",
       ["run", "migrate", "--latest"],
       { POSTGRES_PASSWORD: "secret", DB_PORT: "5433" },

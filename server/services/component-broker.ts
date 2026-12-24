@@ -11,6 +11,7 @@ import type { JsonRpcConnection } from "./plugin-rpc.js";
 import * as processManager from "./process-manager.js";
 import * as dockerService from "./docker.js";
 import * as ledger from "./resource-ownership-ledger.js";
+import { pluginProcessId } from "../lib/plugin-process-id.js";
 
 // JSON-RPC server-error range; mirrors the conventions in plugin-host-api.ts so
 // broker errors look identical to the rest of the host surface. The
@@ -379,17 +380,18 @@ export function registerBrokerHandlers(
       const ctx = requireCtx(method, params);
       enforcePermission(ctx, method, "process", params, log);
       const id = requireString(method, "id", params?.id);
+      const processId = pluginProcessId(ctx, id);
       const command = requireString(method, "command", params?.command);
       const args = requireStringArray(method, "args", params?.args);
       const env = requireEnv(method, params?.env);
       const cwd = requireString(method, "cwd", params?.cwd);
       try {
-        const result = await pm.startProcess(id, command, args, env, cwd);
+        const result = await pm.startProcess(processId, command, args, env, cwd);
         // Record the now-running process so crash cleanup / the startup sweep can
         // reap it (#887, AC4). Recorded after a successful spawn: the process is
         // live and owned by the host, mirroring the LifecycleEngine's long-lived
         // process path (lifecycle-engine.ts runProcess).
-        led?.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, id);
+        led?.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, processId);
         return result;
       } catch (err) {
         wrapInternal(method, log, err);
@@ -404,6 +406,7 @@ export function registerBrokerHandlers(
       const ctx = requireCtx(method, params);
       enforcePermission(ctx, method, "process", params, log);
       const id = requireString(method, "id", params?.id);
+      const processId = pluginProcessId(ctx, id);
       const command = requireString(method, "command", params?.command);
       const args = requireStringArray(method, "args", params?.args);
       const env = requireEnv(method, params?.env);
@@ -413,10 +416,10 @@ export function registerBrokerHandlers(
       // Record before the (blocking) run so a host crash mid-run still leaves a
       // ledger entry the cleanup sweep can reap (#887, AC4), mirroring the
       // LifecycleEngine's one-shot path (lifecycle-engine.ts runOneshot).
-      led?.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, id);
+      led?.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, processId);
       let result: { exitCode: number; timedOut: boolean };
       try {
-        result = await pm.runProcess(id, command, args, env, cwd, timeoutMs);
+        result = await pm.runProcess(processId, command, args, env, cwd, timeoutMs);
       } catch (err) {
         wrapInternal(method, log, err);
       }
@@ -443,10 +446,11 @@ export function registerBrokerHandlers(
 
   connection.onRequest<{ id?: unknown }, null>("host.process.stop", async (params) => {
     const method = "host.process.stop";
-    enforcePermission(requireCtx(method, params), method, "process", params, log);
+    const ctx = requireCtx(method, params);
+    enforcePermission(ctx, method, "process", params, log);
     const id = requireString(method, "id", params?.id);
     try {
-      await pm.stopProcess(id);
+      await pm.stopProcess(pluginProcessId(ctx, id));
       return null;
     } catch (err) {
       wrapInternal(method, log, err);
@@ -457,10 +461,11 @@ export function registerBrokerHandlers(
     "host.process.status",
     (params) => {
       const method = "host.process.status";
-      enforcePermission(requireCtx(method, params), method, "process", params, log);
+      const ctx = requireCtx(method, params);
+      enforcePermission(ctx, method, "process", params, log);
       const id = requireString(method, "id", params?.id);
       try {
-        const status = pm.getProcessStatus(id);
+        const status = pm.getProcessStatus(pluginProcessId(ctx, id));
         return status.exitCode === null
           ? { alive: status.alive }
           : { alive: status.alive, exitCode: status.exitCode };
@@ -472,10 +477,11 @@ export function registerBrokerHandlers(
 
   connection.onRequest<{ id?: unknown }, string[]>("host.process.logs", (params) => {
     const method = "host.process.logs";
-    enforcePermission(requireCtx(method, params), method, "process", params, log);
+    const ctx = requireCtx(method, params);
+    enforcePermission(ctx, method, "process", params, log);
     const id = requireString(method, "id", params?.id);
     try {
-      return pm.getProcessLogs(id);
+      return pm.getProcessLogs(pluginProcessId(ctx, id));
     } catch (err) {
       wrapInternal(method, log, err);
     }

@@ -76,7 +76,7 @@ describe("lifecycle-engine runDescriptor", () => {
       expect(h.docker.composeRunInit).toHaveBeenCalledTimes(1);
       // migration runs through the injected process-manager.
       expect(h.pm.runProcess).toHaveBeenCalledWith(
-        "db-plugin:3:db:migration",
+        "db-plugin:proj1:3:db:migration",
         "npm",
         ["run", "migrate", "--latest"],
         { DB_PORT: "5433" },
@@ -253,7 +253,7 @@ describe("lifecycle-engine runDescriptor", () => {
       expect(forwarded).toContainEqual(["db", "stdout", "db-init: schema bootstrap complete"]);
       expect(forwarded).toContainEqual(["db", "stdout", "migrate: applied 3 migrations"]);
       // The migration buffer is read back from process-manager under the side id.
-      expect(h.pm.getProcessLogLines).toHaveBeenCalledWith("db-plugin:3:db:migration");
+      expect(h.pm.getProcessLogLines).toHaveBeenCalledWith("db-plugin:proj1:3:db:migration");
     });
 
     it("forwards failing-compose output before erroring, so diagnostics surface (AC1, #886)", async () => {
@@ -333,7 +333,7 @@ describe("lifecycle-engine runDescriptor", () => {
       );
       // the migration process env carries the merged env + port override too.
       expect(h.pm.runProcess).toHaveBeenCalledWith(
-        "db-plugin:3:db:migration",
+        "db-plugin:proj1:3:db:migration",
         "npm",
         ["run", "migrate"],
         { POSTGRES_PASSWORD: "secret", DB_PORT: "5433" },
@@ -442,7 +442,7 @@ describe("lifecycle-engine runDescriptor", () => {
       expect(result.status).toBe("running");
       // setup runs to completion first.
       expect(h.pm.runProcess).toHaveBeenCalledWith(
-        "db-plugin:3:api:setup",
+        "db-plugin:proj1:3:api:setup",
         "npm",
         ["install"],
         { NODE_ENV: "test" },
@@ -451,7 +451,7 @@ describe("lifecycle-engine runDescriptor", () => {
       );
       // then the long-running process starts.
       expect(h.pm.startProcess).toHaveBeenCalledWith(
-        "db-plugin:3:api",
+        "db-plugin:proj1:3:api",
         "node",
         ["server.js"],
         { NODE_ENV: "test" },
@@ -502,7 +502,7 @@ describe("lifecycle-engine runDescriptor", () => {
 
       expect(result.status).toBe("completed");
       expect(h.pm.runProcess).toHaveBeenCalledWith(
-        "db-plugin:3:deploy",
+        "db-plugin:proj1:3:deploy",
         "./deploy.sh",
         ["prod"],
         {},
@@ -659,7 +659,12 @@ describe("lifecycle-engine runDescriptor", () => {
         ledger: h.led,
       });
 
-      expect(h.led.recordProcess).toHaveBeenCalledWith("db-plugin", "proj1", 3, "db-plugin:3:api");
+      expect(h.led.recordProcess).toHaveBeenCalledWith(
+        "db-plugin",
+        "proj1",
+        3,
+        "db-plugin:proj1:3:api",
+      );
     });
 
     it("records the process for a oneshot descriptor", async () => {
@@ -680,7 +685,7 @@ describe("lifecycle-engine runDescriptor", () => {
         "db-plugin",
         "proj1",
         3,
-        "db-plugin:3:deploy",
+        "db-plugin:proj1:3:deploy",
       );
     });
 
@@ -704,7 +709,7 @@ describe("lifecycle-engine runDescriptor", () => {
         "db-plugin",
         "proj1",
         3,
-        "db-plugin:3:db:migration",
+        "db-plugin:proj1:3:db:migration",
       );
     });
 
@@ -727,7 +732,7 @@ describe("lifecycle-engine runDescriptor", () => {
         "db-plugin",
         "proj1",
         3,
-        "db-plugin:3:api:setup",
+        "db-plugin:proj1:3:api:setup",
       );
     });
   });
@@ -760,7 +765,7 @@ describe("lifecycle-engine runDescriptor", () => {
       });
 
       expect(h.pm.startProcess).toHaveBeenCalledWith(
-        "db-plugin:3:api",
+        "db-plugin:proj1:3:api",
         "node",
         ["server.js"],
         { FOO: "from_file", SHARED: "from_env" },
@@ -789,7 +794,7 @@ describe("lifecycle-engine runDescriptor", () => {
 
       expect(result.status).toBe("running");
       expect(h.pm.startProcess).toHaveBeenCalledWith(
-        "db-plugin:3:api",
+        "db-plugin:proj1:3:api",
         "node",
         ["server.js"],
         { A: "1" },
@@ -917,7 +922,7 @@ describe("lifecycle-engine runDescriptor", () => {
       const final = h.statuses.at(-1);
       expect(final?.status).toBe("completed");
       expect(final?.url).toBe("https://svc-abc.a.run.app");
-      expect(h.pm.getProcessLogLines).toHaveBeenCalledWith("db-plugin:3:deploy");
+      expect(h.pm.getProcessLogLines).toHaveBeenCalledWith("db-plugin:proj1:3:deploy");
     });
 
     it("returns the whole match when the fromOutput pattern defines no capture group", async () => {
@@ -1038,7 +1043,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     });
 
     expect(h.pm.startProcess).toHaveBeenCalledWith(
-      "db-plugin:3:web",
+      "db-plugin:proj1:3:web",
       "npm",
       ["run", "dev"],
       {},
@@ -1056,7 +1061,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.startProcess).toHaveBeenCalledWith(
-      "db-plugin:3:web",
+      "db-plugin:proj1:3:web",
       "/bin/sh",
       ["-c", "cd web && npm run dev"],
       {},
@@ -1074,7 +1079,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.startProcess).toHaveBeenCalledWith(
-      "db-plugin:3:web",
+      "db-plugin:proj1:3:web",
       "zsh",
       ["-i", "-c", "nvm use && npm run dev"],
       {},
@@ -1098,7 +1103,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.runProcess).toHaveBeenCalledWith(
-      "db-plugin:3:web:setup",
+      "db-plugin:proj1:3:web:setup",
       "zsh",
       ["-i", "-c", "nvm use && npm ci"],
       {},
@@ -1117,7 +1122,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.runProcess).toHaveBeenCalledWith(
-      "db-plugin:3:deploy",
+      "db-plugin:proj1:3:deploy",
       "/bin/sh",
       ["-c", "deploy.sh && echo done"],
       {},
@@ -1142,7 +1147,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.runProcess).toHaveBeenCalledWith(
-      "db-plugin:3:db:migration",
+      "db-plugin:proj1:3:db:migration",
       "zsh",
       ["-i", "-c", "nvm use && npm run migrate --latest"],
       { HOST_PORT: "5433" },
@@ -1167,7 +1172,7 @@ describe("lifecycle-engine shell option (#1218)", () => {
     );
 
     expect(h.pm.runProcess).toHaveBeenCalledWith(
-      "db-plugin:3:db:migration",
+      "db-plugin:proj1:3:db:migration",
       "npm",
       ["run", "migrate", "--latest"],
       { HOST_PORT: "5433" },

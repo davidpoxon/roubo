@@ -135,7 +135,7 @@ describe("host.process.* delegation (CP-TC-038)", () => {
       cwd: "/work",
     });
     expect(h.pm.startProcess).toHaveBeenCalledWith(
-      "web",
+      "plugin-under-test:demo:7:web",
       "node",
       ["server.js"],
       { PORT: "3001" },
@@ -154,7 +154,14 @@ describe("host.process.* delegation (CP-TC-038)", () => {
       cwd: "/work",
       timeoutMs: 60_000,
     });
-    expect(h.pm.runProcess).toHaveBeenCalledWith("deploy", "clasp", ["push"], {}, "/work", 60_000);
+    expect(h.pm.runProcess).toHaveBeenCalledWith(
+      "plugin-under-test:demo:7:deploy",
+      "clasp",
+      ["push"],
+      {},
+      "/work",
+      60_000,
+    );
     // run and start are different methods backed by different primitives.
     expect(h.pm.startProcess).not.toHaveBeenCalled();
     expect(result).toEqual({ exitCode: 0 });
@@ -163,7 +170,14 @@ describe("host.process.* delegation (CP-TC-038)", () => {
   it("host.process.run defaults timeoutMs to 0 when omitted", async () => {
     const h = setup();
     await h.call("host.process.run", { id: "x", command: "echo", env: {}, cwd: "/work" });
-    expect(h.pm.runProcess).toHaveBeenCalledWith("x", "echo", [], {}, "/work", 0);
+    expect(h.pm.runProcess).toHaveBeenCalledWith(
+      "plugin-under-test:demo:7:x",
+      "echo",
+      [],
+      {},
+      "/work",
+      0,
+    );
   });
 
   it("host.process.run rejects with a timeout error naming timeoutMs when timedOut (CP-TC-068)", async () => {
@@ -195,7 +209,7 @@ describe("host.process.* delegation (CP-TC-038)", () => {
   it("host.process.stop delegates and returns null", async () => {
     const h = setup();
     const result = await h.call("host.process.stop", { id: "web" });
-    expect(h.pm.stopProcess).toHaveBeenCalledWith("web");
+    expect(h.pm.stopProcess).toHaveBeenCalledWith("plugin-under-test:demo:7:web");
     expect(result).toBeNull();
   });
 
@@ -529,7 +543,12 @@ describe("ledger tracking of broker-spawned processes (#887)", () => {
       env: {},
       cwd: "/work",
     });
-    expect(h.recordProcess).toHaveBeenCalledWith("plugin-under-test", "demo", 7, "svc-1");
+    expect(h.recordProcess).toHaveBeenCalledWith(
+      "plugin-under-test",
+      "demo",
+      7,
+      "plugin-under-test:demo:7:svc-1",
+    );
   });
 
   it("records a host.process.run process (before the blocking run)", async () => {
@@ -540,7 +559,12 @@ describe("ledger tracking of broker-spawned processes (#887)", () => {
       env: {},
       cwd: "/work",
     });
-    expect(h.recordProcess).toHaveBeenCalledWith("plugin-under-test", "demo", 7, "deploy-1");
+    expect(h.recordProcess).toHaveBeenCalledWith(
+      "plugin-under-test",
+      "demo",
+      7,
+      "plugin-under-test:demo:7:deploy-1",
+    );
   });
 
   it("does not record when no ledger is wired", async () => {
@@ -909,6 +933,37 @@ describe("per-call BrokerContext resolver (#686; precise routing #687, multiplex
     expect(ctxA.audit[0].benchId).toBe(1);
     expect(ctxB.audit.map((e) => e.method)).toEqual(["host.process.stop"]);
     expect(ctxB.audit[0].benchId).toBe(2);
+  });
+
+  it("keeps the processes of two benches apart when the plugin gives them one id (#2032)", async () => {
+    const connection = makeConnection();
+    const pm = makeProcessManager();
+    const contexts = new Map<number, BrokerContext>([
+      [1, makeCtx(1)],
+      [2, makeCtx(2)],
+    ]);
+    registerBrokerHandlers(connection, makeRegistryResolver(contexts), {
+      processManager: pm,
+      docker: makeDocker(),
+      log: vi.fn(),
+    });
+    const call = (method: string, params: object) =>
+      need(connection.handlers.get(method), method)({ id: "deploy", ...params });
+    const command = { command: "node", args: [], env: {}, cwd: "/w" };
+
+    await call("host.process.start", { benchId: 1, ...command });
+    await call("host.process.run", { benchId: 2, ...command });
+    call("host.process.status", { benchId: 1 });
+    call("host.process.logs", { benchId: 1 });
+    await call("host.process.stop", { benchId: 2 });
+
+    const idOf = (method: keyof typeof pm) => vi.mocked(pm[method]).mock.calls.map(([id]) => id);
+    const [first] = idOf("startProcess");
+    const [second] = idOf("runProcess");
+    expect(first).not.toBe(second);
+    expect(idOf("getProcessStatus")).toEqual([first]);
+    expect(idOf("getProcessLogs")).toEqual([first]);
+    expect(idOf("stopProcess")).toEqual([second]);
   });
 
   it("reads ports from the bench the call names, not the newest", async () => {

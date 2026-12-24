@@ -337,6 +337,41 @@ describe("the components of a bench", () => {
     expect(stopped.body.components).toMatchObject({ backend: { status: "stopped" } });
   });
 
+  // #2032: bench numbers restart at 1 in each project.
+  it("run beside the same component of a bench with the same number in another project", async () => {
+    const post = (projectId: string, action: string) =>
+      request(app).post(`/${projectId}/benches/1/components/backend/${action}`).expect(200);
+    const backendOf = (projectId: string) =>
+      benchManager.getBench(projectId, 1)?.components.backend;
+    const isAlive = (pid = 0) => {
+      try {
+        return pid > 0 && process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    addProject();
+    addBench();
+    live.addProject("p2", {
+      components: { backend: runs() },
+      ports: { backend: { base: 6000 } },
+    });
+    live.addBench({ id: 1, projectId: "p2", workspacePath });
+
+    await post("p1", "start");
+    const pid = backendOf("p1")?.pid;
+    await post("p2", "start");
+
+    expect(isAlive(pid)).toBe(true);
+    expect(backendOf("p2")?.pid).not.toBe(pid);
+
+    await post("p2", "stop");
+
+    expect(isAlive(pid)).toBe(true);
+    await request(app).get(url).expect(200);
+    expect(backendOf("p1")).toMatchObject({ status: "running", pid });
+  });
+
   it("do not start in a bench with no workspace", async () => {
     const lines = consoleLines();
     addProject();

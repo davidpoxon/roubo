@@ -565,7 +565,7 @@ describe("handleComponentPluginPreRestart", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend"],
+        processIds: ["process:test-project:1:backend"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);
@@ -574,7 +574,7 @@ describe("handleComponentPluginPreRestart", () => {
 
     await benchManager.handleComponentPluginPreRestart("process");
 
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
   });
@@ -633,14 +633,14 @@ describe("handleComponentPluginPreRestart", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend"],
+        processIds: ["process:test-project:1:backend"],
         composeProjects: [],
       },
       {
         pluginId: "database",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["database:1:db"],
+        processIds: ["database:test-project:1:db"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);
@@ -649,8 +649,8 @@ describe("handleComponentPluginPreRestart", () => {
 
     await benchManager.handleComponentPluginPreRestart("process");
 
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
-    expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:1:db");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
+    expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
     expect(dockerService.composeDownByProject).not.toHaveBeenCalled();
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
     expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("database", "test-project", 1);
@@ -662,7 +662,7 @@ describe("handleComponentPluginPreRestart", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend"],
+        processIds: ["process:test-project:1:backend"],
         composeProjects: [],
       },
     ]);
@@ -711,12 +711,37 @@ describe("handleComponentPluginPreRestart", () => {
     // captured it as pending), so auto-recovery is preserved.
     await benchManager.handleComponentPluginRestarted("process");
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "dotnet",
       ["run", "--project", "src/Api/Api.csproj"],
       expect.any(Object),
       expect.any(String),
     );
+  });
+
+  it("recovers no stopped component of the same bench number in another project (#2032)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(ledgerService.getAllEntries).mockReturnValue([]);
+    vi.mocked(stateService.loadState).mockReturnValue({
+      benches: [makePersistedBench(), makePersistedBench({ projectId: "other-project" })],
+    });
+    benchManager.initialize();
+    for (const [projectId, status] of [
+      ["test-project", "running"],
+      ["other-project", "stopped"],
+    ] as const) {
+      const bench = benchManager.getBench(projectId, 1);
+      if (!bench) throw new Error(`expected the bench of ${projectId}`);
+      bench.components.backend = { name: "backend", status, setupComplete: true };
+    }
+
+    await benchManager.handleComponentPluginPreRestart("process");
+    await benchManager.handleComponentPluginRestarted("process");
+
+    expect(vi.mocked(processManager.startProcess).mock.calls.map(([id]) => id)).toEqual([
+      "process:test-project:1:backend",
+    ]);
   });
 
   it("leaves a stopped component untouched (no spurious error push)", async () => {
@@ -818,7 +843,7 @@ describe("handleComponentPluginRestarted", () => {
     // The default fixture binds `backend` to plugin `process`, so re-provision
     // drives the process launch path.
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "dotnet",
       ["run", "--project", "src/Api/Api.csproj"],
       expect.any(Object),
@@ -857,7 +882,7 @@ describe("handleComponentPluginRestarted", () => {
     await benchManager.handleComponentPluginRestarted("process");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "dotnet",
       ["run", "--project", "src/Api/Api.csproj"],
       expect.any(Object),
@@ -930,7 +955,7 @@ describe("handleComponentPluginSwapped", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend"],
+        processIds: ["process:test-project:1:backend"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);
@@ -994,7 +1019,7 @@ describe("handleComponentPluginSwapped", () => {
         pluginId: "process",
         projectId: "lantern",
         benchId: 2,
-        processIds: ["process:2:backend"],
+        processIds: ["process:lantern:2:backend"],
         composeProjects: ["roubo-lantern-bench-2"],
       },
     ]);
@@ -1079,7 +1104,7 @@ describe("handleComponentPluginSwapped", () => {
     await benchManager.handleComponentPluginSwapped("process");
     expect(translateCalls()).toHaveLength(2);
 
-    expect(processManager.getProcessStatus).toHaveBeenCalledWith("process:1:backend");
+    expect(processManager.getProcessStatus).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(dockerService.isComposeProjectRunning).toHaveBeenCalledWith(
       "roubo-test-project-bench-1",
     );
@@ -1115,12 +1140,12 @@ describe("handleComponentPluginSwapped", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend:setup", "process:1:backend"],
+        processIds: ["process:test-project:1:backend:setup", "process:test-project:1:backend"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);
     vi.mocked(processManager.getProcessStatus).mockImplementation((id: string) =>
-      id === "process:1:backend:setup"
+      id === "process:test-project:1:backend:setup"
         ? { alive: false, exitCode: 0 }
         : { alive: true, exitCode: null },
     );
@@ -1128,8 +1153,10 @@ describe("handleComponentPluginSwapped", () => {
 
     await benchManager.handleComponentPluginSwapped("process");
 
-    expect(processManager.getProcessStatus).not.toHaveBeenCalledWith("process:1:backend:setup");
-    expect(processManager.getProcessStatus).toHaveBeenCalledWith("process:1:backend");
+    expect(processManager.getProcessStatus).not.toHaveBeenCalledWith(
+      "process:test-project:1:backend:setup",
+    );
+    expect(processManager.getProcessStatus).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(swapState.isPluginStale("process")).toBe(false);
     expect(swapState.isBenchStaleFromSwap("test-project", 1)).toBe(false);
     expect(bench.status).toBe("active");
@@ -1143,7 +1170,7 @@ describe("handleComponentPluginSwapped", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend:migration", "process:1:backend"],
+        processIds: ["process:test-project:1:backend:migration", "process:test-project:1:backend"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);
@@ -1163,7 +1190,7 @@ describe("handleComponentPluginSwapped", () => {
         pluginId: "process",
         projectId: "test-project",
         benchId: 1,
-        processIds: ["process:1:backend:setup", "process:1:backend"],
+        processIds: ["process:test-project:1:backend:setup", "process:test-project:1:backend"],
         composeProjects: ["roubo-test-project-bench-1"],
       },
     ]);

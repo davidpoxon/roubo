@@ -13,6 +13,7 @@ import { resolveSpawn, shellHintForCommand } from "./exec.js";
 import * as processManager from "./process-manager.js";
 import * as dockerService from "./docker.js";
 import * as ledger from "./resource-ownership-ledger.js";
+import { pluginProcessId } from "../lib/plugin-process-id.js";
 
 /**
  * The generic host-side LifecycleEngine (T1.5, #650).
@@ -303,7 +304,7 @@ async function runDocker(
       throw new Error("migration command is empty");
     }
     const migrationArgs = useShell ? args : [...args, ...extraArgs];
-    const migrationId = `${ctx.pluginId}:${ctx.benchId}:${ctx.componentName}:migration`;
+    const migrationId = pluginProcessId(ctx, ctx.componentName, "migration");
     // Record before spawning (AC5): a host crash mid-migration (up to
     // MIGRATION_TIMEOUT_MS) must leave a ledger entry the orphan sweep can reap.
     led.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, migrationId);
@@ -387,7 +388,7 @@ async function runProcess(
     if (!file) {
       throw new Error("setup command is empty");
     }
-    const setupId = `${ctx.pluginId}:${ctx.benchId}:${ctx.componentName}:setup`;
+    const setupId = pluginProcessId(ctx, ctx.componentName, "setup");
     // Record before spawning (AC5): an unbounded setup (e.g. `npm install`)
     // interrupted by a host crash must be reapable by the orphan sweep.
     led.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, setupId);
@@ -404,7 +405,7 @@ async function runProcess(
   if (!file) {
     throw new Error("process command is empty");
   }
-  const processId = `${ctx.pluginId}:${ctx.benchId}:${ctx.componentName}`;
+  const processId = pluginProcessId(ctx, ctx.componentName);
   const { pid } = await withShellHint(descriptor.command, descriptor.shell, () =>
     pm.startProcess(processId, file, args, env, cwd),
   );
@@ -437,7 +438,7 @@ async function runOneshot(
   if (!file) {
     throw new Error("oneshot command is empty");
   }
-  const processId = `${ctx.pluginId}:${ctx.benchId}:${ctx.componentName}`;
+  const processId = pluginProcessId(ctx, ctx.componentName);
   led.recordProcess(ctx.pluginId, ctx.projectId, ctx.benchId, processId);
 
   const { exitCode, timedOut } = await withShellHint(descriptor.command, descriptor.shell, () =>

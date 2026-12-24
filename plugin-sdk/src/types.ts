@@ -856,6 +856,7 @@ export interface CapabilityQueryResult {
  * never spawns anything itself. Mirrors the broker surface in architecture.md.
  */
 export interface ComponentHostClient {
+  /** An `id` names a process of this plugin on this bench. Other benches can use the same one. */
   process: {
     start(params: {
       id: string;

@@ -185,7 +185,7 @@ describe("component snapshot (HR-FR-003, HR-FR-004)", () => {
 
     await benchManager.startComponent("test-project", 1, "backend");
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "npm",
       ["run", "start:new"],
       expect.any(Object),
@@ -205,7 +205,7 @@ describe("component snapshot (HR-FR-003, HR-FR-004)", () => {
     await benchManager.startComponent("test-project", 1, "backend");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "npm",
       ["start"],
       expect.any(Object),
@@ -259,7 +259,7 @@ describe("restartBenchWithConfig (HR-FR-005)", () => {
       expect(benchManager.getBench("test-project", 1)?.status).toBe("active");
     });
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "npm",
       ["run", "start:new"],
       expect.any(Object),
@@ -319,7 +319,7 @@ describe("restartBenchWithConfig (HR-FR-005)", () => {
       expect(benchManager.getBench("test-project", 1)?.status).toBe("active");
     });
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "process:1:backend:setup",
+      "process:test-project:1:backend:setup",
       "npm",
       ["ci"],
       expect.any(Object),
@@ -354,7 +354,7 @@ describe("restartBenchWithConfig (HR-FR-005)", () => {
       expect(benchManager.getBench("test-project", 1)?.status).toBe("active");
     });
     expect(processManager.runProcess).not.toHaveBeenCalledWith(
-      "process:1:backend:setup",
+      "process:test-project:1:backend:setup",
       expect.anything(),
       expect.anything(),
       expect.anything(),
