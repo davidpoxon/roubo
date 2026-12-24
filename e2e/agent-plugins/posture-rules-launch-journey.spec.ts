@@ -15,7 +15,8 @@ import {
   setJigSettings,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
-import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { describeSessions, waitForCaptured, waitForLiveSession } from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-038".
@@ -453,22 +454,15 @@ test(
     // wait is tolerated: a launch that never happens has to fail through
     // `observe` so the block names S005 and its owning slices.
     const launch = await launchFromAllAgents(page);
-    const sessions = await pollUntil(
-      () => listSessions(request, BENCH),
-      (seen) => seen.some((s) => s.agentPluginId === CURSOR_PLUGIN_ID && s.status === "live"),
-    );
-    const live = sessions.find((s) => s.agentPluginId === CURSOR_PLUGIN_ID && s.status === "live");
-    const argv = await pollUntil(
-      async () => readCapturedCursorArgv(),
-      (captured) => captured !== null,
-    );
+    const { live, seen } = await waitForLiveSession(request, BENCH, CURSOR_PLUGIN_ID);
+    const argv = await waitForCaptured(readCapturedCursorArgv);
     observe(
       STEPS.S005,
       "S005-O01",
       live?.command === CURSOR_COMMAND && argv !== null && containsRun(argv, GUARDED_FLAGS),
       `a live ${CURSOR_PLUGIN_ID} session runs ${CURSOR_COMMAND}, and its argv carries the ` +
         `guarded posture flags ${JSON.stringify(GUARDED_FLAGS)}`,
-      `launch response=${launch}, sessions=${JSON.stringify(sessions)}, ` +
+      `launch response=${launch}, sessions=${describeSessions(seen)}, ` +
         `captured argv=${JSON.stringify(argv)}`,
     );
 
