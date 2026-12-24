@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, describe, expect, it } from "vitest";
-import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
+import { repoRoot } from "../scripts/generate-schema.js";
 import { checkContractCompatibility, type JsonSchema } from "../scripts/contract-compatibility.js";
 import {
   COPY_FILE_MODES,
@@ -11,20 +11,12 @@ import {
   StateRecipeSchema,
   validateStateRecipe,
 } from "./state-recipe-contract.js";
+import { generatedSchema } from "./test/generated-schema.js";
+
+const liveSchema = () => generatedSchema<JsonSchema>(FILE);
 
 const FILE = "state-recipe.schema.json";
 const baselineDir = join(repoRoot, "shared", "__fixtures__", "contract-baselines");
-
-function artifact() {
-  const found = artifacts.find((a) => a.outPath.endsWith(FILE));
-  if (!found) throw new Error(`no generated artifact for ${FILE}`);
-  return found;
-}
-
-async function liveSchema(): Promise<JsonSchema> {
-  const a = artifact();
-  return JSON.parse(await renderSchema(a.schema, a.outPath));
-}
 
 function baselineBytes(): string {
   return readFileSync(

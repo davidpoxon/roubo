@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   validateDeliveryRecord,
   type DeliveryEvent,
   type DeliveryRecord,
@@ -24,7 +22,7 @@ import { selectProvisionalMarks, selectReviewStack } from "./delivery-selectors.
 import type { GateLifecycle } from "./gate-evaluator.js";
 import type { Resolution } from "./lifecycle-resolver.js";
 import type { Case, CaseResult, CaseStatus, TestCasesPlan } from "./testbench-contracts.js";
-import { deliveryRecord as fixtureRecord } from "./test/delivery.js";
+import { deliveryRecord as fixtureRecord, deliveryEvent } from "./test/delivery.js";
 
 // ── Fixtures ──
 
@@ -38,16 +36,7 @@ function event(
 ): DeliveryEvent {
   const seq = options.seq ?? nextSeq;
   if (options.seq === undefined) nextSeq += 1;
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
-    ...(options.unit_id !== undefined ? { unit_id: options.unit_id } : {}),
-  };
+  return deliveryEvent(seq, type, payload, options.unit_id);
 }
 
 // Build a run of events with consecutive seqs from 8.

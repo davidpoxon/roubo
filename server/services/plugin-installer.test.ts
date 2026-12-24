@@ -81,6 +81,7 @@ permissions:
 `;
 
 let pluginsRoot: string;
+
 beforeEach(async () => {
   pluginInstaller.__test.reset();
   pluginsRoot = await mkdtemp(path.join(tmpdir(), "roubo-installer-test-"));

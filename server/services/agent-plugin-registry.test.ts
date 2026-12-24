@@ -9,11 +9,13 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 import {

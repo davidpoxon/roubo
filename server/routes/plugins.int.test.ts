@@ -49,6 +49,7 @@ vi.mock("../services/plugin-consent-state.js", () => ({
 }));
 
 const dirWatch = vi.hoisted(() => ({ applied: [] as unknown[] }));
+
 vi.mock("../services/plugin-dir-watch.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/plugin-dir-watch.js")>();
   return {

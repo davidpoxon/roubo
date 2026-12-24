@@ -35,12 +35,14 @@ const execFileAsync = promisify(execFile);
 const hoisted = vi.hoisted(() => ({
   rouboDir: `${process.env.TMPDIR ?? "/tmp"}/roubo-notifier-e2e-${process.pid}`,
 }));
+
 vi.mock("./services/state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./services/state.js")>();
   return { ...actual, getRouboDir: () => hoisted.rouboDir };
 });
 
 const notifications: { type: string; sessionId?: string }[] = [];
+
 vi.mock("./services/notification.js", () => ({
   createNotification: vi.fn((_bench: unknown, type: string, sessionId?: string) => {
     notifications.push({ type, sessionId });
@@ -54,6 +56,7 @@ vi.mock("./services/notification.js", () => ({
 const bench = { id: 2, projectId: "roubo", notifications: [] };
 vi.mock("./services/bench-manager.js", () => ({ getBench: vi.fn(() => bench) }));
 vi.mock("./services/claude-settings-local.js", () => ({ writeClaudeSettingsLocal: vi.fn() }));
+
 vi.mock("./services/env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {},
   getClaudeBinary: () => "claude",
@@ -65,6 +68,7 @@ const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node-pty", () => ({ spawn: spawnMock }));
 
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
+
 vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./services/agent-launch-pipeline.js")>();
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };

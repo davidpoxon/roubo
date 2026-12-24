@@ -13,6 +13,7 @@ import { quiet, waitFor } from "../test/waits.js";
 // of scope here (bench-manager's re-bind tests cover them).
 
 const ledgerFake = vi.hoisted(() => ({ entries: [] as ResourceOwnershipEntry[] }));
+
 vi.mock("./resource-ownership-ledger.js", () => ({
   getAllEntries: vi.fn(() => ledgerFake.entries),
   getEntry: vi.fn((pluginId: string, projectId: string, benchId: number) =>
@@ -30,18 +31,23 @@ vi.mock("./resource-ownership-ledger.js", () => ({
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
 }));
+
 vi.mock("./project-registry.js", () => ({ getProjects: vi.fn(() => []) }));
 vi.mock("./active-plugin.js", () => ({ resolveActivePlugin: vi.fn(() => null) }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictPlugin: vi.fn(), evictProject: vi.fn() },
 }));
+
 vi.mock("./plugin-enable-state.js", () => ({
   loadEnableState: vi.fn<() => PluginEnableState | null>(() => null),
   saveEnableState: vi.fn(),
   setPluginEnabled: vi.fn(),
   removePlugin: vi.fn(),
 }));
+
 const consentFake = vi.hoisted(() => ({ acknowledged: ["ports"] as string[] }));
+
 vi.mock("./plugin-consent-state.js", () => ({
   getConsent: vi.fn((pluginId: string) => ({
     pluginId,
@@ -51,6 +57,7 @@ vi.mock("./plugin-consent-state.js", () => ({
   hasConsent: vi.fn(() => true),
   removeConsent: vi.fn(),
 }));
+
 vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
   recordProvenance: vi.fn(),
@@ -185,6 +192,7 @@ const twoBenches = (): ResourceOwnershipEntry[] => [
 const preRestart = vi.fn();
 const restarted = vi.fn();
 const swapped = vi.fn();
+
 // The host's answer to "which benches, by project, use this plugin": here each
 // ledger entry with a resource is a bench of project 'lantern'.
 const benchesUsing = vi.fn((pluginId: string) =>

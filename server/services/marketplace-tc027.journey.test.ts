@@ -206,8 +206,9 @@ import {
   fakeDownload,
   listStaging,
   trackTmp,
-  catalogOf,
   registerSource,
+  releaseEntry,
+  serveCatalogs,
 } from "../test/marketplace-install.js";
 
 // A complete, valid plugin manifest (the host parses and host-compat checks it before
@@ -234,23 +235,19 @@ permissions:
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the workplace source serves
 let trueDigest: string; // computePackageDigest of the served artifact = the catalog `integrity`
-// The workplace source's unsigned catalog entry: one release-type entry declaring the
-// digest of the served bytes. `verified: true` is deliberate: an unsigned source can
+
+// The workplace source's unsigned catalog entry: one release-type entry. Each test
+// adds the digest that the catalog declares. `verified: true` is deliberate: an unsigned source can
 // claim anything in its payload, and the host must ignore the claim for a
 // non-first-party source (S002-O02).
-function workplaceEntry(integrity: string): MarketplaceCatalogEntry {
-  return {
-    id: PLUGIN_ID,
-    name: "ACME Hosted Widget",
-    kind: "integration",
-    version: "1.0.0",
-    summary: "An issue-source integration served by the ACME workplace marketplace (unsigned).",
-    source: { type: "release", assetUrl: WORKPLACE_ASSET_URL, sha256: "sha256-asset" },
-    provenance: "marketplace.acme.example.invalid",
-    integrity,
-    verified: true,
-  };
-}
+const WORKPLACE_ENTRY = releaseEntry(WORKPLACE_ASSET_URL, {
+  id: PLUGIN_ID,
+  name: "ACME Hosted Widget",
+  kind: "integration",
+  version: "1.0.0",
+  summary: "An issue-source integration served by the ACME workplace marketplace (unsigned).",
+  provenance: "marketplace.acme.example.invalid",
+});
 
 // The first-party signed catalog carries one curated entry so the merged list
 // demonstrably spans BOTH sources and the two chip treatments (green first-party vs
@@ -272,16 +269,6 @@ function firstPartyEntry(): MarketplaceCatalogEntry {
     integrity: `sha256-${"a".repeat(64)}`,
     verified: true,
   };
-}
-
-// Wire both catalog boundaries: the first-party signed chain and the workplace
-// third-party client. `integrity` is the workplace entry's declared digest; passing
-// `trueDigest` models an untampered artifact, a wrong value models tamper.
-function setCatalogs(integrity: string): void {
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf(firstPartyEntry()));
-  vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
-    getCatalog: async () => catalogOf(workplaceEntry(integrity)),
-  });
 }
 
 beforeAll(async () => {
@@ -309,7 +296,7 @@ afterEach(async () => {
 describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the persistent unverified badge", () => {
   it("S001/S002: open the Browse screen -> one combined list spans both sources, each entry carries its source provenance, and the workplace entry gets NO first-party verified treatment", async () => {
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
 
     const { listings, sources } = await marketplace.listCatalog();
 
@@ -371,7 +358,7 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
 
   it("S003: click the 'ACME workplace' filter chip -> the list narrows to only the workplace entries while the chip row stays complete", async () => {
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
 
     const scoped = await marketplace.listCatalog({ sourceId });
 
@@ -398,7 +385,7 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
 
   it("S004: the workplace ghe-equivalent entry is not installed and carries no verified treatment before install (the data the Unverified pill + Not installed state render from)", async () => {
     await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
     // Precondition 3: the plugin is available (not installed) from the workplace source.
     vi.mocked(pluginManager.listInstalled).mockReturnValue([]);
 
@@ -421,7 +408,7 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
 
   it("S005/S006: click Install -> the per-artifact sha256 is verified, the install succeeds, and the install record stores the workplace provenance with unverified=true", async () => {
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
     fakeDownload(assetTgz);
 
     // S005-O01 + S005-O02 (stage half): clicking Install drives the REAL install(),
@@ -532,7 +519,7 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
     // CPHMTP-TC-049; this is the minimal counter-assertion that keeps S005-O01 honest.)
     const wrongDigest = `sha256-${"0".repeat(64)}`;
     await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(wrongDigest);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: wrongDigest }]);
     fakeDownload(assetTgz);
 
     await expect(

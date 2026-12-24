@@ -26,9 +26,9 @@
 //     batch-subset) for the data it reads.
 
 import { describe, it, expect } from "vitest";
-import { evaluateGate, type VerifyUnit, type GateResults } from "../lib/gate-evaluator.js";
-import type { Tracker } from "@roubo/shared/work-units-contract";
-import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import { evaluateGate, type GateResults } from "../lib/gate-evaluator.js";
+import type { CaseStatus } from "@roubo/shared/testbench-contracts";
+import { gate as makeGate, gateResults, trackerOf } from "../test/gates.js";
 
 // ── Owning slices (this e2e unit's blocked-by set, per #730) ──
 // The gate-state transition (PENDING -> PASSED, the unresolved set) is owned by the
@@ -45,58 +45,23 @@ const TRACKER_REF = "451"; // gate WU-040's tracker issue
 const COVERED_UNIT_IDS = ["WU-031", "WU-032", "WU-033"];
 const GATING_CASE_IDS = ["TC-019", "TC-020", "TC-024"];
 
-// ── Fixture builders (reuse the shapes from gate.journey.test.ts:
-// VerifyUnit, GateResults/CaseResult) ──
-
-// VerifyUnit gate WU-040, covering WU-031/WU-032/WU-033 with the three gating cases
-// as its implements.test_case_ids (the pre-resolved gating set, used verbatim since
-// no plan is threaded in).
-function makeGate(): VerifyUnit {
-  const tracker: Tracker = {
-    system: "github",
-    ref: TRACKER_REF,
-    url: `https://github.com/o/r/issues/${TRACKER_REF}`,
-    blocked_by_refs: [],
-  };
-  return {
-    id: "WU-040",
-    title: "Verify batch Phase 2",
-    type: "task",
-    kind: "verify",
-    description: "Gate over WU-031, WU-032, WU-033",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [...COVERED_UNIT_IDS],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: [...GATING_CASE_IDS] },
-    tracker,
-  };
-}
-
 // A recorded-results body assigning each gating case a status. Cases left out of
 // `statuses` are recorded not_started, matching the precondition that all three
 // start not_started and are flipped one at a time as the verifier marks them.
 function results(statuses: Partial<Record<string, CaseStatus>>): GateResults {
-  const caseResults: Record<string, CaseResult> = {};
-  for (const id of GATING_CASE_IDS) {
-    caseResults[id] = {
-      observationMarks: {},
-      derivedStatus: statuses[id] ?? "not_started",
-      notes: [],
-    };
-  }
-  const body: BenchResults & { planHash: string } = {
-    caseResults,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    planHash: PLAN_HASH,
-  };
-  return body;
+  const all = GATING_CASE_IDS.map((id) => [id, statuses[id] ?? "not_started"] as const);
+  return gateResults(PLAN_HASH, Object.fromEntries(all));
 }
 
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
 // journey is continuous: the verifier flips one recorded case status at a time and
 // the panel re-reads the real GateState after each mark. ──
 
-const gate = makeGate();
+const gate = makeGate("WU-040", GATING_CASE_IDS, {
+  covers: COVERED_UNIT_IDS,
+  tracker: trackerOf(TRACKER_REF),
+});
+
 // The recorded statuses the surface would have persisted. Starts with all three
 // gating cases not_started (the precondition); each step mutates one to passed.
 const recorded: Record<string, CaseStatus> = {

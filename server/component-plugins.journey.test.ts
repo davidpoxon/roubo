@@ -54,11 +54,7 @@ import {
   type DockerProvisionDescriptor,
 } from "@roubo/shared/provision-descriptor-schema";
 import type { JsonRpcConnection } from "./services/plugin-rpc.js";
-import {
-  runDescriptor,
-  type DockerLike,
-  type LifecycleContext,
-} from "./services/lifecycle-engine.js";
+import { runDescriptor, type LifecycleContext } from "./services/lifecycle-engine.js";
 import {
   appendComponentLog,
   getComponentLogLines,
@@ -73,6 +69,7 @@ import * as componentRegistry from "./services/component-plugin-registry.js";
 import * as dockerService from "./services/docker.js";
 import * as benchManager from "./services/bench-manager.js";
 import { stepsOf } from "../shared/test/journey.js";
+import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
@@ -297,26 +294,6 @@ function rouboYaml(): string {
     `  max: 1`,
     ``,
   ].join("\n");
-}
-
-// A fake DockerLike: composeUp/waitForHealthy succeed, getComposeProjectName
-// follows the roubo-<projectId>-bench-<N> convention. No Docker daemon runs.
-// Tracks brought-up compose projects so the teardown step can assert none
-// survive (the zero-orphan invariant, NFR-003 / #657).
-function makeFakeDocker(liveComposeProjects: Set<string>): DockerLike {
-  return {
-    composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
-      liveComposeProjects.add(projectName);
-      return { success: true, stdout: "", stderr: "" };
-    }),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    getContainerId: vi.fn(async () => "redis-container-abc"),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
 }
 
 // A throwaway live-connection stand-in (the registry hands back exactly what
@@ -550,7 +527,7 @@ describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and
           reportStatus: (s) => statuses.push(s),
         };
         const result = await runDescriptor(descriptor, ctx, {
-          docker: makeFakeDocker(liveComposeProjects),
+          docker: makeTrackedDocker(liveComposeProjects),
           ledger,
         });
         expect(result.status).toBe("running");

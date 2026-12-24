@@ -65,6 +65,7 @@ vi.mock("./env.js", () => ({
 }));
 
 const mockSpawn = vi.fn();
+
 vi.mock("node-pty", () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
 }));
@@ -74,6 +75,7 @@ vi.mock("node-pty", () => ({
 // machine the suite happens to run on. pty-preflight.test.ts owns the diagnosis
 // itself.
 const mockWithSpawnHelperDiagnosis = vi.fn((detail: string) => detail);
+
 vi.mock("./pty-preflight.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pty-preflight.js")>();
   return {

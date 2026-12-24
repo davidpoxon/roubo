@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
 import request from "supertest";
 import type { PluginManifest } from "@roubo/shared";
 
@@ -43,13 +42,13 @@ import * as registry from "../services/agent-plugin-registry.js";
 import * as appOverrides from "../services/agent-overrides.js";
 import * as projectOverrides from "../services/agent-project-overrides.js";
 import { readChoiceProbe, warmChoiceProbes } from "../services/agent-probe-runner.js";
+import { appWith } from "../test/app.js";
+import { makeAgentManifest } from "../test/plugins.js";
 
-function app() {
-  const a = express();
-  a.use(express.json());
-  a.use("/api/projects", router);
-  return a;
-}
+const manifest = (id: string, name: string, configSchema: unknown) =>
+  makeAgentManifest({ id, name, configSchema } as Partial<PluginManifest>);
+
+const app = () => appWith("/api/projects", router);
 
 const CLAUDE_SCHEMA = {
   type: "object",
@@ -66,10 +65,6 @@ const CODEX_SCHEMA = {
   additionalProperties: false,
   properties: { reasoningEffort: { type: "string", enum: ["low", "high"] } },
 };
-
-function manifest(id: string, name: string, configSchema: unknown): PluginManifest {
-  return { id, name, version: "1.0.0", kind: "agent", configSchema } as PluginManifest;
-}
 
 // A schema with a required field: the only way an installed plugin can read as
 // "not yet configured" (AP-TC-038). A schema with no required field accepts the

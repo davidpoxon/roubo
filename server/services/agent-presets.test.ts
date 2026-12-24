@@ -18,21 +18,25 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 const stateMocks = vi.hoisted(() => ({
   loadSettings: vi.fn<() => UserPreferences>(() => ({ theme: "dark" })),
 }));
+
 vi.mock("./state.js", () => stateMocks);
 
 const projectRegistryMocks = vi.hoisted(() => ({
   getProject: vi.fn<(id: string) => RegisteredProject | undefined>(() => undefined),
 }));
+
 vi.mock("./project-registry.js", () => projectRegistryMocks);
 
 // The app-level config a preset's params overlay. Mocked so the overlay is
@@ -40,6 +44,7 @@ vi.mock("./project-registry.js", () => projectRegistryMocks);
 const agentOverrideMocks = vi.hoisted(() => ({
   getEffectiveAgentConfig: vi.fn<(id: string) => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-overrides.js", () => agentOverrideMocks);
 
 import { listAgentPresets, resolveAgentPreset } from "./agent-presets.js";

@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fetch as undiciFetch } from "undici";
-import type { MarketplaceSource } from "@roubo/shared";
 
 // Regression test for the root cause of "a third-party marketplace source never loads":
 // guardedFetch attaches a DNS-pinned-connect dispatcher built from npm undici (issue
@@ -24,24 +23,14 @@ const guardedFetchMock = vi.hoisted(() => vi.fn());
 vi.mock("./guarded-fetch.js", () => ({ guardedFetch: guardedFetchMock }));
 
 const stateMock = vi.hoisted(() => ({ rouboDir: "" }));
+
 vi.mock("./state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state.js")>();
   return { ...actual, getRouboDir: () => stateMock.rouboDir };
 });
 
 import { createThirdPartyCatalogClient } from "./catalog-client.js";
-
-function makeSource(overrides: Partial<MarketplaceSource> = {}): MarketplaceSource {
-  return {
-    id: "acme",
-    url: "https://example.invalid/acme/catalog.json",
-    unsigned: true,
-    hasCredential: false,
-    allowHttp: false,
-    registeredAt: "2026-06-28T00:00:00.000Z",
-    ...overrides,
-  };
-}
+import { makeSource } from "../test/catalog.js";
 
 let rouboBase: string;
 

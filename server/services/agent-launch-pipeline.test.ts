@@ -11,11 +11,13 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 // The two STORED layers are mocked at their read boundary; `mergeAgentConfig`
@@ -23,11 +25,13 @@ vi.mock("./plugin-consent-state.js", () => consentMocks);
 const appLayerMocks = vi.hoisted(() => ({
   getEffectiveAgentConfig: vi.fn<() => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-overrides.js", () => appLayerMocks);
 
 const projectLayerMocks = vi.hoisted(() => ({
   getProjectAgentOverrides: vi.fn<() => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-project-overrides.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-project-overrides.js")>();
   return { ...actual, getProjectAgentOverrides: projectLayerMocks.getProjectAgentOverrides };
@@ -38,6 +42,7 @@ vi.mock("./agent-project-overrides.js", async (importOriginal) => {
 const probeMocks = vi.hoisted(() => ({
   probeAgentVersion: vi.fn(),
 }));
+
 vi.mock("./agent-version-probe.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-version-probe.js")>();
   return { ...actual, probeAgentVersion: probeMocks.probeAgentVersion };

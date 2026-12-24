@@ -258,6 +258,7 @@ interface CapturedEvent {
   benchId: number;
   status?: string;
 }
+
 function makeSseCapture(): { events: CapturedEvent[]; close: () => void } {
   const events: CapturedEvent[] = [];
   let onClose: (() => void) | undefined;

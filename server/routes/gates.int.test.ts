@@ -15,6 +15,7 @@ import path from "node:path";
 // removing the shared-budget fragility. No test asserts a 429.
 // The limits the router asked for, before the override, for the #1473 test.
 const requestedLimits = vi.hoisted(() => [] as unknown[]);
+
 vi.mock("express-rate-limit", async () => {
   const actual = await vi.importActual<typeof import("express-rate-limit")>("express-rate-limit");
   const realRateLimit = actual.default;
@@ -131,10 +132,10 @@ import * as fixIssueFiler from "../services/fix-issue-filer.js";
 import * as activePlugin from "../services/active-plugin.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { TrackerActionError } from "../services/tracker-action-gateway.js";
-import type { LoadedVerifyUnit } from "../services/work-unit-loader.js";
 import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import type { Case, CaseResult } from "@roubo/shared/testbench-contracts";
 import type { Tracker } from "@roubo/shared/work-units-contract";
+import { caseResult, gate, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
 
 const app = express();
 app.use(express.json());
@@ -142,57 +143,6 @@ app.use("/", router);
 
 const REPO = "/repo";
 const PLAN_HASH = "plan-hash-v1";
-
-function gate(id: string, testCaseIds: string[], covers: string[] = []): VerifyUnit {
-  return {
-    id,
-    title: `Verify ${id}`,
-    type: "task",
-    kind: "verify",
-    description: "gate",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers,
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: testCaseIds },
-  };
-}
-
-function loaded(slug: string, unit: VerifyUnit): LoadedVerifyUnit {
-  return { slug, unit };
-}
-
-// A gate carrying a GitHub tracker ref, so it can be a block target for a fix
-// issue (the fix-issues route derives repoFullName from the gate's tracker.ref).
-function gateWithTracker(id: string, ref: string, testCaseIds: string[] = ["TC-024"]): VerifyUnit {
-  const tracker: Tracker = { system: "github", ref, url: "https://x", blocked_by_refs: [] };
-  return { ...gate(id, testCaseIds), tracker };
-}
-
-function planCase(id: string, level: number, type = "functional"): Case {
-  return {
-    id,
-    title: id,
-    description: "",
-    level,
-    type,
-    steps: [],
-  } as never;
-}
-
-function caseResult(derivedStatus: string): CaseResult {
-  return { observationMarks: {}, derivedStatus, notes: [] } as never;
-}
-
-function planAndResults(cases: Case[], caseResults: Record<string, CaseResult> | null) {
-  return {
-    plan: { cases } as never,
-    results: caseResults === null ? null : { caseResults, updatedAt: "2026-01-01T00:00:00.000Z" },
-    stale: false,
-    currentCaseIds: caseResults === null ? [] : Object.keys(caseResults),
-    planHash: PLAN_HASH,
-    recovered: caseResults === null,
-  };
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -217,12 +167,12 @@ beforeEach(() => {
 describe("GET /:projectId/gates", () => {
   it("returns a GateState per verify unit", () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("WU-100", ["TC-001"], ["WU-001"])),
-      loaded("alpha", gate("WU-200", ["TC-002"], ["WU-002"])),
+      loaded("alpha", gate("WU-100", ["TC-001"], { covers: ["WU-001"] })),
+      loaded("alpha", gate("WU-200", ["TC-002"], { covers: ["WU-002"] })),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
           "TC-001": caseResult("passed"),
           "TC-002": caseResult("passed"),
         }) as never,
@@ -258,12 +208,12 @@ describe("GET /:projectId/gates", () => {
   // resilience is preserved).
   it("surfaces invalidSpecs (200, not 400) for a broken spec while valid gates still load", async () => {
     vi.mocked(workUnitLoader.loadVerifyUnitsWithDiagnostics).mockReturnValueOnce({
-      loaded: [loaded("alpha", gate("WU-100", ["TC-001"], ["WU-001"]))],
+      loaded: [loaded("alpha", gate("WU-100", ["TC-001"], { covers: ["WU-001"] }))],
       invalidSpecs: [{ slug: "broken", errors: ['work-units.json for spec "broken" failed'] }],
     });
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-001", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-001", 1)], {
           "TC-001": caseResult("passed"),
         }) as never,
     );
@@ -284,15 +234,15 @@ describe("GET /:projectId/gates", () => {
     // only its own gate, the all-specs path (no slug) sees both.
     vi.mocked(workUnitLoader.loadVerifyUnits).mockImplementation((_repoPath, slug) =>
       slug === "brigade"
-        ? [loaded("brigade", gate("WU-001", ["TC-001"], ["WU-001"]))]
+        ? [loaded("brigade", gate("WU-001", ["TC-001"], { covers: ["WU-001"] }))]
         : [
-            loaded("brigade", gate("WU-001", ["TC-001"], ["WU-001"])),
-            loaded("fire-warden", gate("FWM-WU-001", ["TC-050"], ["FWM-WU-001"])),
+            loaded("brigade", gate("WU-001", ["TC-001"], { covers: ["WU-001"] })),
+            loaded("fire-warden", gate("FWM-WU-001", ["TC-050"], { covers: ["FWM-WU-001"] })),
           ],
     );
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-001", 1), planCase("TC-050", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-050", 1)], {
           "TC-001": caseResult("passed"),
           "TC-050": caseResult("passed"),
         }) as never,
@@ -311,14 +261,14 @@ describe("GET /:projectId/gates", () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockImplementation((_repoPath, slug) =>
       slug === undefined
         ? [
-            loaded("brigade", gate("WU-001", ["TC-001"], ["WU-001"])),
-            loaded("fire-warden", gate("FWM-WU-001", ["TC-050"], ["FWM-WU-001"])),
+            loaded("brigade", gate("WU-001", ["TC-001"], { covers: ["WU-001"] })),
+            loaded("fire-warden", gate("FWM-WU-001", ["TC-050"], { covers: ["FWM-WU-001"] })),
           ]
         : [],
     );
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-001", 1), planCase("TC-050", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-050", 1)], {
           "TC-001": caseResult("passed"),
           "TC-050": caseResult("passed"),
         }) as never,
@@ -354,7 +304,7 @@ describe("GET /:projectId/gates", () => {
 describe("GET /:projectId/gates/:gateId", () => {
   beforeEach(() => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("WU-100", ["TC-001", "TC-002"], ["WU-001", "WU-002"])),
+      loaded("alpha", gate("WU-100", ["TC-001", "TC-002"], { covers: ["WU-001", "WU-002"] })),
     ]);
   });
 
@@ -365,7 +315,7 @@ describe("GET /:projectId/gates/:gateId", () => {
 
   it("a non-passed (pending) gate carries unresolvedCaseIds and coveringUnitIds", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("not_started"),
       }) as never,
@@ -382,7 +332,7 @@ describe("GET /:projectId/gates/:gateId", () => {
     // TC-002 is L4: it is tracked but excluded from the gate, so even though it is
     // not_started the gate passes on the L1 case alone.
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1), planCase("TC-002", 4)], {
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 4)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("not_started"),
       }) as never,
@@ -406,7 +356,7 @@ describe("GET /:projectId/gates/:gateId", () => {
 
   it("reads as stale when no results are recorded yet (never passed)", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], null) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], null) as never,
     );
     const res = await request(app).get("/p1/gates/WU-100");
     expect(res.status).toBe(200);
@@ -420,7 +370,7 @@ describe("GET /:projectId/gates/:gateId", () => {
     // is unverified against the current one (VG-NFR-007 fail-closed, never a
     // false-pass). This is the regression the route's planHash handling guards.
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      ...planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+      ...planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("passed"),
       }),
@@ -438,7 +388,7 @@ describe("GET /:projectId/gates/:gateId", () => {
   // cases is missing from that list.
   it("reads stale while one gating case has no current result under stale results", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      ...planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+      ...planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("passed"),
       }),
@@ -453,7 +403,7 @@ describe("GET /:projectId/gates/:gateId", () => {
 
   it("passes once every gating case holds a current result under stale results", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      ...planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+      ...planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("passed"),
       }),
@@ -492,7 +442,9 @@ describe("rate limiting", () => {
       loaded("alpha", gate("WU-100", ["TC-001"])),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1)], { "TC-001": caseResult("passed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1)], {
+        "TC-001": caseResult("passed"),
+      }) as never,
     );
     const res = await request(app).get("/p1/gates/WU-100");
     expect(res.status).toBe(200);
@@ -505,14 +457,18 @@ describe("POST /:projectId/gates/merge", () => {
   // Two pending gates ready to merge (VG-TC-022 shape).
   beforeEach(() => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("PHASE-2", ["TC-019", "TC-020"], ["WU-031", "WU-032"])),
-      loaded("alpha", gate("PHASE-3", ["TC-030"], ["WU-050"])),
+      loaded("alpha", gate("PHASE-2", ["TC-019", "TC-020"], { covers: ["WU-031", "WU-032"] })),
+      loaded("alpha", gate("PHASE-3", ["TC-030"], { covers: ["WU-050"] })),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-019", 1), planCase("TC-020", 1), planCase("TC-030", 1)], {
-          "TC-019": caseResult("not_started"),
-        }) as never,
+        planAndResults(
+          PLAN_HASH,
+          [planCase("TC-019", 1), planCase("TC-020", 1), planCase("TC-030", 1)],
+          {
+            "TC-019": caseResult("not_started"),
+          },
+        ) as never,
     );
   });
 
@@ -550,11 +506,15 @@ describe("POST /:projectId/gates/merge", () => {
   it("409 when an involved gate is signed off (passed) (AC3)", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-019", 1), planCase("TC-020", 1), planCase("TC-030", 1)], {
-          "TC-019": caseResult("passed"),
-          "TC-020": caseResult("passed"),
-          "TC-030": caseResult("passed"),
-        }) as never,
+        planAndResults(
+          PLAN_HASH,
+          [planCase("TC-019", 1), planCase("TC-020", 1), planCase("TC-030", 1)],
+          {
+            "TC-019": caseResult("passed"),
+            "TC-020": caseResult("passed"),
+            "TC-030": caseResult("passed"),
+          },
+        ) as never,
     );
     const res = await request(app)
       .post("/p1/gates/merge")
@@ -571,11 +531,9 @@ describe("POST /:projectId/gates/split", () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
       loaded(
         "alpha",
-        gate(
-          "PHASE-2",
-          ["TC-019", "TC-020", "TC-024", "TC-025"],
-          ["WU-031", "WU-032", "WU-033", "WU-034"],
-        ),
+        gate("PHASE-2", ["TC-019", "TC-020", "TC-024", "TC-025"], {
+          covers: ["WU-031", "WU-032", "WU-033", "WU-034"],
+        }),
       ),
     ]);
     vi.mocked(workUnitLoader.buildWorkUnitCaseMap).mockReturnValue(
@@ -589,6 +547,7 @@ describe("POST /:projectId/gates/split", () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
         planAndResults(
+          PLAN_HASH,
           [
             planCase("TC-019", 1),
             planCase("TC-020", 1),
@@ -642,6 +601,7 @@ describe("POST /:projectId/gates/split", () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
         planAndResults(
+          PLAN_HASH,
           [
             planCase("TC-019", 1),
             planCase("TC-020", 1),
@@ -688,10 +648,12 @@ describe("DELETE /:projectId/gates/overrides", () => {
 describe("POST /:projectId/gates/:gateId/fix-issues", () => {
   beforeEach(() => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gateWithTracker("WU-040", "o/r#451")),
+      loaded("alpha", gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") })),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("failed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("failed"),
+      }) as never,
     );
   });
 
@@ -947,7 +909,7 @@ describe("POST /:projectId/gates/:gateId/fix-issues", () => {
     // Missing failedCaseId: a 400 input validation failure (re-mount a tracked
     // gate so the request reaches the body validation).
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gateWithTracker("WU-040", "o/r#451")),
+      loaded("alpha", gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") })),
     ]);
     const missingId = await request(app).post("/p1/gates/WU-040/fix-issues").send({ notes: "x" });
     expect(missingId.status).toBe(400);
@@ -973,7 +935,7 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
 
   it("flips the gate Pending->Passed when the focused worktree has the marks the project repo lacks", async () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("WU-040", ["TC-019", "TC-024"], ["WU-031", "WU-032"])),
+      loaded("alpha", gate("WU-040", ["TC-019", "TC-024"], { covers: ["WU-031", "WU-032"] })),
     ]);
     // A live TestBench focused on `alpha`, living in its own worktree.
     vi.mocked(benchManager.getBenches).mockReturnValue([testbench("alpha")]);
@@ -987,12 +949,12 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation((root: string) => {
       const cases = [planCase("TC-019", 1), planCase("TC-024", 1)];
       if (root === WORKTREE) {
-        return planAndResults(cases, {
+        return planAndResults(PLAN_HASH, cases, {
           "TC-019": caseResult("passed"),
           "TC-024": caseResult("passed"),
         }) as never;
       }
-      return planAndResults(cases, {
+      return planAndResults(PLAN_HASH, cases, {
         "TC-019": caseResult("not_started"),
         "TC-024": caseResult("not_started"),
       }) as never;
@@ -1009,7 +971,7 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
 
   it("falls back to the project repoPath when no focused TestBench matches the slug (no regression)", async () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("WU-040", ["TC-019"], ["WU-031"])),
+      loaded("alpha", gate("WU-040", ["TC-019"], { covers: ["WU-031"] })),
     ]);
     // A TestBench exists but focuses a DIFFERENT slug, so it must not be consulted
     // for `alpha`: evaluation reads the project repo.
@@ -1020,7 +982,7 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
     });
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation((root: string) => {
       if (root === REPO) {
-        return planAndResults([planCase("TC-019", 1)], {
+        return planAndResults(PLAN_HASH, [planCase("TC-019", 1)], {
           "TC-019": caseResult("passed"),
         }) as never;
       }
@@ -1036,7 +998,7 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
 
   it("skips a TestBench whose focusedSpecPath is malformed and falls back (fail-closed)", async () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("WU-040", ["TC-019"], ["WU-031"])),
+      loaded("alpha", gate("WU-040", ["TC-019"], { covers: ["WU-031"] })),
     ]);
     vi.mocked(benchManager.getBenches).mockReturnValue([testbench("alpha")]);
     // A malformed / escaping focusedSpecPath throws: the bench is skipped, not fatal.
@@ -1045,7 +1007,7 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
     });
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation((root: string) => {
       if (root === REPO) {
-        return planAndResults([planCase("TC-019", 1)], {
+        return planAndResults(PLAN_HASH, [planCase("TC-019", 1)], {
           "TC-019": caseResult("passed"),
         }) as never;
       }
@@ -1062,8 +1024,8 @@ describe("gate evaluation reads results from a focused TestBench worktree (#910)
 describe("GET /:projectId/gates with overrides applied", () => {
   it("returns the effective (regrouped) gates after a recorded merge", async () => {
     vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      loaded("alpha", gate("PHASE-2", ["TC-019"], ["WU-031"])),
-      loaded("alpha", gate("PHASE-3", ["TC-030"], ["WU-050"])),
+      loaded("alpha", gate("PHASE-2", ["TC-019"], { covers: ["WU-031"] })),
+      loaded("alpha", gate("PHASE-3", ["TC-030"], { covers: ["WU-050"] })),
     ]);
     vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue({
       ...emptyGateOverrides(),
@@ -1071,7 +1033,7 @@ describe("GET /:projectId/gates with overrides applied", () => {
     });
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-019", 1), planCase("TC-030", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-019", 1), planCase("TC-030", 1)], {
           "TC-019": caseResult("not_started"),
         }) as never,
     );
@@ -1091,7 +1053,7 @@ function gateWithMilestone(
   testCaseIds: string[],
   covers: string[] = [],
 ): VerifyUnit {
-  return { ...gate(id, testCaseIds, covers), milestone };
+  return gate(id, testCaseIds, { covers, milestone });
 }
 
 describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", () => {
@@ -1100,7 +1062,7 @@ describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", ()
       loaded("alpha", gateWithMilestone("WU-100", "Phase 1: Evaluator", ["TC-001", "TC-002"])),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1), planCase("TC-002", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 1)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("passed"),
       }) as never,
@@ -1123,7 +1085,9 @@ describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", ()
       loaded("alpha", gate("WU-100", ["TC-001"])),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1)], { "TC-001": caseResult("passed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1)], {
+        "TC-001": caseResult("passed"),
+      }) as never,
     );
     const res = await request(app).get("/p1/gates");
     expect(res.status).toBe(200);
@@ -1136,7 +1100,7 @@ describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", ()
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
       // TC-002 is L4: tracked but excluded from the gating set.
-      planAndResults([planCase("TC-001", 1), planCase("TC-002", 4)], {
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1), planCase("TC-002", 4)], {
         "TC-001": caseResult("passed"),
         "TC-002": caseResult("not_started"),
       }) as never,
@@ -1150,9 +1114,9 @@ describe("GET /:projectId/gates milestone + gatingCaseIds projection (#914)", ()
 describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
   // Two verify gates in one spec: the downstream gate's own depends_on names the
   // upstream gate, so the derivation resolves WU-GATE-1 as its upstream blocker.
-  const upstream = gateWithTracker("WU-GATE-1", "o/r#10", ["TC-UP"]);
+  const upstream = gate("WU-GATE-1", ["TC-UP"], { tracker: trackerOf("o/r#10") });
   const downstream: VerifyUnit = {
-    ...gate("WU-GATE-2", ["TC-DOWN"], ["WU-D"]),
+    ...gate("WU-GATE-2", ["TC-DOWN"], { covers: ["WU-D"] }),
     depends_on: ["WU-GATE-1"],
   };
 
@@ -1167,7 +1131,7 @@ describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
   it("lists an upstream gate in blockedBy while it is not signed off", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
           "TC-UP": caseResult("not_started"),
           "TC-DOWN": caseResult("not_started"),
         }) as never,
@@ -1185,7 +1149,7 @@ describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
     // Upstream passes and its tracker issue is closed -> signedOff true.
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
           "TC-UP": caseResult("passed"),
           "TC-DOWN": caseResult("not_started"),
         }) as never,
@@ -1210,7 +1174,10 @@ describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
     // The downstream gate's own depends_on is empty; the blocker is reached through
     // a unit it covers (WU-D depends_on WU-GATE-1) via the local unit graph.
     const upstreamG = gate("WU-GATE-1", ["TC-UP"]);
-    const downstreamG: VerifyUnit = { ...gate("WU-GATE-2", ["TC-DOWN"], ["WU-D"]), depends_on: [] };
+    const downstreamG: VerifyUnit = {
+      ...gate("WU-GATE-2", ["TC-DOWN"], { covers: ["WU-D"] }),
+      depends_on: [],
+    };
     const coveredUnit = {
       id: "WU-D",
       title: "Delivery D",
@@ -1231,7 +1198,7 @@ describe("GET /:projectId/gates blockedBy derivation (#914, VG-FR-001)", () => {
     ] as never);
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
           "TC-UP": caseResult("not_started"),
           "TC-DOWN": caseResult("not_started"),
         }) as never,
@@ -1257,7 +1224,7 @@ describe("GET /:projectId/gates/:gateId blockedBy uses sibling sign-off state (#
     vi.mocked(workUnitLoader.loadAllUnitsForSlug).mockReturnValue([upstream, downstream] as never);
     vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(
       () =>
-        planAndResults([planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
+        planAndResults(PLAN_HASH, [planCase("TC-UP", 1), planCase("TC-DOWN", 1)], {
           "TC-UP": caseResult("not_started"),
           "TC-DOWN": caseResult("not_started"),
         }) as never,
@@ -1368,7 +1335,9 @@ describe("GET /:projectId/gates lifecycle-aware evaluation (#1164, SATCA-FR-008,
       loaded("alpha", gate("WU-100", ["TC-001"])),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-001", 1)], { "TC-001": caseResult("passed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-001", 1)], {
+        "TC-001": caseResult("passed"),
+      }) as never,
     );
     return request(app)
       .get("/p1/gates")

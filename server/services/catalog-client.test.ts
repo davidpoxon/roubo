@@ -12,6 +12,7 @@ import type {
 import { canonicalize } from "../lib/canonical-json.js";
 import { fingerprintKeyId } from "./marketplace-integrity.js";
 import { createCatalogClient } from "./catalog-client.js";
+import { oversizedEntries, spkiPem } from "../test/catalog.js";
 
 // Catalog-client degrade-chain tests (CPHM-FR-001 / FR-009 / NFR-003, issue
 // #845). The client is exercised through dependency injection: a generated root
@@ -21,10 +22,6 @@ import { createCatalogClient } from "./catalog-client.js";
 // empty listing (the first-party SEED channel was retired, #993).
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-function spkiPem(publicKey: KeyObject): string {
-  return publicKey.export({ type: "spki", format: "pem" }).toString();
-}
 
 function sampleEntries(): MarketplaceCatalogEntry[] {
   return [
@@ -111,16 +108,6 @@ function fetchReturning(
     });
   });
   return impl as unknown as typeof fetch;
-}
-
-// A validly signed catalog whose serialized body far exceeds a small injected
-// budget: many padded entries, mirroring CPHM-TC-010's ~8MB / 2000-entry probe.
-function oversizedEntries(count = 200): MarketplaceCatalogEntry[] {
-  return Array.from({ length: count }, (_, i) => ({
-    ...sampleEntries()[0],
-    id: `padded-${i}`,
-    summary: "x".repeat(512),
-  }));
 }
 
 const failingFetch = vi.fn(async () => {
@@ -281,7 +268,7 @@ describe("getVerifiedCatalog size budget (CPHM-NFR-002, #944)", () => {
     // (10 bytes) so the up-front check passes and the streaming byte counter is
     // the thing that catches the breach.
     const fetchImpl = fetchReturning(
-      buildCatalog(keys, oversizedEntries()),
+      buildCatalog(keys, oversizedEntries(sampleEntries()[0])),
       buildKeyRing(keys),
       10,
     );

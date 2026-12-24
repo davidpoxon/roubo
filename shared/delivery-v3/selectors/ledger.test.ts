@@ -1,11 +1,8 @@
 // The changed ledger of the bench (DCB-WU-030): the change view of
 // `ledger.pending`, the text of each value, and the count of the accepted
 // repairs in the header (DCB-TC-096, DCB-TC-129, DCB-TC-131).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
+import type { DeliveryV3Record } from "../contract";
 import {
   LEDGER_ACCEPT_TEXT,
   LEDGER_REFUSE_TEXT,
@@ -15,23 +12,13 @@ import {
   visibleText,
 } from "./ledger";
 import { localClockText } from "./run-time";
-
-const RECORD = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/delivery-record.running.valid.json",
-);
+import { deliveryV3Record } from "../../test/delivery.js";
 
 const SINCE = "2026-12-15T09:57:00.000Z";
 
-function fixture(): DeliveryV3Record {
-  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
-
 /** The record of DCB-TC-129: three changes, no error, two repairs. */
 function changedRecord(error: string | null = null): DeliveryV3Record {
-  const record = fixture();
+  const record = deliveryV3Record();
   return {
     ...record,
     ledger: {
@@ -114,7 +101,7 @@ describe("selectLedgerChange", () => {
   });
 
   it("dcb_wu_030_has_no_change_view_with_ledger_pending_null", () => {
-    expect(selectLedgerChange(fixture(), SINCE)).toBeNull();
+    expect(selectLedgerChange(deliveryV3Record(), SINCE)).toBeNull();
   });
 });
 
@@ -165,7 +152,7 @@ describe("repairsText", () => {
   });
 
   it("dcb_wu_030_names_one_repair_and_shows_nothing_with_none", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     expect(repairsText({ ledger: { ...record.ledger, repairs: 1 } })).toBe("1 repair accepted");
     expect(repairsText({ ledger: { ...record.ledger, repairs: 0 } })).toBe(null);
   });

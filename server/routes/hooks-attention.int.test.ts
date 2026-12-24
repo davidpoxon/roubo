@@ -17,33 +17,39 @@ import express from "express";
 import request from "supertest";
 import type { Bench, PluginManifest } from "@roubo/shared";
 import type { AgentLaunchDescriptor } from "@roubo/shared/agent-launch-descriptor-schema";
-import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 const stateMocks = vi.hoisted(() => ({
   atomicWrite: vi.fn(),
   getRouboDir: () => path.join(os.tmpdir(), "roubo-hooks-attention-test"),
 }));
+
 vi.mock("../services/state.js", () => stateMocks);
+
 vi.mock("../services/notification.js", () => ({
   dismissBySession: vi.fn(),
   createNotification: vi.fn(),
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("../services/bench-manager.js", () => ({ getBench: vi.fn() }));
+
 vi.mock("../services/sse.js", () => ({
   broadcastDeliveryFrame: vi.fn(),
   getClientCount: vi.fn(() => 0),
 }));
+
 vi.mock("../services/env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {},
   getLoginShell: () => "/bin/zsh",
   cleanEnv: vi.fn(() => ({})),
   resolveAgentCommand: (command: string) => command,
 }));
+
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node-pty", () => ({ spawn: spawnMock }));
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
+
 vi.mock("../services/agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/agent-launch-pipeline.js")>();
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
@@ -59,17 +65,11 @@ import {
   readBenchDeliveryView,
 } from "../services/delivery-v3/record-service.js";
 import { createMockPty, createMockWs } from "../test/terminal.js";
+import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
 const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
-
-function v3Record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
-}
 
 const HTTP_HOOK = {
   kind: "http-hook",
@@ -126,10 +126,6 @@ async function launchHost(notification: unknown = HTTP_HOOK): Promise<string> {
   return session.id;
 }
 
-function writeRecord(record: unknown): void {
-  fs.writeFileSync(recordFile, `${JSON.stringify(record, null, 2)}\n`);
-}
-
 function attentionInView() {
   const view = readBenchDeliveryView(bench);
   if (view.contract !== "v3") throw new Error(`a ${view.contract} view`);
@@ -183,7 +179,7 @@ afterEach(() => {
 
 describe("DCB-TC-101 tell a permission request from an idle session", () => {
   it("dcb_tc_101 a permission request asks with one alert, an answer in the terminal ends it, and an idle host stays quiet", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(path.dirname(recordFile), v3Record());
     const sessionId = await launchHost();
 
     // 1. A notification for a permission request.
@@ -211,7 +207,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
   });
 
   it("dcb_tc_101 a typed notifier payload of the host sets the attention as a hook does", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(path.dirname(recordFile), v3Record());
     const sessionId = await launchHost(SPAWNED_NOTIFIER);
     const token = `token-${sessionId}`;
 
@@ -233,7 +229,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
 
 describe("DCB-TC-102 keep the alerts of today", () => {
   it("dcb_tc_102 a notification with no type for a host of the new core gives no asks and the alert of today", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(path.dirname(recordFile), v3Record());
     const sessionId = await launchHost();
 
     await notify(sessionId).expect(200);
@@ -257,7 +253,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
   it("dcb_tc_102 an idle host of a v3 delivery that is wound down or complete raises the alert of today", async () => {
     const sessionId = await launchHost();
     for (const phase of ["wound_down", "complete"] as const) {
-      writeRecord({ ...v3Record(), phase });
+      writeDeliveryRecord(path.dirname(recordFile), { ...v3Record(), phase });
       vi.mocked(notificationService.createNotification).mockClear();
       await notify(sessionId, "idle_prompt").expect(200);
       expect(alerts(), phase).toBe(1);
@@ -265,7 +261,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
   });
 
   it("dcb_tc_102 a notifier payload with no type raises the alert of today", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(path.dirname(recordFile), v3Record());
     const sessionId = await launchHost(SPAWNED_NOTIFIER);
     for (const payload of [
       "not json",
@@ -287,7 +283,7 @@ describe("the live host check of the record service", () => {
   it("is true only for the delivery session of the bench while its v3 record is live", async () => {
     const sessionId = await launchHost();
     expect(isLiveV3DeliveryHost(bench, sessionId)).toBe(false);
-    writeRecord(v3Record());
+    writeDeliveryRecord(path.dirname(recordFile), v3Record());
     expect(isLiveV3DeliveryHost(bench, sessionId)).toBe(true);
     expect(isLiveV3DeliveryHost(bench, "another-session")).toBe(false);
     fs.writeFileSync(recordFile, "{ half written");

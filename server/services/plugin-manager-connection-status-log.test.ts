@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as pluginManager from "./plugin-manager.js";
-import { captureOutput as withCapture, allOutput as allEmissions } from "../test/output.js";
+import { allOutput, captureOutput } from "../test/output.js";
 
 // TC-153 / NFR-023 assertion harness. Forces a connected → auth-problem
 // transition and asserts the host structured logger emitted exactly the
@@ -59,7 +59,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
         checkedAt: FROZEN_TIME.toISOString(),
       });
 
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       // Precondition: plugin in `connected` state.
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, { trigger: "ui-recheck" });
       // Forced transition to `auth-problem`.
@@ -118,7 +118,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
         checkedAt: FROZEN_TIME.toISOString(),
       });
 
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, { trigger: "ui-recheck" });
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, {
         force: true,
@@ -126,7 +126,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
       });
     });
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       // The sentinel was never fed into the production path; finding it in
       // any captured emission would indicate cross-test contamination or a
       // host code path that echoes back caller-supplied strings unredacted.
@@ -150,7 +150,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
         checkedAt: FROZEN_TIME.toISOString(),
       });
 
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, { trigger: "ui-recheck" });
       await pluginManager.getConnectionStatus(PLUGIN_ID, CONFIG, {
         force: true,
@@ -158,7 +158,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
       });
     });
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       expect(line).not.toContain(TOKEN_MARKER);
     }
   });

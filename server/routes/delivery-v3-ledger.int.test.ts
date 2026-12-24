@@ -5,14 +5,9 @@
 // of the delivery hooks, the record service and the v3 control store. The
 // bench manager, the state file write, the terminal service and the
 // operator's git identity are stand-ins.
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, PersistedBench } from "@roubo/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersistedBench } from "@roubo/shared";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 const persisted: PersistedBench[] = [];
@@ -22,6 +17,7 @@ vi.mock("../services/bench-manager.js", () => ({
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/state.js", async (importOriginal) => ({
   updateBench: vi.fn((bench: PersistedBench) => {
     persisted.push(structuredClone(bench));
@@ -29,33 +25,26 @@ vi.mock("../services/state.js", async (importOriginal) => ({
   toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
     .toPersistedBench,
 }));
+
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
+
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
 
-import * as benchManager from "../services/bench-manager.js";
-import { getSession } from "../services/terminal.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
-import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
-import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { _resetClientsForTest } from "../services/sse.js";
-import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
-import { makeBench } from "../test/fixtures.js";
-import deliveryHooksRouter from "./delivery-hooks.js";
-import deliveryV3Router from "./delivery-v3.js";
-import deliveryV3ControlsRouter from "./delivery-v3-controls.js";
 import deliveryV3LedgerRouter from "./delivery-v3-ledger.js";
+import { useV3Bench } from "../test/delivery-v3-bench.js";
+import { deliveryV3Record } from "../../shared/test/delivery.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
-const TOKEN = "delivery-token-for-the-v3-controls";
-const BASE = "/api/projects/demo/benches/1/delivery";
+const v3 = useV3Bench(deliveryV3LedgerRouter);
+const { writeRecord, postControl, kernelRead, storedCount } = v3;
+const postAccept = (body: unknown) => v3.post("ledger-accept", body);
+
+beforeEach(() => {
+  persisted.length = 0;
+});
 
 type Pending = NonNullable<DeliveryV3Record["ledger"]["pending"]>;
 
@@ -78,91 +67,9 @@ function v3Record(
   pending: Pending | null,
   patch: Partial<DeliveryV3Record> = {},
 ): DeliveryV3Record {
-  const base = JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
+  const base = deliveryV3Record();
   return { ...base, phase: "running", ledger: { pending, repairs: 2 }, ...patch };
 }
-
-let tmp: string;
-let specFolder: string;
-let bench: Bench;
-let app: express.Express;
-let written = 0;
-
-function writeRecord(record: unknown): void {
-  // A new seq each time, so the stat of the file changes.
-  written += 1;
-  const file = path.join(specFolder, "delivery-observation.json");
-  fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
-  const time = new Date(Date.now() + written * 1000);
-  fs.utimesSync(file, time, time);
-}
-
-function appOf(): express.Express {
-  const server = express();
-  server.use(express.json());
-  server.use("/api/projects", deliveryV3Router);
-  server.use("/api/projects", deliveryV3ControlsRouter);
-  server.use("/api/projects", deliveryV3LedgerRouter);
-  server.use("/api/hooks", deliveryHooksRouter);
-  return server;
-}
-
-function postAccept(body: unknown) {
-  return request(app)
-    .post(`${BASE}/v3/ledger-accept`)
-    .send(body as object);
-}
-
-function postControl(body: unknown) {
-  return request(app)
-    .post(`${BASE}/v3/controls`)
-    .send(body as object);
-}
-
-function kernelRead(after: number, wait?: number) {
-  const query = wait === undefined ? "" : `&wait=${wait}`;
-  return request(app)
-    .get(`/api/hooks/delivery-controls?projectId=demo&benchId=1&after=${after}${query}`)
-    .set("Authorization", `Bearer ${TOKEN}`);
-}
-
-function storedCount(): number {
-  return bench.deliveryV3Controls?.controls.length ?? 0;
-}
-
-beforeEach(() => {
-  persisted.length = 0;
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-controls-"));
-  specFolder = path.join(tmp, ".specifications", "demo-spec");
-  fs.mkdirSync(specFolder, { recursive: true });
-  bench = makeBench({
-    id: 1,
-    projectId: "demo",
-    workspacePath: tmp,
-    variant: "specbench",
-    focusedSpecPath: path.join(tmp, ".specifications", "demo-spec"),
-    deliveryBindMode: "launch",
-    deliveryTokenHash: hashDeliveryToken(TOKEN),
-  });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
-    projectId === "demo" && id === 1 ? bench : undefined,
-  );
-  vi.mocked(getSession).mockReturnValue(undefined);
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
-  });
-  forgetDeliveryControlMemory();
-  _resetClientsForTest();
-  _resetRecordServiceForTest();
-  app = appOf();
-});
-
-afterEach(() => {
-  forgetDeliveryControlMemory();
-  _resetRecordServiceForTest();
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
 
 describe("POST /v3/ledger-accept", () => {
   it("test_dcb_tc_129_the_kernel_reads_one_ledger_accept_with_the_digest_that_the_view_showed", async () => {
@@ -263,7 +170,7 @@ describe("POST /v3/ledger-accept", () => {
   });
 
   it("dcb_wu_030_answers_404_for_no_such_bench", async () => {
-    const res = await request(app)
+    const res = await request(v3.app)
       .post("/api/projects/demo/benches/9/delivery/v3/ledger-accept")
       .send({ digest: "b81d07c" });
     expect(res.status).toBe(404);

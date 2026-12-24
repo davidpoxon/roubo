@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { NormalizedIssue } from "@roubo/shared";
 
 // Real git end to end (#1437): only the bench lookup, the project registry and
 // the agent launch are stubbed. The checkout and the submodule update run
@@ -38,6 +37,9 @@ import * as benchManager from "./bench-manager.js";
 import * as projectRegistry from "./project-registry.js";
 import { assignIssue } from "./issue-assignment.js";
 import { git } from "../../shared/test/git.js";
+import { makeIssue } from "../../shared/test/issues.js";
+
+const issue = () => makeIssue({ externalId: "org/meta#7", title: "Pin B", raw: { number: 7 } });
 
 const BRANCH = "issue-7-pin-b";
 
@@ -46,25 +48,6 @@ let workspace: string;
 let repoPath: string;
 let pinA: string;
 let pinB: string;
-
-function issue(): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "org/meta#7",
-    externalUrl: "https://github.com/org/meta/issues/7",
-    title: "Pin B",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "t",
-    raw: { number: 7 },
-  };
-}
 
 beforeAll(() => {
   // Isolate from the host's git config, and allow the file:// submodule clone.

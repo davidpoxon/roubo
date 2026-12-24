@@ -21,6 +21,10 @@ import {
   type IsolationProbes,
 } from "./plugin-isolation-sandbox.js";
 import { makeManifest, makePermissions } from "../test/plugins.js";
+import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
+
+let pullMock = pullsAtOnce;
+let followProgressMock = progressEnds;
 
 const manifest = (hosts: string[] = []) =>
   makeManifest({ id: "demo", permissions: makePermissions({ network: { hosts } }) });
@@ -31,16 +35,10 @@ const manifest = (hosts: string[] = []) =>
 let pingMock: () => Promise<unknown> = () => Promise.resolve("OK");
 let inspectMock: () => Promise<unknown> = () =>
   Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
-let pullMock: (
-  image: string,
-  cb: (err: Error | null, stream: { pipe: () => void } | null) => void,
-) => void = (_image, cb) => cb(null, { pipe: () => {} });
-let followProgressMock: (stream: unknown, cb: (err: Error | null) => void) => void = (
-  _stream,
-  cb,
-) => cb(null);
+
 let removeContainerMock: (name: string, opts: unknown) => Promise<unknown> = () =>
   Promise.resolve();
+
 let buildImageMock: (
   context: unknown,
   opts: unknown,
@@ -311,8 +309,8 @@ describe("plugin-isolation-sandbox: ensureImage", () => {
     pingMock = () => Promise.resolve("OK");
     inspectMock = () =>
       Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
-    pullMock = (_image, cb) => cb(null, { pipe: () => {} });
-    followProgressMock = (_stream, cb) => cb(null);
+    pullMock = pullsAtOnce;
+    followProgressMock = progressEnds;
   });
 
   it("skips the pull when the image is already present locally", async () => {
@@ -336,7 +334,7 @@ describe("plugin-isolation-sandbox: ensureImage", () => {
       pulledImages.push(image);
       cb(null, { pipe: () => {} });
     };
-    followProgressMock = (_stream, cb) => cb(null);
+    followProgressMock = progressEnds;
     await expect(ensureImage(DOCKER_IMAGE)).resolves.toBeUndefined();
     expect(pulledImages).toContain(DOCKER_IMAGE);
   });
@@ -344,7 +342,7 @@ describe("plugin-isolation-sandbox: ensureImage", () => {
   it("rejects when the pull stream errors", async () => {
     inspectMock = () =>
       Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
-    pullMock = (_image, cb) => cb(null, { pipe: () => {} });
+    pullMock = pullsAtOnce;
     followProgressMock = (_stream, cb) => cb(new Error("registry unreachable"));
     await expect(ensureImage(DOCKER_IMAGE)).rejects.toThrow("registry unreachable");
   });
@@ -599,7 +597,7 @@ describe("plugin-isolation-sandbox: ensureEgressImage (#744)", () => {
     inspectMock = () =>
       Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
     buildImageMock = (_context, _opts, cb) => cb(null, { pipe: () => {} });
-    followProgressMock = (_stream, cb) => cb(null);
+    followProgressMock = progressEnds;
   });
 
   it("skips the build when the egress image is already present locally", async () => {
@@ -621,7 +619,7 @@ describe("plugin-isolation-sandbox: ensureEgressImage (#744)", () => {
       builtTags.push((opts as { t: string }).t);
       cb(null, { pipe: () => {} });
     };
-    followProgressMock = (_stream, cb) => cb(null);
+    followProgressMock = progressEnds;
     await expect(ensureEgressImage()).resolves.toBeUndefined();
     expect(builtTags).toContain(DOCKER_EGRESS_IMAGE);
   });

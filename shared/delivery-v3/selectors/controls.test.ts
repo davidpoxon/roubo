@@ -1,6 +1,6 @@
 // The phase table and the status of a control (DCB-WU-009, DCB-TC-091).
 import { assert, describe, expect, it } from "vitest";
-import { V3_CONTROL_KINDS, V3_PHASES, type DeliveryV3Record } from "../contract";
+import { V3_CONTROL_KINDS, V3_PHASES } from "../contract";
 import {
   V3_CONTROL_PHASES,
   controlAvailability,
@@ -8,13 +8,7 @@ import {
   controlsAvailability,
   isV3ControlKind,
 } from "./controls";
-
-function controlsOf(
-  handledSeq: number,
-  refused: DeliveryV3Record["controls"]["refused"] = [],
-): Pick<DeliveryV3Record, "controls"> {
-  return { controls: { handled_seq: handledSeq, refused } };
-}
+import { v3ControlsOf as controlsOf } from "../../test/delivery-v3.js";
 
 describe("DCB-TC-091: the controls that each phase permits", () => {
   it("test_dcb_tc_091_each_of_the_nine_phases_permits_its_kinds_and_says_why_for_the_rest", () => {

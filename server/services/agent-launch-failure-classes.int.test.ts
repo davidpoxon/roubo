@@ -34,9 +34,11 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 vi.mock("./plugin-consent-state.js", () => ({ hasConsent: vi.fn(() => true) }));
 vi.mock("./agent-overrides.js", () => ({ getEffectiveAgentConfig: vi.fn(() => ({})) }));
+
 vi.mock("./agent-project-overrides.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-project-overrides.js")>();
   return { ...actual, getProjectAgentOverrides: vi.fn(() => ({})) };
@@ -46,13 +48,16 @@ const stateMocks = vi.hoisted(() => ({
   atomicWrite: vi.fn(),
   getRouboDir: () => path.join(os.tmpdir(), "roubo-launch-failure-e2e"),
 }));
+
 vi.mock("./state.js", () => stateMocks);
+
 vi.mock("./notification.js", () => ({
   dismissBySession: vi.fn(),
   createNotification: vi.fn(),
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn(() => undefined) }));
 
 const execMocks = vi.hoisted(() => ({ runCommand: vi.fn() }));
@@ -60,6 +65,7 @@ vi.mock("./exec.js", () => execMocks);
 
 /** The agent CLI's own `--version` output, simulated at the probe runner's spawn (#1266). */
 const probeSpawnMocks = vi.hoisted(() => ({ spawnProbe: vi.fn() }));
+
 vi.mock("./probe-spawn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./probe-spawn.js")>()),
   ...probeSpawnMocks,
@@ -68,6 +74,7 @@ vi.mock("./probe-spawn.js", async (importOriginal) => ({
 const envMocks = vi.hoisted(() => ({
   resolveAgentCommand: vi.fn((command: string) => command),
 }));
+
 vi.mock("./env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {
     constructor(

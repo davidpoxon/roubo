@@ -9,17 +9,21 @@ vi.mock("../services/terminal.js", () => ({
   destroySession: vi.fn(),
   writeToSession: vi.fn(),
 }));
+
 vi.mock("../services/bench-manager.js", () => ({
   getBench: vi.fn(),
 }));
+
 vi.mock("../services/project-registry.js", () => ({
   getProject: vi.fn(),
 }));
+
 vi.mock("../services/jig-manager.js", () => ({
   getJig: vi.fn(),
   getDefaultJigId: vi.fn(),
   resolveJigContent: vi.fn(),
 }));
+
 vi.mock("../services/config-parser.js", () => ({
   buildTemplateContext: vi.fn().mockReturnValue({
     ports: {},
@@ -30,6 +34,7 @@ vi.mock("../services/config-parser.js", () => ({
   applyContainerOverrides: vi.fn(),
   applyComponentUrlOverrides: vi.fn(),
 }));
+
 vi.mock("../services/state.js", () => ({
   loadSettings: vi.fn().mockReturnValue({
     jigs: {
@@ -40,6 +45,7 @@ vi.mock("../services/state.js", () => ({
   }),
   getProjectPermissions: vi.fn().mockReturnValue({ allow: [], deny: [] }),
 }));
+
 // The issue-context helper stays real; only the plugin boundary it calls is
 // stubbed. With no active integration plugin (the default) it re-hydrates the
 // issue from the persisted bench state without any RPC.
@@ -47,14 +53,17 @@ vi.mock("../services/active-plugin.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/active-plugin.js")>();
   return { ...actual, resolveActivePlugin: vi.fn(() => null) };
 });
+
 vi.mock("../services/plugin-activation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/plugin-activation.js")>();
   return { ...actual, ensurePluginActivated: vi.fn(async () => {}) };
 });
+
 vi.mock("../services/plugin-manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/plugin-manager.js")>();
   return { ...actual, invoke: vi.fn() };
 });
+
 // Partial mock: the error classes stay real (the route matches on them with
 // `instanceof`), only the launch-agent resolution is stubbed. Its own order
 // semantics are covered in agent-launch-pipeline.test.ts; what matters here is
@@ -63,10 +72,12 @@ vi.mock("../services/plugin-manager.js", async (importOriginal) => {
 const pipelineMocks = vi.hoisted(() => ({
   resolveLaunchAgentId: vi.fn<() => string | undefined>(() => undefined),
 }));
+
 vi.mock("../services/agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/agent-launch-pipeline.js")>();
   return { ...actual, resolveLaunchAgentId: pipelineMocks.resolveLaunchAgentId };
 });
+
 vi.mock("../services/notification.js", () => ({
   createNotification: vi.fn(),
 }));
@@ -78,11 +89,11 @@ import * as notificationService from "../services/notification.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as jigManager from "../services/jig-manager.js";
 import * as state from "../services/state.js";
-import * as activePlugin from "../services/active-plugin.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { AgentUnavailableError } from "../services/agent-launch-pipeline.js";
 import { AgentDescriptorError } from "../services/agent-launch-executor.js";
 import { AgentLaunchFailureError } from "../services/agent-launch-failure.js";
+import { activateGitHub } from "../test/active-github.js";
 
 const app = express();
 app.use(express.json());
@@ -105,27 +116,6 @@ const MOCK_BENCH_WITH_ISSUE = {
     title: "Fix the widget",
   },
 };
-
-// Make github-com the active plugin for one request, answering getIssue with
-// `body` and getComments with one comment, or failing getIssue with `fail`.
-function activateGitHub(opts: { body?: string; fail?: Error } = {}): void {
-  vi.mocked(activePlugin.resolveActivePlugin).mockReturnValueOnce({
-    pluginId: "github-com",
-    integrationId: "github-com",
-    pageSize: 50,
-  });
-  vi.mocked(pluginManager.invoke).mockImplementation(async (_pluginId, method) => {
-    if (opts.fail) throw opts.fail;
-    if (method === "getComments") {
-      return [{ author: { displayName: "octocat" }, body: "formatted" }] as never;
-    }
-    return {
-      title: "Fix the widget",
-      body: opts.body ?? null,
-      externalUrl: "https://github.com/owner/repo/issues/42",
-    } as never;
-  });
-}
 
 const MOCK_PROJECT = {
   config: {

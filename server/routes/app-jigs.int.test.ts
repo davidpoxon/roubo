@@ -63,6 +63,7 @@ import * as jigManager from "../services/jig-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as benchManager from "../services/bench-manager.js";
 import * as jigPreview from "../services/jig-preview.js";
+import { makeJigError } from "../test/jigs.js";
 
 const app = express();
 app.use(express.json({ limit: "210kb" }));
@@ -85,17 +86,6 @@ const MOCK_DETAIL = {
   sizeBytes: 23,
   sizeWarning: false,
 };
-
-type JigErrorCtor = new (
-  message: string,
-  code: string,
-  data?: unknown,
-) => Error & { code: string; data?: unknown };
-
-function makeJigError(code: string, message = "error", data?: unknown) {
-  const Cls = jigManager.JigError as unknown as JigErrorCtor;
-  return new Cls(message, code, data);
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -277,7 +267,7 @@ describe("DELETE /:id", () => {
   });
 
   it("returns 409 with references when jig is in use", async () => {
-    const refs = [{ type: "app-default" }];
+    const refs = [{ type: "app-default" as const }];
     vi.mocked(jigManager.deleteAppJig).mockImplementation(() => {
       throw makeJigError("REFERENCED", "Jig is still referenced", refs);
     });

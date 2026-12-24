@@ -23,10 +23,12 @@ vi.mock("../services/bench-manager.js", () => ({
   isBenchLive: vi.fn(() => false),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/state.js")>()),
   updateBench: vi.fn(),
 }));
+
 vi.mock("../services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
@@ -34,9 +36,11 @@ vi.mock("../services/delivery-session-launcher.js", () => ({
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
+
 vi.mock("../services/sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchDecisionMode: vi.fn(),
@@ -45,10 +49,7 @@ vi.mock("../services/sse.js", () => ({
 
 import * as benchManager from "../services/bench-manager.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import {
-  DELIVERY_CROSS_CHECK_CLASSES,
-  type DeliveryGitObservation,
-} from "../lib/delivery-cross-check.js";
+import { DELIVERY_CROSS_CHECK_CLASSES } from "../lib/delivery-cross-check.js";
 import {
   deliveryCrossCheckRunCount,
   forgetDeliveryCrossCheck,
@@ -58,18 +59,16 @@ import {
 } from "../services/delivery-cross-check-loader.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import {
-  AFTER_UPDATE,
-  BEFORE_UPDATE,
-  BRANCH,
   CASES,
   CROSS_CHECK_PLAN_HASH,
-  HEAD,
-  UNITS,
   writeCrossCheckSpec,
-  type UnitId,
+  gitAnswer,
+  githubAnswer,
+  AFTER_UPDATE,
 } from "../test/delivery-crosscheck-fixture.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import router from "./delivery.js";
+import { deliveryEvent } from "../../shared/test/delivery.js";
 
 const TOKEN = "delivery-token-for-the-cross-check";
 
@@ -109,73 +108,35 @@ function writeSpec(recordPlanHash: string, failed: string[]): void {
   });
 }
 
-// The sources. `nine` sets each to give one disagreement of its classes:
-// D's branch is missing, A's head moved, B's head was committed after the
-// record, stack A lists C before B, B's pull request closed unmerged, and C's
-// pull request targets main.
+// The sources with one disagreement of each class: D's branch is missing, A's
+// head moved, B's head was committed after the record, stack A lists C before B,
+// B's pull request closed unmerged, and C's pull request targets main.
+const NINE = {
+  git: { D: null, A: { localHead: "e".repeat(40) }, B: { committedAt: AFTER_UPDATE } },
+  github: { order: ["A", "C", "B"], base: { C: "main" }, state: { B: "closed" } },
+} satisfies {
+  git: Parameters<typeof gitAnswer>[0];
+  github: Parameters<typeof githubAnswer>[1];
+};
 let nine: boolean;
 let githubDown: boolean;
 // A delay of every GitHub answer, on the test's timers.
 let githubDelayMs: number;
 
-function git(): DeliveryGitObservation {
-  const observation: Record<string, DeliveryGitObservation[string]> = {};
-  for (const id of UNITS) {
-    if (nine && id === "D") continue;
-    observation[BRANCH[id]] = {
-      localHead: nine && id === "A" ? "e".repeat(40) : HEAD[id],
-      remoteHead: null,
-      committedAt: nine && id === "B" ? AFTER_UPDATE : BEFORE_UPDATE,
-    };
-  }
-  return observation;
-}
+const fixtureEvent = (seq: number, type: string) =>
+  deliveryEvent(seq, type, {}, undefined, { delivery_id: "fixture-delivery" });
 
 // Posts `count` events of a type the fold does not know (it skips them and
 // still accepts their seq), from `firstSeq` on, in one batch.
 async function postEvents(firstSeq: number, count: number): Promise<void> {
-  const events = Array.from({ length: count }, (_, index) => ({
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "fixture-delivery",
-    type: "fixture.noted",
-    seq: firstSeq + index,
-    ts: "2026-10-16T09:40:00Z",
-    payload: {},
-  }));
+  const events = Array.from({ length: count }, (_, index) =>
+    fixtureEvent(firstSeq + index, "fixture.noted"),
+  );
   const res = await request(app)
     .post(`${DELIVERY_EVENT_HOOK_PATH}?projectId=${bench.projectId}&benchId=${bench.id}`)
     .set("Authorization", `Bearer ${TOKEN}`)
     .send({ events });
   expect(res.status).toBe(202);
-}
-
-async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
-  await answerAfter(githubDelayMs);
-  if (githubDown) throw new TypeError("fetch failed");
-  const url = new URL(String(input));
-  if (url.pathname.endsWith("/stacks")) {
-    const order = nine ? [BRANCH.A, BRANCH.C, BRANCH.B] : [BRANCH.A, BRANCH.B, BRANCH.C];
-    return Response.json([
-      { name: "A", branches: order },
-      { name: "D", branches: [BRANCH.D] },
-    ]);
-  }
-  const base: Record<UnitId, string> = {
-    A: "main",
-    B: BRANCH.A,
-    C: nine ? "main" : BRANCH.B,
-    D: "main",
-  };
-  return Response.json(
-    UNITS.map((id) => ({
-      state: nine && id === "B" ? "closed" : "open",
-      merged_at: null,
-      head: { ref: BRANCH[id] },
-      base: { ref: base[id] },
-      html_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-  );
 }
 
 let tmp: string;
@@ -208,10 +169,14 @@ beforeEach(() => {
   githubDown = false;
   githubDelayMs = 0;
   setDeliveryCrossCheckDeps({
-    readGit: async () => git(),
+    readGit: async () => gitAnswer(nine ? NINE.git : {}),
     resolveGitHubRepository: async () => ({ owner: "example", repo: "fixture" }),
     githubToken: async () => null,
-    fetch: fakeFetch,
+    fetch: async (input) => {
+      await answerAfter(githubDelayMs);
+      if (githubDown) throw new TypeError("fetch failed");
+      return githubAnswer(input, nine ? NINE.github : {});
+    },
     watch: () => ({ close: () => undefined }),
   });
   forgetDeliveryCrossCheck();
@@ -380,17 +345,7 @@ describe("GET /:projectId/benches/:id/delivery/crosscheck", () => {
 
     // Step 1: GitHub fails and a refresh runs.
     githubDown = true;
-    await refreshDeliveryCrossCheckOnEvents(bench, [
-      {
-        $schema: DELIVERY_EVENT_SCHEMA_ID,
-        schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-        delivery_id: "fixture-delivery",
-        type: "gate.reached",
-        seq: 8,
-        ts: "2026-10-16T09:40:00Z",
-        payload: {},
-      },
-    ]);
+    await refreshDeliveryCrossCheckOnEvents(bench, [fixtureEvent(8, "gate.reached")]);
     const failed = await request(app).get(`${base}/crosscheck`);
     expect(failed.status).toBe(200);
     expect(failed.body.disagreements).toEqual(previous);
@@ -399,17 +354,7 @@ describe("GET /:projectId/benches/:id/delivery/crosscheck", () => {
 
     // Step 2: GitHub restored, and a refresh clears the error.
     githubDown = false;
-    await refreshDeliveryCrossCheckOnEvents(bench, [
-      {
-        $schema: DELIVERY_EVENT_SCHEMA_ID,
-        schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-        delivery_id: "fixture-delivery",
-        type: "gate.reached",
-        seq: 9,
-        ts: "2026-10-16T09:41:00Z",
-        payload: {},
-      },
-    ]);
+    await refreshDeliveryCrossCheckOnEvents(bench, [fixtureEvent(9, "gate.reached")]);
     const restored = await request(app).get(`${base}/crosscheck`);
     expect(restored.body.sourceError).toBeNull();
   });

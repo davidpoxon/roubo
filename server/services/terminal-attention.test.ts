@@ -18,6 +18,7 @@ const stateMocks = vi.hoisted(() => ({
   atomicWrite: vi.fn(),
   getRouboDir: () => path.join(os.tmpdir(), "roubo-attention-test"),
 }));
+
 vi.mock("./state.js", () => stateMocks);
 
 vi.mock("./notification.js", () => ({
@@ -26,8 +27,10 @@ vi.mock("./notification.js", () => ({
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn() }));
 vi.mock("./sse.js", () => ({ broadcastDeliveryFrame: vi.fn() }));
+
 vi.mock("./env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {},
   getLoginShell: () => "/bin/zsh",
@@ -39,6 +42,7 @@ const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node-pty", () => ({ spawn: spawnMock }));
 
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
+
 vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-launch-pipeline.js")>();
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };

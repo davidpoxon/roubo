@@ -215,6 +215,7 @@ permissions:
 
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the hostile source serves
+
 // The hostile source's unsigned catalog: one release-type entry declaring a digest
 // the served bytes do not match. `verified: true` is deliberate: a hostile source can
 // claim anything it likes in its payload, and the host must ignore the claim for a

@@ -3,16 +3,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as YAML from "yaml";
-import type { IntegrationConfig, RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { IntegrationConfig, RouboConfig } from "@roubo/shared";
 import { promoteIntegrationToCommitted, PromoteIntegrationError } from "./promote-integration.js";
 import * as projectRegistry from "./project-registry.js";
 import * as integrationOverrides from "./integration-overrides.js";
 import { thrownBy } from "../test/thrown.js";
+import { makeDemoConfig, makeProject } from "../test/fixtures.js";
+
+const baseConfig = (integration?: IntegrationConfig) => makeDemoConfig({ integration });
+const projectFor = (config: RouboConfig) =>
+  makeProject({ id: "demo", repoPath: tmpDir, config: structuredClone(config) });
 
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(),
   reloadConfig: vi.fn(),
 }));
+
 vi.mock("./integration-overrides.js", async () => {
   const actual = await vi.importActual<typeof import("./integration-overrides.js")>(
     "./integration-overrides.js",
@@ -21,27 +27,6 @@ vi.mock("./integration-overrides.js", async () => {
 });
 
 let tmpDir: string;
-
-function baseConfig(integration?: IntegrationConfig): RouboConfig {
-  return {
-    project: { name: "demo", displayName: "Demo", repo: "acme/demo" },
-    layout: { type: "single-repo" },
-    components: { server: { plugin: { id: "process" }, config: { command: "npm start" } } },
-    ports: { server: { base: 3000 } },
-    benches: { max: 5 },
-    ...(integration ? { integration } : {}),
-  } as unknown as RouboConfig;
-}
-
-function projectFor(config: RouboConfig): RegisteredProject {
-  return {
-    id: "demo",
-    repoPath: tmpDir,
-    config: structuredClone(config),
-    configValid: true,
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-  };
-}
 
 function readWritten(): RouboConfig {
   const written = fs.readFileSync(path.join(tmpDir, ".roubo", "roubo.yaml"), "utf-8");

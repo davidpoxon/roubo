@@ -1,16 +1,8 @@
 // The line "Main session" (DCB-WU-004): the state of the host session, each
 // piece of work with its age, what the kernel waits for and the last sign of
 // life (DCB-TC-098, DCB-TC-099, DCB-TC-100, DCB-TC-021).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  V3_PHASES,
-  V3_WAIT_REASONS,
-  parseDeliveryV3Record,
-  type DeliveryV3Record,
-} from "../contract";
+import { V3_PHASES, V3_WAIT_REASONS, type DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { WAIT_REASON_TEXT } from "./board";
 import {
@@ -21,17 +13,7 @@ import {
   selectSessionLine,
 } from "./session-line";
 import { at as nth } from "../../test/items.js";
-
-const RECORD = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/delivery-record.running.valid.json",
-);
-
-function fixture(): DeliveryV3Record {
-  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
+import { deliveryV3Record } from "../../test/delivery.js";
 
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
 const NOW = "2026-12-15T10:00:00.000Z";
@@ -45,7 +27,7 @@ function hostRecord(
   seenAt: string,
   phase: DeliveryV3Record["phase"] = "running",
 ): DeliveryV3Record {
-  const record = fixture();
+  const record = deliveryV3Record();
   return {
     ...record,
     phase,
@@ -55,7 +37,7 @@ function hostRecord(
 
 describe("DCB-TC-098 the line names each piece of work and what the kernel waits for", () => {
   it("dcb_tc_098_names_the_coder_of_wu_007_and_the_verifier_of_the_gate_wu_006_with_their_ages", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     record.plan.units.push({
       ...nth(record.plan.units, 0),
       id: "WU-007",
@@ -114,7 +96,7 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
   });
 
   it("dcb_tc_098_reads_the_wait_of_the_layers_and_skips_a_merged_layer", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const layer = nth(nth(record.stacks, 0).layers, 0);
     layer.state = "merged";
     const line = selectSessionLine(record, NO_SESSION, record.updated_at);
@@ -122,7 +104,7 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
   });
 
   it("dcb_tc_098_names_an_agent_with_no_role_or_no_unit", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     record.host.agents = [
       { dispatch: "d-1", unit: null, role: "helper", kind: "running", since: null, resumed: false },
       { dispatch: "d-2", unit: "WU-004", role: null, kind: "lost", since: at(-90), resumed: true },
@@ -143,7 +125,7 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
   });
 
   it("shows the permission mode of host.permission_mode", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     expect(selectSessionLine(record, NO_SESSION, NOW).permissionMode).toBe("acceptEdits");
     record.host.permission_mode = null;
     expect(selectSessionLine(record, NO_SESSION, NOW).permissionMode).toBeNull();
@@ -291,7 +273,7 @@ describe("DCB-TC-021 each state of the line has a text that names it", () => {
   });
 
   it("dcb_tc_021_names_each_wait_reason_of_the_layers_in_text", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const template = nth(nth(record.stacks, 0).layers, 0);
     record.stacks = [
       {

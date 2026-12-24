@@ -64,6 +64,30 @@ export function makeBench(overrides?: Partial<Bench>): Bench {
   };
 }
 
+/** The config of the project `demo`: one process component on port 3000. */
+export function makeDemoConfig(overrides?: Partial<RouboConfig>): RouboConfig {
+  return makeConfig({
+    project: { name: "demo", displayName: "Demo", repo: "acme/demo" },
+    components: { server: { plugin: { id: "process" }, config: { command: "npm start" } } },
+    ports: { server: { base: 3000 } },
+    ...overrides,
+  });
+}
+
+/** An active spec bench on the spec `fixture-spec`, which starts its own delivery session. */
+export function makeSpecBench(workspacePath: string, overrides?: Partial<Bench>): Bench {
+  return makeBench({
+    id: 4,
+    projectId: "demo",
+    status: "active",
+    variant: "specbench",
+    workspacePath,
+    focusedSpecPath: "/repo/.specifications/fixture-spec",
+    deliveryBindMode: "launch",
+    ...overrides,
+  });
+}
+
 export function makePersistedBench(overrides?: Partial<PersistedBench>): PersistedBench {
   return {
     id: 1,

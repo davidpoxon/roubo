@@ -80,7 +80,6 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ResponseError } from "vscode-jsonrpc/node";
 import { parseManifest } from "@roubo/shared";
 import type {
@@ -97,7 +96,6 @@ import { mountPluginRoots, type PluginRoots } from "../test/plugin-roots.js";
 import { makeConnection, makeDocker, makeProcessManager } from "../test/plugin-broker.js";
 import { waitFor } from "../test/waits.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 // CP-TC-099's plugin identity. The manifest id (a schema-valid slug) and the
 // broker/audit identity (the CP-TC-099 string, which may contain a slash)
 // deliberately differ; see the file header.

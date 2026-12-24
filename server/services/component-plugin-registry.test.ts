@@ -9,11 +9,13 @@ const pluginManagerMocks = vi.hoisted(() => ({
   getRecord: vi.fn<(id: string) => PluginRecord | undefined>(),
   HOST_API_VERSION: "1.3.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const projectRegistryMocks = vi.hoisted(() => ({
   getProject: vi.fn<(id: string) => RegisteredProject | undefined>(() => undefined),
 }));
+
 vi.mock("./project-registry.js", () => projectRegistryMocks);
 
 // Default to "consented" so the pre-existing resolution tests exercise the
@@ -21,6 +23,7 @@ vi.mock("./project-registry.js", () => projectRegistryMocks);
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 import { resolveBinding, isNotBound } from "./component-plugin-registry.js";

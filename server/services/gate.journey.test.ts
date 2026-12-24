@@ -32,7 +32,7 @@
 //   S003 and S004 -> #722 (assertGateOpen).
 
 import { describe, it, expect } from "vitest";
-import { evaluateGate, type VerifyUnit, type GateResults } from "../lib/gate-evaluator.js";
+import { evaluateGate } from "../lib/gate-evaluator.js";
 import {
   onGatePassed,
   GateAuditLog,
@@ -40,8 +40,8 @@ import {
 } from "./gate-lifecycle-coordinator.js";
 import { assertGateOpen } from "./start-gate.js";
 import type { GateAuditEntry, NormalizedIssue } from "@roubo/shared";
-import type { Tracker } from "@roubo/shared/work-units-contract";
-import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import { gate as makeGate, gateResults, trackerOf } from "../test/gates.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
 // ── Owning slices (this e2e unit's blocked-by set, per the gate journey) ──
 const SLICE_S001 = "deterministic gate evaluator";
@@ -57,77 +57,18 @@ const TRACKER_REF = "451"; // gate WU-040's tracker issue #451
 // gate closes. Its blockedBy carries the gate tracker ref while the gate is open.
 const PHASE3_REF = "owner/repo#460";
 
-// ── Fixture builders (reuse the exact shapes from the three modules' unit
-// tests: VerifyUnit, GateResults/CaseResult, NormalizedIssue, GateAuditEntry) ──
-
-// VerifyUnit gate WU-040 with tracker.ref -> #451, from
-// gate-lifecycle-coordinator.test.ts. Its single gating case TC-001 is the "final
-// remaining gating case" of VG-TC-040.
-function makeGate(): VerifyUnit {
-  const tracker: Tracker = {
-    system: "github",
-    ref: TRACKER_REF,
-    url: `https://github.com/o/r/issues/${TRACKER_REF}`,
-    blocked_by_refs: [],
-  };
-  return {
-    id: "WU-040",
-    title: "Verify batch Phase 2",
-    type: "task",
-    kind: "verify",
-    description: "Gate over Phase 2",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: ["TC-001"] },
-    tracker,
-  };
-}
-
-// A recorded-results body for the single gating case, from gate-evaluator.test.ts.
-function results(finalCaseStatus: CaseStatus): GateResults {
-  const result: CaseResult = {
-    observationMarks: {},
-    derivedStatus: finalCaseStatus,
-    notes: [],
-  };
-  const body: BenchResults & { planHash: string } = {
-    caseResults: { "TC-001": result },
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    planHash: PLAN_HASH,
-  };
-  return body;
-}
-
-// A NormalizedIssue, from gate-lifecycle-coordinator.test.ts / start-gate.test.ts.
-function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: PLUGIN_ID,
-    externalId: TRACKER_REF,
-    externalUrl: `https://github.com/o/r/issues/${TRACKER_REF}`,
-    title: "Phase 2 verify gate",
-    body: null,
-    currentState: "open",
-    allowedTransitions: ["close"],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    raw: {},
-    ...overrides,
-  };
-}
-
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
 // journey is continuous. ──
 
-const gate = makeGate();
+const gate = makeGate("WU-040", ["TC-001"], { tracker: trackerOf(TRACKER_REF) });
 const audit = new GateAuditLog();
 
 // The gate tracker issue #451, open.
-const trackerIssue: NormalizedIssue = makeIssue();
+const trackerIssue: NormalizedIssue = makeIssue({
+  externalId: TRACKER_REF,
+  allowedTransitions: ["close"],
+});
+
 // The downstream Phase 3 unit, with the blockers that the plugin gives for it.
 const phase3Issue = (blockedBy: string[]): NormalizedIssue =>
   makeIssue({
@@ -161,7 +102,11 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
   it("S001: mark the final remaining gating case passed -> gate state changes to passed (S001-O01)", () => {
     // Precondition: before the final case flips, the gate is not passed. Drive the
     // REAL evaluateGate (#720) with the final case still unresolved.
-    const before = evaluateGate(gate, results("in_progress"), PLAN_HASH);
+    const before = evaluateGate(
+      gate,
+      gateResults(PLAN_HASH, { "TC-001": "in_progress" }),
+      PLAN_HASH,
+    );
     expect(
       before.status,
       `TC-040 step S001 diverged: expected the gate to read NOT passed before the final case is marked passed, got "${before.status}". Owning slice: ${SLICE_S001}.`,
@@ -174,7 +119,7 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
     ).toEqual(["TC-001"]);
 
     // S001: mark the final remaining gating case passed.
-    const after = evaluateGate(gate, results("passed"), PLAN_HASH);
+    const after = evaluateGate(gate, gateResults(PLAN_HASH, { "TC-001": "passed" }), PLAN_HASH);
 
     // S001-O01: the gate state changes to passed (the close action becomes
     // enabled, modelled here by passed + an empty unresolved set).

@@ -3,6 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { freshly } from "../test/modules.js";
+
+const freshImport = () => freshly(() => import("./plugin-provenance-state.js"));
+const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-provenance.json");
 
 // #966 / CPHMTP-FR-005 AC4: the ledger that remembers which marketplace
 // source a plugin was installed from. Mirrors plugin-consent-state.test.ts: a
@@ -13,11 +17,6 @@ let sandboxRoot: string;
 let originalHome: string | undefined;
 let originalProduction: string | undefined;
 let mod: typeof import("./plugin-provenance-state.js");
-
-async function freshImport(): Promise<typeof import("./plugin-provenance-state.js")> {
-  vi.resetModules();
-  return await import("./plugin-provenance-state.js");
-}
 
 beforeEach(async () => {
   sandboxRoot = mkdtempSync(path.join(tmpdir(), "roubo-plugin-provenance-"));
@@ -35,10 +34,6 @@ afterEach(() => {
   else process.env.ROUBO_PRODUCTION = originalProduction;
   rmSync(sandboxRoot, { recursive: true, force: true });
 });
-
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "plugins-provenance.json");
-}
 
 const ACME = {
   pluginId: "database",

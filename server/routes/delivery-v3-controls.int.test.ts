@@ -9,13 +9,10 @@
 // service, the operator's git identity and the launch of a session are
 // stand-ins.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, PersistedBench } from "@roubo/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersistedBench } from "@roubo/shared";
 import {
   V3_CONTROL_KINDS,
   V3_PHASES,
@@ -31,6 +28,7 @@ vi.mock("../services/bench-manager.js", () => ({
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/state.js", async (importOriginal) => ({
   updateBench: vi.fn((bench: PersistedBench) => {
     persisted.push(structuredClone(bench));
@@ -38,29 +36,28 @@ vi.mock("../services/state.js", async (importOriginal) => ({
   toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
     .toPersistedBench,
 }));
+
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
   getSessionAttention: vi.fn(() => null),
 }));
+
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
+
 vi.mock("../services/delivery-session-launcher.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/delivery-session-launcher.js")>()),
   launchDeliverySession: vi.fn(),
 }));
 
-import * as benchManager from "../services/bench-manager.js";
 import { getSession } from "../services/terminal.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
 import { launchDeliverySession } from "../services/delivery-session-launcher.js";
 import {
   forgetDeliveryControlMemory,
   hasDeliveryControlWaiter,
   issueDeliveryControl,
 } from "../services/delivery-control-outbox.js";
-import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { _resetClientsForTest } from "../services/sse.js";
 import {
   READ_ERROR_GRACE_MS,
   _resetRecordServiceForTest,
@@ -68,66 +65,23 @@ import {
   pollWatchedBenches,
   recordServiceCounters,
 } from "../services/delivery-v3/record-service.js";
-import { makeBench } from "../test/fixtures.js";
-import deliveryHooksRouter from "./delivery-hooks.js";
-import deliveryV3Router from "./delivery-v3.js";
-import deliveryV3ControlsRouter from "./delivery-v3-controls.js";
+import { useV3Bench, V3_BENCH_ROUTE as BASE } from "../test/delivery-v3-bench.js";
+import { deliveryRecord, deliveryV3Record } from "../../shared/test/delivery.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
-const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
-const TOKEN = "delivery-token-for-the-v3-controls";
-const BASE = "/api/projects/demo/benches/1/delivery";
+const v3 = useV3Bench();
+const { writeRecord, postControl, kernelRead, storedCount } = v3;
+
+beforeEach(() => {
+  persisted.length = 0;
+  vi.mocked(launchDeliverySession).mockReset();
+  vi.mocked(launchDeliverySession).mockResolvedValue({ sessionId: "host-2" });
+});
 
 function v3Record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   return {
-    ...(JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record),
+    ...deliveryV3Record(),
     ...patch,
   };
-}
-
-let tmp: string;
-let specFolder: string;
-let bench: Bench;
-let app: express.Express;
-let written = 0;
-
-function writeRecord(record: unknown): void {
-  // A new seq each time, so the stat of the file changes.
-  written += 1;
-  const file = path.join(specFolder, "delivery-observation.json");
-  fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
-  const time = new Date(Date.now() + written * 1000);
-  fs.utimesSync(file, time, time);
-}
-
-function appOf(): express.Express {
-  const server = express();
-  server.use(express.json());
-  server.use("/api/projects", deliveryV3Router);
-  server.use("/api/projects", deliveryV3ControlsRouter);
-  server.use("/api/hooks", deliveryHooksRouter);
-  return server;
-}
-
-function postControl(body: unknown) {
-  return request(app)
-    .post(`${BASE}/v3/controls`)
-    .send(body as object);
-}
-
-function kernelRead(after: number, wait?: number) {
-  const query = wait === undefined ? "" : `&wait=${wait}`;
-  return request(app)
-    .get(`/api/hooks/delivery-controls?projectId=demo&benchId=1&after=${after}${query}`)
-    .set("Authorization", `Bearer ${TOKEN}`);
-}
-
-function storedCount(): number {
-  return bench.deliveryV3Controls?.controls.length ?? 0;
 }
 
 // A control of each kind that its own data makes valid.
@@ -150,42 +104,6 @@ const SAMPLE: Record<DeliveryV3ControlKind, { target: string | null; data: objec
   wind_down: { target: null, data: {} },
   approval: { target: null, data: {} },
 };
-
-beforeEach(() => {
-  persisted.length = 0;
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-controls-"));
-  specFolder = path.join(tmp, ".specifications", "demo-spec");
-  fs.mkdirSync(specFolder, { recursive: true });
-  bench = makeBench({
-    id: 1,
-    projectId: "demo",
-    workspacePath: tmp,
-    variant: "specbench",
-    focusedSpecPath: path.join(tmp, ".specifications", "demo-spec"),
-    deliveryBindMode: "launch",
-    deliveryTokenHash: hashDeliveryToken(TOKEN),
-  });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
-    projectId === "demo" && id === 1 ? bench : undefined,
-  );
-  vi.mocked(getSession).mockReturnValue(undefined);
-  vi.mocked(launchDeliverySession).mockReset();
-  vi.mocked(launchDeliverySession).mockResolvedValue({ sessionId: "host-2" });
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
-  });
-  forgetDeliveryControlMemory();
-  _resetClientsForTest();
-  _resetRecordServiceForTest();
-  app = appOf();
-});
-
-afterEach(() => {
-  forgetDeliveryControlMemory();
-  _resetRecordServiceForTest();
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
 
 describe("POST /v3/controls", () => {
   it("dcb_tc_091_answers_201_with_the_control_seq_and_the_kernel_reads_the_control", async () => {
@@ -255,14 +173,14 @@ describe("POST /v3/controls", () => {
   });
 
   it("dcb_wu_009_answers_409_for_a_bench_whose_record_is_not_of_contract_3", async () => {
-    writeRecord(JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")));
+    writeRecord(deliveryRecord());
     const res = await postControl({ kind: "pause", target: null, data: {} });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
   });
 
   it("dcb_wu_009_answers_404_for_a_bench_that_is_not_there", async () => {
-    const res = await request(app)
+    const res = await request(v3.app)
       .post("/api/projects/demo/benches/9/delivery/v3/controls")
       .send({ kind: "pause", target: null, data: {} });
     expect(res.status).toBe(404);
@@ -272,7 +190,7 @@ describe("POST /v3/controls", () => {
 describe("DCB-TC-127: no merge command and no merge route", () => {
   it("test_dcb_tc_127_answers_404_for_post_v3_merges_and_400_for_a_merge_request_control", async () => {
     writeRecord(v3Record());
-    const merges = await request(app).post(`${BASE}/v3/merges`).send({ unit: "WU-002" });
+    const merges = await request(v3.app).post(`${BASE}/v3/merges`).send({ unit: "WU-002" });
     expect(merges.status).toBe(404);
     const control = await postControl({ kind: "merge.request", target: "WU-002", data: {} });
     expect(control.status).toBe(400);
@@ -353,21 +271,20 @@ describe("the control read of the delivery hooks", () => {
     expect((await kernelRead(0)).status).toBe(200);
     await postControl({ kind: "pause", target: null, data: {} });
     // The kernel writes the file in place: a read finds it half written.
-    written += 1;
-    fs.writeFileSync(path.join(specFolder, "delivery-observation.json"), '{"contract": "3.');
+    fs.writeFileSync(path.join(v3.specFolder, "delivery-observation.json"), '{"contract": "3.');
     const read = await kernelRead(0);
     expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual(["pause"]);
     expect(read.body.superseded).toBeUndefined();
     // The grace counts from the first failed read; past it, no record.
     const failed = Date.now();
-    expect(peekBenchV3Record(bench, failed + READ_ERROR_GRACE_MS - 1_000)).toBeDefined();
-    expect(peekBenchV3Record(bench, failed + READ_ERROR_GRACE_MS + 1_000)).toBeUndefined();
+    expect(peekBenchV3Record(v3.bench, failed + READ_ERROR_GRACE_MS - 1_000)).toBeDefined();
+    expect(peekBenchV3Record(v3.bench, failed + READ_ERROR_GRACE_MS + 1_000)).toBeUndefined();
   });
 
   it("dcb_wu_009_an_old_delivery_reads_the_old_outbox_as_today", async () => {
-    const old = JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")) as { delivery_id: string };
+    const old = deliveryRecord();
     writeRecord(old);
-    const issued = issueDeliveryControl(bench, {
+    const issued = issueDeliveryControl(v3.bench, {
       deliveryId: old.delivery_id,
       kind: "pause",
       body: {},
@@ -378,7 +295,7 @@ describe("the control read of the delivery hooks", () => {
     expect(read.status).toBe(200);
     expect(read.body.controls).toHaveLength(1);
     expect(read.body.controls[0]).toMatchObject({ kind: "pause", status: "delivered" });
-    expect(bench.deliveryV3Controls).toBeUndefined();
+    expect(v3.bench.deliveryV3Controls).toBeUndefined();
   });
 
   it("dcb_wu_009_serves_the_controls_of_the_delivery_of_the_record_only", async () => {
@@ -394,7 +311,7 @@ describe("the control read of the delivery hooks", () => {
     writeRecord(v3Record());
     const held = kernelRead(0, 5_000).then((res) => res);
     // Let the read reach its hold first.
-    await vi.waitFor(() => expect(hasDeliveryControlWaiter(bench)).toBe(true));
+    await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(true));
     await postControl({ kind: "pause", target: null, data: {} });
     const res = await held;
     expect(res.status).toBe(200);
@@ -405,10 +322,10 @@ describe("the control read of the delivery hooks", () => {
     writeRecord(v3Record());
     await postControl({ kind: "pause", target: null, data: {} });
     await postControl({ kind: "thread.message", target: null, data: { text: "Hi" } });
-    let view = await request(app).get(`${BASE}/view`);
+    let view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([1, 2]);
     writeRecord(v3Record({ controls: { handled_seq: 1, refused: [] } }));
-    view = await request(app).get(`${BASE}/view`);
+    view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([2]);
   });
 });
@@ -426,8 +343,7 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
     // The restart: the memory goes, and the bench comes back from state.json.
     forgetDeliveryControlMemory();
     _resetRecordServiceForTest();
-    bench = { ...bench, deliveryV3Controls: structuredClone(saved) };
-    app = appOf();
+    v3.restart({ ...v3.bench, deliveryV3Controls: structuredClone(saved) });
     // 2. Read the controls above 0.
     const first = await kernelRead(0);
     expect(first.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([
@@ -460,7 +376,7 @@ async function readKinds(after = 0): Promise<Array<Record<string, unknown>>> {
 }
 
 function liveSession(id: string): void {
-  bench.deliverySessionId = id;
+  v3.bench.deliverySessionId = id;
   vi.mocked(getSession).mockImplementation((sessionId: string) =>
     sessionId === id ? ({ id, status: "live" } as ReturnType<typeof getSession>) : undefined,
   );
@@ -529,7 +445,7 @@ describe("DCB-TC-089: resume a paused delivery", () => {
     expect(res.body).toEqual({ control_seq: 1 });
     expect((await readKinds()).map((control) => control.kind)).toEqual(["resume"]);
     expect(launchDeliverySession).not.toHaveBeenCalled();
-    expect(bench.deliverySessionId).toBe("host-1");
+    expect(v3.bench.deliverySessionId).toBe("host-1");
   });
 });
 
@@ -573,7 +489,7 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
     for (const kind of ["pause", "mode.switch", "wind_down"] as const) {
       expect((await postControl({ kind, ...SAMPLE[kind] })).status).toBe(201);
     }
-    let view = await request(app).get(`${BASE}/view`);
+    let view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.history.map((c: { control_seq: number }) => c.control_seq)).toEqual([4, 5, 6]);
     expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([
       4, 5, 6,
@@ -598,7 +514,7 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
     expect((await kernelRead(6)).body.controls).toEqual([]);
     expect(storedCount()).toBe(0);
     // A reload reads the view again: the history keeps the three controls.
-    view = await request(app).get(`${BASE}/view`);
+    view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.controls).toEqual([]);
     expect(view.body.history.map((c: { control_seq: number }) => c.control_seq)).toEqual([4, 5, 6]);
     // A restart keeps them too: the store went to state.json.
@@ -629,7 +545,7 @@ describe("DCB-TC-134: change the open cap of a running delivery", () => {
         open: { ...running.open, cap: 6 },
       }),
     );
-    const view = await request(app).get(`${BASE}/view`);
+    const view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.record.settings).toMatchObject({ open_cap: 6, round_limit: 3 });
     expect(view.body.record.open.cap).toBe(6);
     expect(view.body.controls).toEqual([]);
@@ -682,7 +598,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
     expect(launchDeliverySession).toHaveBeenCalledTimes(1);
-    expect(launchDeliverySession).toHaveBeenCalledWith(bench, {
+    expect(launchDeliverySession).toHaveBeenCalledWith(v3.bench, {
       resume: "demo-delivery-3",
       kernel: "next",
     });
@@ -712,13 +628,13 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     writeRecord(v3Record({ phase: "wound_down" }));
     vi.mocked(launchDeliverySession).mockImplementation(async () => {
       // The read after the start finds no record of contract 3.
-      fs.rmSync(path.join(specFolder, "delivery-observation.json"));
+      fs.rmSync(path.join(v3.specFolder, "delivery-observation.json"));
       return { sessionId: "host-2" };
     });
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
-    expect(bench.deliveryV3Controls?.controls.map((entry) => entry.control.kind)).toEqual([
+    expect(v3.bench.deliveryV3Controls?.controls.map((entry) => entry.control.kind)).toEqual([
       "resume",
     ]);
   });

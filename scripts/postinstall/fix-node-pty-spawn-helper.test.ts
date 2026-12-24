@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,21 +9,12 @@ import {
   findSpawnHelper,
   spawnHelperCandidates,
 } from "./fix-node-pty-spawn-helper.mjs";
+import { seedSpawnHelper } from "../../shared/test/node-pty.js";
 
 const PLATFORM = "darwin";
 const ARCH = "arm64";
 
 let root: string;
-
-/** Lay down a node-pty package root carrying a prebuild helper at `mode`. */
-function seedPrebuild(mode: number): string {
-  const dir = join(root, "prebuilds", `${PLATFORM}-${ARCH}`);
-  mkdirSync(dir, { recursive: true });
-  const helper = join(dir, "spawn-helper");
-  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
-  chmodSync(helper, mode);
-  return helper;
-}
 
 function modeOf(file: string): number {
   return statSync(file).mode & 0o777;
@@ -69,7 +60,7 @@ describe("spawnHelperCandidates", () => {
 
 describe("findSpawnHelper", () => {
   it("finds the platform prebuild helper", () => {
-    const helper = seedPrebuild(0o644);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     expect(findSpawnHelper({ nodePtyRoot: root, platform: PLATFORM, arch: ARCH })).toBe(helper);
   });
 
@@ -80,7 +71,7 @@ describe("findSpawnHelper", () => {
 
 describe("ensureSpawnHelperExecutable", () => {
   it("adds the missing executable bit (the #1103 defect)", () => {
-    const helper = seedPrebuild(0o644);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     const result = ensureSpawnHelperExecutable({
       nodePtyRoot: root,
       platform: PLATFORM,
@@ -91,13 +82,13 @@ describe("ensureSpawnHelperExecutable", () => {
   });
 
   it("preserves the non-execute permission bits it found", () => {
-    const helper = seedPrebuild(0o640);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o640);
     ensureSpawnHelperExecutable({ nodePtyRoot: root, platform: PLATFORM, arch: ARCH });
     expect(modeOf(helper)).toBe(0o751);
   });
 
   it("leaves an already-executable helper alone and is idempotent", () => {
-    const helper = seedPrebuild(0o755);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o755);
     expect(
       ensureSpawnHelperExecutable({ nodePtyRoot: root, platform: PLATFORM, arch: ARCH }),
     ).toEqual({ status: "already-executable", path: helper });
@@ -113,7 +104,7 @@ describe("ensureSpawnHelperExecutable", () => {
     // Any execute bit is enough to run the helper, so 0700 is healthy and must
     // not be widened. server/services/pty-preflight.ts reports it healthy too;
     // the two must agree.
-    const helper = seedPrebuild(0o700);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o700);
     expect(
       ensureSpawnHelperExecutable({ nodePtyRoot: root, platform: PLATFORM, arch: ARCH }),
     ).toEqual({ status: "already-executable", path: helper });
@@ -127,7 +118,7 @@ describe("ensureSpawnHelperExecutable", () => {
   });
 
   it("is a no-op on Windows, which ships conpty and no helper", () => {
-    seedPrebuild(0o644);
+    seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     expect(
       ensureSpawnHelperExecutable({ nodePtyRoot: root, platform: "win32", arch: "x64" }),
     ).toEqual({ status: "unsupported-platform" });

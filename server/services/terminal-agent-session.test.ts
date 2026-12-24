@@ -21,6 +21,7 @@ const stateMocks = vi.hoisted(() => ({
   atomicWrite: vi.fn(),
   getRouboDir: () => path.join(os.tmpdir(), "roubo-agent-session-test"),
 }));
+
 vi.mock("./state.js", () => stateMocks);
 
 vi.mock("./notification.js", () => ({
@@ -29,13 +30,16 @@ vi.mock("./notification.js", () => ({
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn() }));
+
 // Binary resolution itself is env.ts's job and is pinned in env.test.ts; here the
 // resolver is a recorder so the wiring (#1056) can be asserted: what the descriptor
 // asked for goes in, what comes out is what reaches the PTY.
 const envMocks = vi.hoisted(() => ({
   resolveAgentCommand: vi.fn((command: string) => command),
 }));
+
 vi.mock("./env.js", () => ({
   // terminal.ts branches on this class to word the missing-binary failure, so a
   // mocked env module must still carry it.
@@ -63,12 +67,14 @@ vi.mock("node-pty", () => ({ spawn: spawnMock }));
 const preflightMocks = vi.hoisted(() => ({
   withSpawnHelperDiagnosis: vi.fn((detail: string) => detail),
 }));
+
 vi.mock("./pty-preflight.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pty-preflight.js")>();
   return { ...actual, withSpawnHelperDiagnosis: preflightMocks.withSpawnHelperDiagnosis };
 });
 
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
+
 vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-launch-pipeline.js")>();
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };

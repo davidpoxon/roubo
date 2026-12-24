@@ -11,6 +11,10 @@ import {
 import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import type { GateAuditEntry, NormalizedIssue } from "@roubo/shared";
 import type { Tracker } from "@roubo/shared/work-units-contract";
+import { makeIssue as anIssue } from "../../shared/test/issues.js";
+
+const makeIssue = (over: Partial<NormalizedIssue> = {}) =>
+  anIssue({ externalId: "451", allowedTransitions: ["close"], ...over });
 
 // ── Builders ──
 
@@ -37,26 +41,6 @@ function makeGate(trackerRef: string | null = "451"): VerifyUnit {
     covers: [],
     implements: { requirement_ids: [], user_story_ids: [], test_case_ids: ["TC-001"] },
     ...(tracker ? { tracker } : {}),
-  };
-}
-
-function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "451",
-    externalUrl: "https://github.com/o/r/issues/451",
-    title: "Phase 2 verify gate",
-    body: null,
-    currentState: "open",
-    allowedTransitions: ["close"],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    raw: {},
-    ...overrides,
   };
 }
 

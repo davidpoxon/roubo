@@ -3,16 +3,9 @@
 // `controls.handled_seq`, and the copied control schema of each control it
 // writes. The state file write and the wake of a held read are stand-ins, so
 // the test sees their order.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import Ajv2020 from "ajv/dist/2020.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, PersistedBench } from "@roubo/shared";
-import {
-  DELIVERY_V3_CONTROL_SCHEMA_ID,
-  type DeliveryV3Record,
-} from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 const order: string[] = [];
 const persisted: PersistedBench[] = [];
@@ -24,6 +17,7 @@ vi.mock("../state.js", async (importOriginal) => ({
   }),
   toPersistedBench: (await importOriginal<typeof import("../state.js")>()).toPersistedBench,
 }));
+
 vi.mock("../delivery-control-outbox.js", () => ({
   releaseDeliveryControlWaiter: vi.fn(() => {
     order.push("wake");
@@ -42,27 +36,7 @@ import {
   type V3StoreRecord,
 } from "./control-store.js";
 import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMAS = path.resolve(here, "../../../shared/delivery-v3/schemas");
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
-
-// The copied control schema of contract 3.0.0, as the schema agreement guard
-// (scripts/schema-agreement-guard.ts) reads it.
-function copiedControlSchema() {
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  ajv.addFormat(
-    "date-time",
-    (value: string) => DATE_TIME.test(value) && !Number.isNaN(Date.parse(value)),
-  );
-  ajv.addFormat("uri", (value: string) => URL.canParse(value));
-  for (const file of fs.readdirSync(SCHEMAS)) {
-    ajv.addSchema(JSON.parse(fs.readFileSync(path.join(SCHEMAS, file), "utf8")) as object, file);
-  }
-  const validate = ajv.getSchema(DELIVERY_V3_CONTROL_SCHEMA_ID);
-  if (validate === undefined) throw new Error("no copied control schema");
-  return validate;
-}
+import { copiedControlSchema } from "../../../shared/test/delivery-schemas.js";
 
 function recordOf(
   deliveryId: string,

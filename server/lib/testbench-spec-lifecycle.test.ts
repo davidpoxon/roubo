@@ -4,23 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { readSpecLifecycle } from "./testbench-spec-lifecycle.js";
 import { UnsafePathError } from "./safe-path.js";
+import { specDir, writeManifest } from "../test/spec-folder.js";
 
 let repo: string;
-
-function specDir(slug: string): string {
-  const dir = path.join(repo, ".specifications", slug);
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-function writeManifest(slug: string, manifest: unknown): string {
-  const target = path.join(specDir(slug), "manifest.json");
-  fs.writeFileSync(
-    target,
-    typeof manifest === "string" ? manifest : JSON.stringify(manifest, null, 2),
-  );
-  return target;
-}
 
 beforeEach(() => {
   repo = fs.mkdtempSync(path.join(os.tmpdir(), "tb-lifecycle-"));
@@ -33,7 +19,7 @@ afterEach(() => {
 
 describe("readSpecLifecycle", () => {
   it("reads an archived record with reason and superseding slug", () => {
-    writeManifest("jira-sources-scale", {
+    writeManifest(repo, "jira-sources-scale", {
       schema_version: 1,
       slug: "jira-sources-scale",
       lifecycle: {
@@ -54,7 +40,7 @@ describe("readSpecLifecycle", () => {
   });
 
   it("reads a manifest full of unrelated product-dev keys without complaint", () => {
-    writeManifest("testbench", {
+    writeManifest(repo, "testbench", {
       schema_version: 1,
       slug: "testbench",
       title: "TestBench",
@@ -73,7 +59,7 @@ describe("readSpecLifecycle", () => {
 
   // SATCA-TC-039
   it("reads a spec folder with no manifest as live, with no error", () => {
-    specDir("no-manifest");
+    specDir(repo, "no-manifest");
 
     expect(readSpecLifecycle(repo, "no-manifest")).toEqual({
       lifecycle: null,
@@ -90,7 +76,7 @@ describe("readSpecLifecycle", () => {
 
   // SATCA-TC-040
   it("reads a legacy flow-state.json-only folder as live and never opens that file", () => {
-    const dir = specDir("global-bench-limit");
+    const dir = specDir(repo, "global-bench-limit");
     const legacy = path.join(dir, "flow-state.json");
     fs.writeFileSync(
       legacy,
@@ -116,7 +102,7 @@ describe("readSpecLifecycle", () => {
   });
 
   it("reads a manifest with no lifecycle key as live", () => {
-    writeManifest("stage-tracker-only", { schema_version: 1, current_stage: "prd" });
+    writeManifest(repo, "stage-tracker-only", { schema_version: 1, current_stage: "prd" });
 
     expect(readSpecLifecycle(repo, "stage-tracker-only")).toEqual({
       lifecycle: null,
@@ -125,7 +111,7 @@ describe("readSpecLifecycle", () => {
   });
 
   it("reads an unparseable manifest as live rather than hiding the spec", () => {
-    writeManifest("broken-json", "{ not json");
+    writeManifest(repo, "broken-json", "{ not json");
 
     expect(readSpecLifecycle(repo, "broken-json")).toEqual({
       lifecycle: null,
@@ -134,7 +120,7 @@ describe("readSpecLifecycle", () => {
   });
 
   it("reads a non-object manifest as live", () => {
-    writeManifest("array-manifest", [{ archived: true }]);
+    writeManifest(repo, "array-manifest", [{ archived: true }]);
 
     expect(readSpecLifecycle(repo, "array-manifest")).toEqual({
       lifecycle: null,
@@ -151,7 +137,7 @@ describe("readSpecLifecycle", () => {
     [{ reason: "no flag" }, "archived"],
     ["archived", ""],
   ])("reports a field-named recordError for the malformed record %j", (record, field) => {
-    writeManifest("malformed", { schema_version: 1, lifecycle: record });
+    writeManifest(repo, "malformed", { schema_version: 1, lifecycle: record });
 
     const read = readSpecLifecycle(repo, "malformed");
     expect(read.lifecycle).toBeNull();
@@ -162,7 +148,7 @@ describe("readSpecLifecycle", () => {
   });
 
   it("treats an explicit null lifecycle as a malformed record, not as live", () => {
-    writeManifest("null-lifecycle", { schema_version: 1, lifecycle: null });
+    writeManifest(repo, "null-lifecycle", { schema_version: 1, lifecycle: null });
 
     const read = readSpecLifecycle(repo, "null-lifecycle");
     expect(read.lifecycle).toBeNull();
@@ -170,8 +156,8 @@ describe("readSpecLifecycle", () => {
   });
 
   it("never writes: the spec folder is untouched by a read", () => {
-    const dir = specDir("read-only");
-    writeManifest("read-only", { schema_version: 1, lifecycle: { archived: true } });
+    const dir = specDir(repo, "read-only");
+    writeManifest(repo, "read-only", { schema_version: 1, lifecycle: { archived: true } });
     const before = fs.readdirSync(dir).sort();
     const bytes = fs.readFileSync(path.join(dir, "manifest.json"), "utf8");
 
@@ -202,7 +188,7 @@ describe("readSpecLifecycle", () => {
       const foreign = path.join(outside, "manifest.json");
       fs.writeFileSync(foreign, JSON.stringify({ lifecycle: { archived: true } }));
       try {
-        fs.symlinkSync(foreign, path.join(specDir("escaping"), "manifest.json"));
+        fs.symlinkSync(foreign, path.join(specDir(repo, "escaping"), "manifest.json"));
 
         expect(() => readSpecLifecycle(repo, "escaping")).toThrow(UnsafePathError);
       } finally {

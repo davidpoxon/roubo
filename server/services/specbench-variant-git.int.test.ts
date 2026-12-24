@@ -44,14 +44,17 @@ vi.mock("./state.js", async (importOriginal) => {
     ),
   };
 });
+
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(() => hoisted.project),
   getProjects: vi.fn(() => (hoisted.project ? [hoisted.project] : [])),
   resolveEnforceIssueDependencies: vi.fn(() => false),
 }));
+
 vi.mock("./port-allocator.js", () => ({
   allocatePorts: vi.fn((_c: unknown, n: number) => ({ backend: 5000 + n })),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   invoke: vi.fn(),
@@ -59,6 +62,7 @@ vi.mock("./plugin-manager.js", () => ({
   // No agent plugin is installed.
   getAgentManifests: vi.fn(() => []),
 }));
+
 vi.mock("./terminal.js", () => ({
   destroyBenchSessions: vi.fn(),
   destroySession: vi.fn((sessionId: string) => {
@@ -71,16 +75,19 @@ vi.mock("./terminal.js", () => ({
     return true;
   }),
 }));
+
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
   getNotifications: vi.fn(() => []),
 }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchStatus: vi.fn(),
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
 }));
+
 vi.mock("./claude-settings-local.js", () => ({ injectPermissions: vi.fn() }));
 
 import * as state from "./state.js";
@@ -90,6 +97,7 @@ import { registerSpecbenchVariantHost } from "../lib/specbench-variant-host.js";
 import { unregisterVariantHost } from "./variant-host-registry.js";
 import { whenDeliveryBound } from "./delivery-session-launcher.js";
 import { git } from "../../shared/test/git.js";
+import { cleared } from "../test/benches.js";
 
 const DELIVERY_FIELDS = [
   "deliveryBindMode",
@@ -164,16 +172,6 @@ async function provisioned(bench: Bench): Promise<Bench> {
   if (!live) throw new Error("bench vanished");
   hoisted.workspacePathOf.set(live.id, live.workspacePath);
   return live;
-}
-
-async function cleared(projectId: string, benchId: number): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (!benchManager.getBench(projectId, benchId)) return;
-    const bench = benchManager.getBench(projectId, benchId);
-    if (bench?.status === "error") throw new Error(`teardown failed: ${bench.error}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("teardown did not finish");
 }
 
 // A launch-mode Spec Bench launches its session when its workspace is ready.

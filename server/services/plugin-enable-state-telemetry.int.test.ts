@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Express, Router } from "express";
 import type { PluginRecord } from "@roubo/shared";
-import { captureOutput as withCapture, allOutput as allEmissions } from "../test/output.js";
+import { allOutput, captureOutput } from "../test/output.js";
+
+const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
 
 // IP-TC-149 (security invariant from .specifications/integration-plugins/test-cases.json).
 // IP-NFR-019 / IP-FR-060 pin that ~/.roubo/plugins-state.json is never serialised by
@@ -116,10 +118,6 @@ function mountApp(): Express {
   return app;
 }
 
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "plugins-state.json");
-}
-
 function readPersisted(): string {
   return readFileSync(statePath(), "utf-8");
 }
@@ -152,7 +150,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     let enableRes!: Awaited<ReturnType<ReturnType<typeof request>["post"]>>;
     let disableRes!: Awaited<ReturnType<ReturnType<typeof request>["post"]>>;
 
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       enableRes = await request(app).post(`/${MARKER_ID}/enable`);
       disableRes = await request(app).post(`/${MARKER_ID}/disable`);
     });
@@ -166,7 +164,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     const persisted = readPersisted();
     expect(persisted).toContain(MARKER_ID);
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       expect(line).not.toContain(persisted);
       expect(line).not.toContain('"schemaVersion"');
       expect(line).not.toContain('"installInitialized"');
@@ -175,7 +173,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
   });
 
   it("direct setPluginEnabled call: persistence path emits nothing that includes plugins-state.json values", async () => {
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       enableState.setPluginEnabled(MARKER_ID, true);
       enableState.setPluginEnabled(MARKER_ID, false);
     });
@@ -183,7 +181,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     const persisted = readPersisted();
     expect(persisted).toContain(MARKER_ID);
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       expect(line).not.toContain(persisted);
       expect(line).not.toContain('"schemaVersion"');
       expect(line).not.toContain('"installInitialized"');
@@ -193,12 +191,12 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
 
   it("any emission that references the plugin uses pluginId only, never an enable-state pair", async () => {
     const app = mountApp();
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       await request(app).post(`/${MARKER_ID}/enable`);
       await request(app).post(`/${MARKER_ID}/disable`);
     });
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       if (!line.includes(MARKER_ID)) continue;
       expect(line).not.toMatch(ENABLE_STATE_PAIR_RE);
     }

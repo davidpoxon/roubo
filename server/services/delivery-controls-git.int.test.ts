@@ -14,10 +14,7 @@ import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-} from "@roubo/shared/delivery-observation-contract";
+import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import {
   validateDeliveryControl,
   validateDeliveryControlReadResponse,
@@ -58,19 +55,23 @@ vi.mock("./state.js", async (importOriginal) => {
     ),
   };
 });
+
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(() => hoisted.project),
   getProjects: vi.fn(() => (hoisted.project ? [hoisted.project] : [])),
   resolveEnforceIssueDependencies: vi.fn(() => false),
 }));
+
 vi.mock("./port-allocator.js", () => ({
   allocatePorts: vi.fn((_c: unknown, n: number) => ({ backend: 5000 + n })),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   invoke: vi.fn(),
   getComponentManifests: vi.fn(() => []),
 }));
+
 vi.mock("./terminal.js", () => ({
   destroyBenchSessions: vi.fn(),
   destroySession: vi.fn(() => true),
@@ -80,11 +81,13 @@ vi.mock("./terminal.js", () => ({
     status: hoisted.liveSessions.has(id) ? "live" : "ended",
   })),
 }));
+
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
   dismissByKey: vi.fn(() => false),
   getNotifications: vi.fn(() => []),
 }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastDeliveryFrame: vi.fn(),
@@ -93,6 +96,7 @@ vi.mock("./sse.js", () => ({
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
 }));
+
 vi.mock("./claude-settings-local.js", () => ({ injectPermissions: vi.fn() }));
 
 import * as state from "./state.js";
@@ -122,7 +126,9 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { resolveGitIdentity } from "./git-helpers.js";
 import { git } from "../../shared/test/git.js";
-import { deliveryRecord as fixtureRecord } from "../../shared/test/delivery.js";
+import { deliveryRecord as fixtureRecord, deliveryEvent } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { cleared, lastPersisted } from "../test/benches.js";
 
 const DELIVERY_ID = "demo-delivery-1";
 // The fixture record's open decision, and the one an agent already decided.
@@ -140,24 +146,11 @@ function workspaceSpecFolder(bench: Bench): string {
   return path.join(bench.workspacePath, ".specifications", "fixture-spec");
 }
 
-function writeRecord(bench: Bench, record: unknown): void {
-  fs.writeFileSync(
-    path.join(workspaceSpecFolder(bench), "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-}
+const writeRecord = (bench: Bench, record: unknown) =>
+  writeDeliveryRecord(workspaceSpecFolder(bench), record);
 
-function answered(seq: number, decisionId: string): Record<string, unknown> {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: DELIVERY_ID,
-    type: "decision.answered",
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    payload: { decision_id: decisionId, answer: OPTION },
-  };
-}
+const answered = (seq: number, decisionId: string) =>
+  deliveryEvent(seq, "decision.answered", { decision_id: decisionId, answer: OPTION });
 
 function postEvents(bench: Bench, token: string, events: unknown[]) {
   return request(app)
@@ -370,21 +363,6 @@ async function benchWithRecord(): Promise<{ bench: Bench; token: string }> {
   return { bench, token };
 }
 
-function lastPersisted(benchId: number): PersistedBench | undefined {
-  const calls = vi.mocked(state.updateBench).mock.calls.filter(([b]) => b.id === benchId);
-  return calls.at(-1)?.[0];
-}
-
-async function cleared(projectId: string, benchId: number): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (!benchManager.getBench(projectId, benchId)) return;
-    const bench = benchManager.getBench(projectId, benchId);
-    if (bench?.status === "error") throw new Error(`teardown failed: ${bench.error}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("teardown did not finish");
-}
-
 describe("Answering a decision", () => {
   it("SB-TC-037 a decision is answered in place, read from the controls endpoint and applied on its read-back", async () => {
     const { bench, token } = await benchWithRecord();
@@ -497,7 +475,7 @@ describe("Answering a decision", () => {
 
     await postEvents(bench, token, [
       raised(9, "decision-3"),
-      decisionEvent(10, "decision.defaulted", { decision_id: "decision-3" }),
+      deliveryEvent(10, "decision.defaulted", { decision_id: "decision-3" }),
     ]);
     const defaulted = await answer(bench, "decision-3", { option: "two" });
     expect(defaulted.status).toBe(409);
@@ -507,24 +485,8 @@ describe("Answering a decision", () => {
   });
 });
 
-function decisionEvent(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: DELIVERY_ID,
-    type,
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    payload,
-  };
-}
-
-function raised(seq: number, decisionId: string): Record<string, unknown> {
-  return decisionEvent(seq, "decision.raised", {
+function raised(seq: number, decisionId: string): DeliveryEvent {
+  return deliveryEvent(seq, "decision.raised", {
     decision_id: decisionId,
     question: "One or two?",
     options: ["one", "two"],
@@ -551,7 +513,7 @@ describe("Overturning a default", () => {
     expect(
       (
         await postEvents(bench, token, [
-          decisionEvent(8, "decision.defaulted", { decision_id: OPEN_DECISION }),
+          deliveryEvent(8, "decision.defaulted", { decision_id: OPEN_DECISION }),
         ])
       ).status,
     ).toBe(202);
@@ -590,7 +552,7 @@ describe("Overturning a default", () => {
 
     // The read-back applies the control and the new option.
     await postEvents(bench, token, [
-      decisionEvent(9, "decision.overturned", {
+      deliveryEvent(9, "decision.overturned", {
         decision_id: OPEN_DECISION,
         option: "one file per stack",
       }),
@@ -612,7 +574,7 @@ describe("Overturning a default", () => {
 const LATER_DECISION = "decision-3";
 
 function agentDecided(seq: number): Record<string, unknown> {
-  return decisionEvent(seq, "decision.decided", {
+  return deliveryEvent(seq, "decision.decided", {
     decision_id: LATER_DECISION,
     question: "Does the lexer keep comments?",
     options: ["keep them", "drop them"],
@@ -626,7 +588,7 @@ function agentDecided(seq: number): Record<string, unknown> {
 }
 
 function reviewOutcome(seq: number, decisionId: string, status: string): Record<string, unknown> {
-  return decisionEvent(seq, "review.outcome", { decision_id: decisionId, status });
+  return deliveryEvent(seq, "review.outcome", { decision_id: decisionId, status });
 }
 
 function accept(bench: Bench, decisionId: string, body: unknown = {}) {
@@ -645,7 +607,7 @@ async function benchWithOpenReview(): Promise<{ bench: Bench; token: string }> {
   const opened = await benchWithRecord();
   const posted = await postEvents(opened.bench, opened.token, [
     agentDecided(8),
-    decisionEvent(9, "review.opened", {
+    deliveryEvent(9, "review.opened", {
       trigger: "boundary",
       unreviewed: [DECIDED_DECISION, LATER_DECISION],
     }),
@@ -714,7 +676,7 @@ describe("Review actions on an agent decision", () => {
 
     // The unit boundary, then the outcome.
     const posted = await postEvents(bench, token, [
-      { ...decisionEvent(8, "unit.changed", { status: "done" }), unit_id: "D" },
+      { ...deliveryEvent(8, "unit.changed", { status: "done" }), unit_id: "D" },
       reviewOutcome(9, DECIDED_DECISION, "accepted"),
     ]);
     expect(posted.status).toBe(202);

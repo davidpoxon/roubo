@@ -59,10 +59,12 @@ vi.mock("../services/active-plugin.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/active-plugin.js")>();
   return { ...actual, resolveActivePlugin: vi.fn(() => null) };
 });
+
 vi.mock("../services/plugin-activation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/plugin-activation.js")>();
   return { ...actual, ensurePluginActivated: vi.fn(async () => {}) };
 });
+
 vi.mock("../services/plugin-manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/plugin-manager.js")>();
   return { ...actual, invoke: vi.fn() };
@@ -90,10 +92,11 @@ import * as benchManager from "../services/bench-manager.js";
 import * as jigManager from "../services/jig-manager.js";
 import * as terminalService from "../services/terminal.js";
 import * as state from "../services/state.js";
-import * as activePlugin from "../services/active-plugin.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import fs from "node:fs";
 import * as YAML from "yaml";
+import { activateGitHub } from "../test/active-github.js";
+import { makeJigError } from "../test/jigs.js";
 
 const app = express();
 app.use(express.json());
@@ -127,27 +130,6 @@ const MOCK_BENCH_WITH_ISSUE = {
     title: "Fix the widget",
   },
 };
-
-// Make github-com the active plugin for one request, answering getIssue with
-// `body` and getComments with one comment, or failing getIssue with `fail`.
-function activateGitHub(opts: { body?: string; fail?: Error } = {}): void {
-  vi.mocked(activePlugin.resolveActivePlugin).mockReturnValueOnce({
-    pluginId: "github-com",
-    integrationId: "github-com",
-    pageSize: 50,
-  });
-  vi.mocked(pluginManager.invoke).mockImplementation(async (_pluginId, method) => {
-    if (opts.fail) throw opts.fail;
-    if (method === "getComments") {
-      return [{ author: { displayName: "octocat" }, body: "formatted" }] as never;
-    }
-    return {
-      title: "Fix the widget",
-      body: opts.body ?? null,
-      externalUrl: "https://github.com/owner/repo/issues/42",
-    } as never;
-  });
-}
 
 const MOCK_PROJECT_WITH_REPO = {
   ...MOCK_PROJECT,
@@ -674,17 +656,6 @@ describe("POST /:projectId/benches/:benchId/inject-jig", () => {
 
 // ── Project-level jig CRUD route tests ──
 
-type JigErrorCtor = new (
-  message: string,
-  code: string,
-  data?: unknown,
-) => Error & { code: string; data?: unknown };
-
-function makeProjectJigError(code: string, message = "error", data?: unknown) {
-  const Cls = jigManager.JigError as unknown as JigErrorCtor;
-  return new Cls(message, code, data);
-}
-
 const MOCK_JIG_DETAIL_PROJECT = {
   id: "my-jig",
   name: "My Jig",
@@ -722,7 +693,7 @@ describe("POST /:projectId/jigs", () => {
 
   it("returns 404 when project is not registered", async () => {
     vi.mocked(jigManager.createProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("NOT_FOUND", "Project 'unknown-project' not found");
+      throw makeJigError("NOT_FOUND", "Project 'unknown-project' not found");
     });
     const res = await request(app)
       .post("/unknown-project/jigs")
@@ -733,7 +704,7 @@ describe("POST /:projectId/jigs", () => {
 
   it("returns 400 on INVALID_NAME", async () => {
     vi.mocked(jigManager.createProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("INVALID_NAME", "name is required");
+      throw makeJigError("INVALID_NAME", "name is required");
     });
     const res = await request(app)
       .post("/project-1/jigs")
@@ -744,7 +715,7 @@ describe("POST /:projectId/jigs", () => {
 
   it("returns 400 on INVALID_CONTENT", async () => {
     vi.mocked(jigManager.createProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("INVALID_CONTENT", "content exceeds the maximum size");
+      throw makeJigError("INVALID_CONTENT", "content exceeds the maximum size");
     });
     const res = await request(app)
       .post("/project-1/jigs")
@@ -755,7 +726,7 @@ describe("POST /:projectId/jigs", () => {
 
   it("returns 409 on DUPLICATE_ID", async () => {
     vi.mocked(jigManager.createProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("DUPLICATE_ID", "already exists");
+      throw makeJigError("DUPLICATE_ID", "already exists");
     });
     const res = await request(app)
       .post("/project-1/jigs")
@@ -766,7 +737,7 @@ describe("POST /:projectId/jigs", () => {
 
   it("returns 409 on DUPLICATE_NAME", async () => {
     vi.mocked(jigManager.createProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("DUPLICATE_NAME", "name already exists");
+      throw makeJigError("DUPLICATE_NAME", "name already exists");
     });
     const res = await request(app)
       .post("/project-1/jigs")
@@ -805,7 +776,7 @@ describe("PUT /:projectId/jigs/:jigId", () => {
 
   it("returns 404 when project is not registered", async () => {
     vi.mocked(jigManager.updateProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("NOT_FOUND", "Project 'unknown' not found");
+      throw makeJigError("NOT_FOUND", "Project 'unknown' not found");
     });
     const res = await request(app).put("/unknown/jigs/my-jig").send({ description: "x" });
     expect(res.status).toBe(404);
@@ -825,7 +796,7 @@ describe("PUT /:projectId/jigs/:jigId", () => {
 
   it("returns 400 on RESERVED_ID", async () => {
     vi.mocked(jigManager.updateProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("RESERVED_ID", "reserved");
+      throw makeJigError("RESERVED_ID", "reserved");
     });
     const res = await request(app).put("/project-1/jigs/some-id").send({ name: "x" });
     expect(res.status).toBe(400);
@@ -834,7 +805,7 @@ describe("PUT /:projectId/jigs/:jigId", () => {
 
   it("returns 404 on NOT_FOUND", async () => {
     vi.mocked(jigManager.updateProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("NOT_FOUND", "not found");
+      throw makeJigError("NOT_FOUND", "not found");
     });
     const res = await request(app).put("/project-1/jigs/ghost").send({ content: "x" });
     expect(res.status).toBe(404);
@@ -842,7 +813,7 @@ describe("PUT /:projectId/jigs/:jigId", () => {
 
   it("returns 409 on DUPLICATE_NAME", async () => {
     vi.mocked(jigManager.updateProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("DUPLICATE_NAME", "name exists");
+      throw makeJigError("DUPLICATE_NAME", "name exists");
     });
     const res = await request(app).put("/project-1/jigs/my-jig").send({ name: "Other" });
     expect(res.status).toBe(409);
@@ -866,7 +837,7 @@ describe("DELETE /:projectId/jigs/:jigId", () => {
 
   it("returns 404 when project is not registered", async () => {
     vi.mocked(jigManager.deleteProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("NOT_FOUND", "Project 'unknown' not found");
+      throw makeJigError("NOT_FOUND", "Project 'unknown' not found");
     });
     const res = await request(app).delete("/unknown/jigs/my-jig");
     expect(res.status).toBe(404);
@@ -879,7 +850,7 @@ describe("DELETE /:projectId/jigs/:jigId", () => {
 
   it("returns 400 on RESERVED_ID", async () => {
     vi.mocked(jigManager.deleteProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("RESERVED_ID", "reserved");
+      throw makeJigError("RESERVED_ID", "reserved");
     });
     const res = await request(app).delete("/project-1/jigs/some-id");
     expect(res.status).toBe(400);
@@ -888,16 +859,18 @@ describe("DELETE /:projectId/jigs/:jigId", () => {
 
   it("returns 404 on NOT_FOUND", async () => {
     vi.mocked(jigManager.deleteProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("NOT_FOUND", "not found");
+      throw makeJigError("NOT_FOUND", "not found");
     });
     const res = await request(app).delete("/project-1/jigs/ghost");
     expect(res.status).toBe(404);
   });
 
   it("returns 409 with JIG_REFERENCED code and references when jig is in use", async () => {
-    const refs = [{ type: "project-default", projectId: "project-1", projectName: "My Project" }];
+    const refs = [
+      { type: "project-default" as const, projectId: "project-1", projectName: "My Project" },
+    ];
     vi.mocked(jigManager.deleteProjectJig).mockImplementation(() => {
-      throw makeProjectJigError("REFERENCED", "Jig is still referenced", refs);
+      throw makeJigError("REFERENCED", "Jig is still referenced", refs);
     });
     const res = await request(app).delete("/project-1/jigs/in-use");
     expect(res.status).toBe(409);

@@ -3,16 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { freshly } from "../test/modules.js";
+
+const freshImport = () => freshly(() => import("./plugin-consent-state.js"));
+const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-consent.json");
 
 let sandboxRoot: string;
 let originalHome: string | undefined;
 let originalProduction: string | undefined;
 let mod: typeof import("./plugin-consent-state.js");
-
-async function freshImport(): Promise<typeof import("./plugin-consent-state.js")> {
-  vi.resetModules();
-  return await import("./plugin-consent-state.js");
-}
 
 beforeEach(async () => {
   sandboxRoot = mkdtempSync(path.join(tmpdir(), "roubo-plugin-consent-"));
@@ -30,10 +29,6 @@ afterEach(() => {
   else process.env.ROUBO_PRODUCTION = originalProduction;
   rmSync(sandboxRoot, { recursive: true, force: true });
 });
-
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "plugins-consent.json");
-}
 
 describe("loadConsentState", () => {
   it("returns null when the file is absent", () => {

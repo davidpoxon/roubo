@@ -9,6 +9,7 @@ import {
 } from "./testbench-spec-lifecycle-write.js";
 import { readSpecLifecycle } from "./testbench-spec-lifecycle.js";
 import { UnsafePathError } from "./safe-path.js";
+import { specDir, writeManifest } from "../test/spec-folder.js";
 
 // #1166, SATCA-FR-020/FR-021, SATCA-TC-047/048/049/050, SATCA-NFR-001/NFR-003.
 // The manifest half of the LifecycleWriter, exercised against a real temp repo
@@ -17,23 +18,8 @@ import { UnsafePathError } from "./safe-path.js";
 
 let repo: string;
 
-function specDir(slug: string): string {
-  const dir = path.join(repo, ".specifications", slug);
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
 function manifestFile(slug: string): string {
   return path.join(repo, ".specifications", slug, "manifest.json");
-}
-
-function writeManifest(slug: string, manifest: unknown): string {
-  const target = path.join(specDir(slug), "manifest.json");
-  fs.writeFileSync(
-    target,
-    typeof manifest === "string" ? manifest : `${JSON.stringify(manifest, null, 2)}\n`,
-  );
-  return target;
 }
 
 function readManifest(slug: string): Record<string, unknown> {
@@ -77,7 +63,7 @@ afterEach(() => {
 
 describe("writeSpecLifecycle: minimal manifest creation (SATCA-TC-048)", () => {
   it("creates a manifest carrying only the slug, the archived state, and the timestamp", () => {
-    specDir("brand-new");
+    specDir(repo, "brand-new");
     expect(fs.existsSync(manifestFile("brand-new"))).toBe(false);
 
     const written = writeSpecLifecycle(repo, "brand-new", { archived: true });
@@ -98,7 +84,7 @@ describe("writeSpecLifecycle: minimal manifest creation (SATCA-TC-048)", () => {
   });
 
   it("records a reason and a superseding slug when supplied", () => {
-    specDir("legacy-thing");
+    specDir(repo, "legacy-thing");
 
     writeSpecLifecycle(repo, "legacy-thing", {
       archived: true,
@@ -114,7 +100,7 @@ describe("writeSpecLifecycle: minimal manifest creation (SATCA-TC-048)", () => {
   });
 
   it("writes a record the reader reads back unchanged", () => {
-    specDir("round-trip");
+    specDir(repo, "round-trip");
 
     writeSpecLifecycle(repo, "round-trip", { archived: true, supersededBy: "successor-spec" });
 
@@ -128,7 +114,7 @@ describe("writeSpecLifecycle: minimal manifest creation (SATCA-TC-048)", () => {
 describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () => {
   it("preserves every pre-existing key, including one it does not recognise", () => {
     const before = fullManifest("spec-and-test-case-archival");
-    writeManifest("spec-and-test-case-archival", before);
+    writeManifest(repo, "spec-and-test-case-archival", before);
 
     writeSpecLifecycle(repo, "spec-and-test-case-archival", {
       archived: true,
@@ -160,7 +146,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
     // The narrow record schema is `.strict()`; serializing FROM it would drop
     // every sibling. Assert the counters and the spike list specifically, since
     // those are the keys a schema round-trip would silently eat.
-    writeManifest("counters", {
+    writeManifest(repo, "counters", {
       slug: "counters",
       id_counters: { FR: 30, TC: 50 },
       spikes: [{ issue: 781 }],
@@ -174,7 +160,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
   });
 
   it("replaces an existing lifecycle record in place rather than merging into it", () => {
-    writeManifest("re-archived", {
+    writeManifest(repo, "re-archived", {
       slug: "re-archived",
       lifecycle: { archived: true, reason: "an older reason", supersededBy: "old-target" },
     });
@@ -189,7 +175,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
   });
 
   it("keeps the file 2-space-indented with a trailing newline, as product-dev writes it", () => {
-    writeManifest("formatting", { slug: "formatting", title: "Formatting" });
+    writeManifest(repo, "formatting", { slug: "formatting", title: "Formatting" });
 
     writeSpecLifecycle(repo, "formatting", { archived: true });
 
@@ -199,7 +185,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
   });
 
   it("refuses to clobber a manifest it cannot parse", () => {
-    writeManifest("broken", "{ this is not json");
+    writeManifest(repo, "broken", "{ this is not json");
 
     expect(() => writeSpecLifecycle(repo, "broken", { archived: true })).toThrow(
       ManifestUnreadableError,
@@ -209,7 +195,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
   });
 
   it("refuses to clobber a manifest that is a JSON array", () => {
-    writeManifest("arrayed", [1, 2, 3]);
+    writeManifest(repo, "arrayed", [1, 2, 3]);
 
     expect(() => writeSpecLifecycle(repo, "arrayed", { archived: true })).toThrow(
       ManifestUnreadableError,
@@ -222,7 +208,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
     // DIRECTORY, so treating an EACCES read as "this folder has no manifest"
     // would replace every product-dev key with a three-key minimal file.
     const before = fullManifest("unreadable");
-    writeManifest("unreadable", before);
+    writeManifest(repo, "unreadable", before);
     const target = manifestFile("unreadable");
 
     const realReadFileSync = fs.readFileSync;
@@ -247,7 +233,7 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
 
 describe("writeSpecLifecycle: reversal (SATCA-TC-050 S003/S004)", () => {
   it("removes the lifecycle key entirely, so the spec reads live again", () => {
-    specDir("reversible");
+    specDir(repo, "reversible");
 
     writeSpecLifecycle(repo, "reversible", { archived: true, reason: "archived by mistake" });
     expect(readSpecLifecycle(repo, "reversible").lifecycle).toEqual({
@@ -265,7 +251,7 @@ describe("writeSpecLifecycle: reversal (SATCA-TC-050 S003/S004)", () => {
 
   it("drops the superseding pointer on reversal without touching its siblings", () => {
     const before = fullManifest("superseded-spec");
-    writeManifest("superseded-spec", before);
+    writeManifest(repo, "superseded-spec", before);
 
     writeSpecLifecycle(repo, "superseded-spec", { archived: true, supersededBy: "successor" });
     expect(readSpecLifecycle(repo, "superseded-spec").lifecycle?.supersededBy).toBe("successor");
@@ -279,7 +265,7 @@ describe("writeSpecLifecycle: reversal (SATCA-TC-050 S003/S004)", () => {
   });
 
   it("clearing an already-live spec is a no-op that still leaves a valid manifest", () => {
-    writeManifest("never-archived", { slug: "never-archived", current_stage: "prd" });
+    writeManifest(repo, "never-archived", { slug: "never-archived", current_stage: "prd" });
 
     writeSpecLifecycle(repo, "never-archived", null);
 
@@ -292,7 +278,7 @@ describe("writeSpecLifecycle: reversal (SATCA-TC-050 S003/S004)", () => {
 describe("writeSpecLifecycle: durability (SATCA-NFR-003)", () => {
   it("leaves the previous manifest intact when the write is interrupted", () => {
     const before = fullManifest("interrupted");
-    writeManifest("interrupted", before);
+    writeManifest(repo, "interrupted", before);
     const original = fs.readFileSync(manifestFile("interrupted"), "utf8");
 
     // Fail at the rename, i.e. after the temp file is fully written. The
@@ -309,7 +295,7 @@ describe("writeSpecLifecycle: durability (SATCA-NFR-003)", () => {
   });
 
   it("writes its temp file inside the spec folder, so the rename can never cross devices", () => {
-    specDir("same-device");
+    specDir(repo, "same-device");
     const seen: string[] = [];
     const realWrite = fs.writeFileSync;
     vi.spyOn(fs, "writeFileSync").mockImplementation(((
@@ -361,7 +347,7 @@ describe("writeSpecLifecycle: path safety (SATCA-NFR-001)", () => {
   });
 
   it("rejects a record that fails the published schema before writing anything", () => {
-    specDir("guarded");
+    specDir(repo, "guarded");
 
     expect(() =>
       writeSpecLifecycle(repo, "guarded", {

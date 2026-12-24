@@ -22,10 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
-import {
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "@roubo/shared/delivery-observation-contract";
+import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 
 vi.mock("../services/bench-manager.js", () => ({
@@ -33,11 +30,13 @@ vi.mock("../services/bench-manager.js", () => ({
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/state.js", async (importOriginal) => ({
   updateBench: vi.fn(),
   toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
     .toPersistedBench,
 }));
+
 vi.mock("../services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
@@ -45,6 +44,7 @@ vi.mock("../services/delivery-session-launcher.js", () => ({
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/gate-pin.js", () => ({
   GatePinError: class extends Error {},
   closeGatePin: vi.fn(),
@@ -52,6 +52,7 @@ vi.mock("../services/gate-pin.js", () => ({
   openPreparedSitting: vi.fn(),
   prepareGateSitting: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
@@ -69,6 +70,10 @@ import {
   deliveryRecord as fixtureRecord,
   deliveryEventNow as event,
 } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { postDeliveryEvents } from "../test/delivery-events.js";
+
+const specFolder = () => path.join(tmp, "workspace", ".specifications", "fixture-spec");
 
 const PROJECT_ID = "demo";
 const BENCH_ID = 1;
@@ -79,13 +84,7 @@ let server: http.Server;
 let origin: string;
 let bench: Bench;
 
-async function post(events: DeliveryEvent[]): Promise<Response> {
-  return fetch(`${origin}${DELIVERY_EVENT_HOOK_PATH}?projectId=${PROJECT_ID}&benchId=${BENCH_ID}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
-    body: JSON.stringify({ events }),
-  });
-}
+const post = (events: DeliveryEvent[]) => postDeliveryEvents(origin, TOKEN, events);
 
 const BASE = () => `${origin}/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery`;
 
@@ -109,19 +108,11 @@ async function markSeen(body: Record<string, unknown> = {}): Promise<Response> {
   });
 }
 
-function writeRecord(record: DeliveryRecord): void {
-  const specFolder = path.join(tmp, "workspace", ".specifications", "fixture-spec");
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-}
-
 beforeEach(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-digest-live-"));
   const workspace = path.join(tmp, "workspace");
   fs.mkdirSync(path.join(workspace, ".specifications", "fixture-spec"), { recursive: true });
-  writeRecord(fixtureRecord());
+  writeDeliveryRecord(specFolder(), fixtureRecord());
   bench = makeBench({
     id: BENCH_ID,
     projectId: PROJECT_ID,
@@ -236,7 +227,7 @@ describe("Since-you-left digest over the live event path", () => {
     const units = record.units.map((unit) =>
       unit.id === "B" ? { ...unit, status: "done" } : unit,
     );
-    writeRecord({ ...record, units, last_event_seq: viewedSeq + 2 });
+    writeDeliveryRecord(specFolder(), { ...record, units, last_event_seq: viewedSeq + 2 });
     expect(
       (
         await post([
@@ -271,7 +262,7 @@ describe("Since-you-left digest over the live event path", () => {
     const units = record.units.map((unit) =>
       unit.id === "B" ? { ...unit, status: "done" } : unit,
     );
-    writeRecord({ ...record, units, last_event_seq: viewedSeq + 2 });
+    writeDeliveryRecord(specFolder(), { ...record, units, last_event_seq: viewedSeq + 2 });
     fs.writeFileSync(
       spillPath,
       [
@@ -306,7 +297,11 @@ describe("Since-you-left digest over the live event path", () => {
     // stored view: that view is of the old delivery.
     forgetDeliveryEventLog();
     bench.deliveryLastViewedSeq = 3;
-    writeRecord({ ...fixtureRecord(), delivery_id: "demo-delivery-2", last_event_seq: 40 });
+    writeDeliveryRecord(specFolder(), {
+      ...fixtureRecord(),
+      delivery_id: "demo-delivery-2",
+      last_event_seq: 40,
+    });
     const replaced = await readDigest();
     expect(replaced).toMatchObject({ lastViewedSeq: null, seq: 40, entries: [] });
 
@@ -323,13 +318,13 @@ describe("Since-you-left digest over the live event path", () => {
   });
 
   it("SB-TC-023 the digest read and the seen mark answer 409 on a record the bench cannot read", async () => {
-    const specFolder = path.join(tmp, "workspace", ".specifications", "fixture-spec");
-    fs.rmSync(path.join(specFolder, "delivery-observation.json"));
+    const folder = specFolder();
+    fs.rmSync(path.join(folder, "delivery-observation.json"));
     const missing = await fetch(`${BASE()}/digest`);
     expect(missing.status).toBe(409);
     expect(await missing.json()).toMatchObject({ code: "DELIVERY_RECORD_MISSING" });
 
-    fs.writeFileSync(path.join(specFolder, "delivery-observation.json"), "{ not json");
+    fs.writeFileSync(path.join(folder, "delivery-observation.json"), "{ not json");
     const unreadable = await fetch(`${BASE()}/digest`);
     expect(unreadable.status).toBe(409);
     const seen = await markSeen();

@@ -9,7 +9,7 @@ import * as tar from "tar";
 import { fetch } from "undici";
 import { afterAll, vi } from "vitest";
 import type { MarketplaceCatalogEntry } from "@roubo/shared";
-import type { VerifiedCatalog } from "../services/catalog-client.js";
+import * as catalogClient from "../services/catalog-client.js";
 import { computePackageDigest } from "../services/marketplace-integrity.js";
 import { addSource } from "../services/marketplace-sources-state.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
@@ -79,8 +79,36 @@ export async function listStaging(): Promise<string[]> {
 }
 
 /** A catalog with these entries, as the network gives it. */
-export function catalogOf(...entries: MarketplaceCatalogEntry[]): VerifiedCatalog {
-  return { entries, source: "network", fetchedAt: "2026-07-01T00:00:00.000Z" };
+export function catalogOf(...entries: MarketplaceCatalogEntry[]) {
+  return { entries, source: "network" as const, fetchedAt: "2026-07-01T00:00:00.000Z" };
+}
+
+/** An entry whose plugin is a tarball at `assetUrl`. Give it the digest of the artifact. */
+export function releaseEntry(
+  assetUrl: string,
+  entry: Pick<MarketplaceCatalogEntry, "id" | "name" | "kind" | "version"> &
+    Partial<MarketplaceCatalogEntry>,
+): MarketplaceCatalogEntry {
+  return {
+    summary: "A plugin that is published as a built artifact.",
+    source: { type: "release", assetUrl, sha256: "sha256-asset" },
+    provenance: "github.com/davidpoxon/roubo-plugins",
+    integrity: "",
+    verified: true,
+    ...entry,
+  };
+}
+
+/** Serve these entries as the first-party catalog, and `thirdParty` as the one of each other source. */
+export function serveCatalogs(
+  firstParty: MarketplaceCatalogEntry[],
+  thirdParty?: MarketplaceCatalogEntry[],
+): void {
+  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf(...firstParty));
+  if (!thirdParty) return;
+  vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
+    getCatalog: async () => catalogOf(...thirdParty),
+  });
 }
 
 /** Register a third-party source, and give its id. A second time gives the same id. */

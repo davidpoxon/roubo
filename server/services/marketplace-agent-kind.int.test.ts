@@ -56,7 +56,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
+import type { PluginRecord } from "@roubo/shared";
 
 // The state dir the real consent ledger writes to. Created eagerly and hoisted so
 // the state.js mock factory (also hoisted) can close over it.
@@ -113,7 +113,6 @@ vi.mock("./state.js", async (importActual) => {
 
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
-import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as consentState from "./plugin-consent-state.js";
 import { fetch } from "undici";
@@ -122,7 +121,8 @@ import {
   fakeDownload,
   listStaging,
   trackTmp,
-  catalogOf,
+  releaseEntry,
+  serveCatalogs,
 } from "../test/marketplace-install.js";
 
 const PLUGIN_ID = "gemini-cli";
@@ -167,24 +167,15 @@ permissions:
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the marketplace serves
 let dirDigest: string; // computePackageDigest of the unpacked artifact = catalog `integrity`
-function agentEntry(integrity: string): MarketplaceCatalogEntry {
-  return {
-    id: PLUGIN_ID,
-    name: "Gemini CLI",
-    kind: "agent",
-    version: "0.4.0",
-    summary: "Run benches on an AI coding agent.",
-    source: { type: "release", assetUrl: ASSET_URL, sha256: "sha256-asset" },
-    provenance: "github.com/davidpoxon/roubo-plugins",
-    integrity,
-    verified: true,
-  };
-}
 
-function setCatalog(integrity: string) {
-  const catalog = catalogOf(agentEntry(integrity));
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalog);
-}
+const AGENT_ENTRY = releaseEntry(ASSET_URL, {
+  id: PLUGIN_ID,
+  name: "Gemini CLI",
+  kind: "agent",
+  version: "0.4.0",
+  summary: "Run benches on an AI coding agent.",
+  provenance: "github.com/davidpoxon/roubo-plugins",
+});
 
 function installedAgentRecord(): PluginRecord {
   return {
@@ -238,7 +229,7 @@ afterEach(async () => {
 
 describe("AP-TC-117: one-click install moves a marketplace agent plugin into the Installed list", () => {
   it("S001: the agent entry lists as not-installed with an install affordance and a declared compatibility window", async () => {
-    setCatalog(dirDigest);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: dirDigest }]);
     const { listings } = await marketplace.listCatalog();
     const agent = listings.find((l) => l.id === PLUGIN_ID);
 
@@ -256,7 +247,7 @@ describe("AP-TC-117: one-click install moves a marketplace agent plugin into the
   });
 
   it("S001/S002: install stages behind the consent gate, the digest is verified, and commit lands the plugin", async () => {
-    setCatalog(dirDigest);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: dirDigest }]);
     fakeDownload(assetTgz);
 
     // S001-O01: install() STAGES and stops. It returns a preview carrying the
@@ -309,7 +300,7 @@ describe("AP-TC-117: one-click install moves a marketplace agent plugin into the
   });
 
   it("S003: after install the agent listing reads as Installed rather than as an install candidate", async () => {
-    setCatalog(dirDigest);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: dirDigest }]);
     vi.mocked(pluginManager.listInstalled).mockReturnValue([installedAgentRecord()]);
 
     const { listings } = await marketplace.listCatalog();
@@ -335,7 +326,7 @@ describe("AP-TC-120: a tampered agent package fails digest verification and is n
     // bytes do not match. A malformed or absent digest is a DIFFERENT refusal
     // (`missing-integrity`, pre-fetch), which this case is not about.
     const declared = `sha256-${"a".repeat(64)}`;
-    setCatalog(declared);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: declared }]);
     fakeDownload(assetTgz);
 
     // S002-O01/O02: the mismatch is detected and the install is rejected with the
@@ -376,7 +367,7 @@ describe("AP-TC-120: a tampered agent package fails digest verification and is n
   });
 
   it("S001-O01: verification runs over the FETCHED bytes, before anything is written", async () => {
-    setCatalog(`sha256-${"a".repeat(64)}`);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: `sha256-${"a".repeat(64)}` }]);
     fakeDownload(assetTgz);
 
     await expect(marketplace.install(PLUGIN_ID)).rejects.toMatchObject({
@@ -393,7 +384,7 @@ describe("AP-TC-120: a tampered agent package fails digest verification and is n
 
 describe("AP-TC-122 S001: an agent plugin whose CLI is absent still installs", () => {
   it("installs end to end although the manifest's probe command exists on no machine", async () => {
-    setCatalog(dirDigest);
+    serveCatalogs([{ ...AGENT_ENTRY, integrity: dirDigest }]);
     fakeDownload(assetTgz);
 
     // S001-O01/O02: the package passes integrity verification and installation

@@ -122,15 +122,24 @@ import * as testbenchStore from "../lib/testbench-store.js";
 import { emptyGateOverrides } from "@roubo/shared/gate-overrides-contract";
 import * as gateOverrideStore from "../services/gate-override-store.js";
 import type { LoadedVerifyUnit } from "../services/work-unit-loader.js";
-import { evaluateGate, type VerifyUnit, type GateResults } from "../lib/gate-evaluator.js";
+import { evaluateGate, type GateResults } from "../lib/gate-evaluator.js";
 import {
   onGatePassed,
   GateAuditLog,
   type GateLifecycleDeps,
 } from "./gate-lifecycle-coordinator.js";
-import type { GateAuditEntry, NormalizedIssue } from "@roubo/shared";
-import type { Tracker } from "@roubo/shared/work-units-contract";
-import type { BenchResults, Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import type { GateAuditEntry } from "@roubo/shared";
+import type { Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import {
+  caseResult,
+  gate,
+  gateResults,
+  loaded,
+  planAndResults,
+  planCase,
+  trackerOf,
+} from "../test/gates.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
 // ── Owning slices (this e2e unit's blocked-by set, [#725, #726] per
 // .specifications/verify-gate/issues.json). Each step is attributed to the
@@ -165,107 +174,21 @@ const PHASE2_CASES = ["TC-019", "TC-020", "TC-024"];
 const PHASE3_GATE = "WU-060";
 const PHASE3_CASE = "TC-032";
 
-// ── Fixture builders (reuse the exact shapes from the three modules' unit tests:
-// VerifyUnit / LoadedVerifyUnit, GateResults/CaseResult, NormalizedIssue,
-// GateAuditEntry, the gates.int.test.ts plan/results helpers). ──
-
-function gate(
-  id: string,
-  testCaseIds: string[],
-  tracker?: Tracker,
-  covers: string[] = [],
-): VerifyUnit {
-  return {
-    id,
-    title: `Verify ${id}`,
-    type: "task",
-    kind: "verify",
-    description: "gate",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers,
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: testCaseIds },
-    ...(tracker ? { tracker } : {}),
-  };
-}
-
-function loaded(slug: string, unit: VerifyUnit): LoadedVerifyUnit {
-  return { slug, unit };
-}
-
-function planCase(id: string, level: number, type = "functional"): Case {
-  return { id, title: id, description: "", level, type, steps: [] } as never;
-}
-
-function caseResult(derivedStatus: CaseStatus): CaseResult {
-  return { observationMarks: {}, derivedStatus, notes: [] } as never;
-}
-
-// The disk view the gates route reads for one gate: a plan whose cases match the
-// gate's gating set, plus the recorded results for those cases. Mirrors
-// gates.int.test.ts planAndResults; here it is keyed by slug+gateId so the three gate
-// cards each resolve their own recorded state from the shared world.
-function planAndResults(cases: Case[], caseResults: Record<string, CaseResult> | null) {
-  return {
-    plan: { cases } as never,
-    results: caseResults === null ? null : { caseResults, updatedAt: "2026-01-01T00:00:00.000Z" },
-    stale: false,
-    planHash: PLAN_HASH,
-    recovered: caseResults === null,
-  };
-}
-
 // A recorded-results body for the Phase 2 gating cases, for the pure evaluateGate
-// drive in S003 (from gate-evaluator.test.ts).
+// drive in S003.
 function phase2Results(statuses: Record<string, CaseStatus>): GateResults {
-  const caseResults: Record<string, CaseResult> = {};
-  for (const id of PHASE2_CASES) {
-    caseResults[id] = caseResult(statuses[id] ?? "not_started");
-  }
-  const body: BenchResults & { planHash: string } = {
-    caseResults,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    planHash: PLAN_HASH,
-  };
-  return body;
-}
-
-// A NormalizedIssue, from gate-lifecycle-coordinator.test.ts.
-function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: PLUGIN_ID,
-    externalId: PHASE2_TRACKER,
-    externalUrl: `https://github.com/o/r/issues/${PHASE2_TRACKER}`,
-    title: "Phase 2 verify gate",
-    body: null,
-    currentState: "open",
-    allowedTransitions: ["close"],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    raw: {},
-    ...overrides,
-  };
+  const all = PHASE2_CASES.map((id) => [id, statuses[id] ?? "not_started"] as const);
+  return gateResults(PLAN_HASH, Object.fromEntries(all));
 }
 
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
 // journey is continuous. ──
 
 // The Phase 2 gate carries a tracker so onGatePassed has an issue to close.
-const phase2Gate = gate(
-  PHASE2_GATE,
-  PHASE2_CASES,
-  {
-    system: "github",
-    ref: PHASE2_TRACKER,
-    url: `https://github.com/o/r/issues/${PHASE2_TRACKER}`,
-    blocked_by_refs: [],
-  },
-  ["WU-031", "WU-032", "WU-033"],
-);
+const phase2Gate = gate(PHASE2_GATE, PHASE2_CASES, {
+  covers: ["WU-031", "WU-032", "WU-033"],
+  tracker: trackerOf(PHASE2_TRACKER),
+});
 
 const audit = new GateAuditLog();
 
@@ -293,7 +216,11 @@ const transitions: unknown[] = [];
 const invoke = (async (_pluginId: string, method: string, params: unknown) => {
   if (method === "applyTransition") transitions.push(params);
   if (method === "getIssue" || method === "applyTransition") {
-    return makeIssue(transitions.length > 0 ? { currentState: "closed" } : {}) as never;
+    return makeIssue({
+      externalId: PHASE2_TRACKER,
+      currentState: transitions.length > 0 ? "closed" : "open",
+      allowedTransitions: ["close"],
+    }) as never;
   }
   throw new Error(`unexpected method ${method}`);
 }) as unknown as GateLifecycleDeps["invoke"];
@@ -378,7 +305,7 @@ beforeEach(() => {
         allResults[id] = caseResult(status);
       }
     }
-    return planAndResults(allCases, allResults) as never;
+    return planAndResults(PLAN_HASH, allCases, allResults) as never;
   });
 });
 

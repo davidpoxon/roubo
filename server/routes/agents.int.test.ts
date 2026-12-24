@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
 import request from "supertest";
 import type { PluginManifest, ResolvedAgentPreset } from "@roubo/shared";
 
@@ -54,13 +53,13 @@ import * as overrides from "../services/agent-overrides.js";
 import { probeAgentVersion, resetAgentVersionProbeCache } from "../services/agent-version-probe.js";
 import { resetAgentConfigValidatorCache } from "../services/agent-config-validator.js";
 import { readChoiceProbe, warmChoiceProbes } from "../services/agent-probe-runner.js";
+import { appWith } from "../test/app.js";
+import { makeAgentManifest } from "../test/plugins.js";
 
-function app() {
-  const a = express();
-  a.use(express.json());
-  a.use("/api/agents", router);
-  return a;
-}
+const manifest = (id: string, name: string, configSchema: unknown) =>
+  makeAgentManifest({ id, name, configSchema } as Partial<PluginManifest>);
+
+const app = () => appWith("/api/agents", router);
 
 const CLAUDE_SCHEMA = {
   type: "object",
@@ -73,10 +72,6 @@ const CODEX_SCHEMA = {
   additionalProperties: false,
   properties: { reasoningEffort: { type: "string", enum: ["low", "high"] } },
 };
-
-function manifest(id: string, name: string, configSchema: unknown): PluginManifest {
-  return { id, name, version: "1.0.0", kind: "agent", configSchema } as PluginManifest;
-}
 
 const CLAUDE = manifest("claude-code", "Claude Code", CLAUDE_SCHEMA);
 const CODEX = manifest("codex-cli", "Codex CLI", CODEX_SCHEMA);

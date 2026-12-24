@@ -1,26 +1,14 @@
 import { describe, it, expect } from "vitest";
 import type { NormalizedIssue, AssignedIssue } from "@roubo/shared";
 import { formatAlertBody, buildAlertIssueContext } from "./alert-formatting.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
-function issue(overrides: Partial<NormalizedIssue>): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "org/repo#code-scanning-1",
+const issue = (over: Partial<NormalizedIssue>) =>
+  makeIssue({
     externalUrl: "https://example/alert",
-    title: "t",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
     issueType: "security-code-scanning",
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "t",
-    raw: {},
-    ...overrides,
-  };
-}
+    ...over,
+  });
 
 describe("formatAlertBody", () => {
   it("formats a code-scanning alert with rule, severity, and location", () => {

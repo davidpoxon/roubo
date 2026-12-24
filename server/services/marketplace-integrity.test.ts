@@ -12,6 +12,7 @@ import {
   verifyKeyRing,
   verifyPackageIntegrity,
 } from "./marketplace-integrity.js";
+import { spkiPem } from "../test/catalog.js";
 
 // Unit tests for the marketplace channel-integrity primitives (CP-FR-021,
 // #690): deterministic canonicalization, ed25519 catalog-signature
@@ -54,10 +55,6 @@ async function writeSourceSubdir(dir: string): Promise<void> {
 // Verification is exercised against an independent generated root + operational
 // keypair, never the embedded bootstrap root (whose private half is held out of
 // band), plus the fail-closed paths.
-
-function spkiPem(publicKey: KeyObject): string {
-  return publicKey.export({ type: "spki", format: "pem" }).toString();
-}
 
 function signEnvelope(
   payload: unknown,

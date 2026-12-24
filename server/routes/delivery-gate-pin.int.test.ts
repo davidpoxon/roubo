@@ -27,20 +27,13 @@ import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
-  DELIVERY_RECORD_SCHEMA_ID,
-  DELIVERY_RECORD_SCHEMA_VERSION,
 } from "@roubo/shared/delivery-observation-contract";
-import {
-  TEST_CASES_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_VERSION,
-  type TestCasesPlan,
-} from "@roubo/shared/testbench-contracts";
 
 // The smoke check waits between two tries of a URL through this function, and
 // nothing else in the server imports it. Here it keeps the wait that was asked
 // for and does not wait, so no test waits the retry time of the smoke check.
 const smokeRetry = vi.hoisted(() => ({ waits: [] as number[] }));
+
 vi.mock("node:timers/promises", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:timers/promises")>()),
   setTimeout: (ms: number): Promise<void> => {
@@ -63,14 +56,17 @@ vi.mock("../services/bench-manager.js", async (importOriginal) => {
     updateWorkspaceSubmodules: actual.updateWorkspaceSubmodules,
   };
 });
+
 vi.mock("../services/project-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/project-registry.js")>()),
   getProject: vi.fn(),
 }));
+
 vi.mock("../services/state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/state.js")>()),
   updateBench: vi.fn(),
 }));
+
 vi.mock("../services/delivery-session-launcher.js", () => ({
   DeliveryLaunchBlockedError: class extends Error {},
   deliveryLaunchBlock: vi.fn(),
@@ -78,14 +74,17 @@ vi.mock("../services/delivery-session-launcher.js", () => ({
   launchDeliverySession: vi.fn(),
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
+
 vi.mock("../services/terminal.js", () => ({
   getSession: vi.fn(),
 }));
+
 vi.mock("../services/sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchDecisionMode: vi.fn(),
   broadcastDeliveryFrame: vi.fn(),
 }));
+
 vi.mock("../services/git-helpers.js", () => ({
   resolveGitIdentity: vi.fn(),
 }));
@@ -96,13 +95,11 @@ import * as stateService from "../services/state.js";
 import { resolveGitIdentity } from "../services/git-helpers.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import type { DeliveryGitObservation } from "../lib/delivery-cross-check.js";
 import {
   forgetDeliveryCrossCheck,
   setDeliveryCrossCheckDeps,
 } from "../services/delivery-cross-check-loader.js";
 import { specbenchVariantHost } from "../lib/specbench-variant-host.js";
-import { computePlanHash } from "../lib/testbench-store.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { broadcastDeliveryFrame } from "../services/sse.js";
 import {
@@ -114,35 +111,37 @@ import {
 } from "../services/gate-pin.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import router from "./delivery.js";
+import {
+  type UnitId,
+  BEFORE_UPDATE,
+  crossCheckRecord,
+  gitAnswer,
+  githubAnswer,
+  writeCrossCheckSpec,
+} from "../test/delivery-crosscheck-fixture.js";
 
 const TOKEN = "delivery-token-for-the-gate-pin";
 
-const UPDATED_AT = "2026-10-16T09:30:00Z";
-const BEFORE_UPDATE = "2026-10-16T09:00:00Z";
-const BRANCH = { A: "fx/0-a", B: "fx/1-b", C: "fx/2-c", D: "fx/0-d" } as const;
-type UnitId = keyof typeof BRANCH;
-const UNITS: UnitId[] = ["A", "B", "C", "D"];
-const CASES = ["FX-TC-001", "FX-TC-002", "FX-TC-003"];
 // The marker benches.setup writes in the directory it runs in.
 const SETUP_MARKER = ".bench-setup-ran";
 
-const plan: TestCasesPlan = {
-  $schema: TEST_CASES_SCHEMA_ID,
-  schemaVersion: "1.2.0",
-  specSlug: "fixture-spec",
-  cases: CASES.map((id) => ({
-    id,
-    title: id,
-    area: "fixture",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FX-FR-001"],
-    linked_user_story_ids: [],
-  })),
-};
-const PLAN_HASH = computePlanHash(plan);
+const GATES = [
+  {
+    id: "gate-after-b",
+    after: ["A", "B"],
+    status: "passed",
+    cases: ["FX-TC-001", "FX-TC-002"],
+  },
+  {
+    id: "gate-after-c",
+    after: ["C"],
+    status: "provisional",
+    cases: ["FX-TC-003"],
+    provisionalCases: [
+      { case: "FX-TC-003", mark: "met", evidence: "The suite row passed.", confirmed: false },
+    ],
+  },
+];
 
 let tmp: string;
 let workspace: string;
@@ -199,111 +198,8 @@ function commitBuild(content: string, cwd = workspace): string {
   return run(cwd, "rev-parse", "HEAD");
 }
 
-function record(): unknown {
-  const stackOf: Record<UnitId, string> = { A: "A", B: "A", C: "A", D: "D" };
-  const layerOf: Record<UnitId, number> = { A: 0, B: 1, C: 2, D: 0 };
-  return {
-    $schema: DELIVERY_RECORD_SCHEMA_ID,
-    schemaVersion: DELIVERY_RECORD_SCHEMA_VERSION,
-    delivery_id: "fixture-delivery",
-    spec_slug: "fixture-spec",
-    plan_hash: PLAN_HASH,
-    mode: { value: "auto", pending: null },
-    review: { status: "none", unreviewed: [] },
-    stack: {
-      stacks: { A: ["A", "B", "C"], D: ["D"] },
-      gates: [
-        {
-          id: "gate-after-b",
-          after: ["A", "B"],
-          status: "passed",
-          cases: ["FX-TC-001", "FX-TC-002"],
-        },
-        {
-          id: "gate-after-c",
-          after: ["C"],
-          status: "provisional",
-          cases: ["FX-TC-003"],
-          provisionalCases: [
-            { case: "FX-TC-003", mark: "met", evidence: "The suite row passed.", confirmed: false },
-          ],
-        },
-      ],
-    },
-    units: UNITS.map((id) => ({
-      id,
-      title: `Unit ${id}`,
-      status: "running",
-      stack: stackOf[id],
-      layer: layerOf[id],
-      depends_on: [],
-      branch: BRANCH[id],
-      head: recordHead[id],
-      pr_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-    decisions: [],
-    steering: [],
-    budget: { estimate_usd: 1, soft_budget_usd: 2, spent_usd: 0 },
-    roles: {},
-    health: { status: "ok", checked_at: UPDATED_AT },
-    drift: [],
-    seams: {},
-    lifecycle: { state: "running", armed: true, started_at: BEFORE_UPDATE, ended_at: null },
-    last_event_seq: 7,
-    updated_at: UPDATED_AT,
-  };
-}
-
 function writeSpec(): void {
-  fs.writeFileSync(path.join(specFolder, "test-cases.json"), JSON.stringify(plan));
-  fs.writeFileSync(
-    path.join(specFolder, "test-results.json"),
-    JSON.stringify({
-      $schema: TEST_RESULTS_SCHEMA_ID,
-      schemaVersion: TEST_RESULTS_SCHEMA_VERSION,
-      planHash: PLAN_HASH,
-      caseResults: Object.fromEntries(
-        CASES.map((id) => [id, { observationMarks: {}, derivedStatus: "passed", notes: [] }]),
-      ),
-      updatedAt: UPDATED_AT,
-    }),
-  );
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record(), null, 2)}\n`,
-  );
-}
-
-function gitObservation(): DeliveryGitObservation {
-  const observation: Record<string, DeliveryGitObservation[string]> = {};
-  for (const id of UNITS) {
-    observation[BRANCH[id]] = {
-      localHead: gitHead[id],
-      remoteHead: null,
-      committedAt: BEFORE_UPDATE,
-    };
-  }
-  return observation;
-}
-
-async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
-  const url = new URL(String(input));
-  if (url.pathname.endsWith("/stacks")) {
-    return Response.json([
-      { name: "A", branches: [BRANCH.A, BRANCH.B, BRANCH.C] },
-      { name: "D", branches: [BRANCH.D] },
-    ]);
-  }
-  const baseOf: Record<UnitId, string> = { A: "main", B: BRANCH.A, C: BRANCH.B, D: "main" };
-  return Response.json(
-    UNITS.map((id) => ({
-      state: "open",
-      merged_at: null,
-      head: { ref: BRANCH[id] },
-      base: { ref: baseOf[id] },
-      html_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-  );
+  writeCrossCheckSpec(specFolder, { gates: GATES, heads: recordHead });
 }
 
 // The worktrees git lists for the workspace's repository: path to HEAD, with
@@ -436,10 +332,10 @@ beforeEach(async () => {
     email: "ada@example.test",
   });
   setDeliveryCrossCheckDeps({
-    readGit: async () => gitObservation(),
+    readGit: async () => gitAnswer({}, gitHead),
     resolveGitHubRepository: async () => ({ owner: "example", repo: "fixture" }),
     githubToken: async () => null,
-    fetch: fakeFetch,
+    fetch: async (input) => githubAnswer(input),
     watch: () => ({ close: () => undefined }),
   });
   forgetDeliveryCrossCheck();
@@ -822,7 +718,9 @@ describe("the gate pin of a sitting", () => {
   });
 
   it("answers 409 GATE_COMMIT_MISSING when the gate's top unit has no head", async () => {
-    const withoutHead = record() as { units: { id: string; head?: string }[] };
+    const withoutHead = crossCheckRecord({ gates: GATES, heads: recordHead }) as unknown as {
+      units: { id: string; head?: string }[];
+    };
     for (const unit of withoutHead.units) if (unit.id === "B") delete unit.head;
     fs.writeFileSync(
       path.join(specFolder, "delivery-observation.json"),

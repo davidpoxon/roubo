@@ -122,11 +122,10 @@ import { fileFixIssueAndBlock } from "../services/fix-issue-filer.js";
 import { TrackerActionError, closeGate, reopenGate } from "../services/tracker-action-gateway.js";
 import { resolveActivePlugin } from "../services/active-plugin.js";
 import * as pluginManager from "../services/plugin-manager.js";
-import type { LoadedVerifyUnit } from "../services/work-unit-loader.js";
 import type { VerifyUnit } from "../lib/gate-evaluator.js";
-import type { Case, CaseResult } from "@roubo/shared/testbench-contracts";
 import type { Tracker } from "@roubo/shared/work-units-contract";
 import type { ActivePlugin } from "../services/active-plugin.js";
+import { caseResult, gate, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
 
 const app = express();
 app.use(express.json());
@@ -136,54 +135,13 @@ const REPO = "/repo";
 const PLAN_HASH = "plan-hash-v1";
 const ACTIVE: ActivePlugin = { pluginId: "github-com", integrationId: "github-com", pageSize: 50 };
 
-function gate(id: string, testCaseIds: string[], covers: string[] = []): VerifyUnit {
-  return {
-    id,
-    title: `Verify ${id}`,
-    type: "task",
-    kind: "verify",
-    description: "gate",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers,
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: testCaseIds },
-  };
-}
-
-function gateWithTracker(id: string, ref: string, testCaseIds: string[] = ["TC-024"]): VerifyUnit {
-  const tracker: Tracker = { system: "github", ref, url: "https://x", blocked_by_refs: [] };
-  return { ...gate(id, testCaseIds), tracker };
-}
-
-function loaded(slug: string, unit: VerifyUnit): LoadedVerifyUnit {
-  return { slug, unit };
-}
-
-function planCase(id: string, level: number, type = "functional"): Case {
-  return { id, title: id, description: "", level, type, steps: [] } as never;
-}
-
-function caseResult(derivedStatus: string): CaseResult {
-  return { observationMarks: {}, derivedStatus, notes: [] } as never;
-}
-
-function planAndResults(cases: Case[], caseResults: Record<string, CaseResult> | null) {
-  return {
-    plan: { cases } as never,
-    results: caseResults === null ? null : { caseResults, updatedAt: "2026-01-01T00:00:00.000Z" },
-    stale: false,
-    planHash: PLAN_HASH,
-    recovered: caseResults === null,
-  };
-}
-
 // A passed gate carrying a GitHub tracker ref: its single L1 gating case passes.
 function passedTrackedGate() {
   vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-    loaded("alpha", gateWithTracker("WU-040", "o/r#451", ["TC-024"])),
+    loaded("alpha", gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") })),
   ]);
   vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-    planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("passed") }) as never,
+    planAndResults(PLAN_HASH, [planCase("TC-024", 1)], { "TC-024": caseResult("passed") }) as never,
   );
 }
 
@@ -198,8 +156,8 @@ const MERGED_PATH = encodeURIComponent(MERGED_ID);
 // source's tracker or vary its cases.
 function passedMergedGate(sources?: VerifyUnit[]) {
   const units = sources ?? [
-    gateWithTracker("WU-040", "o/r#451", ["TC-024"]),
-    gateWithTracker("WU-060", "o/r#452", ["TC-025"]),
+    gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") }),
+    gate("WU-060", ["TC-025"], { tracker: trackerOf("o/r#452") }),
   ];
   vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue(units.map((u) => loaded("alpha", u)));
   vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue({
@@ -207,7 +165,7 @@ function passedMergedGate(sources?: VerifyUnit[]) {
     ops: [{ op: "merge", gateIds: ["WU-040", "WU-060"] }],
   });
   vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-    planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+    planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
       "TC-024": caseResult("passed"),
       "TC-025": caseResult("passed"),
     }) as never,
@@ -222,15 +180,14 @@ function passedMergedGate(sources?: VerifyUnit[]) {
 const SPLIT_A_ID = mintSplitGateId("WU-040", "A"); // SPLIT:WU-040:A
 const SPLIT_A_PATH = encodeURIComponent(SPLIT_A_ID);
 
-// A tracked source gate carrying covers (gateWithTracker alone sets no covers).
+// A tracked source gate carrying covers.
 function trackedSourceWithCovers(
   id: string,
   ref: string,
   testCaseIds: string[],
   covers: string[],
 ): VerifyUnit {
-  const tracker: Tracker = { system: "github", ref, url: "https://x", blocked_by_refs: [] };
-  return { ...gate(id, testCaseIds, covers), tracker };
+  return gate(id, testCaseIds, { covers, tracker: trackerOf(ref) });
 }
 
 // Seed one source gate plus a recorded split over it, both parts' cases passing,
@@ -262,7 +219,7 @@ function passedSplitGate(source?: VerifyUnit) {
     ]),
   );
   vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-    planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+    planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
       "TC-024": caseResult("passed"),
       "TC-025": caseResult("passed"),
     }) as never,
@@ -298,7 +255,9 @@ describe("POST /:projectId/gates/:gateId/sign-off (#833)", () => {
 
   it("is fail-closed: 409 when the gate's status is not passed, without closing", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("not_started") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("not_started"),
+      }) as never,
     );
 
     const res = await request(app).post("/p1/gates/WU-040/sign-off");
@@ -313,7 +272,9 @@ describe("POST /:projectId/gates/:gateId/sign-off (#833)", () => {
       loaded("alpha", gate("WU-040", ["TC-024"])),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("passed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("passed"),
+      }) as never,
     );
 
     const res = await request(app).post("/p1/gates/WU-040/sign-off");
@@ -373,7 +334,9 @@ describe("DELETE /:projectId/gates/:gateId/sign-off reopen (#833)", () => {
 
   it("does NOT require status === passed (reopens a non-passed gate)", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("not_started") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("not_started"),
+      }) as never,
     );
 
     const res = await request(app).delete("/p1/gates/WU-040/sign-off");
@@ -435,7 +398,9 @@ describe("GET /:projectId/gates/:gateId derives signedOff from the tracker issue
 
   it("signedOff:false WITHOUT any plugin RPC for a non-passed gate (bounds RPCs)", async () => {
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("not_started") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("not_started"),
+      }) as never,
     );
     const res = await request(app).get("/p1/gates/WU-040");
     expect(res.status).toBe(200);
@@ -484,7 +449,9 @@ describe("GET signedOff qualifies a contract-conformant bare tracker.ref (issue 
       loaded("alpha", { ...gate("WU-040", ["TC-024"]), tracker }),
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1)], { "TC-024": caseResult("passed") }) as never,
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1)], {
+        "TC-024": caseResult("passed"),
+      }) as never,
     );
   }
 
@@ -574,7 +541,7 @@ describe("merged gate sign-off / reopen / signedOff (#911)", () => {
 
   it("degrades loudly with 409 when a source gate has no tracker issue, without closing any", async () => {
     passedMergedGate([
-      gateWithTracker("WU-040", "o/r#451", ["TC-024"]),
+      gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") }),
       gate("WU-060", ["TC-025"]), // no tracker
     ]);
     vi.mocked(resolveActivePlugin).mockReturnValue(ACTIVE);
@@ -589,7 +556,7 @@ describe("merged gate sign-off / reopen / signedOff (#911)", () => {
   it("is fail-closed: 409 when the merged gate is not passed, without closing any source", async () => {
     passedMergedGate();
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
         "TC-024": caseResult("passed"),
         "TC-025": caseResult("not_started"),
       }) as never,
@@ -664,7 +631,7 @@ describe("split gate sign-off / reopen / signedOff (#919)", () => {
 
   it("degrades loudly with 409 when the source gate has no tracker issue, without closing", async () => {
     // Source gate carries covers but no tracker, so every split part is untracked.
-    passedSplitGate(gate("WU-040", ["TC-024", "TC-025"], ["WU-101", "WU-102"]));
+    passedSplitGate(gate("WU-040", ["TC-024", "TC-025"], { covers: ["WU-101", "WU-102"] }));
     vi.mocked(resolveActivePlugin).mockReturnValue(ACTIVE);
 
     const res = await request(app).post(`/p1/gates/${SPLIT_A_PATH}/sign-off`);
@@ -678,7 +645,7 @@ describe("split gate sign-off / reopen / signedOff (#919)", () => {
     passedSplitGate();
     // Part A gates only TC-024; mark it not_started so part A is not passable.
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
         "TC-024": caseResult("not_started"),
         "TC-025": caseResult("passed"),
       }) as never,
@@ -705,7 +672,7 @@ describe("fix-issue filing fans out over source gates (#911/#919)", () => {
     passedSplitGate();
     // A failed gating case on part A so a fix issue is warranted.
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
         "TC-024": caseResult("failed"),
         "TC-025": caseResult("passed"),
       }) as never,
@@ -741,7 +708,7 @@ describe("fix-issue filing fans out over source gates (#911/#919)", () => {
   it("files ONE fix issue blocking EVERY source ref for a merged gate (additionalGateRefs)", async () => {
     passedMergedGate();
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
         "TC-024": caseResult("failed"),
         "TC-025": caseResult("passed"),
       }) as never,
@@ -774,11 +741,11 @@ describe("fix-issue filing fans out over source gates (#911/#919)", () => {
 
   it("409 when a merged gate's source has no tracker, without filing", async () => {
     passedMergedGate([
-      gateWithTracker("WU-040", "o/r#451", ["TC-024"]),
+      gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") }),
       gate("WU-060", ["TC-025"]), // no tracker
     ]);
     vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(
-      planAndResults([planCase("TC-024", 1), planCase("TC-025", 1)], {
+      planAndResults(PLAN_HASH, [planCase("TC-024", 1), planCase("TC-025", 1)], {
         "TC-024": caseResult("failed"),
         "TC-025": caseResult("passed"),
       }) as never,

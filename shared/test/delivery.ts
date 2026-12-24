@@ -7,7 +7,7 @@ import {
   type DeliveryEvent,
   type DeliveryRecord,
 } from "../delivery-observation-contract.js";
-import type { DeliveryV3Record } from "../delivery-v3/contract.js";
+import { parseDeliveryV3Record, type DeliveryV3Record } from "../delivery-v3/contract.js";
 
 // The URL global of jsdom is not the one that fileURLToPath takes, so each path
 // is joined.
@@ -22,9 +22,11 @@ export function deliveryRecord(): DeliveryRecord {
   return JSON.parse(fs.readFileSync(RECORD, "utf8")) as DeliveryRecord;
 }
 
-/** A new copy of the running fixture record of contract 3. */
+/** A new copy of the running fixture record of contract 3: 4 of 5 open, 2 ready, one decision raised. */
 export function deliveryV3Record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
+  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(V3_RECORD, "utf8")));
+  if (!read.ok) throw new Error(read.errors.join("; "));
+  return read.data;
 }
 
 /**

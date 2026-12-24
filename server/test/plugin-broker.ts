@@ -56,6 +56,25 @@ export function makeDocker() {
   };
 }
 
+/**
+ * `makeDocker` that notes in `live` each compose project that it starts. `out`
+ * gives what it writes and the container that it names.
+ */
+export function makeTrackedDocker(
+  live: Set<string>,
+  out: { composeUp?: string; init?: string; containerId?: string } = {},
+) {
+  return {
+    ...makeDocker(),
+    composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
+      live.add(projectName);
+      return { success: true, stdout: out.composeUp ?? "", stderr: "" };
+    }),
+    composeRunInit: vi.fn(async () => ({ success: true, stdout: out.init ?? "", stderr: "" })),
+    getContainerId: vi.fn(async () => out.containerId ?? "container-abc123"),
+  };
+}
+
 /** A process manager whose processes start with pid 4242 and stay alive. */
 export function makeProcessManager() {
   return {

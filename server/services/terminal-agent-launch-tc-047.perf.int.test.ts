@@ -62,6 +62,7 @@ const stateMocks = vi.hoisted(() => ({
     fs.writeFileSync(target, body);
   }),
 }));
+
 vi.mock("./state.js", () => ({
   atomicWrite: stateMocks.atomicWrite,
   getRouboDir: () => stateMocks.root,
@@ -76,6 +77,7 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 vi.mock("./plugin-consent-state.js", () => ({ hasConsent: () => true }));
 
@@ -85,7 +87,9 @@ vi.mock("./notification.js", () => ({
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn() }));
+
 vi.mock("./env.js", () => ({
   // terminal.ts branches on this class to word the missing-binary failure, so a
   // mocked env module must still carry it.
@@ -128,6 +132,7 @@ const fakePtyProcess = vi.hoisted(() => () => {
     },
   };
 });
+
 vi.mock("node-pty", async (importOriginal) => {
   // The default arm is what `pr-check` runs, and it must not allocate a PTY, so
   // only the gated arm loads the real module.

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, describe, expect, it } from "vitest";
-import { artifacts, renderSchema, repoRoot } from "../scripts/generate-schema.js";
+import { repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
   parseSchemaVersion,
@@ -22,6 +22,9 @@ import {
   type DeliveryControlKind,
 } from "./delivery-control-contract.js";
 import { DELIVERY_TEXT_MAX_LENGTH } from "./delivery-observation-contract.js";
+import { generatedSchema } from "./test/generated-schema.js";
+
+const liveSchema = (file = FILE) => generatedSchema<JsonSchema>(file);
 
 const FILE = "delivery-control.schema.json";
 const baselineDir = join(repoRoot, "shared", "__fixtures__", "contract-baselines");
@@ -29,17 +32,6 @@ const baselineDir = join(repoRoot, "shared", "__fixtures__", "contract-baselines
 // The control read response is its own generated artifact, with its own
 // baseline and pin, checked by the same gate as the control.
 const READ_RESPONSE_FILE = "delivery-control-read-response.schema.json";
-
-function artifact(file = FILE) {
-  const found = artifacts.find((a) => a.outPath.endsWith(`/${file}`));
-  if (!found) throw new Error(`no generated artifact for ${file}`);
-  return found;
-}
-
-async function liveSchema(file = FILE): Promise<JsonSchema> {
-  const a = artifact(file);
-  return JSON.parse(await renderSchema(a.schema, a.outPath));
-}
 
 function baselineBytes(file = FILE): string {
   return readFileSync(

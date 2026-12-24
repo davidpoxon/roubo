@@ -3,8 +3,6 @@
 // the window, for the delivery and for each started unit.
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   type DeliveryDecision,
   type DeliveryEvent,
   type DeliveryRecord,
@@ -15,7 +13,7 @@ import {
   type DeliveryTimeSpan,
   type DeliveryTimeSplit,
 } from "./delivery-time-split";
-import { deliveryRecord as fixtureRecord } from "./test/delivery.js";
+import { deliveryRecord as fixtureRecord, deliveryEvent } from "./test/delivery.js";
 
 const START = Date.parse("2026-10-16T09:00:00Z");
 const MIN = 60_000;
@@ -75,22 +73,17 @@ function history(
   rows: Array<[minute: number, type: string, payload?: Record<string, unknown>, unit?: string]>,
   firstSeq = 1,
 ): DeliveryEvent[] {
-  return rows.map(([minute, type, payload = {}, unit], index) => ({
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq: firstSeq + index,
-    ts: iso(minute),
-    payload,
-    ...(unit !== undefined ? { unit_id: unit } : {}),
-  }));
+  return rows.map(([minute, type, payload, unit], index) =>
+    deliveryEvent(firstSeq + index, type, payload, unit, { ts: iso(minute) }),
+  );
 }
 
 const unitTo = (minute: number, unit: string, status: string) =>
   [minute, "unit.changed", { status }, unit] as [number, string, Record<string, unknown>, string];
+
 const lifecycleTo = (minute: number, state: string) =>
   [minute, "lifecycle.changed", { state }] as [number, string, Record<string, unknown>];
+
 const gateTo = (minute: number, status: string, gate = "gate-a") =>
   [minute, "gate.changed", { gate_id: gate, status }] as [number, string, Record<string, unknown>];
 

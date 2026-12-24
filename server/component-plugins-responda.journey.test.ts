@@ -72,6 +72,7 @@ import * as dockerService from "./services/docker.js";
 import * as ledger from "./services/resource-ownership-ledger.js";
 import * as benchManager from "./services/bench-manager.js";
 import { stepsOf } from "../shared/test/journey.js";
+import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
@@ -196,33 +197,6 @@ const API_STDOUT = "api listening on 7100";
 const API_STDERR = "api: deprecation warning";
 const DB_CONTAINER_ID = "postgres-container-abc123";
 
-// ── Fakes: a DockerLike and ProcessManagerLike with no real daemon/children ──
-//
-// composeUp/waitForHealthy/composeRunInit succeed; getComposeProjectName follows
-// the roubo-<projectId>-bench-<N> convention; getContainerId returns a stable id
-// from the same resolution seam the broker uses after composeUp. liveComposeProjects
-// tracks brought-up compose projects so the teardown step proves none survive
-// (the zero-orphan invariant, NFR-003 / #663).
-function makeFakeDocker(liveComposeProjects: Set<string>): DockerLike {
-  return {
-    composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
-      liveComposeProjects.add(projectName);
-      return { success: true, stdout: DB_COMPOSE_STDOUT, stderr: "" };
-    }),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({
-      success: true,
-      stdout: DB_INIT_STDOUT,
-      stderr: "",
-    })),
-    getContainerId: vi.fn(async () => DB_CONTAINER_ID),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
-}
-
 function makeFakeProcessManager(startOrder: string[]): ProcessManagerLike {
   return {
     startProcess: vi.fn(async (id: string) => {
@@ -311,7 +285,11 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
-    const docker = makeFakeDocker(liveComposeProjects);
+    const docker = makeTrackedDocker(liveComposeProjects, {
+      composeUp: DB_COMPOSE_STDOUT,
+      init: DB_INIT_STDOUT,
+      containerId: DB_CONTAINER_ID,
+    });
     const processManager = makeFakeProcessManager(startOrder);
 
     const dbDescriptor = databaseDescriptor(RESPONDA_DB);
@@ -622,7 +600,11 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
-    const docker = makeFakeDocker(liveComposeProjects);
+    const docker = makeTrackedDocker(liveComposeProjects, {
+      composeUp: DB_COMPOSE_STDOUT,
+      init: DB_INIT_STDOUT,
+      containerId: DB_CONTAINER_ID,
+    });
     const processManager = makeFakeProcessManager(startOrder);
 
     const dbDescriptor = databaseDescriptor(ROUBO_DB);

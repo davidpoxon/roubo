@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
 import request from "supertest";
 import type { PluginManifest } from "@roubo/shared";
 
@@ -34,13 +33,9 @@ import * as registry from "../services/agent-plugin-registry.js";
 import * as overrides from "../services/agent-overrides.js";
 import { DETECTION_TTL_MS, resetProbeRunnerCache } from "../services/agent-probe-runner.js";
 import { spawnProbe } from "../services/probe-spawn.js";
+import { appWith } from "../test/app.js";
 
-function app() {
-  const a = express();
-  a.use(express.json());
-  a.use("/api/agents", router);
-  return a;
-}
+const app = () => appWith("/api/agents", router);
 
 const DECLARED_MODEL = { type: "string", title: "Model" };
 

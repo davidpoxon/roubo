@@ -16,11 +16,7 @@ import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  DELIVERY_RECORD_SCHEMA_VERSION,
-} from "@roubo/shared/delivery-observation-contract";
+import { DELIVERY_RECORD_SCHEMA_VERSION } from "@roubo/shared/delivery-observation-contract";
 import { makeConfig } from "../test/fixtures.js";
 
 const hoisted = vi.hoisted(() => ({
@@ -73,19 +69,23 @@ vi.mock("./state.js", async (importOriginal) => {
     ),
   };
 });
+
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(() => hoisted.project),
   getProjects: vi.fn(() => (hoisted.project ? [hoisted.project] : [])),
   resolveEnforceIssueDependencies: vi.fn(() => false),
 }));
+
 vi.mock("./port-allocator.js", () => ({
   allocatePorts: vi.fn((_c: unknown, n: number) => ({ backend: 5000 + n })),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   invoke: vi.fn(),
   getComponentManifests: vi.fn(() => []),
 }));
+
 vi.mock("./terminal.js", () => ({
   destroyBenchSessions: vi.fn(),
   destroySession: vi.fn(() => true),
@@ -95,11 +95,13 @@ vi.mock("./terminal.js", () => ({
     status: hoisted.liveSessions.has(id) ? "live" : "ended",
   })),
 }));
+
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
   dismissByKey: vi.fn(() => false),
   getNotifications: vi.fn(() => []),
 }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastDeliveryFrame: vi.fn(),
@@ -108,6 +110,7 @@ vi.mock("./sse.js", () => ({
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
 }));
+
 vi.mock("./claude-settings-local.js", () => ({ injectPermissions: vi.fn() }));
 
 import * as state from "./state.js";
@@ -135,7 +138,9 @@ import {
 } from "@roubo/shared/delivery-bench";
 import { deliveryAcceptedSeq, forgetDeliveryEventLog } from "./delivery-event-log.js";
 import { git } from "../../shared/test/git.js";
-import { deliveryRecord } from "../../shared/test/delivery.js";
+import { deliveryRecord, deliveryEvent } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { cleared, lastPersisted } from "../test/benches.js";
 
 const fixtureRecord = () => deliveryRecord() as Record<string, unknown>;
 
@@ -155,33 +160,20 @@ function workspaceRecordPath(bench: Bench): string {
   );
 }
 
-function writeRecord(bench: Bench, record: unknown): void {
-  fs.writeFileSync(workspaceRecordPath(bench), `${JSON.stringify(record, null, 2)}\n`);
-}
+const writeRecord = (bench: Bench, record: unknown) =>
+  writeDeliveryRecord(path.dirname(workspaceRecordPath(bench)), record);
 
 // Places the record in the project's spec folder and commits it, so a bench
 // created after this checks it out into its workspace.
 function commitRecordToProject(record: unknown): void {
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
+  writeDeliveryRecord(specFolder, record);
   git(repo, "add", "-A");
   git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "record");
 }
 
-function event(seq: number, type = "unit.changed"): Record<string, unknown> {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    unit_id: "C",
-    payload: { status: "running" },
-  };
-}
+const event = (seq: number, type = "unit.changed"): Record<string, unknown> => ({
+  ...deliveryEvent(seq, type, { status: "running" }, "C"),
+});
 
 // The event endpoint of a bench, as its launch descriptor names it.
 function eventPath(bench: Bench): string {
@@ -266,21 +258,6 @@ async function createSpecBench(
   const live = benchManager.getBench("demo", created.id);
   if (!live) throw new Error("bench vanished");
   return { status: res.status, bench: live };
-}
-
-function lastPersisted(benchId: number): PersistedBench | undefined {
-  const calls = vi.mocked(state.updateBench).mock.calls.filter(([b]) => b.id === benchId);
-  return calls.at(-1)?.[0];
-}
-
-async function cleared(projectId: string, benchId: number): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (!benchManager.getBench(projectId, benchId)) return;
-    const bench = benchManager.getBench(projectId, benchId);
-    if (bench?.status === "error") throw new Error(`teardown failed: ${bench.error}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("teardown did not finish");
 }
 
 describe("Launch mode", () => {

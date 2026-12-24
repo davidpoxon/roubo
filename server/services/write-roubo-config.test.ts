@@ -6,19 +6,12 @@ import * as YAML from "yaml";
 import type { RouboConfig } from "@roubo/shared";
 import { writeRouboConfig } from "./write-roubo-config.js";
 import { UnsafePathError } from "../lib/safe-path.js";
+import { makeDemoConfig } from "../test/fixtures.js";
+
+const baseConfig = () =>
+  makeDemoConfig({ integration: { plugin: "ghe", instance: "https://ghe.megaleo.com" } });
 
 let tmpDir: string;
-
-function baseConfig(): RouboConfig {
-  return {
-    project: { name: "demo", displayName: "Demo", repo: "acme/demo" },
-    layout: { type: "single-repo" },
-    components: { server: { type: "process", command: "npm start" } },
-    ports: { server: { base: 3000 } },
-    benches: { max: 5 },
-    integration: { plugin: "ghe", instance: "https://ghe.megaleo.com" },
-  } as unknown as RouboConfig;
-}
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "write-roubo-config-"));

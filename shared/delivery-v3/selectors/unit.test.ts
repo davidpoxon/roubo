@@ -1,23 +1,11 @@
 // The unit view selectors (DCB-WU-002): the facts of a unit with its row
 // "Owes", its rounds with their results, and the lines of its timeline.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Event, type DeliveryV3Record } from "../contract";
+import type { DeliveryV3Event } from "../contract";
 import { eventLabel, eventText, selectUnitFacts, selectUnitRounds } from "./unit";
+import { deliveryV3Record } from "../../test/delivery.js";
 
-const RECORD = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/delivery-record.running.valid.json",
-);
 const NOW = "2026-12-15T09:40:00Z";
-
-function fixture(): DeliveryV3Record {
-  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
 
 const HEAD = { contract: "3.0.0", delivery_id: "demo-delivery-3", at: "2026-12-15T09:20:00Z" };
 
@@ -43,7 +31,7 @@ function returned(seq: number, unit: string, state: "returned" | "failed"): Deli
 
 describe("selectUnitFacts", () => {
   it("gives the facts of a unit of the record fixture, with its obligation in the row Owes", () => {
-    const facts = selectUnitFacts(fixture(), "WU-005", NOW);
+    const facts = selectUnitFacts(deliveryV3Record(), "WU-005", NOW);
     expect(facts).toMatchObject({
       unit: "WU-005",
       title: "Show the rail",
@@ -59,7 +47,7 @@ describe("selectUnitFacts", () => {
   });
 
   it("names the layer that must merge first and the merge the operator owes", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     expect(selectUnitFacts(record, "WU-003", NOW).mergeFirst?.text).toBe("WU-002 must merge first");
     const lowest = selectUnitFacts(record, "WU-002", NOW);
     expect(lowest.canMerge).toBe(true);
@@ -68,7 +56,7 @@ describe("selectUnitFacts", () => {
   });
 
   it("gives what the record holds of a unit with no layer", () => {
-    const facts = selectUnitFacts(fixture(), "WU-006", NOW);
+    const facts = selectUnitFacts(deliveryV3Record(), "WU-006", NOW);
     expect(facts.layerState).toBeNull();
     expect(facts.owes).toBeNull();
     expect(facts.status).toBe("planned");
@@ -78,7 +66,7 @@ describe("selectUnitFacts", () => {
 
 describe("selectUnitRounds", () => {
   it("lists each round of the unit with the result of its last event", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const units = record.units.map((unit) =>
       unit.id === "WU-005" ? { ...unit, rounds: 3 } : unit,
     );
@@ -101,7 +89,7 @@ describe("selectUnitRounds", () => {
   it.each(["passed", "failed"] as const)(
     "gives the checks of the layer as the result of a round when they %s",
     (checks) => {
-      const record = fixture();
+      const record = deliveryV3Record();
       const layer = record.stacks.flatMap((stack) => stack.layers)[0];
       if (layer === undefined) throw new Error("no layer");
       const events = [
@@ -119,7 +107,7 @@ describe("selectUnitRounds", () => {
   );
 
   it("keeps each round of the record when its events are missing", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const units = record.units.map((unit) =>
       unit.id === "WU-005" ? { ...unit, rounds: 2 } : unit,
     );
@@ -131,7 +119,7 @@ describe("selectUnitRounds", () => {
   });
 
   it("shows no current round for a unit that is not started, so a finished round never reads as running", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const units = record.units.map((unit) =>
       unit.id === "WU-003" ? { ...unit, rounds: 2 } : unit,
     );
@@ -142,7 +130,7 @@ describe("selectUnitRounds", () => {
   });
 
   it("counts a round that only an event names, and gives the merge as a result", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const events: DeliveryV3Event[] = [
       owedEvent(1, "WU-002", 1),
       {

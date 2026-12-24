@@ -21,28 +21,35 @@ vi.mock("./bench-manager.js", () => ({
   getBench: vi.fn(),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("./project-registry.js", () => ({ getProject: vi.fn(() => undefined) }));
+
 vi.mock("./state.js", () => ({
   loadSettings: vi.fn(() => ({ jigs: {} })),
   getProjectPermissions: vi.fn(() => ({ allow: [], deny: [], ask: [] })),
   updateBench: vi.fn(),
 }));
+
 vi.mock("./terminal.js", () => ({
   getSession: vi.fn(() => undefined),
   createAgentSession: vi.fn(async () => ({ session: { id: "session-1" } })),
 }));
+
 vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
 vi.mock("./delivery-token-registry.js", () => ({ mintDeliveryToken: vi.fn(() => "token-1") }));
+
 vi.mock("./agent-plugin-registry.js", () => ({
   resolveAgent: vi.fn((pluginId: string) => ({ pluginId, manifest: {}, connection: {} })),
   isAgentNotAvailable: (value: object) => "reason" in value,
   describeAgentNotAvailable: () => "not available",
   listAgents: vi.fn(() => []),
 }));
+
 // The stored layers beneath the launch: the settings of Roubo and of the project.
 vi.mock("./agent-overrides.js", () => ({
   getEffectiveAgentConfig: vi.fn(() => hoisted.appDefaults),
 }));
+
 vi.mock("./agent-project-overrides.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./agent-project-overrides.js")>()),
   getProjectAgentOverrides: vi.fn(() => hoisted.projectOverrides),
@@ -53,7 +60,7 @@ import * as terminal from "./terminal.js";
 import { listAgents } from "./agent-plugin-registry.js";
 import { saveProjectAgentOverride } from "./agent-project-overrides.js";
 import { resolveEffectiveAgentConfig } from "./agent-launch-pipeline.js";
-import { makeBench } from "../test/fixtures.js";
+import { makeSpecBench } from "../test/fixtures.js";
 import {
   deliveryLaunchPrompt,
   launchDeliverySession,
@@ -61,6 +68,8 @@ import {
   setDeliveryLaunchExecutor,
   type DeliveryLaunchRequest,
 } from "./delivery-session-launcher.js";
+
+const specBench = (overrides: Partial<Bench> = {}) => makeSpecBench(workspace, overrides);
 
 const SLUG = "fixture-spec";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,19 +81,6 @@ const V3_RECORD = path.resolve(
 
 let workspace: string;
 let requests: DeliveryLaunchRequest[];
-
-function specBench(overrides: Partial<Bench> = {}): Bench {
-  return makeBench({
-    id: 4,
-    projectId: "demo",
-    status: "active",
-    variant: "specbench",
-    workspacePath: workspace,
-    focusedSpecPath: `/repo/.specifications/${SLUG}`,
-    deliveryBindMode: "launch",
-    ...overrides,
-  });
-}
 
 function writeRecord(fixture: string): void {
   fs.copyFileSync(fixture, path.join(workspace, ".specifications", SLUG, DELIVERY_RECORD_FILE));

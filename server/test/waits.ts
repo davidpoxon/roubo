@@ -96,3 +96,8 @@ export function answerAfter(ms: number): Promise<void> {
 
 /** Poll `pred` until it holds, and throw after the deadline. For a file whose timeout needs no detail. */
 export const waitFor = makeWaitFor(() => "the condition did not hold", 10_000);
+
+/** Put the intervals on a fake clock, and leave each other timer on the real one. */
+export function fakeIntervals(): void {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}

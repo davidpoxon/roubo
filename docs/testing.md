@@ -136,5 +136,5 @@ For each break in the issue, decide one of these: write the missing test, delete
 
 ## Where a helper or a guard goes
 
-- A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).
+- A helper that tests of more than one part need goes in `shared/test/`. A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).
 - A check of source text, a document, a configuration or a schema file is not a test. When ESLint can state it, it is a rule in `eslint.config.js`. Otherwise it is a guard: `scripts/<subject>-guard.mjs`, or `.ts` when it imports production code, a `lint:<subject>` script in `package.json`, a step in the `lint` job of `pr-check` (or the `schema-drift` job, for a schema), and a line in [CLAUDE.md](../CLAUDE.md#ci-gates-you-cannot-infer-from-the-code). A guard has no test.

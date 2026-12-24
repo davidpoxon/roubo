@@ -31,6 +31,7 @@ vi.mock("./state.js", async (importOriginal) => {
     loadProjects: () => ({ projects: [] }),
   };
 });
+
 vi.mock("./sse.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./sse.js")>();
   return {
@@ -40,6 +41,7 @@ vi.mock("./sse.js", async (importOriginal) => {
     }),
   };
 });
+
 vi.mock("./resource-ownership-ledger.js", () => ({
   getAllEntries: vi.fn(() => hoisted.ledger),
   getEntry: vi.fn(),
@@ -49,11 +51,14 @@ vi.mock("./resource-ownership-ledger.js", () => ({
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
 }));
+
 vi.mock("./project-registry.js", () => ({ getProjects: vi.fn(() => []) }));
 vi.mock("./active-plugin.js", () => ({ resolveActivePlugin: vi.fn(() => null) }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictPlugin: vi.fn(), evictProject: vi.fn() },
 }));
+
 // A plugins-state.json held in memory, so a relaunch (shutdown, then
 // initialize) reads back what the previous run wrote.
 vi.mock("./plugin-enable-state.js", () => {
@@ -86,6 +91,7 @@ vi.mock("./plugin-enable-state.js", () => {
     }),
   };
 });
+
 vi.mock("./plugin-consent-state.js", () => ({
   getConsent: vi.fn((pluginId: string) =>
     hoisted.consented.has(pluginId)
@@ -97,6 +103,7 @@ vi.mock("./plugin-consent-state.js", () => ({
     hoisted.consented.delete(pluginId);
   }),
 }));
+
 vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
   recordProvenance: vi.fn(),

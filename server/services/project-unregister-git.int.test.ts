@@ -21,28 +21,35 @@ vi.mock("./state.js", () => ({
   getProjectWorkspacesDir: vi.fn(),
   loadSettings: vi.fn(() => ({ benches: {} })),
 }));
+
 vi.mock("./config-parser.js", () => ({ parseConfig: vi.fn() }));
+
 vi.mock("./port-allocator.js", () => ({
   checkPortConflicts: vi.fn(() => []),
   getPortConflicts: vi.fn(() => []),
   allocatePorts: vi.fn(),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getComponentManifests: vi.fn(() => []),
   registerComponentPluginHooks: vi.fn(),
   getRecord: vi.fn(),
   unregisterBrokerContext: vi.fn(),
 }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictProject: vi.fn(), evictPlugin: vi.fn() },
 }));
+
 vi.mock("./terminal.js", () => ({ destroyBenchSessions: vi.fn() }));
 vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchStatus: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
 }));
+
 vi.mock("./docker.js", () => ({ getComposeProjectName: vi.fn(() => "roubo-test-project") }));
 vi.mock("./process-manager.js", () => ({ stopProcess: vi.fn() }));
 

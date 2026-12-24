@@ -48,7 +48,9 @@ import {
   GATE_OVERRIDES_SCHEMA_ID,
   GATE_OVERRIDES_SCHEMA_VERSION,
 } from "@roubo/shared/gate-overrides-contract";
-import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import type { CaseStatus } from "@roubo/shared/testbench-contracts";
+import { gate, gateResults, loaded as loadedGate } from "../test/gates.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
 // ── Owning slices (this e2e unit's blocked-by set: #725, #726, #728) ──
 const SLICE_S001 = "batch merge/split, operator override";
@@ -75,64 +77,12 @@ const TRACKER_REF = "451";
 // (gate-overrides.mintMergeGateId). WU-031, WU-032 sort to this id.
 const MERGED_GATE_ID = `MERGED:${[PHASE2_GATE_ID, PHASE3_GATE_ID].sort().join("+")}`;
 
-// ── Fixture builders (reuse the shapes from the modules' unit tests) ──
-
-// A loaded VerifyUnit gate paired with its spec slug, as work-unit-loader returns.
-function makeGate(id: string, title: string, testCaseIds: readonly string[]): LoadedVerifyUnit {
-  const unit: VerifyUnit = {
-    id,
-    title,
-    type: "task",
-    kind: "verify",
-    description: `Gate over ${title}`,
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [],
-    implements: {
-      requirement_ids: [],
-      user_story_ids: [],
-      test_case_ids: [...testCaseIds],
-    },
-  };
-  return { slug: SLUG, unit };
-}
-
 // A recorded-results body over the four gating cases. Each case carries the given
 // status so the combined gate reads pending (any non-passed) or passed (all
-// passed). Shape from gate-evaluator.test.ts.
+// passed).
 function results(caseStatus: CaseStatus): GateResults {
-  const caseResults: Record<string, CaseResult> = {};
-  for (const id of COMBINED_CASES) {
-    caseResults[id] = { observationMarks: {}, derivedStatus: caseStatus, notes: [] };
-  }
-  const body: BenchResults & { planHash: string } = {
-    caseResults,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    planHash: PLAN_HASH,
-  };
-  return body;
-}
-
-// A NormalizedIssue for the combined gate's tracker, from
-// gate-lifecycle-coordinator.test.ts.
-function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: PLUGIN_ID,
-    externalId: TRACKER_REF,
-    externalUrl: `https://github.com/o/r/issues/${TRACKER_REF}`,
-    title: "Combined verify gate",
-    body: null,
-    currentState: "open",
-    allowedTransitions: ["close"],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    raw: {},
-    ...overrides,
-  };
+  const all = COMBINED_CASES.map((id) => [id, caseStatus] as const);
+  return gateResults(PLAN_HASH, Object.fromEntries(all));
 }
 
 // The empty WU- -> TC- case map: merge does not consult it (only split does), so
@@ -140,8 +90,14 @@ function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
 const caseMap: WorkUnitCaseMap = new Map<string, readonly string[]>();
 
 // The two source gates (VG-TC-025 precondition: Phase 2 + Phase 3, both pending).
-const phase2 = makeGate(PHASE2_GATE_ID, "Verify batch Phase 2", PHASE2_CASES);
-const phase3 = makeGate(PHASE3_GATE_ID, "Verify batch Phase 3", PHASE3_CASES);
+const phase2 = loadedGate(
+  SLUG,
+  gate(PHASE2_GATE_ID, PHASE2_CASES, { title: "Verify batch Phase 2" }),
+);
+const phase3 = loadedGate(
+  SLUG,
+  gate(PHASE3_GATE_ID, PHASE3_CASES, { title: "Verify batch Phase 3" }),
+);
 const loaded: LoadedVerifyUnit[] = [phase2, phase3];
 
 // A gate-overrides document carrying one recorded `merge` op over the two gates.
@@ -157,7 +113,10 @@ const overrides: GateOverridesFile = {
 const audit = new GateAuditLog();
 
 // The combined gate tracker issue #451, open.
-const trackerIssue: NormalizedIssue = makeIssue();
+const trackerIssue: NormalizedIssue = makeIssue({
+  externalId: TRACKER_REF,
+  allowedTransitions: ["close"],
+});
 
 // The faked external integration plugin. getIssue returns the open tracker, and
 // each transition that production asks for is recorded.

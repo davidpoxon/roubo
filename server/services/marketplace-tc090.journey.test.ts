@@ -98,7 +98,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
+import type { PluginRecord } from "@roubo/shared";
 
 // ── Owning slices ──
 // The consume-half slices that the steps below cross. Each step
@@ -121,6 +121,7 @@ const SLICE_UNVERIFIED_BADGE =
 // ("marketplace.acme.example.invalid") names the workplace, mirroring how the running
 // server derives the chip label from the URL host.
 const WORKPLACE_CATALOG_URL = "https://marketplace.acme.example.invalid/catalog.json";
+
 // The per-plugin release asset lives on the SAME origin as the catalog: guarded-fetch
 // scopes a third-party download to the source's consented origin AND attaches the
 // credential only there, so a cross-origin asset would be refused before the digest
@@ -208,8 +209,9 @@ import {
   fakeDownload,
   listStaging,
   trackTmp,
-  catalogOf,
   registerSource,
+  releaseEntry,
+  serveCatalogs,
 } from "../test/marketplace-install.js";
 
 // A complete, valid plugin manifest (the host parses and host-compat checks it before the
@@ -236,35 +238,21 @@ permissions:
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the workplace pipeline "builds" (the tsup artifact)
 let trueDigest: string; // computePackageDigest of the built artifact = the catalog `integrity`
+
 // The regenerated catalog entry for the newly published plugin. It
-// carries id + version + source + the computed integrity digest, and (deliberately) NO
+// carries id + version + source, and each test adds the integrity digest. It has (deliberately) NO
 // signature field: the workplace pipeline emits a BARE entry, unlike the first-party
 // signed chain. `verified: true` in the payload is deliberate: an unsigned source can
 // claim anything, and the host must ignore the claim for a non-first-party source
 // (S005-O02), so the fixture claims it to prove the host forces it false.
-function regeneratedEntry(integrity: string): MarketplaceCatalogEntry {
-  return {
-    id: PLUGIN_ID,
-    name: "ACME Workplace Widget",
-    kind: "integration",
-    version: "1.0.0",
-    summary: "An issue-source integration published to the ACME workplace marketplace (unsigned).",
-    source: { type: "release", assetUrl: WORKPLACE_ASSET_URL, sha256: "sha256-asset" },
-    provenance: "marketplace.acme.example.invalid",
-    integrity,
-    verified: true,
-  };
-}
-
-// Wire both catalog boundaries: the (empty) first-party signed chain and the workplace
-// third-party client serving the regenerated entry. `integrity` is the workplace entry's
-// declared digest; passing `trueDigest` models the untampered published artifact.
-function setCatalogs(integrity: string): void {
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf());
-  vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
-    getCatalog: async () => catalogOf(regeneratedEntry(integrity)),
-  });
-}
+const REGENERATED_ENTRY = releaseEntry(WORKPLACE_ASSET_URL, {
+  id: PLUGIN_ID,
+  name: "ACME Workplace Widget",
+  kind: "integration",
+  version: "1.0.0",
+  summary: "An issue-source integration published to the ACME workplace marketplace (unsigned).",
+  provenance: "marketplace.acme.example.invalid",
+});
 
 beforeAll(async () => {
   sandbox.root = await trackTmp("roubo-tc090-state-");
@@ -291,7 +279,7 @@ afterEach(async () => {
 describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog regenerates, and the app lists and installs it", () => {
   it("S005: open the Marketplace with the workplace source registered -> the published plugin lists with workplace-source provenance and grades unverified (the data the non-dismissible badge renders from)", async () => {
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([], [{ ...REGENERATED_ENTRY, integrity: trueDigest }]);
     // Precondition 3 (the plugin is available, not yet installed) so the card renders the
     // Install affordance rather than an Installed badge.
     vi.mocked(pluginManager.listInstalled).mockReturnValue([]);
@@ -345,7 +333,7 @@ describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog r
 
   it("S006: click Install -> guarded-fetch attaches the Authorization credential on the source origin, the recomputed sha256 matches the catalog integrity, install succeeds, and the record stores sourceId/sourceUrl/unverified:true", async () => {
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(trueDigest);
+    serveCatalogs([], [{ ...REGENERATED_ENTRY, integrity: trueDigest }]);
     fakeDownload(assetTgz);
 
     // Clicking Install drives the REAL install(), which resolves the entry to the ACME
@@ -464,7 +452,7 @@ describe("CPHMTP-TC-090: operator publishes to the workplace repo, the catalog r
     // counter-assertion that keeps S006-O02 honest.)
     const wrongDigest = `sha256-${"0".repeat(64)}`;
     const sourceId = await registerSource(WORKPLACE_SOURCE);
-    setCatalogs(wrongDigest);
+    serveCatalogs([], [{ ...REGENERATED_ENTRY, integrity: wrongDigest }]);
     fakeDownload(assetTgz);
 
     await expect(

@@ -6,13 +6,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   validateDeliveryRecord,
   type DeliveryEvent,
   type DeliveryRecord,
 } from "./delivery-observation-contract.js";
 import { foldDelivery, type DeliveryFoldInputs } from "./delivery-reducer.js";
+import { deliveryEvent } from "./test/delivery.js";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const UNITS = 50;
@@ -76,16 +75,7 @@ function eventOf(seq: number): DeliveryEvent {
     ["unknown.event", { any: seq }],
   ];
   const [type, payload, unit_id] = kinds[(seq - 1) % kinds.length];
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
-    ...(unit_id !== undefined ? { unit_id } : {}),
-  };
+  return deliveryEvent(seq, type, payload, unit_id);
 }
 
 function largeDelivery(): DeliveryFoldInputs {

@@ -3,16 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { freshly } from "../test/modules.js";
+
+const freshImport = () => freshly(() => import("./plugin-enable-state.js"));
+const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
 
 let sandboxRoot: string;
 let originalHome: string | undefined;
 let originalProduction: string | undefined;
 let mod: typeof import("./plugin-enable-state.js");
-
-async function freshImport(): Promise<typeof import("./plugin-enable-state.js")> {
-  vi.resetModules();
-  return await import("./plugin-enable-state.js");
-}
 
 beforeEach(async () => {
   sandboxRoot = mkdtempSync(path.join(tmpdir(), "roubo-plugin-enable-"));
@@ -30,10 +29,6 @@ afterEach(() => {
   else process.env.ROUBO_PRODUCTION = originalProduction;
   rmSync(sandboxRoot, { recursive: true, force: true });
 });
-
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "plugins-state.json");
-}
 
 describe("loadEnableState", () => {
   it("returns null when the file is absent", () => {

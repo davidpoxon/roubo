@@ -1,11 +1,8 @@
 // The dependency map selector (DCB-WU-020): the lanes, the columns, the folds
 // of planned runs, the path of a selected unit in text and the merge offer,
 // all from the record and none from an event.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Layer, type DeliveryV3Record } from "../contract";
+import type { DeliveryV3Layer, DeliveryV3Record } from "../contract";
 import {
   NEEDED_BY_NOTHING_TEXT,
   NEEDS_NOTHING_TEXT,
@@ -19,37 +16,10 @@ import {
   type DependencyMapModel,
   type MapNode,
 } from "./map";
+import { deliveryV3Record } from "../../test/delivery.js";
+import { v3Layer } from "../../test/delivery-v3.js";
 
-const RECORD = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/delivery-record.running.valid.json",
-);
 const NOW = "2026-12-15T09:40:00Z";
-
-function fixture(): DeliveryV3Record {
-  const parsed = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!parsed.ok) throw new Error(parsed.errors.join("; "));
-  return parsed.data;
-}
-
-function layer(
-  unit: string,
-  state: DeliveryV3Layer["state"],
-  extra: Partial<DeliveryV3Layer> = {},
-): DeliveryV3Layer {
-  return {
-    unit,
-    base: null,
-    state,
-    pr: null,
-    head: null,
-    checks: "none",
-    wait: null,
-    forge: null,
-    owed: null,
-    ...extra,
-  };
-}
 
 interface Spec {
   id: string;
@@ -61,12 +31,12 @@ interface Spec {
 
 /** A record whose plan, stacks and units are the units of `specs`. */
 function recordOf(specs: Spec[]): DeliveryV3Record {
-  const base = fixture();
+  const base = deliveryV3Record();
   const stacks = new Map<string, DeliveryV3Layer[]>();
   for (const spec of specs) {
     if (spec.stack === null) continue;
     const layers = stacks.get(spec.stack) ?? [];
-    layers.push(layer(spec.id, spec.state ?? "planned", spec.layer));
+    layers.push(v3Layer(spec.id, spec.state ?? "planned", spec.layer));
     stacks.set(spec.stack, layers);
   }
   return {
@@ -124,7 +94,7 @@ const PR = (number: number) => ({ number, url: `https://github.com/demo/roubo/pu
 
 describe("the lanes and the columns of the map", () => {
   it("has one lane for each stack, in the order of the record, and a last lane for the units with no stack", () => {
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     expect(model.lanes.map((lane) => lane.id)).toEqual(["s1", "s2", NO_STACK_LANE]);
     expect(model.lanes.at(-1)?.label).toBe("no stack");
     // WU-001 is merged and left its stack, but the plan puts it in s1.
@@ -133,7 +103,7 @@ describe("the lanes and the columns of the map", () => {
   });
 
   it("puts each unit one column to the right of each unit it needs, so the work goes from left to right", () => {
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     for (const edge of model.edges) {
       expect(node(model, edge.to).column).toBeGreaterThan(node(model, edge.from).column);
     }
@@ -168,7 +138,7 @@ describe("the lanes and the columns of the map", () => {
   });
 
   it("takes the state of the layer, then of the gate, then of the unit", () => {
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     expect(node(model, "WU-001").state).toBe("merged");
     expect(node(model, "WU-002").state).toBe("ready");
     expect(node(model, "WU-004").state).toBe("published");
@@ -260,7 +230,7 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
   it("test_dcb_tc_035_wu_003_ready_on_a_layer_that_is_not_merged_has_no_offer_and_says_why", () => {
     // In the running fixture, WU-003 is ready on the layer of WU-002, which
     // is not merged.
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     const wu003 = node(model, "WU-003");
     expect(wu003.state).toBe("ready");
     expect(wu003.merge).toBeNull();
@@ -268,7 +238,7 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
   });
 
   it("test_dcb_tc_035_a_layer_that_can_merge_has_the_offer_and_no_reason", () => {
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     const wu002 = node(model, "WU-002");
     expect(wu002.merge).toMatchObject({
       unit: "WU-002",
@@ -278,7 +248,7 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
   });
 
   it("test_dcb_tc_035_each_other_unit_says_why_it_cannot_merge", () => {
-    const model = selectDependencyMap(fixture(), NOW);
+    const model = selectDependencyMap(deliveryV3Record(), NOW);
     expect(node(model, "WU-001").cannot).toBe("The record shows WU-001 as merged.");
     expect(node(model, "WU-004").cannot).toBe("WU-004 cannot merge now: waits for the forge.");
     expect(node(model, "WU-005").cannot).toBe("WU-005 cannot merge now: it waits for WU-004.");

@@ -266,6 +266,7 @@ let pluginsRoot: string;
 let publishedDir: string; // the unpacked artifact the author packs
 let assetTgz: string; // the REAL gzipped tarball the marketplace serves
 let publishedDigest: string; // computePackageDigest of the artifact = catalog `integrity`
+
 /**
  * The published entry as the hosted marketplace serves it: a release artifact,
  * carrying the compatibility window the author declared in the manifest at S003.

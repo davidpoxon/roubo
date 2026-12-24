@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import express from "express";
 import request from "supertest";
-import type { NormalizedIssue } from "@roubo/shared";
 import { ServiceError } from "../services/service-error.js";
 
 vi.mock("../services/plugin-manager.js", () => ({
@@ -74,30 +73,11 @@ import * as issueSnapshotCache from "../services/issue-snapshot-cache.js";
 import * as integrationMigrations from "../services/integration-migrations.js";
 import { cutListQueryService } from "../services/cut-list-query-service.js";
 import { getPluginSortFields } from "../services/plugin-sort-fields.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
 const app = express();
 app.use(express.json());
 app.use("/", router);
-
-function makeIssue(overrides: Partial<NormalizedIssue>): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "1",
-    externalUrl: "https://github.com/org/repo/issues/1",
-    title: "Test issue",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-    ...overrides,
-  };
-}
 
 beforeEach(() => {
   vi.resetAllMocks();
