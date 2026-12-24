@@ -13,6 +13,13 @@ export function makeQueryClient() {
   });
 }
 
+/** A client that sends a failed read again, as the client of the app does, but at once. */
+export function makeRetryingQueryClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: 1, retryDelay: 0 } },
+  });
+}
+
 function createWrapper(queryClient?: QueryClient) {
   const client = queryClient ?? makeQueryClient();
   return function Wrapper({ children }: { children: ReactNode }) {

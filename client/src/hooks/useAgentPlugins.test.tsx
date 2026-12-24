@@ -197,7 +197,10 @@ describe("useSaveAgentConfig", () => {
   it("surfaces a failed save as an error rather than silently succeeding", async () => {
     server.answer(
       "PUT /agents/:pluginId/config",
-      refusal(500, { error: "invalid agent configuration" }),
+      refusal(400, {
+        error: "Invalid agent configuration",
+        fieldErrors: [{ path: "sandbox", message: "Unknown value" }],
+      }),
     );
 
     const { result } = renderHookWithProviders(() => useSaveAgentConfig("codex-cli"));

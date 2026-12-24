@@ -4,7 +4,11 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
-import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
+import {
+  makeRetryingQueryClient,
+  renderHookWithProviders,
+  makeQueryClient,
+} from "../test/renderWithProviders";
 import { act } from "@testing-library/react";
 import {
   useGates,
@@ -80,7 +84,9 @@ describe("useGates", () => {
 
   it("does not retry on failure", async () => {
     server.answer("GET /projects/:projectId/gates", refusal(500, { error: "boom" }));
-    const { result } = renderHookWithProviders(() => useGates("p1"));
+    const { result } = renderHookWithProviders(() => useGates("p1"), {
+      queryClient: makeRetryingQueryClient(),
+    });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(server.requests("GET /projects/:projectId/gates")).toHaveLength(1);
   });
@@ -104,8 +110,13 @@ describe("useGate", () => {
   });
 
   it("does not retry on failure", async () => {
-    server.answer("GET /projects/:projectId/gates/:gateId", refusal(500, { error: "404" }));
-    const { result } = renderHookWithProviders(() => useGate("p1", "WU-099"));
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      refusal(404, { error: "Gate 'WU-099' not found" }),
+    );
+    const { result } = renderHookWithProviders(() => useGate("p1", "WU-099"), {
+      queryClient: makeRetryingQueryClient(),
+    });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(server.requests("GET /projects/:projectId/gates/:gateId")).toHaveLength(1);
   });

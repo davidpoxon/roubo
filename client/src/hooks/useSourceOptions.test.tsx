@@ -3,6 +3,7 @@ import { waitFor, act } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useSourceOptions } from "./useSourceOptions";
 import type { SourceCandidateItem, SourceOptionsResult } from "@roubo/shared";
+import { passTime, useFakeClock } from "../test/fake-clock";
 import { server } from "../test/fake-server";
 
 function item(externalId: string): SourceCandidateItem {
@@ -18,7 +19,7 @@ describe("useSourceOptions", () => {
     server.answer(ROUTE, {
       items: [item("PLAT"), item("PAY")],
       nextCursor: "c1",
-    } as SourceOptionsResult);
+    });
 
     const { result } = renderHookWithProviders(() =>
       useSourceOptions({ projectId: "p1", category: "project" }),
@@ -32,9 +33,9 @@ describe("useSourceOptions", () => {
   it("walks pages via fetchNextPage, flattening items in order with no duplicates", async () => {
     server.answer(
       ROUTE,
-      { items: [item("A")], nextCursor: "c1" } as SourceOptionsResult,
-      { items: [item("B")], nextCursor: "c2" } as SourceOptionsResult,
-      { items: [item("C")], nextCursor: null } as SourceOptionsResult,
+      { items: [item("A")], nextCursor: "c1" },
+      { items: [item("B")], nextCursor: "c2" },
+      { items: [item("C")], nextCursor: null },
     );
 
     const { result } = renderHookWithProviders(() =>
@@ -63,6 +64,7 @@ describe("useSourceOptions", () => {
   });
 
   it("debounces rapid search changes into a single request for the latest term", async () => {
+    useFakeClock();
     server.answer(ROUTE, ONE_PAGE);
     const { rerender } = renderHookWithProviders(
       (props: { search: string }) =>
@@ -79,9 +81,11 @@ describe("useSourceOptions", () => {
     });
 
     // Within the debounce window, no request has gone out yet.
+    await passTime(249);
     expect(server.requests(ROUTE)).toHaveLength(1);
 
-    await waitFor(() => expect(server.requests(ROUTE)).toHaveLength(2), { timeout: 2000 });
+    await passTime(1);
+    expect(server.requests(ROUTE)).toHaveLength(2);
     // Only the final term was queried; the intermediate keystrokes were dropped.
     expect(server.requests(ROUTE)[1].path).toBe(`${PATH}?category=project&search=abc`);
   });

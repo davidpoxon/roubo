@@ -9,9 +9,11 @@ import {
 import type {
   DeliveryCrossCheckResponse,
   DeliveryEventsResponse,
+  DeliverySnapshotResponse,
   DeliveryTimeResponse,
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
+import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { deliveryEvent } from "../../../shared/test/delivery";
 
 type Units = DeliveryRecord["units"];
@@ -191,6 +193,14 @@ export const decided = (...[seq, ...decision]: [number, ...Parameters<typeof dec
 // test reaches the network. For a read that the suite does not look at, the
 // mock gives the answer of the server for a delivery where that read has
 // nothing to show.
+
+/** What `GET /delivery` answers for the four units, at `seq`. */
+export function deliverySnapshot(
+  seq: number,
+  patch: Partial<DeliverySnapshotResponse> = {},
+): DeliverySnapshotResponse {
+  return { ...foldDelivery({ record: fourUnitRecord(), events: [] }), seq, ...patch };
+}
 
 /** A time split with no time in it. */
 export function noDeliveryTime(): DeliveryTimeResponse {

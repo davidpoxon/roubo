@@ -40,7 +40,7 @@ describe("marketplaceSourcesQueryKey", () => {
 describe("useMarketplaceSources", () => {
   it("returns the registered sources as the server listed them", async () => {
     const sources = [
-      { id: "first-party", url: "https://roubo.dev/catalog.json" } as MarketplaceSourceSummary,
+      { ...ACME, id: "first-party", url: "https://roubo.dev/catalog.json", hasCredential: false },
       ACME,
     ];
     server.answer("GET /marketplace/sources", { sources });

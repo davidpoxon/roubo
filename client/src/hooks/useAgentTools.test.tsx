@@ -6,21 +6,14 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
-import type { AgentPresetsResponse, SettingsResponse } from "@roubo/shared";
+import { DEFAULT_JIG_SETTINGS, type AgentPresetsResponse } from "@roubo/shared";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import { useAppAgentPresets } from "./useAgentTools";
 import { server } from "../test/fake-server";
+import { makeSettings } from "../test/settings";
 
-function settings(defaultAgentPluginId?: string): SettingsResponse {
-  return {
-    theme: "dark",
-    jigs: {
-      autoInject: false,
-      autoExecute: false,
-      ...(defaultAgentPluginId !== undefined && { defaultAgentPluginId }),
-    },
-  } as SettingsResponse;
-}
+const settings = (defaultAgentPluginId?: string) =>
+  makeSettings({ jigs: { ...DEFAULT_JIG_SETTINGS, defaultAgentPluginId } });
 
 /** Plain `Agent` plus a degraded `Agent (Plan)`, as the server would resolve it. */
 const DEGRADED: AgentPresetsResponse = {

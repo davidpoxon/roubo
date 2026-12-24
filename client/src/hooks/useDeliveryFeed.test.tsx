@@ -9,14 +9,14 @@ import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import { useDeliveryFeed } from "./useDeliveryFeed";
 import { useNotificationStream } from "./useNotificationStream";
+import { deliverySnapshot } from "../test/delivery-fixtures";
 import { server } from "../test/fake-server";
 
 const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 const FETCH_DELIVERY_EVENTS = "GET /projects/:projectId/benches/:benchId/delivery/events";
 
-function snapshot(seq: number, gap?: DeliverySnapshot["gap"]): DeliverySnapshot {
-  return { deliveryId: "d1", seq, ...(gap !== undefined && { gap }) } as DeliverySnapshot;
-}
+const snapshot = (seq: number, gap?: DeliverySnapshot["gap"]) =>
+  deliverySnapshot(seq, { deliveryId: "d1", ...(gap !== undefined && { gap }) });
 
 function event(seq: number, unitId = "C", deliveryId = "d1"): DeliveryEvent {
   return {

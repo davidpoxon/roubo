@@ -165,7 +165,10 @@ describe("useRegisterMarketplaceSource", () => {
   });
 
   it("does not invalidate when the registration is refused", async () => {
-    server.answer("POST /marketplace/sources", refusal(500, { error: "Invalid source URL" }));
+    server.answer(
+      "POST /marketplace/sources",
+      refusal(400, { error: "Invalid source URL", code: "invalid-url" }),
+    );
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHookWithProviders(() => useRegisterMarketplaceSource(), {

@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
-import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
+import {
+  makeRetryingQueryClient,
+  renderHookWithProviders,
+  makeQueryClient,
+} from "../test/renderWithProviders";
 import {
   useTestbenchPlan,
   useSetTestbenchFocus,
@@ -37,7 +41,9 @@ describe("useTestbenchPlan", () => {
 
   it("does not retry on failure", async () => {
     server.answer(FETCH_TESTBENCH_PLAN, refusal(500, { error: "boom" }));
-    const { result } = renderHookWithProviders(() => useTestbenchPlan("p1", 3));
+    const { result } = renderHookWithProviders(() => useTestbenchPlan("p1", 3), {
+      queryClient: makeRetryingQueryClient(),
+    });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(server.requests(FETCH_TESTBENCH_PLAN)).toHaveLength(1);
   });

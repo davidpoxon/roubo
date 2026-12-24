@@ -28,7 +28,7 @@ if (/[\\/]client[\\/]src[\\/]/.test(testPath)) {
     const calls = [...new Set(unmocked.splice(0))];
     if (calls.length > 0) {
       throw new Error(
-        `This test sent a request that has no answer. Give one with server.answer() of client/src/test/fake-server.ts:\n  ${calls.join("\n  ")}`,
+        `This test sent a request that has no answer. If the test means to send it, give the answer with server.answer() of client/src/test/fake-server.ts:\n  ${calls.join("\n  ")}`,
       );
     }
   });

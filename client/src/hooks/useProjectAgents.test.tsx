@@ -171,7 +171,10 @@ describe("useSaveProjectAgentOverride", () => {
   it("surfaces a rejected override as an error rather than silently succeeding", async () => {
     server.answer(
       SAVE_PROJECT_AGENT_OVERRIDE,
-      refusal(500, { error: "Invalid agent configuration" }),
+      refusal(400, {
+        error: "Invalid agent configuration",
+        fieldErrors: [{ path: "model", message: "Unknown value" }],
+      }),
     );
 
     const { result } = renderHookWithProviders(() =>

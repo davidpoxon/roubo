@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useIssues } from "./useIssues";
-import type { PaginatedIssues } from "@roubo/shared";
 import { makeIssue } from "../../../shared/test/issues";
 import { server } from "../test/fake-server";
 
@@ -11,7 +10,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "1" }), makeIssue({ externalId: "2" })],
       nextCursor: "c1",
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -23,7 +22,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "9" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -34,7 +33,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "3" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     renderHookWithProviders(() => useIssues("p1", {}, undefined, "cursor-for-page-2"));
     await waitFor(() => expect(server.requests("GET /projects/:projectId/issues")).toHaveLength(1));
@@ -47,7 +46,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
     renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(server.requests("GET /projects/:projectId/issues")).toHaveLength(1));
     expect(server.requests("GET /projects/:projectId/issues")).toEqual([
@@ -59,7 +58,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
     renderHookWithProviders(() =>
       useIssues("p1", {}, undefined, null, { sortBy: "created", sortDir: "desc" }),
     );
@@ -74,7 +73,7 @@ describe("useIssues", () => {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
       stalled: true,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -87,7 +86,7 @@ describe("useIssues", () => {
       nextCursor: null,
       stale: true,
       snapshotCapturedAt: "2024-02-02T03:04:05Z",
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -101,7 +100,7 @@ describe("useIssues", () => {
       nextCursor: null,
       cacheStatus: "revalidating",
       snapshotCapturedAt: "2026-06-01T12:00:00Z",
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -112,7 +111,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -124,7 +123,7 @@ describe("useIssues", () => {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: "c1",
       excludedCount: 2,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -135,7 +134,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -146,7 +145,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     const before = Date.now();
     const { result } = renderHookWithProviders(() => useIssues("p1"));
@@ -161,7 +160,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     const { result } = renderHookWithProviders(() => useIssues("p1"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -172,7 +171,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [makeIssue({ externalId: "page1" })],
       nextCursor: "c1",
-    } as PaginatedIssues);
+    });
     // The next page resolves only after we assert, so the placeholder window is
     // observable: with keepPreviousData the prior items stay rendered and
     // isLoading stays false across the key change (no skeleton flash).
@@ -192,7 +191,7 @@ describe("useIssues", () => {
     second.release({
       items: [makeIssue({ externalId: "page2" })],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
     await waitFor(() => expect(result.current.issues.map((i) => i.externalId)).toEqual(["page2"]));
   });
 
@@ -205,7 +204,7 @@ describe("useIssues", () => {
     server.answer("GET /projects/:projectId/issues", {
       items: [],
       nextCursor: null,
-    } as PaginatedIssues);
+    });
     renderHookWithProviders(() => useIssues("p1", { labels: "bug", search: "login" }));
     await waitFor(() => expect(server.requests("GET /projects/:projectId/issues")).toHaveLength(1));
     expect(server.requests("GET /projects/:projectId/issues")).toEqual([
@@ -214,25 +213,11 @@ describe("useIssues", () => {
   });
 
   describe("force-refresh wiring (#654)", () => {
-    it("normal loads pass refresh=false", async () => {
-      server.answer("GET /projects/:projectId/issues", {
-        items: [],
-        nextCursor: null,
-      } as PaginatedIssues);
-      renderHookWithProviders(() => useIssues("p1"));
-      await waitFor(() =>
-        expect(server.requests("GET /projects/:projectId/issues")).toHaveLength(1),
-      );
-      expect(server.requests("GET /projects/:projectId/issues")).toEqual([
-        { path: "/projects/p1/issues" },
-      ]);
-    });
-
     it("refresh() triggers exactly one force fetch (refresh=true), then reverts to false", async () => {
       server.answer("GET /projects/:projectId/issues", {
         items: [makeIssue({ externalId: "1" })],
         nextCursor: null,
-      } as PaginatedIssues);
+      });
 
       const { result } = renderHookWithProviders(() => useIssues("p1"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -256,7 +241,7 @@ describe("useIssues", () => {
       server.answer("GET /projects/:projectId/issues", {
         items: [],
         nextCursor: null,
-      } as PaginatedIssues);
+      });
       const { result, rerender } = renderHookWithProviders(() => useIssues("p1"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
       const first = result.current.refresh;
