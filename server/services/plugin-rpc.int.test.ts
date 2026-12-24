@@ -1,10 +1,10 @@
-import { assert, describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { assert, describe, it, expect, afterEach, beforeEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErrorCodes, ResponseError } from "vscode-jsonrpc/node";
 import { thrownBy } from "../test/thrown.js";
-import { oneTurn } from "../test/waits.js";
+import { oneTurn, waitFor } from "../test/waits.js";
 import { createConnection, CancellationTokenSource } from "./plugin-rpc.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -182,7 +182,8 @@ describe("a plugin that dies while the host writes to it", () => {
 
     // The library writes the reply, and when that fails an error reply. Only the
     // rejection of the second write can be left with nothing to handle it.
-    await vi.waitFor(() => expect(rpcErrors).toHaveLength(2));
+    await waitFor(() => rpcErrors.length >= 2);
+    expect(rpcErrors).toHaveLength(2);
     await oneTurn();
     expect(unhandled).toEqual([]);
     conn.dispose();
