@@ -87,7 +87,7 @@ describe("useProjectPermissions", () => {
   it("surfaces isError and error when the initial fetch fails", async () => {
     server.answer(
       "GET /projects/:projectId/permissions",
-      refusal(500, { error: "The state file cannot be read" }),
+      refusal(404, { error: "Project not found" }),
     );
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
@@ -96,7 +96,7 @@ describe("useProjectPermissions", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    expect(result.current.error?.message).toBe("The state file cannot be read");
+    expect(result.current.error?.message).toBe("Project not found");
   });
 
   it("reverts optimistic update when the mutation fails", async () => {
@@ -111,7 +111,10 @@ describe("useProjectPermissions", () => {
       ask: [],
     };
     server.answer("GET /projects/:projectId/permissions", initial);
-    server.answer("PUT /projects/:projectId/permissions", refusal(500, { error: "Server error" }));
+    server.answer(
+      "PUT /projects/:projectId/permissions",
+      refusal(404, { error: "Project not found" }),
+    );
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 

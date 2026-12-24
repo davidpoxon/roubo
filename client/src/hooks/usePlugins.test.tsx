@@ -68,7 +68,7 @@ describe("useEnablePlugin", () => {
 
 describe("useDisablePlugin", () => {
   it("calls disablePlugin and toasts on failure", async () => {
-    server.answer("POST /plugins/:pluginId/disable", refusal(500, { error: "disk full" }));
+    server.answer("POST /plugins/:pluginId/disable", refusal(409, { error: "disk full" }));
     const { result } = renderHookWithProviders(() => useDisablePlugin());
     await act(async () => {
       result.current.mutate("github-com");
@@ -410,13 +410,23 @@ describe("useGrantConsent (#656)", () => {
   });
 
   it("surfaces a toast on failure", async () => {
-    server.answer("POST /plugins/:pluginId/consent", refusal(500, { error: "nope" }));
+    server.answer(
+      "POST /plugins/:pluginId/consent",
+      refusal(400, {
+        error: "All declared permission categories must be acknowledged",
+        declared: ["docker"],
+      }),
+    );
     const { result } = renderHookWithProviders(() => useGrantConsent());
     await act(async () => {
       await result.current
         .mutateAsync({ pluginId: "db-plugin", acknowledgedCategories: [] })
         .catch(() => {});
     });
-    await waitFor(() => expect(addToast).toHaveBeenCalledWith("nope"));
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith(
+        "All declared permission categories must be acknowledged",
+      ),
+    );
   });
 });

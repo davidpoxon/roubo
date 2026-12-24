@@ -75,7 +75,10 @@ describe("useUpdateProjectDefaultJig", () => {
   });
 
   it("rolls back to previous data when the API fails", async () => {
-    server.answer("PUT /projects/:projectId/jigs/default", refusal(500, { error: "Server error" }));
+    server.answer(
+      "PUT /projects/:projectId/jigs/default",
+      refusal(404, { error: "Project not found" }),
+    );
     const queryClient = makeQueryClient();
     queryClient.setQueryData<ProjectDefaultJigResponse>(["jig-default", "proj-1"], globalDefault);
 

@@ -1,9 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { waitFor, act } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useSourceOptions } from "./useSourceOptions";
 import type { SourceCandidateItem, SourceOptionsResult } from "@roubo/shared";
-import { passTime, useFakeClock } from "../test/fake-clock";
+import { passTime } from "../test/fake-clock";
 import { server } from "../test/fake-server";
 
 function item(externalId: string): SourceCandidateItem {
@@ -15,6 +15,10 @@ const PATH = "/projects/p1/integration/source-options";
 const ONE_PAGE: SourceOptionsResult = { items: [item("A")], nextCursor: null };
 
 describe("useSourceOptions", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("returns the first page and reports hasNextPage from nextCursor", async () => {
     server.answer(ROUTE, {
       items: [item("PLAT"), item("PAY")],
@@ -64,16 +68,18 @@ describe("useSourceOptions", () => {
   });
 
   it("debounces rapid search changes into a single request for the latest term", async () => {
-    useFakeClock();
     server.answer(ROUTE, ONE_PAGE);
-    const { rerender } = renderHookWithProviders(
+    const { rerender, result } = renderHookWithProviders(
       (props: { search: string }) =>
         useSourceOptions({ projectId: "p1", category: "project", search: props.search }),
       { initialProps: { search: "" } },
     );
 
-    await waitFor(() => expect(server.requests(ROUTE)).toHaveLength(1));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(server.requests(ROUTE)).toHaveLength(1);
 
+    // A clock that stands still, so a slow run cannot let the window pass.
+    vi.useFakeTimers();
     act(() => {
       rerender({ search: "a" });
       rerender({ search: "ab" });

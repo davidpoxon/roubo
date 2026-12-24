@@ -111,7 +111,7 @@ describe("useSettings", () => {
       theme: "dark",
       contextWindow: 200_000,
     });
-    server.answer("PUT /settings", refusal(500, { error: "Network error" }));
+    server.answer("PUT /settings", refusal(500, { error: "Internal Server Error" }));
 
     const { result } = renderHookWithProviders(() => useSettings());
     await waitFor(() => expect(result.current.isLoading).toBe(false));

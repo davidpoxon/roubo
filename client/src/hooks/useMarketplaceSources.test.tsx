@@ -50,7 +50,7 @@ describe("useMarketplaceSources", () => {
   });
 
   it("surfaces a fetch failure to the caller", async () => {
-    server.answer("GET /marketplace/sources", refusal(500, { error: "offline" }));
+    server.answer("GET /marketplace/sources", refusal(500, { error: "Internal Server Error" }));
 
     const { result } = renderHookWithProviders(() => useMarketplaceSources());
     await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));

@@ -59,7 +59,10 @@ describe("useProjectSettings", () => {
       worktreeSource: { branchFromDefault: false, pullLatest: false },
     };
     server.answer("GET /projects/:projectId/settings", defaultSettings);
-    server.answer("PUT /projects/:projectId/settings", refusal(500, { error: "Server error" }));
+    server.answer(
+      "PUT /projects/:projectId/settings",
+      refusal(404, { error: "Project not found" }),
+    );
 
     const { result } = renderHookWithProviders(() => useProjectSettings("my-project"));
 
