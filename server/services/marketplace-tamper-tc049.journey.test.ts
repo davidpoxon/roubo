@@ -160,6 +160,7 @@ import {
   catalogOf,
   registerSource,
 } from "../test/marketplace-install.js";
+import { thrownBy } from "../test/thrown.js";
 
 // A complete, valid plugin manifest: the host parses and host-compat checks it before
 // the digest is recomputed, so the journey must reach the integrity gate on a
@@ -366,7 +367,7 @@ describe("CPHMTP-TC-049: tamper rejection from a hostile source, fail closed wit
       `CPHMTP-TC-049 step S004 (S004-O02) / S005 (S005-O02) diverged: expected installing the hostile plugin to be REJECTED with code "integrity-failed" once the recomputed sha256 failed to match the declared digest ${DECLARED_DIGEST}, but the install did not reject with that code. Owning slices: ${SLICE_MANDATORY_DIGEST} for the digest recompute + comparison, ${SLICE_GUARDED_FETCH} for the download.`,
     ).rejects.toMatchObject({ code: "integrity-failed" });
 
-    const error = await installed.catch((err: unknown) => err as Error);
+    const error = (await thrownBy(() => installed)) as Error;
     // S005-O02: the error explains that the INTEGRITY CHECK is what failed. (The "and
     // the plugin was not installed" half of the observation is proven by the
     // fail-closed assertions below, which show no record, no artifact, no execution,

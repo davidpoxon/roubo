@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
-import { Agent, EnvHttpProxyAgent } from "undici";
+import { Agent, EnvHttpProxyAgent, type fetch as undiciFetch } from "undici";
 import {
   createPluginFetcher,
   PluginPermissionDeniedError,
@@ -107,7 +107,7 @@ describe("createPluginFetcher: allowlist enforcement", () => {
     const fetchImpl = vi.fn(async () => new Response());
     const fetcher = createPluginFetcher(manifest(["api.github.com"]), {
       logger,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
 
     await expect(fetcher("https://example.com/secret")).rejects.toBeInstanceOf(
@@ -130,7 +130,7 @@ describe("createPluginFetcher: allowlist enforcement", () => {
   it("rejects invalid URL strings without attempting fetch", async () => {
     const fetchImpl = vi.fn();
     const fetcher = createPluginFetcher(manifest(["*"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await expect(fetcher("not a url")).rejects.toBeInstanceOf(PluginPermissionDeniedError);
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe("createPluginFetcher: allowlist enforcement", () => {
   it("matches single-label glob (*.atlassian.net)", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["*.atlassian.net"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
 
     await expect(fetcher("https://acme.atlassian.net/rest/api")).resolves.toBeDefined();
@@ -158,7 +158,7 @@ describe("createPluginFetcher: allowlist enforcement", () => {
   it("matches multi-label glob (**.atlassian.net)", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**.atlassian.net"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await expect(fetcher("https://a.b.atlassian.net/x")).resolves.toBeDefined();
   });
@@ -166,7 +166,7 @@ describe("createPluginFetcher: allowlist enforcement", () => {
   it("matches host comparisons case-insensitively", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["API.GitHub.com"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await expect(fetcher("https://api.github.com/")).resolves.toBeDefined();
   });
@@ -176,7 +176,7 @@ describe("createPluginFetcher: instance-host enforcement (#340)", () => {
   it("constrains a `**` manifest to the configured instance host", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
       getInstanceHost: () => "jira.acme.example",
     });
 
@@ -189,7 +189,7 @@ describe("createPluginFetcher: instance-host enforcement (#340)", () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**"]), {
       logger,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
       getInstanceHost: () => "jira.acme.example",
     });
 
@@ -207,7 +207,7 @@ describe("createPluginFetcher: instance-host enforcement (#340)", () => {
   it("does not constrain when getInstanceHost returns null (manifest governs)", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
       getInstanceHost: () => null,
     });
 
@@ -218,7 +218,7 @@ describe("createPluginFetcher: instance-host enforcement (#340)", () => {
   it("compares case-insensitively and honours the port", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
       getInstanceHost: () => "jira.acme.example:8443",
     });
 
@@ -238,7 +238,7 @@ describe("createPluginFetcher: instance-host enforcement (#340)", () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const fetcher = createPluginFetcher(manifest(["**"]), {
       allowSelfSignedTls: true,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
       getInstanceHost: () => "jira.acme.example",
     });
 
@@ -257,7 +257,7 @@ describe("createPluginFetcher: dispatcher selection", () => {
       return new Response("ok", { status: 200 });
     });
     const fetcher = createPluginFetcher(manifest(["api.github.com"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await fetcher("https://api.github.com/x");
     expect(captured).toBeInstanceOf(EnvHttpProxyAgent);
@@ -271,7 +271,7 @@ describe("createPluginFetcher: dispatcher selection", () => {
     });
     const fetcher = createPluginFetcher(manifest(["api.github.com"]), {
       allowSelfSignedTls: true,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await fetcher("https://api.github.com/x");
     expect(captured).toBeInstanceOf(Agent);
@@ -285,11 +285,11 @@ describe("createPluginFetcher: dispatcher selection", () => {
       return new Response("ok", { status: 200 });
     });
     const a = createPluginFetcher(manifest(["api.github.com"]), {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     const b = createPluginFetcher(manifest(["api.github.com"]), {
       allowSelfSignedTls: true,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl as unknown as typeof undiciFetch,
     });
     await a("https://api.github.com/x");
     await b("https://api.github.com/y");

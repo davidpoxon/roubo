@@ -491,7 +491,7 @@ describe("background provisioning", () => {
       setupProcessMocks();
       setupMetaRepoGitmodulesMocks({ sub1: "path/to/sub1" });
       const storeOnDisk = opts.storeOnDisk ?? true;
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p: unknown) =>
           typeof p === "string" &&
           (p.endsWith(".gitmodules") || (storeOnDisk && p === `${mainSub}/.git`)),
@@ -599,7 +599,7 @@ describe("background provisioning", () => {
       setupReuse({ reuseMainCheckout: true });
       setupMetaRepoGitmodulesMocks({ sub1: "path/to/sub1", sub2: "path/to/sub2" });
       // Only sub1 has a store in the main checkout.
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p: unknown) =>
           typeof p === "string" && (p.endsWith(".gitmodules") || p === `${mainSub}/.git`),
       );
@@ -615,7 +615,7 @@ describe("background provisioning", () => {
     it("a clear during the borrow loop stops it before the recursive update", async () => {
       setupReuse({ reuseMainCheckout: true });
       setupMetaRepoGitmodulesMocks({ sub1: "path/to/sub1", sub2: "path/to/sub2" });
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p: unknown) =>
           typeof p === "string" &&
           (p.endsWith(".gitmodules") || p === `${mainSub}/.git` || p.endsWith("sub2/.git")),
@@ -782,7 +782,7 @@ describe("background provisioning", () => {
       stdout: "",
       stderr: "fail",
     });
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
 
     benchManager.createBench("test-project");
 
@@ -808,7 +808,7 @@ describe("background provisioning", () => {
     // Only the pre-flight checks (the gate, then the removal's own check) see the
     // directory; later calls (e.g. error-cleanup path) use the default false from
     // setupCreateBenchMocks.
-    vi.mocked(fs.default.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
+    vi.mocked(fs.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
 
     benchManager.createBench("test-project");
 
@@ -822,7 +822,7 @@ describe("background provisioning", () => {
     // Unregistered here, so the stale directory is removed directly.
     expect(calls[0]).toEqual(["git", ["worktree", "list", "--porcelain"], "/repos/test-project"]);
     expect(calls.some((c) => c[1][0] === "worktree" && c[1][1] === "remove")).toBe(false);
-    expect(fs.default.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
+    expect(fs.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
       recursive: true,
       force: true,
     });
@@ -834,7 +834,7 @@ describe("background provisioning", () => {
   it("pre-flight removes a locked stale worktree with a second --force (#1433)", async () => {
     setupCreateBenchMocks();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValueOnce(true);
+    vi.mocked(fs.existsSync).mockReturnValueOnce(true);
     // A killed `worktree add` leaves the worktree locked, which one --force refuses.
     vi.mocked(execModule.runCommand)
       .mockResolvedValueOnce({
@@ -856,14 +856,14 @@ describe("background provisioning", () => {
       ["worktree", "remove", "--force", "--force", "/home/.roubo/workspaces/test-project/bench-1"],
       "/repos/test-project",
     );
-    expect(fs.default.rmSync).not.toHaveBeenCalled();
+    expect(fs.rmSync).not.toHaveBeenCalled();
   });
 
   it("pre-flight removes the admin dir by hand when git refuses both removes (#1433)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     setupCreateBenchMocks();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
+    vi.mocked(fs.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
     // The worktree's .git file names its admin dir, whose gitdir records it back.
     const files: Record<string, string> = {
       "/home/.roubo/workspaces/test-project/bench-1/.git":
@@ -871,11 +871,12 @@ describe("background provisioning", () => {
       "/repos/test-project/.git/worktrees/bench-1/gitdir":
         "/home/.roubo/workspaces/test-project/bench-1/.git\n",
     };
-    vi.mocked(fs.default.readFileSync).mockImplementation(((p: string) => {
-      if (p in files) return files[p];
-      throw new Error("ENOENT");
-    }) as typeof fs.default.readFileSync);
-    vi.mocked(fs.default.readdirSync).mockReturnValue(["bench-1"] as never);
+    vi.mocked(fs.readFileSync).mockImplementation((p) => {
+      const content = files[String(p)];
+      if (content === undefined) throw new Error("ENOENT");
+      return content;
+    });
+    vi.mocked(fs.readdirSync).mockReturnValue(["bench-1"] as never);
     const refused = {
       code: 128,
       stdout: "",
@@ -898,11 +899,11 @@ describe("background provisioning", () => {
     });
 
     // Neither the admin dir nor the directory is left behind.
-    expect(fs.default.rmSync).toHaveBeenCalledWith("/repos/test-project/.git/worktrees/bench-1", {
+    expect(fs.rmSync).toHaveBeenCalledWith("/repos/test-project/.git/worktrees/bench-1", {
       recursive: true,
       force: true,
     });
-    expect(fs.default.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
+    expect(fs.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
       recursive: true,
       force: true,
     });
@@ -996,10 +997,10 @@ describe("background provisioning", () => {
         }),
       });
       // .gitmodules exists but contains no matching entry for "api"
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p: unknown) => typeof p === "string" && p.endsWith(".gitmodules"),
       );
-      vi.mocked(fs.default.promises.readFile).mockResolvedValue("[submodule]" as any);
+      vi.mocked(fs.promises.readFile).mockResolvedValue("[submodule]");
       vi.mocked(gitHelpers.parseGitmodulesWithBranch).mockReturnValue({
         other: { path: "other/path" },
       });
@@ -1027,10 +1028,10 @@ describe("background provisioning", () => {
           },
         }),
       });
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p: unknown) => typeof p === "string" && p.endsWith(".gitmodules"),
       );
-      vi.mocked(fs.default.promises.readFile).mockResolvedValue("[submodule]" as any);
+      vi.mocked(fs.promises.readFile).mockResolvedValue("[submodule]");
       // "api" is present but has a different path than declared in roubo.yaml
       vi.mocked(gitHelpers.parseGitmodulesWithBranch).mockReturnValue({
         api: { path: "vendor/api" },
@@ -1748,7 +1749,7 @@ describe("createBench global cap", () => {
     seed(1);
     setCap(5);
     vi.mocked(stateService.loadSettings).mockClear();
-    vi.mocked(fs.default.readFileSync).mockClear();
+    vi.mocked(fs.readFileSync).mockClear();
 
     benchManager.createBench("test-project");
 
@@ -1756,7 +1757,7 @@ describe("createBench global cap", () => {
       .mocked(stateService.loadSettings)
       .mock.calls.filter((args) => args[0]?.throwOnCorrupt === true);
     expect(capReads).toHaveLength(1);
-    expect(fs.default.readFileSync).not.toHaveBeenCalled();
+    expect(fs.readFileSync).not.toHaveBeenCalled();
   });
 
   it("lets the per-Project cap take precedence when tighter than the global cap (GBL-TC-025)", () => {

@@ -283,7 +283,7 @@ describe("reconcile and teardown consult the variant host", () => {
     // The lifecycle engine is faked: a launch reports the component running,
     // as the engine does once compose brings the service up.
     vi.mocked(runDescriptor).mockImplementation(async (_descriptor, ctx) => {
-      ctx.reportStatus({ name: ctx.componentName, status: "running" });
+      ctx.reportStatus({ name: ctx.componentName, status: "running", setupComplete: true });
       return { status: "running" };
     });
 

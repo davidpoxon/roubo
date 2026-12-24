@@ -327,7 +327,7 @@ async function warmUp(): Promise<void> {
     for (const shape of LAUNCH_SHAPES) await launch(shape);
   } catch (err) {
     const guidance = err instanceof AgentLaunchFailureError ? err.failure.guidance : "";
-    if (guidance.includes("posix_spawnp failed")) {
+    if (guidance?.includes("posix_spawnp failed")) {
       throw new Error(
         "node-pty could not allocate a PTY (posix_spawnp failed), so the AP-TC-047 budget was " +
           "not measured. This is #1103: the platform prebuild's " +

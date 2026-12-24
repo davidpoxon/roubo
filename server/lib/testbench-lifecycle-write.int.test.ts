@@ -137,7 +137,8 @@ describe("setCaseLifecycle (SATCA-TC-046)", () => {
 
     const after = read();
     expect(after.cases[0]).not.toHaveProperty("lifecycle");
-    expect(Object.keys(after.cases[0])).toEqual(Object.keys(plan().cases[0] as object));
+    const [original] = plan().cases as object[];
+    expect(Object.keys(after.cases[0])).toEqual(Object.keys(original));
   });
 
   // SATCA-NFR-004: the recorded version rises only when a record is introduced,

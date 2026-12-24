@@ -121,7 +121,7 @@ describe("Spec Bench host: verifyVariantState", () => {
     const bench = specBench({
       gatePin: { gateId: "G1", workspacePath: workspace, commit, createdAt: "now" },
     });
-    const pending = specbenchVariantHost.verifyVariantState(bench);
+    const pending = Promise.resolve(specbenchVariantHost.verifyVariantState(bench));
     // A check that read the commit synchronously would have settled before
     // this line, so its continuation would win the race on a microtask. An
     // awaited child process cannot finish before the next macrotask runs.

@@ -227,6 +227,7 @@ function fullyPopulatedBench() {
     },
     status: "idle" as const,
     provisioningSteps: [],
+    teardownSteps: [],
     notifications: [],
     baseBranch: "main",
     baseCommit: "abc1234",
@@ -269,6 +270,7 @@ describe("assignIssue", () => {
     components: {},
     status: "idle" as const,
     provisioningSteps: [],
+    teardownSteps: [],
     notifications: [],
   };
 
@@ -946,6 +948,7 @@ describe("createBenchAndAssignFromIssue", () => {
     components: {},
     status: "preparing" as const,
     provisioningSteps: [],
+    teardownSteps: [],
     notifications: [],
   };
 
@@ -1012,7 +1015,7 @@ describe("createBenchAndAssignFromIssue", () => {
         autoInject: true,
         defaultJigId: "feature-dev",
       },
-      benches: { autoStartComponents: false },
+      benches: { enforceIssueDependencies: false, autoStartComponents: false },
     });
     setupHappyPath();
 
@@ -1046,7 +1049,7 @@ describe("createBenchAndAssignFromIssue", () => {
         autoInject: true,
         defaultJigId: "feature-dev",
       },
-      benches: { autoStartComponents: true },
+      benches: { enforceIssueDependencies: false, autoStartComponents: true },
     });
     setupHappyPath();
 
@@ -1644,6 +1647,8 @@ describe("unassignIssue", () => {
       components: {},
       status: "idle" as const,
       provisioningSteps: [],
+      teardownSteps: [],
+      notifications: [],
       assignedIssue: {
         number: 42,
         integrationId: "github-com",
@@ -1673,6 +1678,8 @@ describe("unassignIssue", () => {
       components: {},
       status: "idle" as const,
       provisioningSteps: [],
+      teardownSteps: [],
+      notifications: [],
       benchSetupComplete: false,
       assignedIssue: {
         number: 42,
@@ -1729,6 +1736,8 @@ describe("unassignIssue", () => {
       components: {},
       status: "idle" as const,
       provisioningSteps: [],
+      teardownSteps: [],
+      notifications: [],
     });
 
     await expect(unassignIssue("project1", 1)).rejects.toThrow("No issue assigned");
@@ -1745,6 +1754,7 @@ describe("unassignIssue", () => {
       components: {},
       status: "idle" as const,
       provisioningSteps: [],
+      teardownSteps: [],
       notifications: [],
       assignedIssue: {
         number: 42,
@@ -1793,6 +1803,7 @@ describe("default jig hierarchy injection", () => {
     components: {},
     status: "preparing" as const,
     provisioningSteps: [],
+    teardownSteps: [],
     notifications: [],
   };
 
@@ -1901,6 +1912,7 @@ describe("default jig hierarchy injection", () => {
   it("skips jig resolution and injection when autoInject is false", async () => {
     setupHappyPath();
     vi.mocked(stateService.loadSettings).mockReturnValue({
+      theme: "system",
       jigs: { autoInject: false, autoExecute: true },
     });
 
@@ -1945,6 +1957,7 @@ describe("default jig hierarchy injection", () => {
 
   it("records injected jig ID on bench when assignIssue resolves via hierarchy", async () => {
     vi.mocked(stateService.loadSettings).mockReturnValue({
+      theme: "system",
       jigs: {
         autoInject: true,
         autoExecute: true,
@@ -1961,6 +1974,7 @@ describe("default jig hierarchy injection", () => {
       components: {},
       status: "idle" as const,
       provisioningSteps: [],
+      teardownSteps: [],
       notifications: [],
     };
     vi.mocked(benchManager.getBench).mockReturnValue({ ...bench });
@@ -2011,6 +2025,7 @@ describe("issue-type-to-jig mapping resolution", () => {
     components: {},
     status: "preparing" as const,
     provisioningSteps: [],
+    teardownSteps: [],
     notifications: [],
   };
 
@@ -2134,6 +2149,8 @@ describe("issue-type-to-jig mapping resolution (assignIssue)", () => {
     components: {},
     status: "idle" as const,
     provisioningSteps: [],
+    teardownSteps: [],
+    notifications: [],
   };
 
   const project = {

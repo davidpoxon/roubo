@@ -1,10 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { canonicalize, canonicalizeCase } from "./testbench-canonicalize.js";
 import type { TestCasesPlan } from "./testbench-domain-types.js";
+import { makeCase } from "./test/testbench.js";
 
 // spike-407 AC2 worked example. Input A is compact; Input B is pretty/CRLF/
 // reordered-keys/padded-whitespace. Both must canonicalise to the EXACT string
-// at spike-407 line 139.
+// at spike-407 line 139. The level is a number in a plan and a string there.
 const EXPECTED_AC2 =
   '{"cases":[{"id":"TC-002","title":"Create TestBench option is absent when disabled","level":"1","priority":"P0","steps":[{"id":"S1","instruction":"Open the option menu on an empty bench slot","observations":[{"id":"O1","expected":"\'Create a TestBench\' option is NOT present"}]}]}]}';
 
@@ -13,10 +14,9 @@ const inputA: TestCasesPlan = {
   schemaVersion: "1.0.0",
   specSlug: "testbench",
   cases: [
-    {
-      id: "TC-002",
+    makeCase("TC-002", {
       title: "Create TestBench option is absent when disabled",
-      level: "1",
+      level: 1,
       priority: "P0",
       steps: [
         {
@@ -25,7 +25,7 @@ const inputA: TestCasesPlan = {
           observations: [{ id: "O1", expected: "'Create a TestBench' option is NOT present" }],
         },
       ],
-    },
+    }),
   ],
 };
 
@@ -40,7 +40,7 @@ const inputB: TestCasesPlan = {
       title: "Create   TestBench option   is absent when disabled\r\n",
       id: "TC-002",
       priority: "P0",
-      level: "1",
+      level: 1,
       steps: [
         {
           id: "S1",
@@ -86,10 +86,9 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       schemaVersion: "9.9.9",
       specSlug: "a-renamed-slug",
       cases: [
-        {
-          id: "TC-002",
+        makeCase("TC-002", {
           title: "Create TestBench option is absent when disabled",
-          level: "1",
+          level: 1,
           priority: "P0",
           steps: [
             {
@@ -105,7 +104,7 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
               ],
             },
           ],
-        },
+        }),
       ],
     };
     expect(canonicalize(withExtras)).toBe(EXPECTED_AC2);
@@ -117,10 +116,9 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       schemaVersion: "1.0.0",
       specSlug: "testbench",
       cases: [
-        {
-          id: "TC-001",
+        makeCase("TC-001", {
           title: "First",
-          level: "1",
+          level: 1,
           priority: "P0",
           steps: [
             {
@@ -133,8 +131,8 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
             },
             { id: "S2", instruction: "Step two", observations: [{ id: "O1", expected: "Obs" }] },
           ],
-        },
-        { id: "TC-002", title: "Second", level: "1", priority: "P1", steps: [] },
+        }),
+        makeCase("TC-002", { title: "Second", level: 1, priority: "P1" }),
       ],
     };
     const shuffled: TestCasesPlan = {
@@ -142,11 +140,10 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       schemaVersion: "1.0.0",
       specSlug: "testbench",
       cases: [
-        { id: "TC-002", title: "Second", level: "1", priority: "P1", steps: [] },
-        {
-          id: "TC-001",
+        makeCase("TC-002", { title: "Second", level: 1, priority: "P1" }),
+        makeCase("TC-001", {
           title: "First",
-          level: "1",
+          level: 1,
           priority: "P0",
           steps: [
             { id: "S2", instruction: "Step two", observations: [{ id: "O1", expected: "Obs" }] },
@@ -159,7 +156,7 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
               ],
             },
           ],
-        },
+        }),
       ],
     };
     expect(canonicalize(shuffled)).toBe(canonicalize(sorted));
@@ -171,14 +168,14 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       schemaVersion: "1.0.0",
       specSlug: "testbench",
       // U+00E9 (composed 'é')
-      cases: [{ id: "TC-1", title: "café", level: "1", priority: "P0", steps: [] }],
+      cases: [makeCase("TC-1", { title: "café" })],
     };
     const decomposed: TestCasesPlan = {
       $schema: "x",
       schemaVersion: "1.0.0",
       specSlug: "testbench",
       // 'e' + U+0301 (combining acute accent)
-      cases: [{ id: "TC-1", title: "café", level: "1", priority: "P0", steps: [] }],
+      cases: [makeCase("TC-1", { title: "café" })],
     };
     expect(canonicalize(decomposed)).toBe(canonicalize(composed));
   });
@@ -188,13 +185,13 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       $schema: "x",
       schemaVersion: "1.0.0",
       specSlug: "testbench",
-      cases: [{ id: "TC-1", title: "T", level: "1", priority: "P0", steps: [] }],
+      cases: [makeCase("TC-1", { title: "T" })],
     };
     const empty: TestCasesPlan = {
       $schema: "x",
       schemaVersion: "1.0.0",
       specSlug: "testbench",
-      cases: [{ id: "TC-1", title: "T", level: "1", priority: "P0", preconditions: [], steps: [] }],
+      cases: [makeCase("TC-1", { title: "T", preconditions: [] })],
     };
     expect(canonicalize(empty)).toBe(canonicalize(absent));
     expect(canonicalize(absent)).not.toContain("preconditions");
@@ -205,7 +202,7 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       $schema: "x",
       schemaVersion: "1.0.0",
       specSlug: "testbench",
-      cases: [{ id: "TC-1", title: "T", level: "1", priority: "P0", preconditions, steps: [] }],
+      cases: [makeCase("TC-1", { title: "T", preconditions })],
     });
     expect(canonicalize(plan(["beta", "alpha"]))).not.toBe(canonicalize(plan(["alpha", "beta"])));
   });
@@ -219,7 +216,7 @@ describe("canonicalize (spike-407 AC1/AC2)", () => {
       $schema: "x",
       schemaVersion: "1.2.0",
       specSlug: "testbench",
-      cases: [{ id: "TC-1", title: "T", level: "1", priority: "P0", steps: [] }],
+      cases: [makeCase("TC-1", { title: "T" })],
     };
     const retired: TestCasesPlan = {
       ...live,

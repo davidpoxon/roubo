@@ -212,7 +212,10 @@ describe("writeSpecLifecycle: merge-write key preservation (SATCA-TC-049)", () =
     const target = manifestFile("unreadable");
 
     const realReadFileSync = fs.readFileSync;
-    vi.spyOn(fs, "readFileSync").mockImplementation(((p: fs.PathOrFileDescriptor, ...rest) => {
+    vi.spyOn(fs, "readFileSync").mockImplementation(((
+      p: fs.PathOrFileDescriptor,
+      ...rest: unknown[]
+    ) => {
       if (p === target) {
         const err = new Error("EACCES: permission denied") as NodeJS.ErrnoException;
         err.code = "EACCES";

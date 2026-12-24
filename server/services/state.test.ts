@@ -1,15 +1,15 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
 
 vi.mock("node:os", () => ({ default: { homedir: () => "/mock-home" } }));
 vi.mock("node:url", () => ({
   fileURLToPath: () => "/projects/my-checkout/server/services/state.ts",
 }));
 
-let mkdirSync: ReturnType<typeof vi.fn>;
-let existsSync: ReturnType<typeof vi.fn>;
-let readFileSync: ReturnType<typeof vi.fn>;
-let writeFileSync: ReturnType<typeof vi.fn>;
-let renameSync: ReturnType<typeof vi.fn>;
+let mkdirSync: Mock;
+let existsSync: Mock;
+let readFileSync: Mock;
+let writeFileSync: Mock;
+let renameSync: Mock;
 
 const fsMocks = {
   mkdirSync: vi.fn(),

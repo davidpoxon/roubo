@@ -11,6 +11,7 @@ import {
   zodIssuesToFieldMap,
 } from "./config-schema.js";
 import { makeConfig } from "./test/config.js";
+import type { LoginStep, RouboConfig } from "./types.js";
 
 describe("RouboConfigSchema: valid configs", () => {
   it("accepts a minimal valid config", () => {
@@ -216,8 +217,9 @@ describe("benches.shell (#1218)", () => {
 
   it("rejects a numeric shell", () => {
     expect(
-      RouboConfigSchema.safeParse(makeConfig({ benches: { max: 5, setup: "npm ci", shell: 1 } }))
-        .success,
+      RouboConfigSchema.safeParse(
+        makeConfig({ benches: { max: 5, setup: "npm ci", shell: 1 as unknown as string } }),
+      ).success,
     ).toBe(false);
   });
 });
@@ -404,7 +406,7 @@ describe("layout submodule reserved key", () => {
 });
 
 describe("agent tools", () => {
-  type ToolEntry = ReturnType<typeof makeConfig>["tools"][0];
+  type ToolEntry = NonNullable<RouboConfig["tools"]>[number];
 
   it("accepts an agent tool bound to the default agent", () => {
     const config = makeConfig({
@@ -482,7 +484,7 @@ describe("tools", () => {
           icon: "terminal",
           command: "bash",
           login: { steps: [{ selector: "input", action: "click" }] },
-        } as unknown as ReturnType<typeof makeConfig>["tools"][0],
+        } as unknown as NonNullable<RouboConfig["tools"]>[number],
       ],
     });
     expect(RouboConfigSchema.safeParse(config).success).toBe(false);
@@ -513,7 +515,7 @@ describe("tools", () => {
           name: "App",
           icon: "globe",
           login: {
-            steps: [{ selector: "input[name=email]", action: "fill" as const }],
+            steps: [{ selector: "input[name=email]", action: "fill" } as LoginStep],
           },
         },
       ],
@@ -908,7 +910,7 @@ describe("IntegrationConfigSchema sortBy/sortDir (CLI-FR-017, CLI-TC-044/CLI-TC-
   });
 
   it("rejects a sortDir outside asc/desc", () => {
-    const config = makeConfig({ integration: { sortDir: "sideways" } });
+    const config = makeConfig({ integration: { sortDir: "sideways" as "asc" } });
     expect(RouboConfigSchema.safeParse(config).success).toBe(false);
   });
 });

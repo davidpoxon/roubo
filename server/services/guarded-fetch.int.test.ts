@@ -463,14 +463,14 @@ describe("guardedFetch: Accept header (marketplace GHE Release-asset download)",
   });
 
   it("sets no Accept header itself when the option is omitted", async () => {
-    const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
+    const fetchImpl = vi.fn<typeof globalThis.fetch>(async () => new Response("ok"));
     await guardedFetch(`${origins.A}/target`, {
       sourceOrigin: origins.A,
       allowHttp: true,
-      fetchImpl: fetchImpl as unknown as typeof globalThis.fetch,
+      fetchImpl,
     });
-    const init = fetchImpl.mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined;
-    expect(init?.headers?.accept).toBeUndefined();
+    const init = fetchImpl.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get("accept")).toBeNull();
   });
 });
 

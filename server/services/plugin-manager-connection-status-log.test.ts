@@ -29,7 +29,7 @@ const TOKEN_MARKER = "tc153-secret-token-do-not-log-marker";
 const ALLOWED_KEYS = ["event", "pluginId", "previousState", "newState", "trigger", "at"].sort();
 const FORBIDDEN_SUBSTRINGS = ["token", "secret", "credential", "password"];
 
-type InvokerArgs = [string, string, unknown, { timeoutMs?: number } | undefined];
+type InvokerArgs = [string, string, unknown, { timeoutMs?: number }?];
 let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;
 
 beforeEach(() => {
@@ -37,7 +37,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(FROZEN_TIME);
   invokerMock = vi.fn();
-  pluginManager.__test.setConnectionStatusInvoker(invokerMock);
+  pluginManager.__test.setConnectionStatusInvoker(
+    <T>(...args: InvokerArgs) => invokerMock(...args) as Promise<T>,
+  );
 });
 
 afterEach(() => {

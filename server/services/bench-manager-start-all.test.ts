@@ -215,9 +215,9 @@ describe("startAllComponents / stopAllComponents", () => {
     const startOrder: string[] = [];
     vi.mocked(dockerService.composeUp).mockImplementation(async () => {
       startOrder.push("db");
-      return { success: true };
+      return { success: true, stdout: "", stderr: "" };
     });
-    vi.mocked(processManager.startProcess).mockImplementation((...args) => {
+    vi.mocked(processManager.startProcess).mockImplementation(async (...args) => {
       // Extract component name from the engine process id: "<pluginId>:<projectId>:<benchId>:<component>"
       const pid = args[0] as string;
       const componentKey = pid.split(":").pop() ?? "";
@@ -526,7 +526,7 @@ describe("startAllComponents / stopAllComponents", () => {
       status: "running",
     } as never);
     // reconcile guards: the workspace exists and git tracks the worktree.
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 0,
       stdout:
@@ -1170,7 +1170,7 @@ describe("startComponentsAndWait", () => {
 
   function recordLaunchOrder(): string[] {
     const order: string[] = [];
-    vi.mocked(processManager.startProcess).mockImplementation((...args) => {
+    vi.mocked(processManager.startProcess).mockImplementation(async (...args) => {
       order.push((args[0] as string).split(":").pop() ?? "");
       return { pid: 123 };
     });
