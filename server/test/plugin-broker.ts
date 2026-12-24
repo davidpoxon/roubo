@@ -62,13 +62,13 @@ export function makeDocker() {
  */
 export function makeTrackedDocker(
   live: Set<string>,
-  out: { composeUp?: string; init?: string; containerId?: string } = {},
+  out: { up?: string; init?: string; containerId?: string } = {},
 ) {
   return {
     ...makeDocker(),
     composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
       live.add(projectName);
-      return { success: true, stdout: out.composeUp ?? "", stderr: "" };
+      return { success: true, stdout: out.up ?? "", stderr: "" };
     }),
     composeRunInit: vi.fn(async () => ({ success: true, stdout: out.init ?? "", stderr: "" })),
     getContainerId: vi.fn(async () => out.containerId ?? "container-abc123"),

@@ -79,7 +79,6 @@
  * status.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import path from "node:path";
 import { ResponseError } from "vscode-jsonrpc/node";
 import { parseManifest } from "@roubo/shared";
 import type {

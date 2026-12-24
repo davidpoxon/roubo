@@ -286,7 +286,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
     const docker = makeTrackedDocker(liveComposeProjects, {
-      composeUp: DB_COMPOSE_STDOUT,
+      up: DB_COMPOSE_STDOUT,
       init: DB_INIT_STDOUT,
       containerId: DB_CONTAINER_ID,
     });
@@ -601,7 +601,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
     const docker = makeTrackedDocker(liveComposeProjects, {
-      composeUp: DB_COMPOSE_STDOUT,
+      up: DB_COMPOSE_STDOUT,
       init: DB_INIT_STDOUT,
       containerId: DB_CONTAINER_ID,
     });
