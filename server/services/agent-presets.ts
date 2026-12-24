@@ -293,8 +293,8 @@ function degradedMessage(
  * that ignores it (#1149). `unknownConfigKeys` supplies that second,
  * conservative signal, folded in here as the same `ConfigFieldError` shape so
  * the routing above treats both the same way. Deduped by path, because a schema
- * can also limit the keys that it does not declare (`unevaluatedProperties`), and
- * then both signals report the key.
+ * can also give a rule for the value of a key that it does not declare (a
+ * subschema in `unevaluatedProperties`), and then both signals name the key.
  */
 function presetParamErrors(
   agent: ResolvedAgent,

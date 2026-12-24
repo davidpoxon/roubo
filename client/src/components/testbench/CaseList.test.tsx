@@ -26,10 +26,6 @@ beforeEach(() => {
       return this.getAttribute("role") === "group" ? VIEWPORT : 36;
     },
   });
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
-    configurable: true,
-    get: () => 600,
-  });
   // jsdom's scrollTop is a no-op; back it with a real store so the
   // scroll-into-view path is observable.
   const scrollStore = new WeakMap<HTMLElement, number>();
