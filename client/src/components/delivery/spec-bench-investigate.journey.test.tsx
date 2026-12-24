@@ -53,7 +53,7 @@ import {
   ownersOf,
   renderBenchesPage,
 } from "../../test/spec-bench-journey";
-import { deliveryEventNow } from "../../../../shared/test/delivery";
+import { deliveryEvent } from "../../../../shared/test/delivery";
 import { describe, it, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -136,20 +136,19 @@ function gateAfterBResults(): Record<string, CaseResult> {
 }
 
 // The events that take A to done, commit B's layer, fail the gate after B and
-// end B in a failed review, from `seq` on.
+// end B in a failed review, from `seq` on. Each event has a time of its own.
 function deliveryEvents(seq: number): DeliveryEvent[] {
+  const at = (index: number) => ({ ts: `2026-10-16T09:40:0${index}Z` });
+  const changed = (index: number, unit: UnitId, payload: Record<string, unknown>) =>
+    deliveryEvent(seq + index, "unit.changed", payload, unit, at(index));
+  const gate = { gate_id: GATE_AFTER_B, status: "failed" };
   return [
-    deliveryEventNow(seq, "unit.changed", { status: "running" }, "A"),
-    deliveryEventNow(seq + 1, "unit.changed", { status: "done", head: heads.A }, "A"),
-    deliveryEventNow(seq + 2, "unit.changed", { status: "running" }, "B"),
-    deliveryEventNow(
-      seq + 3,
-      "unit.changed",
-      { head: heads.B, summary: "Committed the second layer" },
-      "B",
-    ),
-    deliveryEventNow(seq + 4, "gate.changed", { gate_id: GATE_AFTER_B, status: "failed" }),
-    deliveryEventNow(seq + 5, "unit.changed", { status: "failed", summary: FAILURE_SUMMARY }, "B"),
+    changed(0, "A", { status: "running" }),
+    changed(1, "A", { status: "done", head: heads.A }),
+    changed(2, "B", { status: "running" }),
+    changed(3, "B", { head: heads.B, summary: "Committed the second layer" }),
+    deliveryEvent(seq + 4, "gate.changed", gate, undefined, at(4)),
+    changed(5, "B", { status: "failed", summary: FAILURE_SUMMARY }),
   ];
 }
 

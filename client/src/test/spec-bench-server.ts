@@ -197,9 +197,10 @@ vi.mock("../../../server/services/git-state.js", () => ({
 
 // ── The real modules ──
 
-// The specifier is built at run time, so that the type check of the client,
-// whose root is `client/src`, does not take in the sources of the server. The
-// shape that the journeys use of each module is declared here.
+// The modules load before the first test and not with the imports of this file,
+// so that each mock of the journey is in place, in whatever order it imports the
+// files that hold them. The shape that the journeys use of each module is
+// declared here.
 const SERVER_ROOT = "../../../server";
 
 interface LaunchRequest {
