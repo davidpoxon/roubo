@@ -93,7 +93,10 @@ describe("IssueTransitionDropdown", () => {
   it("IP-TC-063: on plugin error, reverts the optimistic update and surfaces the verbatim error in an inline banner", async () => {
     const user = userEvent.setup();
     const verbatim = "Your token lacks permission to transition this workflow.";
-    server.answer(APPLY_TRANSITION, refusal(502, { error: "rpc-error", message: verbatim }));
+    server.answer(
+      APPLY_TRANSITION,
+      refusal(502, { error: verbatim, code: "rpc-error", params: {} }),
+    );
 
     renderWithProviders(
       <IssueTransitionDropdown

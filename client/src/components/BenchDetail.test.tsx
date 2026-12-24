@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DirtyReason } from "@roubo/shared";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
-import { server } from "../test/fake-server";
+import { refusal, server } from "../test/fake-server";
 
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useProjects");
@@ -1768,14 +1768,18 @@ describe("BenchDetail", () => {
         server: { status: "stopped", startedAt: null, phases: [], setupComplete: true },
       },
     };
+    const resolution = {
+      pluginId: "google-clasp",
+      state: "single-source",
+      source: { sourceId: "acme-1a2b", label: "ACME workplace", registered: true },
+    };
     const missingPluginError = () =>
-      new ApiError("not installed", 400, "COMPONENT_NOT_BOUND", {
-        resolution: {
-          pluginId: "google-clasp",
-          state: "single-source",
-          source: { sourceId: "acme-1a2b", label: "ACME workplace", registered: true },
-        },
-      });
+      new ApiError("not installed", 400, "COMPONENT_NOT_BOUND", { resolution });
+    const missingPlugin = refusal(400, {
+      error: "not installed",
+      code: "COMPONENT_NOT_BOUND",
+      resolution,
+    });
     const consentError = () =>
       new ApiError("has not been consented", 400, "COMPONENT_NOT_BOUND", {
         code: "COMPONENT_NOT_BOUND",
@@ -1857,12 +1861,9 @@ describe("BenchDetail", () => {
       const actual =
         await vi.importActual<typeof import("../hooks/useBenches")>("../hooks/useBenches");
       vi.mocked(useStartComponent).mockImplementation(actual.useStartComponent);
-      const rejects: ((err: unknown) => void)[] = [];
-      server.answer(
-        START_COMPONENT,
-        () => new Promise((_resolve, reject) => void rejects.push(reject)),
-      );
-      return rejects;
+      const answers: ((answer: typeof missingPlugin) => void)[] = [];
+      server.answer(START_COMPONENT, () => new Promise((resolve) => void answers.push(resolve)));
+      return answers;
     }
 
     it("opens the missing-plugin prompt on a loading bench and resumes on the failed bench", async () => {
@@ -1960,7 +1961,7 @@ describe("BenchDetail", () => {
     // The mocked mutations above cannot show the cause: React Query does not run
     // a mutate call's own callbacks once the component that made it unmounts.
     it("opens the prompt with the real start mutation after a move to a loading bench", async () => {
-      const rejects = await realStartMutation();
+      const answers = await realStartMutation();
       mockBenches("loading");
       renderHarness();
 
@@ -1969,20 +1970,19 @@ describe("BenchDetail", () => {
         { path: "/projects/proj-1/benches/1/components/server/start" },
       ]);
       switchTo(9);
-      await act(async () => rejects[0](missingPluginError()));
+      await act(async () => answers[0](missingPlugin));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");
       await userEvent.click(screen.getByTestId("missing-plugin-dialog-installed"));
-      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
-        path: "/projects/proj-1/benches/1/components/server/start",
-      });
+      const path = "/projects/proj-1/benches/1/components/server/start";
+      expect(server.requests(START_COMPONENT)).toEqual([{ path }, { path }]);
     });
 
     // React Query runs a mutate call's own callbacks only for the latest call,
     // so a second start must not swallow the first start's failure.
     it("keeps the first start's prompt when another start follows before it fails", async () => {
-      const rejects = await realStartMutation();
+      const answers = await realStartMutation();
       mockBenches("loading");
       renderHarness();
 
@@ -1992,7 +1992,7 @@ describe("BenchDetail", () => {
       expect(server.requests(START_COMPONENT).at(-1)).toEqual({
         path: "/projects/proj-1/benches/2/components/server/start",
       });
-      await act(async () => rejects[0](missingPluginError()));
+      await act(async () => answers[0](missingPlugin));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");

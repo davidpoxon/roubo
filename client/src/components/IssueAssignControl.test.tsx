@@ -21,14 +21,7 @@ describe("IssueAssignControl", () => {
   it("TC-040: clicking 'Assign to me' calls assignIssueToUser with the captured identity and optimistically flips the label", async () => {
     const user = userEvent.setup();
     // Hold the mutation pending so we can observe the optimistic flip.
-    let resolvePromise: () => void = () => {};
-    server.answer(
-      ASSIGN_ISSUE_TO_USER,
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(ASSIGN_ISSUE_TO_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -53,19 +46,12 @@ describe("IssueAssignControl", () => {
     // Optimistic flip happens before the mutation resolves.
     expect(button.textContent).toBe("Unassign me");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("clicking 'Unassign me' when already assigned calls unassignIssueFromUser with the captured identity", async () => {
     const user = userEvent.setup();
-    let resolvePromise: () => void = () => {};
-    server.answer(
-      UNASSIGN_ISSUE_FROM_USER,
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(UNASSIGN_ISSUE_FROM_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -89,13 +75,16 @@ describe("IssueAssignControl", () => {
     ]);
     expect(button.textContent).toBe("Assign to me");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("on plugin error, reverts the optimistic update and surfaces the verbatim error in an inline banner", async () => {
     const user = userEvent.setup();
     const verbatim = "Your token lacks permission to assign issues in this project.";
-    server.answer(ASSIGN_ISSUE_TO_USER, refusal(502, { error: "rpc-error", message: verbatim }));
+    server.answer(
+      ASSIGN_ISSUE_TO_USER,
+      refusal(502, { error: verbatim, code: "rpc-error", params: {} }),
+    );
 
     renderWithProviders(
       <IssueAssignControl
@@ -158,14 +147,7 @@ describe("IssueAssignControl", () => {
 
   it("WU-027: exposes aria-pressed reflecting the toggle state", async () => {
     const user = userEvent.setup();
-    let resolvePromise: () => void = () => {};
-    server.answer(
-      ASSIGN_ISSUE_TO_USER,
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(ASSIGN_ISSUE_TO_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -186,7 +168,7 @@ describe("IssueAssignControl", () => {
     // Optimistic flip carries the aria-pressed state too.
     expect(button).toHaveAttribute("aria-pressed", "true");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("re-syncs the label to the source when the assignees prop changes (refresh reconciliation)", () => {

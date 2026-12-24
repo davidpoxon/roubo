@@ -1156,7 +1156,7 @@ describe("BenchCard", () => {
 
     it("does not blame the record when the read fails for another reason", async () => {
       makeDefaultMutations();
-      server.answer(FETCH_DELIVERY, refusal(429, { error: "Too Many Requests" }));
+      server.answer(FETCH_DELIVERY, refusal(404, { error: "Bench not found", code: "NOT_FOUND" }));
       renderCard(specBench());
       expect(await screen.findByTestId("specbench-card-error")).toHaveTextContent(
         "The delivery could not be read",
