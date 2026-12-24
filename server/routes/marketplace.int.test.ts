@@ -173,14 +173,6 @@ describe("GET /plugins", () => {
     ["is no object", "redis"],
     ["has no field", {}],
     ["has an id only", { id: "broken" }],
-    ["has no version", { ...catalogEntry("broken"), version: undefined }],
-    ["is of a kind that no plugin has", { ...catalogEntry("broken"), kind: "theme" }],
-    ["has no address", { ...catalogEntry("broken"), source: { type: "release" } }],
-    ["has an object for its summary", { ...catalogEntry("broken"), summary: { en: "Redis" } }],
-    [
-      "has a list of versions",
-      { ...catalogEntry("broken"), agentCompatibility: { minVersion: [1] } },
-    ],
   ])("skips an entry of another source that %s, and lists the rest (#2005)", async (_, broken) => {
     await publish([catalogEntry("mysql")]);
     const acme = await addCatalog([broken as MarketplaceCatalogEntry, catalogEntry("redis")]);
@@ -199,17 +191,6 @@ describe("GET /plugins", () => {
     const offline = await list();
     expect(idsOf(offline)).toEqual(["mysql", "redis"]);
     expect(offline.sources[1]).toMatchObject({ source: "cache", skippedEntries: 1 });
-  });
-
-  it("lists an entry of another source that has only the fields it needs (#2005)", async () => {
-    const { id, name, kind, version, summary, source } = catalogEntry("redis");
-    const fields = { id, name, kind, version, summary, source, roubo: null, provenance: null };
-    const entry = fields as unknown as MarketplaceCatalogEntry;
-    const acme = await addCatalog([entry]);
-    const { listings, sources } = await list();
-    expect(listings).toMatchObject([entry]);
-    expect(sources[1]).toEqual(expect.not.objectContaining({ skippedEntries: expect.anything() }));
-    expect(sources[1].id).toBe(acme);
   });
 });
 

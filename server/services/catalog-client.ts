@@ -409,12 +409,12 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
 //   * total failure (no network payload, no usable cache): an empty per-source
 //     result (never a first-party seed), with the degrade logged (CPHMTP-NFR-007).
 // getCatalog never throws. Nothing here sets `verified`: only the first-party
-// path can, and a well-formed third-party entry passes through exactly as fetched.
-// A malformed one is left out, and counted (#2005).
+// path can. A third-party entry is served with the fields of an entry and no
+// others, and a malformed one is left out and counted (#2005).
 
 /**
- * The fields of an entry that the marketplace reads or shows. `integrity` can be
- * missing: the entry is listed then, and an install refuses it (CPHMTP-TC-051).
+ * The fields of an entry. `integrity` can be missing: the entry is listed then,
+ * and an install refuses it (CPHMTP-TC-051).
  */
 const readableEntry = z.object({
   id: z.string().min(1),
@@ -436,7 +436,12 @@ const readableEntry = z.object({
     .object({ minVersion: z.string().nullish(), testedCeiling: z.string().nullish() })
     .nullish(),
   roubo: z.string().nullish(),
+  revoked: z.boolean().nullish(),
+  verified: z.unknown().optional(),
 });
+
+/** An entry that the source withdrew. It is never listed, and an install says why. */
+const withdrawnEntry = z.object({ id: z.string().min(1), revoked: z.literal(true) });
 
 /** A third-party per-source catalog result: the entries and where they came from. */
 export interface ThirdPartyCatalogResult {
@@ -535,12 +540,13 @@ export function createThirdPartyCatalogClient(
     let firstError: string | null = null;
     raw.forEach((entry, i) => {
       const read = readableEntry.safeParse(entry);
-      if (read.success) {
-        entries.push(entry as MarketplaceCatalogEntry);
-        return;
+      const served = read.success ? read.data : withdrawnEntry.safeParse(entry).data;
+      if (served) {
+        entries.push(served as MarketplaceCatalogEntry);
+      } else if (!read.success) {
+        const { path: field, message } = read.error.issues[0];
+        firstError ??= `${[`entry ${i + 1}`, ...field].join(".")}: ${message}`;
       }
-      const { path: field, message } = read.error.issues[0];
-      firstError ??= `${[`entry ${i + 1}`, ...field].join(".")}: ${message}`;
     });
     const skippedEntries = raw.length - entries.length;
     if (firstError) {

@@ -94,7 +94,7 @@ describe("createThirdPartyCatalogClient network path", () => {
     expect(result.source).toBe("network");
     expect(result.entries.map((e) => e.id)).toEqual(["acme-tool"]);
     expect(result.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    // Entries pass through untouched: the client never sets `verified`.
+    // The client never sets `verified`: it serves the value of the entry.
     expect(result.entries[0].verified).toBe(false);
     // The per-source cache is a plain, unverified object: entries + fetchedAt,
     // with no signature envelope and no key-ring.
@@ -230,6 +230,50 @@ describe("createThirdPartyCatalogClient cache degrade (CPHMTP-TC-037)", () => {
       forceRefresh: true,
     });
     expect(result.entries).toEqual([]);
+  });
+});
+
+describe("createThirdPartyCatalogClient malformed entries (#2005)", () => {
+  const read = async (fields: Record<string, unknown>) => {
+    const entry = fields as unknown as MarketplaceCatalogEntry;
+    const fetchImpl = fetchReturning([entry, ...sampleEntries()]);
+    return { entry, result: await clientFor(makeSource(), { fetchImpl }).getCatalog() };
+  };
+
+  it.each([
+    ["no version", { version: undefined }],
+    ["an empty id", { id: "" }],
+    ["a kind that no plugin has", { kind: "theme" }],
+    ["a release with no address", { source: { type: "release" } }],
+    ["a folder that is no text", { source: { type: "git", url: "x", directory: null } }],
+    ["an object for its summary", { summary: { en: "Redis" } }],
+    ["a list for a version of its CLI", { agentCompatibility: { minVersion: [1] } }],
+    ["a text for its withdrawal", { revoked: "true" }],
+  ])("counts an entry with %s, and leaves it out", async (_, fields) => {
+    const { result } = await read({ ...catalogEntry("broken"), ...fields });
+    expect(result).toMatchObject({ entries: sampleEntries(), skippedEntries: 1 });
+  });
+
+  // `collision` is a mark that the marketplace itself puts on a listing.
+  it("leaves out a field that no entry has", async () => {
+    const { result } = await read({ ...catalogEntry("redis"), collision: { sourceIds: "x" } });
+    expect(result.entries).toEqual([catalogEntry("redis"), ...sampleEntries()]);
+  });
+
+  it.each<[string, (keyof MarketplaceCatalogEntry)[], Record<string, unknown>]>([
+    [
+      "only the fields that the marketplace needs",
+      ["id", "name", "kind", "version", "summary", "source"],
+      { roubo: null, provenance: null },
+    ],
+    ["only its id when it is withdrawn", ["id"], { revoked: true }],
+  ])("serves an entry with %s", async (_, keys, more) => {
+    const full = catalogEntry("redis");
+    const { entry, result } = await read({
+      ...Object.fromEntries(keys.map((key) => [key, full[key]])),
+      ...more,
+    });
+    expect(result).toMatchObject({ entries: [entry, ...sampleEntries()], skippedEntries: 0 });
   });
 });
 
