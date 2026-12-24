@@ -495,8 +495,6 @@ describe("useNotificationStream", () => {
   });
 
   describe("input-changed events", () => {
-    // invalidateQueries refetches the active queries of its key itself, so a
-    // refetchQueries call is not listed: it is the invalidation's own work.
     const OTHER_METHODS = [
       "clear",
       "resetQueries",
@@ -509,13 +507,18 @@ describe("useNotificationStream", () => {
     function fireAndCollect(event: InputChangedEvent) {
       const queryClient = makeQueryClient();
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+      const refetchSpy = vi.spyOn(queryClient, "refetchQueries");
       const others = OTHER_METHODS.map((m) => vi.spyOn(queryClient, m));
       const seen: InputChangedEvent[] = [];
       const unsubscribe = subscribeInputChanged((e) => seen.push(e));
       renderHookWithProviders(() => useNotificationStream(), { queryClient });
       act(() => mockSource._fire(event));
       unsubscribe();
-      return { invalidateSpy, others, seen };
+      // invalidateQueries refetches the active queries of its key itself.
+      const refetches = refetchSpy.mock.calls.flatMap(([filters]) =>
+        filters?.type === "active" ? [] : [filters],
+      );
+      return { invalidateSpy, refetches, others, seen };
     }
 
     it("HR-TC-035 invalidates only the projects, raw-config and benches keys of a project-config change and hands the event to the notices", () => {
@@ -615,7 +618,7 @@ describe("useNotificationStream", () => {
       const surfaces = new Set(EXPECTED_KEYS.map(([, fields]) => fields.surface));
       expect([...surfaces].sort()).toEqual([...INPUT_SURFACES].sort());
       for (const [input, fields, keys] of EXPECTED_KEYS) {
-        const { invalidateSpy, others } = fireAndCollect({
+        const { invalidateSpy, refetches, others } = fireAndCollect({
           type: "input-changed",
           surface: "settings",
           outcome: "applied",
@@ -629,6 +632,11 @@ describe("useNotificationStream", () => {
           invalidateSpy.mock.calls.map(([arg]) => arg),
           `the keys a change of ${input} refreshes`,
         ).toEqual(keys.map((queryKey) => ({ queryKey })));
+        // The integration of a project loads again with no page on screen (#1881).
+        const integration = ISSUE_SOURCE_KEYS[0];
+        expect(refetches, `what a change of ${input} loads again off screen`).toEqual(
+          keys.includes(integration) ? [{ queryKey: integration, type: "inactive" }] : [],
+        );
         for (const spy of others) expect(spy).not.toHaveBeenCalled();
       }
     });
