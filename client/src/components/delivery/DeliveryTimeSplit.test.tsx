@@ -171,10 +171,17 @@ describe("DeliveryTimeSplit", () => {
   });
 
   it("says why when the split cannot be read", async () => {
-    server.answer(FETCH_DELIVERY_TIME, refusal(409, { error: "record missing" }));
+    server.answer(
+      FETCH_DELIVERY_TIME,
+      refusal(409, {
+        error:
+          "No delivery record yet: delivery-observation.json is not in the spec folder of the bench workspace",
+        code: "DELIVERY_RECORD_MISSING",
+      }),
+    );
     renderWithProviders(<DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The time split could not be read: record missing",
+      "The time split could not be read: No delivery record yet: delivery-observation.json is not in the spec folder of the bench workspace",
     );
   });
 

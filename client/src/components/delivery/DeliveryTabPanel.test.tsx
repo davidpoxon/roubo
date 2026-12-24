@@ -10,7 +10,13 @@ import { renderWithProviders, makeQueryClient } from "../../test/renderWithProvi
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { refusal, server } from "../../test/fake-server";
 import { ApiError, type TestbenchPlanResponse } from "../../lib/api";
-import { noDeliveryDigest, noDeliveryEvents, noDeliveryTime } from "../../test/delivery-fixtures";
+import {
+  noDeliveryDigest,
+  noDeliveryEvents,
+  noDeliveryTime,
+  noDeliveryUnitDiff,
+  secondUnitRecord,
+} from "../../test/delivery-fixtures";
 
 import {
   DELIVERY_CROSS_CHECK_REFETCH_MS,
@@ -27,7 +33,6 @@ import {
   openSteeringView,
   returnToMap,
 } from "../../test/delivery-views";
-import { secondUnitRecord } from "../../test/delivery-fixtures";
 
 const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 const FETCH_DELIVERY_CROSS_CHECK = "GET /projects/:projectId/benches/:benchId/delivery/crosscheck";
@@ -79,13 +84,7 @@ beforeEach(() => {
   server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
   server.answer(
     "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
-    ({ params }) => ({
-      unit: params.unitId,
-      base: null,
-      head: null,
-      diff: "",
-      truncated: false,
-    }),
+    ({ params }) => noDeliveryUnitDiff(params.unitId),
   );
   server.answer("GET /projects/:projectId/benches/:benchId/delivery/events", noDeliveryEvents());
   server.answer(
@@ -898,7 +897,7 @@ describe("DeliveryTabPanel", () => {
         source: "git" as const,
       }));
       // The server restarts at the first read, and is back for the next.
-      server.answer(FETCH_DELIVERY_CROSS_CHECK, refusal(500, { error: "Internal server error" }), {
+      server.answer(FETCH_DELIVERY_CROSS_CHECK, refusal(500, "Internal Server Error"), {
         disagreements: nine,
         refreshedAt: "2026-10-16T10:00:05Z",
         sourceError: null,

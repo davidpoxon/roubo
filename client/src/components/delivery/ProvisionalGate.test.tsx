@@ -320,8 +320,9 @@ describe("A provisional gate", () => {
     server.answer(
       OPEN_DELIVERY_SITTING,
       refusal(409, {
-        error: "A sitting is open already on gate gate-after-c",
+        error: "A sitting of gate gate-after-c is open already",
         code: "SITTING_OPEN",
+        gateId: "gate-after-c",
       }),
     );
     const snapshot = foldDelivery({
@@ -345,7 +346,7 @@ describe("A provisional gate", () => {
     const card = screen.getByTestId(`review-card-${GATE}`);
     await user.click(within(card).getByRole("button", { name: "Open sitting" }));
     expect(await within(card).findByRole("alert")).toHaveTextContent(
-      "A sitting is open already on gate gate-after-c",
+      "A sitting of gate gate-after-c is open already",
     );
     // The card stays, with Open sitting enabled to try again.
     expect(within(card).getByRole("button", { name: "Open sitting" })).toBeEnabled();

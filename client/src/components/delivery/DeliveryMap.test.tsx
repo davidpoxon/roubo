@@ -4,16 +4,19 @@ import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { cycleRecord, fourUnitRecord, unitChanged } from "../../test/delivery-fixtures";
+import {
+  cycleRecord,
+  fourUnitRecord,
+  noDeliveryCrossCheck,
+  noDeliveryDigest,
+  noDeliveryTime,
+  noDeliveryUnitDiff,
+  unitChanged,
+} from "../../test/delivery-fixtures";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import DeliveryMap from "./DeliveryMap";
 import { server } from "../../test/fake-server";
-import {
-  noDeliveryCrossCheck,
-  noDeliveryDigest,
-  noDeliveryTime,
-} from "../../test/delivery-fixtures";
 
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { openCostView, returnToMap } from "../../test/delivery-views";
@@ -59,13 +62,7 @@ beforeEach(() => {
   });
   server.answer(
     "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
-    ({ params }) => ({
-      unit: params.unitId,
-      base: null,
-      head: null,
-      diff: "",
-      truncated: false,
-    }),
+    ({ params }) => noDeliveryUnitDiff(params.unitId),
   );
 });
 
@@ -415,20 +412,6 @@ describe("Delivery map accessibility", () => {
   beforeEach(() => {
     localStorage.clear();
     server.answer(FETCH_DELIVERY, snapshot());
-    server.answer("GET /projects/:projectId/benches/:benchId/delivery/events", {
-      events: [],
-      acceptedSeq: 7,
-    });
-    server.answer(
-      "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
-      ({ params }) => ({
-        unit: params.unitId,
-        base: null,
-        head: null,
-        diff: "",
-        truncated: false,
-      }),
-    );
   });
 
   afterEach(() => {

@@ -390,6 +390,7 @@ describe("DecisionPile", () => {
       refusal(400, {
         error: "option must be one of the options of decision-a",
         code: "INVALID_BODY",
+        field: "option",
       }),
     );
     renderPile([FIRST]);

@@ -15,9 +15,8 @@ import {
 } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { fourUnitRecord, noDeliveryTime, noDeliveryUnitDiff } from "../../test/delivery-fixtures";
 import { server } from "../../test/fake-server";
-import { noDeliveryTime } from "../../test/delivery-fixtures";
 
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { returnToMap } from "../../test/delivery-views";
@@ -151,13 +150,7 @@ beforeEach(() => {
   });
   server.answer(
     "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
-    ({ params }) => ({
-      unit: params.unitId,
-      base: null,
-      head: null,
-      diff: "",
-      truncated: false,
-    }),
+    ({ params }) => noDeliveryUnitDiff(params.unitId),
   );
 });
 

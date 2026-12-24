@@ -18,11 +18,16 @@ import { deriveDeliveryTimeSplit } from "@roubo/shared/delivery-time-split";
 import type { CaseResult } from "@roubo/shared/testbench-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
+import {
+  fourUnitRecord,
+  noDeliveryCrossCheck,
+  noDeliveryDigest,
+  noDeliveryUnitDiff,
+  unitEvent,
+} from "../../test/delivery-fixtures";
 import { HELD_DRAFT_LABEL } from "./delivery-map-model";
 import { timelineTime } from "./delivery-timeline-model";
 import { server } from "../../test/fake-server";
-import { noDeliveryCrossCheck, noDeliveryDigest } from "../../test/delivery-fixtures";
 
 import { stubDeliveryStream } from "../../test/event-source";
 import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
@@ -103,13 +108,7 @@ beforeEach(() => {
     ),
     acceptedSeq: log.at(-1)?.seq ?? record.last_event_seq,
   }));
-  server.answer(FETCH_DELIVERY_UNIT_DIFF, ({ params }) => ({
-    unit: params.unitId,
-    base: null,
-    head: null,
-    diff: "",
-    truncated: false,
-  }));
+  server.answer(FETCH_DELIVERY_UNIT_DIFF, ({ params }) => noDeliveryUnitDiff(params.unitId));
   server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", () =>
     deriveDeliveryTimeSplit({ record, events: [...log], now: Date.parse("2026-10-16T10:00:00Z") }),
   );

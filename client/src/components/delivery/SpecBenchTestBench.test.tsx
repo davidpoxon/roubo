@@ -295,9 +295,11 @@ describe("Spec Bench test bench tab", () => {
             error:
               "The state recipe of case FX-TC-001 was recorded at commit fedcba9, not at the pin commit 0123456789",
             code: "RECIPE_COMMIT_MISMATCH",
+            pinCommit: "0123456789",
+            recipeCommit: "fedcba9",
           })
         : refusal(422, {
-            error: "Step 0 (command) of the state recipe failed: exited 3",
+            error: "Step 0 (command) of the state recipe failed: exited 3, expected 0",
             code: "RECIPE_STEP_FAILED",
             caseId,
             unitId: "FX-UNIT-B",
@@ -833,15 +835,23 @@ describe("Spec Bench test bench tab", () => {
     const second = await openCase(user, list, "FX-TC-002");
     expect(within(second).getByRole("button", { name: "Mark FX-TC-002 Met" })).toBeEnabled();
 
+    const BLOCKED =
+      "The cross-check finds head-commit-differs, a blocking disagreement, which blocks a gate sitting: reconcile the delivery record with its source of truth first";
     // The refusal lands while the second case is chosen: its error stays with
     // the first case.
     await act(async () => {
-      marking.release(refusal(409, { error: "FX-TC-001 cannot be marked now", code: "CONFLICT" }));
+      marking.release(
+        refusal(409, {
+          error: BLOCKED,
+          code: "CROSSCHECK_BLOCKED",
+          classes: ["head-commit-differs"],
+        }),
+      );
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     const again = await openCase(user, list, "FX-TC-001");
-    expect(within(again).getByRole("alert")).toHaveTextContent("FX-TC-001 cannot be marked now");
+    expect(within(again).getByRole("alert")).toHaveTextContent(BLOCKED);
     expect(within(again).getByRole("button", { name: "Mark FX-TC-001 Met" })).toBeEnabled();
 
     // The error does not follow the operator to another case.

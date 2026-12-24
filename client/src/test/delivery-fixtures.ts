@@ -17,6 +17,7 @@ import type { DeliveryOutboxControl } from "@roubo/shared";
 import type {
   DeliveryCrossCheckResponse,
   DeliveryEventsResponse,
+  DeliveryUnitDiffResponse,
   DeliverySnapshotResponse,
   DeliveryTimeResponse,
 } from "@roubo/shared/delivery-bench";
@@ -195,13 +196,6 @@ export function decidedPayload(id: string, second: number, over: Record<string, 
 export const decided = (...[seq, ...decision]: [number, ...Parameters<typeof decidedPayload>]) =>
   secondUnitEvent(seq, "decision.decided", decidedPayload(...decision));
 
-// ── Reads that a suite does not look at (#1840) ──
-//
-// A suite that renders the Delivery tab mocks each read of the tab, so that no
-// test reaches the network. For a read that the suite does not look at, the
-// mock gives the answer of the server for a delivery where that read has
-// nothing to show.
-
 type ControlOf<K extends DeliveryControlKind> = Extract<DeliveryControl, { kind: K }>;
 
 /** The first control of the operator in the outbox of the bench, of `kind` with its `body`. */
@@ -225,6 +219,12 @@ export function deliveryControl<K extends DeliveryControlKind>(
   // The compiler cannot pair an open `kind` with its `body`; the parameters do.
   return { ...envelope, kind, body } as ControlOf<K> & Pick<DeliveryOutboxControl, "author">;
 }
+
+// ── Reads that a suite does not look at (#1840) ──
+//
+// A suite that renders the Delivery tab answers each read of the tab with
+// `server.answer()`. For a read that the suite does not look at, these are the
+// answers of the server for a delivery where that read has nothing to show.
 
 /** What `GET /delivery` answers for the four units, at `seq`. */
 export function deliverySnapshot(
@@ -262,4 +262,9 @@ export function noDeliveryCrossCheck(): DeliveryCrossCheckResponse {
 /** No event above the record. */
 export function noDeliveryEvents(): DeliveryEventsResponse {
   return { events: [], acceptedSeq: 7 };
+}
+
+/** The diff of `unit`, which changed nothing. */
+export function noDeliveryUnitDiff(unit: string): DeliveryUnitDiffResponse {
+  return { unit, base: null, head: null, diff: "", truncated: false };
 }
