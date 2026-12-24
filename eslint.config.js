@@ -43,8 +43,8 @@ const conditionalAssertion = [
   })),
 ];
 
-// The no-assertion rules take each call of a method of `expect` for an
-// assertion. A matcher such as `expect.any(String)` or
+// The plugin rules for a test with no assertion take each call of a method of
+// `expect` for one. A matcher such as `expect.any(String)` or
 // `expect.not.objectContaining({})` asserts nothing, so it is not a statement
 // of its own in a test file.
 const matcherAsStatement = [
@@ -59,6 +59,18 @@ const matcherAsStatement = [
       "ExpressionStatement > CallExpression[callee.object.object.name='expect'][callee.object.property.name='not']",
     message:
       "This call of a method of `expect` is a statement of its own and asserts nothing. Pass the matcher to an assertion (docs/development.md, Testing).",
+  },
+];
+
+// The Vitest one also reads a name by its first letters, so `expected.map(...)`
+// passes it (#1906). This selector takes only what `ASSERTION` takes.
+const TEST_CALL =
+  "CallExpression:matches([callee.name=/^(it|test)$/], [callee.object.name=/^(it|test)$/][callee.property.name=/^(only|skip|fails|concurrent|sequential)$/], [callee.callee.object.name=/^(it|test)$/], [callee.tag.object.name=/^(it|test)$/])";
+const noRealAssertion = [
+  {
+    selector: `${TEST_CALL} > :function:not(:has(${ASSERTION}))`,
+    message:
+      "This test has no assertion. Call `expect`, `assert`, or a helper named `expect...` or `assert...` with no lower-case letter after the prefix (docs/development.md, Testing).",
   },
 ];
 
@@ -113,7 +125,12 @@ const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
-const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...testRetry];
+const testFileSyntax = [
+  ...conditionalAssertion,
+  ...matcherAsStatement,
+  ...noRealAssertion,
+  ...testRetry,
+];
 const measuredFileSyntax = [...testFileSyntax, ...supportCodeImport];
 const vitestFileSyntax = [...measuredFileSyntax, ...sharedFake];
 
