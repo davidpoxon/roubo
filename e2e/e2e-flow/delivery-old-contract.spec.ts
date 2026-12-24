@@ -340,6 +340,8 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
         ended_at: new Date().toISOString(),
       },
     } as DeliveryRecord);
+    // The old views read the record again only every 5 seconds, so load them again.
+    await page.reload();
     await expect(
       page.getByTestId("delivery-lifecycle"),
       `${OLD_VIEWS}: the delivery shows as complete`,

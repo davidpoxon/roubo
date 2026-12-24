@@ -1,9 +1,12 @@
 // The time budget of one test at each level (docs/testing.md, #1936), and what a
-// Vitest reporter needs to hold a run against it.
+// reporter needs to hold a run against it.
 
 import { relative } from "node:path";
 
 const BUDGETS_MS = { unit: 100, dom: 300, int: 2_000, journey: 5_000 };
+
+/** A browser test is a journey. */
+export const E2E_BUDGET_MS = BUDGETS_MS.journey;
 
 /** A test over this many times its budget fails. */
 export const LIMIT_FACTOR = 3;
@@ -38,3 +41,6 @@ export function timesOf(root, modules) {
     .sort((a, b) => b.ms / b.budget - a.ms / a.budget);
   return { files, overBudget };
 }
+
+/** The name of a test for a cell of a table: a pipe in it does not end the cell. */
+export const testCell = (name) => name.replace(/[\\|]/g, "\\$&");
