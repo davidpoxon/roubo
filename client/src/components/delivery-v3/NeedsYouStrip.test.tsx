@@ -4,7 +4,7 @@
 // `nothing` screen.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   V3_LAYER_STATES,
   V3_WAIT_REASONS,
@@ -243,8 +243,6 @@ describe("the lines of an item", () => {
 });
 
 describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down delivery", () => {
-  beforeEach(() => {});
-
   function benchStrip(record: DeliveryV3Record, onChangeModel?: () => void) {
     return renderWithProviders(
       <NeedsYouStrip

@@ -672,7 +672,10 @@ describe("the decisions in the rail", () => {
   it("shows the error of an answer that the bench could not send, and takes another one", async () => {
     server.answer(
       SEND_DELIVERY_V3_CONTROL,
-      refusal(409, { error: "The bench has no delivery to control", code: "NO_DELIVERY" }),
+      refusal(409, {
+        error: "The delivery of this bench is not of contract 3",
+        code: "NOT_V3_DELIVERY",
+      }),
     );
     railOf(recordWith([v3Decision()]));
     const item = screen.getByTestId("v3-rail-decision");
@@ -680,7 +683,7 @@ describe("the decisions in the rail", () => {
       within(item).getByRole("button", { name: /^unit: answer of decision D-7$/ }),
     );
     expect(await within(item).findByTestId("v3-rail-answer-error")).toHaveTextContent(
-      "The bench has no delivery to control",
+      "The delivery of this bench is not of contract 3",
     );
     expect(within(item).queryByTestId("v3-rail-answer-control")).toBeNull();
     for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {

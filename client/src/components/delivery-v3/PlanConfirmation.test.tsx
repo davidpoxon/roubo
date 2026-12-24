@@ -588,12 +588,15 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
   it("dcb_wu_009_names_a_409_plan_changed_of_the_server", async () => {
     server.answer(
       CONFIRM_DELIVERY_V3_PLAN,
-      refusal(409, { error: "The plan changed after the view showed it.", code: "PLAN_CHANGED" }),
+      refusal(409, {
+        error: "The plan changed after the view showed it. Read the new plan, then confirm it.",
+        code: "PLAN_CHANGED",
+      }),
     );
     renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
     expect((await screen.findByTestId("plan-send-error")).textContent).toContain(
-      "The plan changed after the view showed it.",
+      "The plan changed after the view showed it. Read the new plan, then confirm it.",
     );
   });
 });

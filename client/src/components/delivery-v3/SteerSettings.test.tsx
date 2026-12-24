@@ -212,7 +212,11 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
   it("dcb_wu_031_shows_the_refusal_of_the_route", async () => {
     server.answer(
       SEND_DELIVERY_V3_CONTROL,
-      refusal(400, { error: "Open cap: 0 or more", code: "INVALID_CONTROL" }),
+      refusal(400, {
+        error: "The control fails the control type of contract 3.0.0: Open cap: 0 or more",
+        code: "INVALID_CONTROL",
+        errors: ["Open cap: 0 or more"],
+      }),
     );
     await openSteer(v3View(record()));
     await type("Round limit", "4");

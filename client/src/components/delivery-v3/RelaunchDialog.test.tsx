@@ -184,8 +184,9 @@ describe("DCB-TC-103: run one host session for each bench", () => {
     server.answer(
       RESUME_DELIVERY,
       refusal(409, {
-        error: "The delivery session of this bench is still running",
+        error: "The delivery is running and the delivery session of this bench is still running",
         code: "DELIVERY_SESSION_LIVE",
+        state: "running",
       }),
     );
     renderTab(viewOf(130, ENDED));
@@ -271,8 +272,9 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     server.answer(
       SET_DELIVERY_AGENT_PARAMS,
       refusal(400, {
-        error: "The delivery agent does not declare the model",
+        error: "The delivery agent does not declare the model 'model-a': choose one of model-b",
         code: "INVALID_AGENT_PARAMS",
+        field: "model",
       }),
     );
     renderTab(viewOf(121, ENDED), { agentParams: { model: "model-a" } });
@@ -284,7 +286,7 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     await user.click(within(dialog).getByRole("button", { name: "Start the host" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The delivery agent does not declare the model",
+      "The delivery agent does not declare the model 'model-a': choose one of model-b",
     );
     expect(server.requests(RESUME_DELIVERY)).toEqual([]);
   });
@@ -468,11 +470,13 @@ describe("the choice of the model while a choice probe has no answer", () => {
 });
 
 describe("the error of a relaunch while the strip is not on the tab", () => {
+  const LAUNCH_FAILED = refusal(502, {
+    error: "The delivery session did not start: spawn ENOENT",
+    code: "DELIVERY_LAUNCH_FAILED",
+  });
+
   it("dcb_tc_097 the line shows the error of a relaunch while the plan waits for its confirmation", async () => {
-    server.answer(
-      RESUME_DELIVERY,
-      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
-    );
+    server.answer(RESUME_DELIVERY, LAUNCH_FAILED);
     const view = viewOf(121, ENDED);
     view.record.phase = "awaiting_confirmation";
     renderTab(view);
@@ -483,15 +487,12 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
       .click(within(line()).getByRole("button", { name: "Start the host again" }));
 
     expect(await within(line()).findByRole("alert")).toHaveTextContent(
-      "The workspace of the bench is missing",
+      "The delivery session did not start: spawn ENOENT",
     );
   });
 
   it("dcb_tc_097 the line shows the error of a relaunch while the digest takes the place of the board", async () => {
-    server.answer(
-      RESUME_DELIVERY,
-      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
-    );
+    server.answer(RESUME_DELIVERY, LAUNCH_FAILED);
     renderWithProviders(
       <V3DeliveryTab
         view={viewOf(121, ENDED)}
@@ -509,15 +510,12 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
       .click(within(line()).getByRole("button", { name: "Start the host again" }));
 
     expect(await within(line()).findByRole("alert")).toHaveTextContent(
-      "The workspace of the bench is missing",
+      "The delivery session did not start: spawn ENOENT",
     );
   });
 
   it("dcb_tc_097 the line shows no error of a relaunch while the strip shows it", async () => {
-    server.answer(
-      RESUME_DELIVERY,
-      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
-    );
+    server.answer(RESUME_DELIVERY, LAUNCH_FAILED);
     renderTab(viewOf(121, ENDED));
 
     await userEvent
@@ -525,7 +523,7 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
       .click(within(line()).getByRole("button", { name: "Start the host again" }));
 
     expect(await within(strip()).findByRole("alert")).toHaveTextContent(
-      "The workspace of the bench is missing",
+      "The delivery session did not start: spawn ENOENT",
     );
     expect(within(line()).queryByRole("alert")).toBeNull();
   });

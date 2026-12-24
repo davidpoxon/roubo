@@ -87,7 +87,7 @@ describe("the Delivery tab switch", () => {
 
     server.answer(
       "GET /projects/:projectId/benches/:benchId/delivery/view",
-      refusal(429, { error: "Too Many Requests" }),
+      refusal(429, "Too many requests, please try again later."),
     );
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await waitFor(() =>
