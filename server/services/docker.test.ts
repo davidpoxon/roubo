@@ -209,7 +209,7 @@ describe("a down while containers of the project start (#2043)", () => {
     end[PROJECT]();
     await downed;
     expect(ran).toEqual([PROJECT]);
-    expect(await up).toMatchObject({ success: false });
+    expect(await up).toMatchObject({ success: false, error: expect.stringMatching(/taken down/) });
     end[other]();
     await otherUp;
   });
@@ -222,7 +222,10 @@ describe("a down while containers of the project start (#2043)", () => {
     end[PROJECT]();
     await downed;
 
-    expect(await init).toMatchObject({ success: false });
+    expect(await init).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/taken down/),
+    });
   });
 });
 

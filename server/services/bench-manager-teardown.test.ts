@@ -138,10 +138,12 @@ describe("teardownBench", () => {
       const bench = benchManager.getBench("test-project", 1);
       if (!bench) throw new Error("expected bench");
       bench.error = "workspace error";
+      vi.mocked(dockerService.composeDownByProject).mockResolvedValue(undefined);
 
       await benchManager.cleanupAndRetryBench("test-project", 1);
 
       expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
+      expect(dockerService.composeDownByProject).toHaveBeenCalledWith(composeProject);
     });
 
     it("stops with a forced unregister", async () => {

@@ -550,7 +550,7 @@ describe("the components of a bench", () => {
       vi.unstubAllEnvs();
     });
 
-    it.each([
+    const stops: [string, () => Promise<void>][] = [
       [
         "is cleared",
         async () => {
@@ -576,14 +576,34 @@ describe("the components of a bench", () => {
           await benchManager.whenWorkspaceProvisioned("p1", 1);
         },
       ],
-    ])("leave no container when the bench %s (#2043)", async (_, stop) => {
-      await stop();
-
+    ];
+    /** Let the `up` go on, and see what it leaves. */
+    const containerIsLeft = async () => {
       fs.writeFileSync(inDocker("pulled"), "");
       await waitFor(() => !isAlive(upPid));
       await started;
-      expect(fs.existsSync(inDocker("container"))).toBe(false);
+      return fs.existsSync(inDocker("container"));
+    };
+
+    it.each(stops)("leave no container when the bench %s (#2043)", async (_, stop) => {
+      await stop();
+      expect(await containerIsLeft()).toBe(false);
     });
+
+    it.each(stops)(
+      "leave no container when the user assigns another one, and the bench %s (#2043)",
+      async (_, stop) => {
+        const Ports = [{ PrivatePort: 5432, PublicPort: 15432 }];
+        listContainers.mockResolvedValue([
+          { Id: "0123456789abcdef", Names: ["/db-1"], Image: "postgres:16", Ports },
+        ]);
+        const body = { containerId: "0123456789ab", component: "backend" };
+        await request(app).post(`${url}/assign-container`).send(body).expect(200);
+
+        await stop();
+        expect(await containerIsLeft()).toBe(false);
+      },
+    );
   });
 
   it("show as stopped when they end while their plugin is disabled", async () => {

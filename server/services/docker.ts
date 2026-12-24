@@ -17,6 +17,8 @@ interface StartingCommand {
   ended: Promise<RunCommandResult>;
 }
 
+const TAKEN_DOWN = "The start was stopped, because the containers of the bench were taken down.";
+
 /** The commands that start containers now, by compose project. */
 const startingCommands = new Map<string, Set<StartingCommand>>();
 
@@ -69,7 +71,7 @@ export async function composeUp(
   if (result.code !== 0) {
     return {
       success: false,
-      error: result.stderr || result.stdout,
+      error: result.aborted ? TAKEN_DOWN : result.stderr || result.stdout,
       stdout: result.stdout,
       stderr: result.stderr,
     };
@@ -160,7 +162,7 @@ export async function composeRunInit(opts: {
   if (result.code !== 0) {
     return {
       success: false,
-      error: `Init service failed: ${result.stderr || result.stdout}`,
+      error: result.aborted ? TAKEN_DOWN : `Init service failed: ${result.stderr || result.stdout}`,
       stdout: result.stdout,
       stderr: result.stderr,
     };

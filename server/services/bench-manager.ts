@@ -3113,18 +3113,22 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
       await processManager.stopProcess(id).catch(() => {});
     }
 
+    const downedComposeFiles = new Set<string>();
+    const projectName = dockerService.getComposeProjectName(projectId, benchId);
     if (fs.existsSync(bench.workspacePath)) {
-      const downedComposeFiles = new Set<string>();
       for (const name of Object.keys(priorConfig.components)) {
         const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
         if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
-          const projectName = dockerService.getComposeProjectName(projectId, benchId);
           await dockerService
             .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
             .catch(() => {});
           downedComposeFiles.add(descriptor.composeFile);
         }
       }
+    }
+    // As in Clear: a project can be up with no descriptor that names it.
+    if (downedComposeFiles.size === 0 && isComposeProjectInLedger(projectId, benchId)) {
+      await dockerService.composeDownByProject(projectName).catch(() => {});
     }
 
     extractWorkspacePermissions(projectId, bench.workspacePath);
