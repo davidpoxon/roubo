@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld("roubo", {
   onDeepLink: (callback: (url: string) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, url: string) => callback(url);
     ipcRenderer.on("deep-link", listener);
+    // The link that started the app waits in the main process until now.
+    ipcRenderer.send("deep-link-ready");
     return () => ipcRenderer.removeListener("deep-link", listener);
   },
   onNavigate: (callback: (path: string) => void): (() => void) => {
