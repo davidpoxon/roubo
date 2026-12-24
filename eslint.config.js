@@ -62,18 +62,6 @@ const matcherAsStatement = [
   },
 ];
 
-// The Vitest one also reads a name by its first letters, so `expected.map(...)`
-// passes it (#1906). This selector takes only what `ASSERTION` takes.
-const TEST_CALL =
-  "CallExpression:matches([callee.name=/^(it|test)$/], [callee.object.name=/^(it|test)$/][callee.property.name=/^(only|skip|fails|concurrent|sequential)$/], [callee.callee.object.name=/^(it|test)$/], [callee.tag.object.name=/^(it|test)$/])";
-const noRealAssertion = [
-  {
-    selector: `${TEST_CALL} > :function:not(:has(${ASSERTION}))`,
-    message:
-      "This test has no assertion. Call `expect`, `assert`, or a helper named `expect...` or `assert...` with no lower-case letter after the prefix (docs/development.md, Testing).",
-  },
-];
-
 // A Vitest file tests production code (#1935, docs/testing.md), so it imports
 // no script that only CI or a maintainer runs, no build configuration and
 // nothing of the browser suite. The two scripts that it may import do not
@@ -125,12 +113,7 @@ const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
-const testFileSyntax = [
-  ...conditionalAssertion,
-  ...matcherAsStatement,
-  ...noRealAssertion,
-  ...testRetry,
-];
+const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...testRetry];
 const measuredFileSyntax = [...testFileSyntax, ...supportCodeImport];
 const vitestFileSyntax = [...measuredFileSyntax, ...sharedFake];
 
@@ -207,9 +190,12 @@ export default tseslint.config(
   // assertion, no assertion is conditional, and no test is focused.
   {
     files: ["**/*.test.ts", "**/*.test.tsx"],
-    plugins: { vitest },
+    plugins: { vitest, "test-case": testCase },
     rules: {
-      // A helper that asserts is named `expect...` or `assert...`.
+      // A helper that asserts is named `expect...` or `assert...`. The plugin rule
+      // also sees a test whose function has a name, and the local one takes only a
+      // real assertion (#1906).
+      "test-case/asserts": "error",
       "vitest/expect-expect": [
         "error",
         { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },
