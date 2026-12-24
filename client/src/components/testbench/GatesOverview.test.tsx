@@ -323,7 +323,10 @@ describe("GatesOverview - operator merge (VG-TC-022)", () => {
     server.answer("GET /projects/:projectId/gates", gatesData([phase2, phase3]));
     server.answer(
       "POST /projects/:projectId/gates/merge",
-      refusal(409, { error: "Gate 'PHASE-2' is signed off (passed) and cannot be merged" }),
+      refusal(409, {
+        error:
+          "Gate 'PHASE-2' is signed off (passed) and cannot be merged or split. Reopen it first.",
+      }),
     );
 
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);

@@ -881,7 +881,9 @@ describe("SpecPickerModal", () => {
     });
 
     it("surfaces a refused write without dismissing the confirm step", async () => {
-      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error: "manifest.json is not valid JSON" }));
+      const error =
+        "manifest.json in .specifications/testbench/ is not valid JSON; refusing to overwrite it";
+      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error }));
       const user = userEvent.setup();
       renderModal();
 
@@ -889,12 +891,14 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("menuitem", { name: /Archive/ }));
       await user.click(screen.getByRole("button", { name: "Archive" }));
 
-      expect(await screen.findByText("manifest.json is not valid JSON")).toBeInTheDocument();
+      expect(await screen.findByText(error)).toBeInTheDocument();
       expect(screen.getByText("Archive this specification")).toBeInTheDocument();
     });
 
     it("surfaces a refused Restore, which has no confirm step to report it in", async () => {
-      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error: "manifest.json could not be read" }));
+      const error =
+        "manifest.json in .specifications/retired-flow/ could not be read; refusing to overwrite it";
+      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error }));
       const user = userEvent.setup();
       renderModal();
       await user.click(screen.getByRole("button", { name: /Show archived/ }));
@@ -904,7 +908,7 @@ describe("SpecPickerModal", () => {
 
       // Restore applies straight from the menu, so the failure has to land in
       // the list view or it lands nowhere and the row silently stays archived.
-      expect(await screen.findByText("manifest.json could not be read")).toBeInTheDocument();
+      expect(await screen.findByText(error)).toBeInTheDocument();
       expect(screen.getByText("Discovered specs")).toBeInTheDocument();
     });
 

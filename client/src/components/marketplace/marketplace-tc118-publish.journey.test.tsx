@@ -1,4 +1,3 @@
-import { makePluginRecord } from "../../../../shared/test/plugins";
 // AP-TC-118 S005/S006 (#1126, AP-WU-032), the RENDERED half: a user who has
 // never seen a newly published third-party agent plugin opens the Marketplace,
 // finds it as an agent-kind listing carrying its compatibility metadata, and
@@ -15,9 +14,9 @@ import { makePluginRecord } from "../../../../shared/test/plugins";
 // precedent: a real QueryClientProvider, the REAL Marketplace / MarketplaceCard /
 // MarketplaceConsentModal / ProvenanceBadge components and the REAL useMarketplace
 // React Query hooks (catalog query, install-preview mutation, and the confirm
-// mutation with its real cache-invalidation seam), with only the `../../lib/api`
-// boundary mocked. useToast is mocked so addToast can be captured and no console
-// noise escapes.
+// mutation with its real cache-invalidation seam), over the real `api.ts`. The
+// fake server (`client/src/test/fake-server.ts`) gives the answers. useToast is
+// mocked so addToast can be captured and no console noise escapes.
 //
 // ── S005-O02 and where it is pinned ──
 //
@@ -43,6 +42,7 @@ import { makePluginRecord } from "../../../../shared/test/plugins";
 // plus the owning slice from this unit's blocked_by/covers set.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makePluginRecord } from "../../../../shared/test/plugins";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -145,7 +145,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   setCatalog([listing(), agentListing()]);
   // The kind filter is applied SERVER-side (the catalog query carries `kind`), so
-  // the mocked boundary honours it rather than letting the grid appear to filter.
+  // the fake server honours it rather than letting the grid appear to filter.
   server.answer("GET /marketplace/plugins", ({ query }) => ({
     curated: true,
     listings: catalogListings.filter((l) => !query.has("kind") || l.kind === query.get("kind")),
@@ -255,9 +255,10 @@ describe("AP-TC-118 S005/S006: the published agent plugin's marketplace listing 
       within(getAllByTestId("marketplace-card")[0]).getByTestId("marketplace-card-install"),
     );
     await waitFor(() =>
-      expect(server.requests("POST /marketplace/plugins/:id/install")).toEqual([
-        { path: "/marketplace/plugins/acme-agent/install", body: {} },
-      ]),
+      expect(
+        server.requests("POST /marketplace/plugins/:id/install"),
+        `AP-TC-118 step S006 (S006-O01) diverged: expected the Install button to stage "${PLUGIN_ID}". Owning slice: ${SLICE_MARKETPLACE}.`,
+      ).toEqual([{ path: "/marketplace/plugins/acme-agent/install", body: {} }]),
     );
 
     const modal = await findByTestId("marketplace-consent-modal");
@@ -285,9 +286,10 @@ describe("AP-TC-118 S005/S006: the published agent plugin's marketplace listing 
     await user.click(getByTestId("marketplace-consent-confirm"));
 
     await waitFor(() =>
-      expect(server.requests("POST /plugins/install/:stagingToken/confirm")).toEqual([
-        { path: "/plugins/install/staging-acme-agent/confirm" },
-      ]),
+      expect(
+        server.requests("POST /plugins/install/:stagingToken/confirm"),
+        `AP-TC-118 step S006 (S006-O01) diverged: expected confirming the prompt to commit the staged package. Owning slice: ${SLICE_MARKETPLACE}.`,
+      ).toEqual([{ path: "/plugins/install/staging-acme-agent/confirm" }]),
     );
     await waitFor(() =>
       expect(server.requests("POST /plugins/:pluginId/consent")).toEqual([

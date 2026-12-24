@@ -20,9 +20,10 @@
 // precedent): a real QueryClientProvider, the REAL Marketplace / MarketplaceCard /
 // MarketplaceDrawer / MarketplaceConsentModal / ProvenanceBadge components, and the
 // REAL useMarketplace React Query hooks (catalog query, install-preview mutation,
-// and the confirm mutation with its real cache-invalidation seam), with only the
-// `../../lib/api` boundary mocked. The useToast hook is mocked so addToast can be
-// captured and no console noise escapes.
+// and the confirm mutation with its real cache-invalidation seam), over the real
+// `api.ts`. The fake server (`client/src/test/fake-server.ts`) gives the answers.
+// The useToast hook is mocked so addToast can be captured and no console noise
+// escapes.
 //
 // FIDELITY NOTE (asserts the real SHIPPED behaviour; changing production strings
 // is out of scope for this e2e work unit). CPHMTP-TC-047's prose says first-party
@@ -114,8 +115,8 @@ function browseCatalog(): MarketplaceListing[] {
   ];
 }
 
-// The staged install preview the mocked install boundary returns once a source is
-// explicitly chosen. The process manifest declares `processes`, so the consent
+// The staged install preview the fake server returns once a source is explicitly
+// chosen. The process manifest declares `processes`, so the consent
 // modal lists exactly that one category and the post-commit consent POST carries
 // ["processes"].
 function processManifest(): PluginManifest {
@@ -383,10 +384,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
             { path: "/marketplace/plugins/process/install", body: {} },
           ]),
         );
-        expect(server.requests("POST /marketplace/plugins/:id/install")).not.toContainEqual({
-          path: "/marketplace/plugins/process/install",
-          body: { sourceId: ACME_SOURCE_ID },
-        });
 
         // One explicit install-from choice per contributing source.
         const choices = within(banner).getAllByTestId("marketplace-ambiguous-choice");

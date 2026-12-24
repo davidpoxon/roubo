@@ -17,20 +17,18 @@
 // a higher fidelity): a real QueryClientProvider, the REAL Marketplace component,
 // and the REAL useMarketplace React Query hooks (useMarketplaceCatalog, the
 // install/update preview mutations, and the confirm/cancel mutations with their
-// real cache-invalidation seam), with only the `../../lib/api` boundary mocked
-// (fetchMarketplaceCatalog, installFromMarketplace, updateFromMarketplace,
-// confirmInstallPlugin, cancelInstallPlugin, grantPluginConsent). No network, no
-// real server. The useToast hook is mocked so addToast can be captured and emits
+// real cache-invalidation seam), over the real `api.ts`. The fake server
+// (`client/src/test/fake-server.ts`) gives the answers. No network, no real
+// server. The useToast hook is mocked so addToast can be captured and emits
 // no console noise.
 //
 // Integrity verification (CP-FR-021 / #690) is authoritatively server-side
 // (#690: signed ed25519 catalog + per-entry sha256 digests, fail-closed) and has
 // its own server tests. This client journey guard asserts the UI-observable
 // integrity OUTCOMES (S005-O04 / S008-O04: after a successful confirm, no
-// integrity error or signature warning is shown). The mocked confirm boundary
-// resolving successfully represents the server having verified the package, and
-// the mocked grantPluginConsent boundary represents the consent POST that mints
-// the ConsentRecord after the commit (#884).
+// integrity error or signature warning is shown). The confirm
+// request that succeeds represents the server having verified the package, and
+// the consent POST after it mints the ConsentRecord (#884).
 //
 // FIDELITY NOTE (asserts the real SHIPPED behaviour; changing production strings
 // is explicitly out of scope for this e2e work unit). Three points of CP-TC-101's
