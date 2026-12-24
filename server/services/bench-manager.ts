@@ -441,8 +441,8 @@ export function initialize() {
  */
 async function readContainerStatuses(
   list: Iterable<Bench>,
-): Promise<Map<string, ContainerStatusResult>> {
-  const statuses = new Map<string, ContainerStatusResult>();
+): Promise<Map<string, ContainerStatusResult & { assignedId?: string }>> {
+  const statuses = new Map<string, ContainerStatusResult & { assignedId?: string }>();
   const composeQueries = new Map<string, { projectName: string; service: string }>();
   for (const bench of list) {
     for (const name of Object.keys(configOfBench(bench)?.components ?? {})) {
@@ -458,8 +458,9 @@ async function readContainerStatuses(
       if (assigned) {
         // The user owns this container, so no compose project of the bench has
         // it (#2041).
-        const status = await dockerService.getContainerStatusById(assigned.containerId);
-        statuses.set(key, { status, id: assigned.containerId });
+        const assignedId = assigned.containerId;
+        const status = await dockerService.getContainerStatusById(assignedId);
+        statuses.set(key, { status, id: assignedId, assignedId });
       } else if (descriptor) {
         composeQueries.set(key, {
           projectName: dockerService.getComposeProjectName(bench.projectId, bench.id),
@@ -3942,12 +3943,12 @@ function benchHasLiveComponentOnPlugin(
 }
 
 /**
- * The components that Stop left beside an assigned container: the user owns that
- * container, so Stop does not touch it. Every other component with a container has
- * the status of the container (#2041). A start puts a new entry in
- * bench.components, so the component follows its container again.
+ * The components that Stop left beside an assigned container, with the id of that
+ * container: the user owns it, so Stop does not touch it. Every other component
+ * with a container has the status of the container (#2041). A start puts a new
+ * entry in bench.components, so the component follows its container again.
  */
-const stoppedBesideContainer = new WeakSet<ComponentStatus>();
+const stoppedBesideContainer = new WeakMap<ComponentStatus, string>();
 
 /**
  * Write the stopped state to a component entry. A hook or a process that is
@@ -4025,7 +4026,8 @@ export async function stopComponent(
   // As above, a reported `url` survives the stop (#1206).
   const stopped = bench.components[componentName] ?? componentStatus;
   markComponentStopped(stopped);
-  if (bench.assignedContainers?.[componentName]) stoppedBesideContainer.add(stopped);
+  const assigned = bench.assignedContainers?.[componentName];
+  if (assigned) stoppedBesideContainer.set(stopped, assigned.containerId);
 
   // Drop this component's own resource-ownership rows so a normal stop leaves no
   // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
@@ -4764,7 +4766,10 @@ export async function refreshComponentStatuses() {
       const container = containerStatuses.get(descriptorKindKey(bench.projectId, bench.id, name));
 
       if (container) {
-        if (stoppedBesideContainer.has(componentStatus)) continue;
+        const assignedId = bench.assignedContainers?.[name]?.containerId;
+        // The user can assign or remove a container while Docker answers.
+        if (container.assignedId !== assignedId) continue;
+        if (assignedId && stoppedBesideContainer.get(componentStatus) === assignedId) continue;
         // Track the container id alongside the live status so the reported
         // ComponentStatus carries the id while the container runs, and drops it
         // when the container goes unhealthy or stops out of band
@@ -4779,7 +4784,7 @@ export async function refreshComponentStatuses() {
           componentStatus.status = "stopped";
           componentStatus.containerId = undefined;
           componentStatus.error = "Container health check failed";
-        } else if (componentStatus.status === "running") {
+        } else if (componentStatus.status === "running" || componentStatus.status === "starting") {
           componentStatus.status = "stopped";
           componentStatus.containerId = undefined;
         }
@@ -4983,7 +4988,6 @@ export async function unassignContainer(
   if (bench.components[componentName]) {
     bench.components[componentName].status = "stopped";
     bench.components[componentName].containerId = undefined;
-    stoppedBesideContainer.delete(bench.components[componentName]);
   }
 
   stateService.updateBench(stateService.toPersistedBench(bench));

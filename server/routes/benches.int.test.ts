@@ -854,6 +854,32 @@ describe("the container of a component", () => {
       expect(await refreshed()).toMatchObject({ status: "running", error: undefined });
     });
 
+    it("stops the component when it stops before its health check ends (#2041)", async () => {
+      containerIs({ Running: true, Health: { Status: "starting" } });
+      expect(await refreshed()).toMatchObject({ status: "starting" });
+
+      containerIs({ Running: false });
+      expect(await refreshed()).toMatchObject({ status: "stopped" });
+    });
+
+    it("does not stop a component that gets another container while Docker answers (#2041)", async () => {
+      const asked = Promise.withResolvers<undefined>();
+      const answer = Promise.withResolvers<object>();
+      inspectContainer.mockImplementation(() => {
+        asked.resolve(undefined);
+        return answer.promise;
+      });
+      const refresh = benchManager.refreshComponentStatuses();
+      await asked.promise;
+      listContainers.mockResolvedValue([{ ...container, Id: "fedcba9876543210" }]);
+      await assign({ containerId: "fedcba987654", component: "backend" }).expect(200);
+
+      answer.resolve({ State: { Running: false } });
+      await refresh;
+
+      expect(component()).toMatchObject({ status: "running" });
+    });
+
     it("runs the component after a restart of Roubo (#2041)", async () => {
       live.reload("p1", 1);
       expect(component()?.status).toBe("stopped");
@@ -881,6 +907,18 @@ describe("the container of a component", () => {
       expect(await refreshed()).toMatchObject({ status: "running" });
       containerIs({ Running: false });
       expect(await refreshed()).toMatchObject({ status: "stopped" });
+    });
+
+    it("runs a stopped component when the state file names another container (#2041)", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+      const edited = structuredClone(state.loadState());
+      const other = { containerId: "fedcba987654", containerName: "db-2", port: 15433 };
+      edited.benches[0].assignedContainers = { backend: other };
+
+      benchManager.applyStateFileEdit(edited);
+      inspectContainer.mockResolvedValue({ State: { Running: true } });
+
+      expect(await refreshed()).toMatchObject({ status: "running", containerId: "fedcba987654" });
     });
 
     it("gives the component back to the container of the bench when it is taken away (#2041)", async () => {
