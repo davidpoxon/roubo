@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -66,6 +66,9 @@ function openLayer(unit: string): HTMLElement {
 beforeEach(() => {
   vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
 });
+
+/** The value of the fact `label` of the unit. */
+const factOf = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 
 describe("the unit view", () => {
   it("opens from a selected layer with the timeline of the unit, and goes back to the board", async () => {
@@ -246,9 +249,56 @@ describe("the unit view", () => {
     expect(screen.getByTestId("unit-agent")).toHaveTextContent(/^\S+, \S+$/);
     expect(screen.getByTestId("unit-agent")).not.toHaveTextContent("coder");
     expect(screen.getByTestId("unit-needs")).toHaveTextContent("WU-004");
-    const factOf = (label: string) => screen.getByText(label).nextElementSibling;
     expect(factOf("Needed by")).toHaveTextContent(/^WU-006$/);
     // What the unit cost so far, against the estimate of the plan.
     expect(factOf("Cost")).toHaveTextContent(/^USD 0\.80 of 2\.50$/);
+    expect(factOf("Checks")).toHaveTextContent(/^none$/);
+  });
+
+  // The screen of `id`, in a delivery whose plan also has the unit WU-099: the
+  // first unit of the plan with `patch`, and nothing about it in the record.
+  function openWithUnplaced(id: string, patch: Partial<DeliveryV3Record["plan"]["units"][number]>) {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const [first] = record.plan.units;
+    if (first === undefined) throw new Error("no unit in the plan");
+    const units = [...record.plan.units, { ...first, ...patch, id: "WU-099" }];
+    renderWithProviders(
+      <V3DeliveryTab
+        view={{ ...v3View(), record: { ...record, plan: { ...record.plan, units } } }}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: id }}
+      />,
+    );
+  }
+
+  it("names the trunk below the first layer of a stack", () => {
+    openWithUnplaced("WU-004", {});
+    expect(factOf("Stack")).toHaveTextContent(/^s2, on the trunk$/);
+  });
+
+  it("names only the stack of a unit that has no layer", () => {
+    openWithUnplaced("WU-099", { stack: "s2" });
+    expect(factOf("Stack")).toHaveTextContent(/^s2$/);
+  });
+
+  it("says what a unit has not, for a unit that the plan names and the record does not", () => {
+    openWithUnplaced("WU-099", {
+      stack: null,
+      depends_on: [],
+      role: null,
+      model: null,
+      effort: null,
+    });
+    expect(factOf("State")).toHaveTextContent(/^not in the record$/);
+    expect(factOf("Waits for")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Owes")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Stack")).toHaveTextContent(/^no stack$/);
+    expect(factOf("Agent")).toHaveTextContent(/^no agent in the plan$/);
+    expect(factOf("Cost")).toHaveTextContent(/^no cost in the record$/);
+    expect(factOf("Needs")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Needed by")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Layer")).toHaveTextContent(/^no layer$/);
   });
 });

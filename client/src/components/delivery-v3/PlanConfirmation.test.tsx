@@ -79,6 +79,14 @@ function unitRow(unit: string): HTMLElement {
   return row;
 }
 
+function coderRow(): HTMLElement {
+  const row = screen
+    .getAllByTestId("plan-role")
+    .find((element) => element.getAttribute("data-role") === "coder");
+  if (row === undefined) throw new Error("no role coder");
+  return row;
+}
+
 const confirmButton = () => screen.getByTestId("plan-confirm");
 
 beforeEach(() => {
@@ -248,10 +256,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
   it("test_dcb_tc_040_sends_one_plan_edit_waits_for_it_and_confirms_the_new_hash", async () => {
     const before = record();
     const { rerender } = renderWithProviders(plan(viewOf(before)));
-    const coder = screen
-      .getAllByTestId("plan-role")
-      .find((row) => row.getAttribute("data-role") === "coder");
-    if (coder === undefined) throw new Error("no role coder");
+    const coder = coderRow();
     await userEvent.selectOptions(within(coder).getByLabelText("Effort of the role coder"), "high");
     await userEvent.click(within(coder).getByTestId("plan-role-change"));
     await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
@@ -299,6 +304,35 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
   });
 });
 
+describe("what the kernel gets from the plan", () => {
+  it("sends the new model of a role", async () => {
+    renderWithProviders(plan(viewOf(record())));
+    await userEvent.selectOptions(screen.getByLabelText("Model of the role coder"), "model-b");
+    await userEvent.click(within(coderRow()).getByRole("button"));
+    await waitFor(() =>
+      expect(vi.mocked(api.sendDeliveryV3Control).mock.calls).toEqual([
+        [
+          "demo",
+          1,
+          {
+            kind: "plan.edit",
+            target: null,
+            data: { role: "coder", model: "model-b", effort: "medium" },
+          },
+        ],
+      ]),
+    );
+  });
+
+  it("takes no second confirmation while the first one waits for the kernel", async () => {
+    renderWithProviders(plan(viewOf(record())));
+    await userEvent.click(confirmButton());
+    expect(await screen.findByText(/^The confirmation is sent\./)).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+    expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("DCB-WU-009: the review fixes of the plan edits", () => {
   const editOf = (seq: number) =>
     ({
@@ -312,10 +346,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     }) as DeliveryV3Control;
 
   async function sendCoderEdit() {
-    const coder = screen
-      .getAllByTestId("plan-role")
-      .find((row) => row.getAttribute("data-role") === "coder");
-    if (coder === undefined) throw new Error("no role coder");
+    const coder = coderRow();
     await userEvent.selectOptions(within(coder).getByLabelText("Effort of the role coder"), "high");
     await userEvent.click(within(coder).getByTestId("plan-role-change"));
     await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
