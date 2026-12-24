@@ -3,10 +3,10 @@ import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
-  scriptedLayer,
   waitSince,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab, stackLayer } from "./_support/delivery-page.js";
 
 // The stack board of the v3 Delivery tab, in the BUILT app (DCB-WU-002).
@@ -49,18 +49,18 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
   const kernel = new ScriptedKernel(bench, request);
   const stacksWith = (
     wu001: ScriptedStack["layers"][number],
-    wu002 = scriptedLayer("WU-002", "planned", { base: "WU-001" }),
+    wu002 = v3Layer("WU-002", "planned", { base: "WU-001" }),
   ): ScriptedStack[] => [
     { id: "s1", layers: [wu001, wu002] },
     {
       id: "s2",
       layers: [
-        scriptedLayer("WU-003", "published", { wait: waitSince("forge", 2) }),
-        scriptedLayer("WU-004", "open", { base: "WU-003" }),
+        v3Layer("WU-003", "published", { wait: waitSince("forge", 2) }),
+        v3Layer("WU-004", "open", { base: "WU-003" }),
       ],
     },
   ];
-  kernel.writeStacks(stacksWith(scriptedLayer("WU-001", "planned")));
+  kernel.writeStacks(stacksWith(v3Layer("WU-001", "planned")));
 
   await test.step("S001: open the Delivery tab: each stack is a column on the trunk, its layers up from the trunk in record order", async () => {
     await openDeliveryTab(page, bench);
@@ -78,7 +78,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
   await test.step("S002: the kernel moves WU-001 to coding, published and ready: the layer shows each state, its wait and the age of the wait", async () => {
     const steps = [
       {
-        layer: scriptedLayer("WU-001", "open", {
+        layer: v3Layer("WU-001", "open", {
           wait: waitSince("agent", 1),
           owed: { kind: "code", by: "coder", round: 1, limit: 3 },
         }),
@@ -86,7 +86,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
         wait: "waits for its agent · 1 min ago",
       },
       {
-        layer: scriptedLayer("WU-001", "published", {
+        layer: v3Layer("WU-001", "published", {
           checks: "pending",
           wait: waitSince("forge", 3, ["test"]),
           owed: { kind: "forge", by: "forge", round: 0, limit: 3 },
@@ -95,7 +95,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
         wait: "waits for the forge · 3 min ago · on test",
       },
       {
-        layer: scriptedLayer("WU-001", "ready", {
+        layer: v3Layer("WU-001", "ready", {
           checks: "passed",
           wait: waitSince("operator_merge", 4),
           owed: { kind: "merge", by: "operator", round: 0, limit: 3 },
@@ -127,8 +127,8 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
   await test.step("S003: the kernel records the merge of WU-001: the trunk shows it, and the next layer is the lowest open layer", async () => {
     kernel.writeStacks(
       stacksWith(
-        scriptedLayer("WU-001", "merged"),
-        scriptedLayer("WU-002", "open", {
+        v3Layer("WU-001", "merged"),
+        v3Layer("WU-002", "open", {
           wait: waitSince("agent", 0),
           owed: { kind: "code", by: "coder", round: 1, limit: 3 },
         }),
@@ -183,7 +183,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
       return {
         id,
         layers: Array.from({ length: count }, (_, at) =>
-          scriptedLayer(
+          v3Layer(
             `WU-${index + 1}-${at + 1}`,
             at === count - 1 && index === 0 ? tallState : "open",
             {
@@ -274,7 +274,7 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
       const unit = `WU-${String(units.length + 1).padStart(3, "0")}`;
       units.push(unit);
       const state = at < 2 ? "published" : at < 4 ? "open" : "planned";
-      return scriptedLayer(unit, at === 0 && index === 1 ? "ready" : state, {
+      return v3Layer(unit, at === 0 && index === 1 ? "ready" : state, {
         base: at === 0 ? null : (units.at(-2) ?? null),
         wait: at === 1 ? waitSince("dependency", 5, [units.at(-2) ?? ""]) : null,
         owed: at < 4 ? { kind: "code", by: "coder", round: 1, limit: 3 } : null,
@@ -333,7 +333,7 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
   const bench = await createScriptedBench(request, "dcb-tc-009-board");
   const kernel = new ScriptedKernel(bench, request);
   const stacks = (wu002: "open" | "published" | "ready"): ScriptedStack[] => [
-    { id: "s1", layers: [scriptedLayer("WU-001", "merged"), scriptedLayer("WU-002", wu002)] },
+    { id: "s1", layers: [v3Layer("WU-001", "merged"), v3Layer("WU-002", wu002)] },
   ];
   const deliveryId = kernel.writeStacks(stacks("open")).delivery_id;
   await openDeliveryTab(page, bench);

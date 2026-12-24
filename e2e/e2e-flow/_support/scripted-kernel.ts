@@ -9,6 +9,7 @@ import {
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
 import { DELIVERY_RECORD_FILE, type DeliveryLaunchDescriptor } from "@roubo/shared/delivery-bench";
+import { v3Layer } from "../../../shared/test/delivery-v3.js";
 import { registerFixtureProject } from "./scenario.js";
 import { TC_006_PLAN } from "./testbench-plan.js";
 
@@ -63,26 +64,6 @@ export function screenFixtureCases(screen: string): Array<{ id: string; title: s
   return fixture.cases ?? [];
 }
 
-/** A layer with no PR, no wait and no obligation, on `base`. */
-export function scriptedLayer(
-  unit: string,
-  state: DeliveryV3Layer["state"],
-  extra: Partial<DeliveryV3Layer> = {},
-): DeliveryV3Layer {
-  return {
-    unit,
-    base: null,
-    state,
-    pr: null,
-    head: null,
-    checks: "none",
-    wait: null,
-    forge: null,
-    owed: null,
-    ...extra,
-  };
-}
-
 /** A wait that began `minutes` ago. */
 export function waitSince(
   reason: string,
@@ -99,7 +80,7 @@ export interface ScriptedStack {
 
 /** One stack: `lower`, and the open layer of the unit `upper` on it. */
 export function stackOfTwo(lower: DeliveryV3Layer, upper: string): ScriptedStack[] {
-  return [{ id: "s1", layers: [lower, scriptedLayer(upper, "open", { base: lower.unit })] }];
+  return [{ id: "s1", layers: [lower, v3Layer(upper, "open", { base: lower.unit })] }];
 }
 
 /**
@@ -117,11 +98,11 @@ export function stacksOfSize(stacks = 10, perStack = 5): ScriptedStack[] {
       const pr = { number, url: `https://github.com/demo/roubo/pull/${number}` };
       if (index === 0) {
         return stack % 2 === 0
-          ? scriptedLayer(unit, "merged")
-          : scriptedLayer(unit, "ready", { pr, checks: "passed" });
+          ? v3Layer(unit, "merged")
+          : v3Layer(unit, "ready", { pr, checks: "passed" });
       }
-      if (index === 1) return scriptedLayer(unit, "published", { pr, checks: "pending" });
-      return scriptedLayer(unit, "planned", { base: id(stack * perStack + index) });
+      if (index === 1) return v3Layer(unit, "published", { pr, checks: "pending" });
+      return v3Layer(unit, "planned", { base: id(stack * perStack + index) });
     }),
   }));
 }

@@ -1,10 +1,6 @@
 import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import Ajv2020 from "ajv/dist/2020.js";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import {
-  DELIVERY_V3_CONTROL_SCHEMA_ID,
   V3_CONTROL_KINDS,
   type DeliveryV3Decision,
   type DeliveryV3Record,
@@ -15,11 +11,12 @@ import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
-  scriptedLayer,
   waitSince,
   type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { copiedControlSchema } from "../../shared/test/delivery-schemas.js";
+import { SCREENS, v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The controls of a delivery of contract 3, in the BUILT app (DCB-WU-020).
@@ -53,23 +50,6 @@ const A11Y = "DCB-WU-020 accessibility";
 const PR_URL = "https://github.com/demo/roubo/pull/412";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMAS = path.resolve(here, "../../shared/delivery-v3/schemas");
-const SCREENS = path.resolve(here, "../../shared/delivery-v3/fixtures/screens");
-
-// The copied control schema of contract 3.0.0, as the kernel checks a control.
-function copiedControlSchema() {
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  ajv.addFormat("date-time", (value: string) => !Number.isNaN(Date.parse(value)));
-  ajv.addFormat("uri", (value: string) => URL.canParse(value));
-  for (const file of fs.readdirSync(SCHEMAS)) {
-    ajv.addSchema(JSON.parse(fs.readFileSync(path.join(SCHEMAS, file), "utf8")) as object, file);
-  }
-  const validate = ajv.getSchema(DELIVERY_V3_CONTROL_SCHEMA_ID);
-  if (validate === undefined) throw new Error("no copied control schema");
-  return validate;
-}
 
 function decision(id: string, patch: Partial<DeliveryV3Decision>): DeliveryV3Decision {
   return {
@@ -108,9 +88,9 @@ const STACKS: ScriptedStack[] = [
   {
     id: "s1",
     layers: [
-      scriptedLayer("WU-001", "merged"),
-      scriptedLayer("WU-002", "open", { base: "WU-001" }),
-      scriptedLayer("WU-003", "planned", { base: "WU-002" }),
+      v3Layer("WU-001", "merged"),
+      v3Layer("WU-002", "open", { base: "WU-001" }),
+      v3Layer("WU-003", "planned", { base: "WU-002" }),
     ],
   },
 ];
@@ -371,12 +351,12 @@ test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the k
       {
         id: "s1",
         layers: [
-          scriptedLayer("WU-002", "ready", {
+          v3Layer("WU-002", "ready", {
             pr: { number: 412, url: PR_URL },
             checks: "passed",
             wait: waitSince("operator_merge", 4),
           }),
-          scriptedLayer("WU-003", "open", { base: "WU-002" }),
+          v3Layer("WU-003", "open", { base: "WU-002" }),
         ],
       },
     ];

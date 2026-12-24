@@ -5,9 +5,9 @@ import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
-  scriptedLayer,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The plan confirmation of the v3 Delivery tab, in the BUILT app (DCB-WU-009).
@@ -40,12 +40,12 @@ const STACKS: ScriptedStack[] = [
   {
     id: "s1",
     layers: [
-      scriptedLayer("WU-001", "planned"),
-      scriptedLayer("WU-002", "planned", { base: "WU-001" }),
-      scriptedLayer("WU-003", "planned", { base: "WU-002" }),
+      v3Layer("WU-001", "planned"),
+      v3Layer("WU-002", "planned", { base: "WU-001" }),
+      v3Layer("WU-003", "planned", { base: "WU-002" }),
     ],
   },
-  { id: "s2", layers: [scriptedLayer("WU-004", "planned")] },
+  { id: "s2", layers: [v3Layer("WU-004", "planned")] },
 ];
 
 // The record of a delivery that waits for the confirmation of its plan: the
@@ -155,12 +155,12 @@ test("DCB-TC-038 dcb_tc_038 confirm a plan with a changed model, a budget and a 
       {
         id: "s1",
         layers: [
-          scriptedLayer("WU-001", "open"),
-          scriptedLayer("WU-002", "open", { base: "WU-001" }),
-          scriptedLayer("WU-003", "open", { base: "WU-002" }),
+          v3Layer("WU-001", "open"),
+          v3Layer("WU-002", "open", { base: "WU-001" }),
+          v3Layer("WU-003", "open", { base: "WU-002" }),
         ],
       },
-      { id: "s2", layers: [scriptedLayer("WU-004", "planned")] },
+      { id: "s2", layers: [v3Layer("WU-004", "planned")] },
     ];
     const running = kernel.recordOf(runningStacks, {
       phase: "running",

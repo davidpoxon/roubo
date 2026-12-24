@@ -21,23 +21,13 @@ vi.mock("./plugin-manager.js", () => ({
   HOST_API_VERSION: "1.5.0",
 }));
 
-vi.mock("./plugin-installer.js", () => {
-  class InstallError extends Error {
-    code: string;
-    constructor(code: string, message: string) {
-      super(message);
-      this.code = code;
-      this.name = "InstallError";
-    }
-  }
-  return {
-    InstallError,
-    previewFromGitUrl: vi.fn(),
-    previewUpdateFromGitUrl: vi.fn(),
-    previewFromRelease: vi.fn(),
-    previewUpdateFromRelease: vi.fn(),
-  };
-});
+vi.mock("./plugin-installer.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./plugin-installer.js")>()),
+  previewFromGitUrl: vi.fn(),
+  previewUpdateFromGitUrl: vi.fn(),
+  previewFromRelease: vi.fn(),
+  previewUpdateFromRelease: vi.fn(),
+}));
 
 vi.mock("./catalog-client.js", () => ({
   getVerifiedCatalog: vi.fn(),

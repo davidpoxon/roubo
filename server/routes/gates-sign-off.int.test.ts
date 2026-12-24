@@ -32,7 +32,8 @@ import type { Unit } from "@roubo/shared/work-units-contract";
 import { gate, trackerOf, workUnit } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { makeCase, writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
+import { writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
+import { oneStepCase } from "../../shared/test/testbench.js";
 
 const app = express();
 app.use(express.json());
@@ -59,7 +60,7 @@ function verified(statuses: Record<string, CaseStatus>): void {
   const plan = writePlan(
     repo,
     "alpha",
-    Object.keys(statuses).map((id) => makeCase(id)),
+    Object.keys(statuses).map((id) => oneStepCase(id)),
   );
   writeCaseResults(repo, "alpha", plan, statuses);
 }

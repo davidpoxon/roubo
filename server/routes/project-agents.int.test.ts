@@ -22,6 +22,7 @@ import {
   useLiveAgents,
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { withId } from "../../shared/test/items.js";
 
 const live = useLiveProjects();
 const app = appWith("/api/projects", router);
@@ -45,11 +46,7 @@ async function read(): Promise<{ agents: ProjectAgentState[]; orphanedOverrides:
   return (await request(app).get(url).expect(200)).body;
 }
 
-async function agentOf(id: string): Promise<ProjectAgentState> {
-  const agent = (await read()).agents.find((entry) => entry.id === id);
-  if (!agent) throw new Error(`${id} is not listed`);
-  return agent;
-}
+const agentOf = async (id: string) => withId((await read()).agents, id);
 
 beforeEach(() => {
   live.addProject("project-1");

@@ -98,6 +98,9 @@ jobs:
       # folder or a heading that the repository does not have. docs/testing.md
       # links to test files as examples, so a rename of one fails here.
       - run: npm run lint:doc-links
+      # #1976: fail the build if two test files hold the same helper. It belongs
+      # in the shared test folder of docs/testing.md.
+      - run: npm run lint:test-helper-copies
 
   format:
     runs-on: ubuntu-latest

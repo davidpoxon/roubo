@@ -20,6 +20,7 @@ import {
   LISTING_AGENT,
   useLiveAgents,
 } from "../test/live-agents.js";
+import { withId } from "../../shared/test/items.js";
 
 const app = appWith("/api/agents", router);
 const agentsDir = path.join(state.getRouboDir(), "agents");
@@ -45,11 +46,7 @@ async function agents(): Promise<AgentPluginState[]> {
   return (await request(app).get("/api/agents").expect(200)).body.agents;
 }
 
-async function agentOf(id: string): Promise<AgentPluginState> {
-  const agent = (await agents()).find((entry) => entry.id === id);
-  if (!agent) throw new Error(`${id} is not listed`);
-  return agent;
-}
+const agentOf = async (id: string) => withId(await agents(), id);
 
 it("AP-TC-012 GET /api/agents gives an empty list when no agent plugin is installed", async () => {
   expect(await agents()).toEqual([]);

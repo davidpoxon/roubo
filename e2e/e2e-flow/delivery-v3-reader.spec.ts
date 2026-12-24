@@ -8,10 +8,10 @@ import {
   KERNEL_SPEC_SLUG,
   ScriptedKernel,
   createScriptedBench,
-  scriptedLayer,
   waitSince,
   type ScriptedBench,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openScreen, selectDeliveryTab } from "./_support/delivery-page.js";
 
 // The reader of the Delivery tab, in the BUILT app (DCB-WU-004).
@@ -95,11 +95,11 @@ test.describe("DCB-TC-001", () => {
       {
         id: "s1",
         layers: [
-          scriptedLayer("WU-001", "ready", { wait: waitSince("operator_merge", 2) }),
-          scriptedLayer("WU-002", "open", { base: "WU-001", wait: waitSince("agent", 1) }),
+          v3Layer("WU-001", "ready", { wait: waitSince("operator_merge", 2) }),
+          v3Layer("WU-002", "open", { base: "WU-001", wait: waitSince("agent", 1) }),
         ],
       },
-      { id: "s2", layers: [scriptedLayer("WU-003", "published", { wait: waitSince("forge", 3) })] },
+      { id: "s2", layers: [v3Layer("WU-003", "published", { wait: waitSince("forge", 3) })] },
     ]);
     await loadAppShell(page);
 

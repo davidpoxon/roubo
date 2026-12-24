@@ -92,6 +92,9 @@ npm run lint:recorded-feed
 
 # Each relative link of a document has its target
 npm run lint:doc-links
+
+# No two test files hold the same helper
+npm run lint:test-helper-copies
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces and the Playwright specs, and the CI `typecheck` job runs the same command. It does not cover the Vitest files of the server, the SDK and `shared/`, nor `electron/` and the TypeScript files of `scripts/`.
@@ -277,6 +280,7 @@ npm run lint:schema-agreement
 npm run lint:build-config
 npm run lint:recorded-feed
 npm run lint:doc-links
+npm run lint:test-helper-copies
 npm run typecheck
 npm test
 ```

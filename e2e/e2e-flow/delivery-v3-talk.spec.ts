@@ -4,9 +4,9 @@ import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
-  scriptedLayer,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The talk with the agent of the v3 Delivery tab, in the BUILT app
@@ -37,10 +37,7 @@ test.beforeEach(async ({ request }) => {
 const STACKS: ScriptedStack[] = [
   {
     id: "s2",
-    layers: [
-      scriptedLayer("WU-004", "published"),
-      scriptedLayer("WU-005", "open", { base: "WU-004" }),
-    ],
+    layers: [v3Layer("WU-004", "published"), v3Layer("WU-005", "open", { base: "WU-004" })],
   },
 ];
 

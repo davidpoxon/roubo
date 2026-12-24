@@ -18,24 +18,13 @@ const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
 
 const MARKER_ID = "tc149-secret-marker";
 
-vi.mock("../services/plugin-installer.js", () => {
-  class InstallError extends Error {
-    code: string;
-    constructor(code: string, message: string) {
-      super(message);
-      this.code = code;
-    }
-  }
-  const TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-  return {
-    InstallError,
-    isValidStagingToken: (t: string) => TOKEN_RE.test(t),
-    previewFromGitUrl: vi.fn(),
-    previewFromLocalPath: vi.fn(),
-    commit: vi.fn(),
-    cancel: vi.fn(),
-  };
-});
+vi.mock("../services/plugin-installer.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/plugin-installer.js")>()),
+  previewFromGitUrl: vi.fn(),
+  previewFromLocalPath: vi.fn(),
+  commit: vi.fn(),
+  cancel: vi.fn(),
+}));
 
 vi.mock("../services/integration-overrides.js", async () => {
   const actual = await vi.importActual<typeof import("../services/integration-overrides.js")>(

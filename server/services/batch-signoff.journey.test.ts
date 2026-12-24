@@ -31,7 +31,8 @@ import testbenchRouter from "../routes/testbench.js";
 import { gate, trackerOf } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { makeCase, writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
+import { writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
+import { oneStepCase } from "../../shared/test/testbench.js";
 
 const SLUG = "verify-gate";
 const PHASE1_GATE = "WU-020";
@@ -65,7 +66,7 @@ it("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the subset, 
   const plan = writePlan(
     repoPath,
     SLUG,
-    ["TC-018", ...PHASE2_CASES, "TC-032"].map((id) => makeCase(id)),
+    ["TC-018", ...PHASE2_CASES, "TC-032"].map((id) => oneStepCase(id)),
   );
   writeCaseResults(repoPath, SLUG, plan, { "TC-018": "passed" });
   live.addBench({

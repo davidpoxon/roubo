@@ -15,13 +15,13 @@ import type { Bench } from "@roubo/shared";
 import { gate } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import {
-  makeCase,
   specDir,
   writeCaseResults,
   writeManifest,
   writePlan,
   writeWorkUnits,
 } from "../test/spec-folder.js";
+import { oneStepCase } from "../../shared/test/testbench.js";
 
 const app = express();
 app.use(express.json());
@@ -45,7 +45,7 @@ const LIVE_LIFECYCLE = {
   recordError: null,
 };
 
-const cases = (...ids: string[]) => ids.map((id) => makeCase(id));
+const cases = (...ids: string[]) => ids.map((id) => oneStepCase(id));
 const idsOf = (list: { id: string }[]) => list.map((c) => c.id);
 const planFile = (slug: string, root = repo) => path.join(specDir(root, slug), "test-cases.json");
 
@@ -612,7 +612,10 @@ describe("GET /:projectId/benches/:id/testbench/replacement-candidates", () => {
   const pointer = { state: "superseded", replacement: "verify-gate:VG-TC-004" } as const;
 
   beforeEach(() => {
-    writePlan(worktree, SLUG, [makeCase("TC-001"), makeCase("TC-002", { lifecycle: pointer })]);
+    writePlan(worktree, SLUG, [
+      oneStepCase("TC-001"),
+      oneStepCase("TC-002", { lifecycle: pointer }),
+    ]);
     writePlan(worktree, "verify-gate", cases("VG-TC-004"));
   });
 
@@ -628,8 +631,8 @@ describe("GET /:projectId/benches/:id/testbench/replacement-candidates", () => {
     expect(res.body.plans[SLUG].specSlug).toBe(SLUG);
     // Trimmed to what a picker row needs; steps are not shipped.
     expect(res.body.plans[SLUG].cases).toEqual([
-      { id: "TC-001", title: "Case TC-001", area: "demo", level: 1 },
-      { id: "TC-002", title: "Case TC-002", area: "demo", level: 1, lifecycle: pointer },
+      { id: "TC-001", title: "case TC-001", area: "test-area", level: 1 },
+      { id: "TC-002", title: "case TC-002", area: "test-area", level: 1, lifecycle: pointer },
     ]);
     // The specs of the bench worktree: the repository has the first one only. A
     // case with a lifecycle record is not live, so the count leaves it out.
