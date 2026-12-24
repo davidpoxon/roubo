@@ -73,7 +73,7 @@ permissions:
   processes: false
 `;
 
-const ENTRY = `import "../stubbed-plugin/dist/index.js";\n`;
+const ENTRY = `import "../link-stubbed-plugin/dist/index.js";\n`;
 
 export interface ServedPluginRepo {
   /** The git URL of the repository. */

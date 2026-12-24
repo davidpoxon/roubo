@@ -18,7 +18,9 @@ import { fileURLToPath } from "node:url";
 //     agents find at a fixed name (agent-plugins/_support/*-path.mjs), and the
 //     fixture projects of the server.
 //   - `plugins` is where the server finds the user plugins, installs one, and
-//     writes the logs of all. It has a link to each plugin of e2e/fixtures.
+//     writes the logs of all. It has a link to each plugin of e2e/fixtures. The
+//     logs of a plugin go to `plugins/<its id>/logs`, so no link has the id of a
+//     plugin as its name: the logs would go through it into the repository.
 //
 // Playwright loads the config, and so this file, in the runner and again in each
 // worker. The runner makes the directories, removes them when it exits, and
@@ -83,7 +85,7 @@ function makeRunDir(): string {
     for (const dir of [home, tmp, plugins]) fs.mkdirSync(dir, { recursive: true });
     // A junction, because Windows lets every account make one.
     for (const name of stubs) {
-      fs.symlinkSync(path.join(FIXTURES, name), path.join(plugins, name), "junction");
+      fs.symlinkSync(path.join(FIXTURES, name), path.join(plugins, `link-${name}`), "junction");
     }
   }
   return runDir;

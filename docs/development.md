@@ -135,7 +135,7 @@ E2E_WORKERS=4 npm run test:e2e                 # four spec files at a time
 npx playwright test e2e/e2e-flow/config-flow.spec.ts   # one file
 ```
 
-Each Playwright worker has a Roubo server of its own, with its own port, home directory and temp directory (`e2e/worker-servers.ts`), so spec files that run at the same time do not share state. Set the number of workers with `E2E_WORKERS` and not with `--workers`, because the run starts a server for each of them. The ports start at 3336, or at `E2E_SERVER_PORT`. A spec writes a file only below the temp directory (`os.tmpdir()`) or in a project that the server made for it: a file in the repository or at a fixed path is shared with the other workers.
+Each Playwright worker has a Roubo server of its own, with its own port, home directory and temp directory (`e2e/worker-servers.ts`), so spec files that run at the same time do not share state. Set the number of workers with `E2E_WORKERS` and not with `--workers`, because the run starts a server for each of them. The ports start at 3336, or at `E2E_SERVER_PORT`. A spec writes a file only below the temp directory (`os.tmpdir()`) or in a project that the server made for it: a file in the repository or at a fixed path is shared with the other workers. The ports of the benches are shared too: a component of a fixture project must not listen on its port.
 
 Every test file runs with a throwaway home directory. `server/test/setup-home.ts` points `HOME` at a fresh temp directory before the file loads and removes it afterwards, so a test cannot read or write `~/.roubo-dev/<checkout>`, or anything else under the real home. A test that needs files in the state directory writes them under that home and needs no mock of `state.ts`.
 
