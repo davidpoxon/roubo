@@ -39,7 +39,7 @@ export async function setTheme(page: Page, theme: Theme): Promise<void> {
   }, theme);
 }
 
-/** How much content the tallest scroll container of the page hides, in pixels. */
+/** How much content the scroll containers of the page hide together, in pixels. */
 async function hiddenHeight(page: Page): Promise<number> {
   return page.evaluate(async () => {
     await new Promise<void>((resolve) =>
@@ -48,7 +48,7 @@ async function hiddenHeight(page: Page): Promise<number> {
     const containers = [...document.querySelectorAll("*")].filter(
       (el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.checkVisibility(),
     );
-    return Math.max(0, ...containers.map((el) => el.scrollHeight - el.clientHeight));
+    return containers.reduce((sum, el) => sum + el.scrollHeight - el.clientHeight, 0);
   });
 }
 

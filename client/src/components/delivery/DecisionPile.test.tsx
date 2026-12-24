@@ -332,7 +332,7 @@ describe("DecisionPile", () => {
         )}
       />,
     );
-    // Applied, the overturned decision leaves the cards for a dimmed row at the
+    // Applied, the overturned decision leaves the cards for a row at the
     // bottom of the panel (#1622).
     expect(screen.queryByRole("article", { name: "Decision decision-a" })).not.toBeInTheDocument();
     expect(screen.getByTestId("decision-leaving-decision-a")).toHaveClass("animate-drop-away");
@@ -342,7 +342,6 @@ describe("DecisionPile", () => {
     expect(row).toHaveTextContent(
       "decision-a · overturned · applied one file per stack · default one file per unit",
     );
-    expect(row).toHaveClass("opacity-40");
     expect(announcer).toHaveTextContent("decision-a overturned: one file per stack is applied.");
   });
 

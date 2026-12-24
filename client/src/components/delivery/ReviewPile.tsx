@@ -760,7 +760,7 @@ export default function ReviewPile({
                   data-testid={`review-reviewed-${decision.id}`}
                   className="space-y-1 border-b border-border px-3 py-1.5 last:border-b-0"
                 >
-                  <p className="break-words font-mono text-11 text-text-secondary opacity-40">
+                  <p className="break-words font-mono text-11 text-text-secondary">
                     {decision.id} · {decision.review?.status} · chose {decision.chosen}
                   </p>
                   {decision.review?.summary !== undefined && (

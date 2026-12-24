@@ -358,9 +358,7 @@ export default function SectionReview({
         </div>
       )}
 
-      <div className="opacity-60">
-        <FilePathLabel path={`${repoPath}/.roubo/roubo.yaml`} />
-      </div>
+      <FilePathLabel path={`${repoPath}/.roubo/roubo.yaml`} />
 
       <div className="flex items-center gap-3">
         <Button

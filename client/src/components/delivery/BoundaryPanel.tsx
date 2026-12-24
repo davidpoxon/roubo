@@ -61,9 +61,7 @@ function SteeringNoteRow({
     <li
       data-testid={`steering-note-${controlSeq}`}
       data-state={state}
-      className={`animate-rise-in space-y-1 border-t border-border px-3 py-2 ${
-        state === "queued" ? "" : "opacity-40"
-      }`}
+      className="animate-rise-in space-y-1 border-t border-border px-3 py-2"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StateBadge label={state} />
@@ -73,7 +71,13 @@ function SteeringNoteRow({
             : `applies at the next boundary · ${appliesAt}`}
         </span>
       </div>
-      <p className="whitespace-pre-wrap break-words text-12 text-text-primary">{note}</p>
+      <p
+        className={`whitespace-pre-wrap break-words text-12 ${
+          state === "queued" ? "text-text-primary" : "text-text-secondary"
+        }`}
+      >
+        {note}
+      </p>
       {readBack !== null && (
         <p
           data-testid="steering-note-read-back"

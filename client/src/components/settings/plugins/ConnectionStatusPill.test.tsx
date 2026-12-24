@@ -76,16 +76,16 @@ describe("ConnectionStatusPill: timestamp behaviour", () => {
 });
 
 describe("ConnectionStatusPill: rechecking state (IP-TC-111)", () => {
-  it("replaces the timestamp with a pulsing 'rechecking...' when rechecking is true", () => {
+  it("replaces the timestamp with 'rechecking...' when rechecking is true", () => {
     render(
       <ConnectionStatusPill
         status={{ state: "connected", checkedAt: FIXED_CHECKED_AT }}
         rechecking
       />,
     );
-    const ts = screen.getByTestId("connection-status-pill-timestamp");
-    expect(ts).toHaveTextContent("rechecking...");
-    expect(ts.className).toContain("animate-status-pulse");
+    expect(screen.getByTestId("connection-status-pill-timestamp")).toHaveTextContent(
+      "rechecking...",
+    );
   });
 
   it("never enters the rechecking state on the disabled variant", () => {

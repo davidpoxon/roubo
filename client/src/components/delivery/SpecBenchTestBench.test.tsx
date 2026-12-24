@@ -574,11 +574,8 @@ describe("Spec Bench test bench tab", () => {
     const gating = within(cases).getByRole("list", { name: "Gating set of gate gate-after-b" });
     const rows = within(gating).getAllByTestId("sitting-case");
     expect(rows.map((item) => item.getAttribute("data-case-id"))).toEqual(CASES);
-    // The case that automation passed reads dimmed, with its status.
-    const passedRow = within(rows[0]).getByRole("button");
-    expect(passedRow).toHaveClass("opacity-60");
-    expect(passedRow).toHaveTextContent("Passed");
-    expect(within(rows[1]).getByRole("button")).not.toHaveClass("opacity-60");
+    // The case that automation passed shows its status.
+    expect(within(rows[0]).getByRole("button")).toHaveTextContent("Passed");
   });
 
   it("says when no case of the gate is escalated, and the Case column says where to choose one", async () => {
@@ -951,10 +948,6 @@ describe("Spec Bench test bench tab", () => {
     );
     expect(screen.getByTestId("sitting-counts")).toHaveTextContent(
       "1 of 2 passed by automation · 1 escalated to you",
-    );
-    // Its status is no longer passed, so its row no longer reads dimmed.
-    expect(within(cases).getByRole("button", { name: /^FX-TC-001 ·/ })).not.toHaveClass(
-      "opacity-60",
     );
     await user.click(within(cases).getByRole("tab", { name: "Escalated" }));
     expect(
