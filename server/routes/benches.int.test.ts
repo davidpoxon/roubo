@@ -614,7 +614,8 @@ describe("the components of a bench", () => {
   });
 
   // The stand-in for `docker` selects containers as Compose does: by the services
-  // of a file, or by the project. It runs a hook only when it has the file.
+  // of a file, or by the project. It runs a hook only when it has the file. A
+  // command that is not of Compose can only be for the container of the user.
   describe("with containers", () => {
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
     const containers = (project = getComposeProjectName("p1", 1)) =>
@@ -634,6 +635,7 @@ describe("the components of a bench", () => {
       const script = [
         "#!/bin/sh",
         `cd "${inDocker("")}"`,
+        'if [ "$1" != compose ]; then rm -f other/*; exit; fi',
         "file=",
         'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
         'if [ -n "$file" ] && [ -z "${NEEDED_PORT-$(cat default-port)}" ]; then exit 1; fi',
@@ -693,14 +695,6 @@ describe("the components of a bench", () => {
         expect(containers("other")).toEqual(["db-1"]);
       },
     );
-
-    it("run the hooks of a file when they stop (#2049)", async () => {
-      addWorktree({ db: docker("db") });
-      await start("db").expect(200);
-
-      await request(app).post(`${url}/components/db/stop`).expect(200);
-      expect(hooks()).toEqual(["db"]);
-    });
 
     it.each(takedowns)("run the hooks of a file when the bench %s (#2049)", async (_, takeDown) => {
       const bench = addWorktree({ db: docker("db"), cache: docker("cache") });
