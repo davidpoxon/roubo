@@ -973,7 +973,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     await endBenchSetup();
   });
 
-  it("leaves no status of an old start on a bench that a retry set up again (#2030)", async () => {
+  /** Press Start, and return with the setup of its component running. The return ends it. */
+  async function startUntilComponentSetup() {
     setupBenchWithSetupState(
       makeConfig({
         components: { backend: { type: "process", command: "npm start", setup: "npm ci" } },
@@ -990,6 +991,34 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     );
     const bench = benchManager.startAllComponents("test-project", 1);
     await vi.waitFor(() => expect(processManager.runProcess).toHaveBeenCalled());
+    return { bench, endSetup: () => endSetup() };
+  }
+
+  it.each([
+    ["Cleanup & Retry", () => benchManager.cleanupAndRetryBench("test-project", 1)],
+    ["Clear", async () => benchManager.teardownBench("test-project", 1)],
+  ])(
+    "shows a component as stopped when its start was called off and %s fails (#2030)",
+    async (_, stop) => {
+      const { bench, endSetup } = await startUntilComponentSetup();
+      expect(bench.components.backend.status).toBe("starting");
+      bench.error = "Component 'worker' failed to start";
+      vi.mocked(stateService.removeBench).mockImplementationOnce(() => {
+        throw new Error("the state file is read-only");
+      });
+
+      await stop().catch(() => {});
+      await vi.waitFor(() => expect(bench.status).toBe("error"));
+      endSetup();
+      await oneTurn();
+
+      expect(bench.components.backend).toMatchObject({ status: "stopped", startedAt: undefined });
+      expect(bench.provisioningSteps.map((step) => step.status)).toEqual(["cancelled"]);
+    },
+  );
+
+  it("leaves no status of an old start on a bench that a retry set up again (#2030)", async () => {
+    const { bench, endSetup } = await startUntilComponentSetup();
     bench.error = "Component 'worker' failed to start";
     await benchManager.cleanupAndRetryBench("test-project", 1);
     await benchManager.whenWorkspaceProvisioned("test-project", 1);

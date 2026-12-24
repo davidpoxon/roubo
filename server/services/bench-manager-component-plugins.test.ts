@@ -1698,6 +1698,29 @@ describe("imperative component dispatch (#887)", () => {
     },
   );
 
+  it("does not give a plugin its broker back when Clear comes during a status refresh (#2030)", async () => {
+    setupExistingBench({
+      config: twoProcessComponents(),
+      ports: { backend: 5001, worker: 5002 },
+    });
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    let answer: () => void = () => {};
+    vi.mocked(pluginManager.invoke).mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ status: "running" });
+      }),
+    );
+    const refresh = benchManager.refreshComponentStatuses();
+    await vi.waitFor(() => expect(pluginManager.invoke).toHaveBeenCalledTimes(1));
+
+    benchManager.teardownBench("test-project", 1);
+    answer();
+    await refresh;
+
+    expect(pluginManager.registerBrokerContext).toHaveBeenCalledTimes(1);
+  });
+
   it("does not ask a plugin to start when Clear comes while the start waits for a plugin swap (#2030)", async () => {
     setupExistingBench();
     setupProcessMocks();

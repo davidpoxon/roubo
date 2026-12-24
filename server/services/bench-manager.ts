@@ -1099,8 +1099,9 @@ function makeTeardownSteps(
 /**
  * True while a bench is still tracked in the in-memory map. Goes false the moment
  * teardown calls `benches.delete` (right after it removes the bench from state.json),
- * so background writers can gate their persists on it to avoid resurrecting a bench
- * that was cleared mid-flight. See issue-assignment guarded writes.
+ * so background writers can gate their persists on it: a write for a bench that was
+ * cleared mid-flight could overwrite a new bench that has taken its id since. See
+ * issue-assignment guarded writes.
  */
 export function isBenchLive(projectId: string, benchId: number): boolean {
   return benches.has(benchKey(projectId, benchId));
@@ -1123,15 +1124,44 @@ function startAbort(bench: Bench): AbortController {
   return controller;
 }
 
+/** How many operations stop a bench now: a removal of the project can overlap a retry. */
+const startHolds = new WeakMap<Bench, number>();
+
 /** Calls off the starts of a bench, and refuses a new one until `allowStarts`. */
 function callOffStarts(bench: Bench): void {
+  startHolds.set(bench, (startHolds.get(bench) ?? 0) + 1);
   startAbort(bench).abort();
   // An imperative plugin starts its processes itself, through the broker.
   pluginManager.unregisterBrokerContextsOfBench(bench.projectId, bench.id);
 }
 
+/**
+ * Ends one `callOffStarts`, for a bench that stays. When the last one ends, the
+ * bench can start again, and shows that nothing starts now: a start that was
+ * called off writes nothing.
+ */
 function allowStarts(bench: Bench): void {
+  const holds = (startHolds.get(bench) ?? 1) - 1;
+  if (holds > 0) {
+    startHolds.set(bench, holds);
+    return;
+  }
+  startHolds.delete(bench);
   startAborts.delete(bench);
+  for (const component of Object.values(bench.components)) {
+    if (component.startedAt && component.status !== "error") markComponentStopped(component);
+  }
+  cancelOpenSteps(bench.provisioningSteps);
+  if (bench.status === "preparing") {
+    bench.status = "error";
+    bench.error ??= "The start of the bench was stopped.";
+  }
+}
+
+function cancelOpenSteps(steps: ProvisioningStep[]): void {
+  for (const step of steps) {
+    if (step.status === "running" || step.status === "pending") step.status = "cancelled";
+  }
 }
 
 function startsAreCalledOff(bench: Bench): boolean {
@@ -2288,11 +2318,7 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   callOffStarts(bench);
 
   // Mark any in-flight provisioning steps as cancelled for UI feedback
-  for (const step of bench.provisioningSteps) {
-    if (step.status === "running" || step.status === "pending") {
-      step.status = "cancelled";
-    }
-  }
+  cancelOpenSteps(bench.provisioningSteps);
 
   void runTeardownBackground(bench, project, removeWorkspace);
   return bench;
@@ -3075,10 +3101,6 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
     // A forced unregister may have started during the awaits above. Its removal
     // would not see the worktree this retry is about to add (#1435).
     assertNotUnregistering(projectId);
-  } catch (err) {
-    // A start that was called off leaves its `preparing` behind.
-    if (bench.status === "preparing") bench.status = "error";
-    throw err;
   } finally {
     allowStarts(bench);
   }
@@ -4708,14 +4730,14 @@ export async function refreshComponentStatuses() {
       : new Map<string, ContainerStatusResult>();
 
   for (const bench of benches.values()) {
-    // What stops the bench sets the status of each component. The query of an
-    // imperative plugin would give the plugin its broker context back.
-    if (startsAreCalledOff(bench)) continue;
     const project = projectRegistry.getProject(bench.projectId);
     if (!project?.config) continue;
     const config = benchConfig(bench, project.config);
 
     for (const name of Object.keys(config.components)) {
+      // What stops the bench sets the status of each component. The query of an
+      // imperative plugin would give the plugin its broker context back.
+      if (startsAreCalledOff(bench)) break;
       const componentStatus = bench.components[name];
       if (!componentStatus) continue;
 

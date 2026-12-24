@@ -1024,10 +1024,15 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       hold.release();
 
       await expect(retry).rejects.toThrow(/being unregistered/);
+      // The retry has ended, and the removal still stops the bench (#2030).
+      expect(() => benchManager.startAllComponents("test-project", 1)).toThrow(/being stopped/);
       await removal;
       await oneTurn();
 
       expect(worktreeAdds()).toHaveLength(0);
+      // The caller drops the bench now. If it cannot, the bench can start again.
+      expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+      await oneTurn();
     });
   });
 

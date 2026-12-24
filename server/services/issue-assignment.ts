@@ -35,8 +35,8 @@ import { createNotification } from "./notification.js";
  * Persist a bench only if it is still tracked in the in-memory map. The
  * create/assign flows hold the bench reference across awaited GitHub and git
  * calls; if a teardown cleared the bench in that window (removeBench +
- * benches.delete), persisting here would resurrect it in state.json and it would
- * reappear on the next app restart.
+ * benches.delete), a persist here could overwrite a new bench that has taken its
+ * id since.
  *
  * `updateBench` replaces the whole record, so this always writes the one
  * complete projection. A hand-listed subset erased every field it forgot
