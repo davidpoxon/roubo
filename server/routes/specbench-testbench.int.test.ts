@@ -355,6 +355,7 @@ describe("the Spec Bench's TestBench host", () => {
     expect(
       (await request(app).post(`${marks}/cases/FX-TC-001/notes`).send({ text: "A note." })).status,
     ).toBe(400);
+    expect(resultsFile().caseResults["FX-TC-001"]).toBeUndefined();
 
     // Step 2: a sitting open, under a gate-state-differs disagreement.
     openSitting();

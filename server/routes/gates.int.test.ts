@@ -521,7 +521,7 @@ describe("POST /:projectId/gates/:gateId/fix-issues", () => {
   // passes the lexical resolveWithin check but is caught by the realpath barrier at
   // the evidence sink. The folder of the evidence is not there yet, on purpose: the
   // barrier must run BEFORE mkdirSync, which would follow the link and make it.
-  it("rejects a symlinked spec dir escaping the repo and creates nothing outside (#903)", async () => {
+  it("rejects evidence below a link in the spec folder that leaves the repo, and creates nothing outside (#903)", async () => {
     const outside = path.join(live.dir, "outside");
     fs.mkdirSync(outside);
     fs.symlinkSync(outside, path.join(specDir(repo, "alpha"), "logs"), "dir");
