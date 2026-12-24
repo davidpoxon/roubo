@@ -38,8 +38,8 @@ const observe = makeObserve("APCC-TC-052");
 // restart. The gate drops its cached detection when it refuses a launch below
 // the floor, so the second launch in S004 probes the stub afresh.
 //
-// The overlay is force-DISABLED by every /test/__reset (`enableOnly`
-// in server/routes/test.ts), so this spec opts in.
+// The reset does not name the overlay and so disables it (`enableOnly` in
+// server/routes/test.ts), so this spec opts in.
 
 const PLUGIN_ID = CURSOR_PLUGIN_ID;
 const AGENT_NAME = CURSOR_AGENT_NAME;

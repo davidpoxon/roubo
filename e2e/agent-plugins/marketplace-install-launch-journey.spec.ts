@@ -354,7 +354,7 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // The overlay is force-disabled by the reset above
+  // The reset above does not name the overlay and so disables it
   // (`enableOnly`), which is the harness's stand-in for
   // "not installed yet": the journey's own S004 is what enables it. Nothing here
   // consents or enables it.
@@ -511,8 +511,8 @@ test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, confi
 
   // --- S004: accepting the prompt installs and enables the plugin ------------
   await consentAgent(request, PLUGIN_ID);
-  // The harness's analogue of the install commit: the overlay is force-disabled
-  // by every reset, so enabling it here is what turns an inert record into a
+  // The harness's analogue of the install commit: the reset does not name
+  // the overlay and so disables it, so enabling it here is what turns an inert record into a
   // running, resolvable agent.
   await enablePlugin(request, PLUGIN_ID);
   await waitForAvailableAgents(request, [PLUGIN_ID]);

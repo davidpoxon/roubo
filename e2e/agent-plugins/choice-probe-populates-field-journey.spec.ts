@@ -35,9 +35,8 @@ const observe = makeObserve("APCC-TC-002");
 // enough for S002 to observe it and then resolves for S003. `/test/__reset`
 // empties the probe cache, so every run spawns the stub again.
 //
-// The overlay is force-DISABLED by every /test/__reset (`enableOnly`
-// in server/routes/test.ts), so this spec opts in, as the
-// APCC-TC-022 audit does.
+// The reset does not name the overlay and so disables it (`enableOnly` in
+// server/routes/test.ts), so this spec opts in, as the APCC-TC-022 audit does.
 
 const PLUGIN_ID = "agent-choice-probe";
 const FIELD = "probedModel";

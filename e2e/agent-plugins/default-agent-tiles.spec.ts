@@ -43,8 +43,8 @@ const observe = makeObserve("AP-TC-018");
 // guard's evidence. It does carry a configSchema since #1128, which is why every
 // `config-field-*` read in this directory is scoped to its own agent card.
 //
-// The overlay is force-DISABLED by every /test/__reset (see
-// `enableOnly` in server/routes/test.ts). Consent has no
+// The reset does not name the overlay and so disables it (see `enableOnly` in
+// server/routes/test.ts). Consent has no
 // revoke route and outlives the server process, so a second consented agent
 // would otherwise leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec

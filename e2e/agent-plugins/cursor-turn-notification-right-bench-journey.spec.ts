@@ -36,9 +36,8 @@ const observe = makeObserve("APCC-TC-046");
 // CLI: it redraws while a turn runs, and when the spec drops a finish-turn file
 // into its worktree it runs every `hooks.stop[]` command it finds in that
 // worktree's `.cursor/hooks.json`, with a `stop` payload on standard input. The
-// overlay is force-DISABLED by every /test/__reset
-// (`enableOnly` in server/routes/test.ts), so this spec opts
-// in.
+// reset does not name the overlay and so disables it (`enableOnly` in
+// server/routes/test.ts), so this spec opts in.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay copies the wiring,
 // this guard cannot prove the shipped plugin's descriptor, which is unit-covered
