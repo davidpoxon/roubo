@@ -1,8 +1,8 @@
 // The 4-step install/update progress widget (#855, CPHM-TC-017 S002-O01).
 // It is purely presentational: given a per-stage status array it renders the
-// four labelled stages with the prototype's treatment (numbered badge -> check
-// on done, amber active, red cross + fail-closed message on failure) and the
-// per-stage meta lines (artifact filename, ed25519, sha256, ~/.roubo/plugins/<id>).
+// four labelled stages (numbered badge -> check on done, amber active, red cross
+// + fail-closed message on failure) and the per-stage meta lines (artifact
+// filename, ed25519, sha256, ~/.roubo/plugins/<id>).
 
 import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -33,7 +33,7 @@ describe("MarketplaceInstallProgress", () => {
     expect(within(widget).getByText("Verify artifact digest")).toBeInTheDocument();
     expect(within(widget).getByText("Unpack & install")).toBeInTheDocument();
 
-    // Per-stage meta lines mirror the prototype.
+    // Each stage names what it works on.
     expect(within(widget).getByText("ghe-0.2.0.tgz")).toBeInTheDocument();
     expect(within(widget).getByText("ed25519")).toBeInTheDocument();
     expect(within(widget).getByText("sha256")).toBeInTheDocument();

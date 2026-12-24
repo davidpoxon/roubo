@@ -87,12 +87,32 @@ describe("V3Header", () => {
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("running");
   });
 
-  it("links to each view that the tab gives a handler for, and marks the open one", async () => {
+  it.each([
+    ["map", "Dependencies"],
+    ["digest", "Cases, time and digest"],
+    ["steer", "Steer and control"],
+  ] as const)("marks the link of the open view %s, and no other", (current, name) => {
+    const open = vi.fn();
+    render(
+      <V3Header
+        record={v3FixtureRecord()}
+        current={current}
+        onOpenMap={open}
+        onOpenDigest={open}
+        onOpenSteer={open}
+      />,
+    );
+    const marked = screen
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page");
+    expect(marked.map((button) => button.textContent)).toEqual([name]);
+  });
+
+  it("links to each view that the tab gives a handler for", async () => {
     const opened: string[] = [];
     const { rerender } = render(
       <V3Header
         record={v3FixtureRecord()}
-        current="digest"
         onOpenMap={() => opened.push("map")}
         onOpenDigest={() => opened.push("digest")}
         onOpenSteer={() => opened.push("steer")}
@@ -107,12 +127,6 @@ describe("V3Header", () => {
     ).toEqual(names);
     for (const name of names) await userEvent.click(within(nav).getByRole("button", { name }));
     expect(opened).toEqual(["map", "digest", "steer"]);
-    expect(within(nav).getByRole("button", { name: names[1] })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(within(nav).getByRole("button", { name: names[0] })).not.toHaveAttribute("aria-current");
-
     // A header with no handler has no link, and no navigation.
     rerender(<V3Header record={v3FixtureRecord()} onOpenMap={() => undefined} />);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([

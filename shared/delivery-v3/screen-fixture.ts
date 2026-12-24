@@ -1,9 +1,9 @@
 // The screen fixtures of the Delivery tab (DCB-WU-028): one file for each
-// screen of the prototype, under ./fixtures/screens/<screen>.json. With
+// screen of the tab, under ./fixtures/screens/<screen>.json. With
 // ROUBO_E2E=1 the server registers the project `demo` with the bench
 // `fixture`, and the path /projects/demo/benches/fixture?delivery-state=<screen>
-// opens the Delivery tab with the fixture of that screen. The visual check of
-// each prototype screen reaches the built screen through this entry.
+// opens the Delivery tab with the fixture of that screen, so a browser test or a
+// developer opens a screen with no delivery behind it.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
 // `history`, `events`, `seen`, `cases`, `shown` and `spec`:

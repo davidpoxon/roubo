@@ -35,7 +35,7 @@ import {
 // 2.1 AA on the board, the ledger dialog and Steer in both themes.
 //
 // DCB-TC-020: axe gives 0 violations of WCAG 2.1 AA on each of the 28 screens
-// of the prototype, each from its fixture file, in both themes. A real browser
+// of the Delivery tab, each from its fixture file, in both themes. A real browser
 // decides the contrast, which jsdom cannot (see
 // client/src/components/delivery-v3/delivery-v3.test.tsx).
 //

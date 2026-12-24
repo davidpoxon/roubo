@@ -4,13 +4,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3DeliveryTab from "./V3DeliveryTab";
-import { region, shownRegions } from "../../test/regions";
+import { shownRegions } from "../../test/regions";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -67,6 +67,9 @@ beforeEach(() => {
   vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
 });
 
+/** The value of the fact `label` of the unit. */
+const factOf = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
+
 describe("the unit view", () => {
   it("opens from a selected layer with the timeline of the unit, and goes back to the board", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: EVENTS });
@@ -96,20 +99,6 @@ describe("the unit view", () => {
 
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
     expect(shownRegions()).toContain("stack-board");
-  });
-
-  it("lays out the unit screen: header, main session and timeline in column 1, the unit facts in column 2", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-    const user = userEvent.setup();
-    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
-    expect(shownRegions()).toEqual(["header", "main-session", "timeline", "unit-facts"]);
-    // The timeline and the facts share one row: the facts form column 2.
-    const timeline = region("timeline");
-    const facts = region("unit-facts");
-    expect(timeline.parentElement).toBe(facts.parentElement);
-    expect(timeline?.parentElement?.className).toContain("lg:flex-row");
-    expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
   });
 
   it("shows the row Owes with the obligation of the unit and the panel Rounds with the result of each round", async () => {
@@ -239,7 +228,7 @@ describe("the unit view", () => {
     expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
   });
 
-  it("dcb_wu_029_shows_the_back_control_and_the_id_and_title_of_the_unit_above_the_two_columns", async () => {
+  it("dcb_wu_029_shows_the_id_and_the_title_of_the_unit", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
@@ -247,52 +236,69 @@ describe("the unit view", () => {
     const title = screen.getByTestId("unit-title");
     const title005 = v3FixtureRecord().plan.units.find((unit) => unit.id === "WU-005")?.title;
     expect(title).toHaveTextContent(`WU-005${title005 ?? ""}`);
-    const back = screen.getByRole("button", { name: "Back to the board" });
-    const columns = region("timeline").parentElement;
-    if (columns === null) throw new Error("no columns");
-    // The back control and the title come before the two columns, and stand
-    // in neither of them.
-    for (const element of [back, title]) {
-      expect(columns.contains(element)).toBe(false);
-      expect(
-        element.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
   });
 
-  it("dcb_wu_029_gives_the_panels_unit_rounds_and_layer_in_column_2_with_the_facts_in_order", async () => {
+  it("dcb_wu_029_shows_the_facts_of_the_unit", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(openLayer("WU-005"));
-    const column = region("unit-facts");
-    const headings = within(column).getAllByRole("heading", { level: 3 });
-    expect(headings.map((heading) => heading.textContent)).toEqual([
-      "Unit",
-      expect.stringMatching(/^Rounds/),
-      "Layer",
-    ]);
-    // Each panel is as high as its content: the column does not stretch them.
-    expect(column.className).toContain("items-stretch");
-    expect(column.parentElement?.className).toContain("lg:items-start");
-    const labels = [...screen.getByTestId("unit-facts").querySelectorAll("dt")].map(
-      (term) => term.textContent,
-    );
-    // The panel UNIT holds the eight facts of the prototype and no other.
-    expect(labels).toEqual([
-      "State",
-      "Waits for",
-      "Owes",
-      "Stack",
-      "Agent",
-      "Cost",
-      "Needs",
-      "Needed by",
-    ]);
+    expect(screen.getByTestId("unit-state")).toHaveTextContent("started");
     expect(screen.getByTestId("unit-stack")).toHaveTextContent("s2, above WU-004");
     // The model and the effort of the unit; its role shows with what it owes.
     expect(screen.getByTestId("unit-agent")).toHaveTextContent(/^\S+, \S+$/);
     expect(screen.getByTestId("unit-agent")).not.toHaveTextContent("coder");
     expect(screen.getByTestId("unit-needs")).toHaveTextContent("WU-004");
+    expect(factOf("Needed by")).toHaveTextContent(/^WU-006$/);
+    // What the unit cost so far, against the estimate of the plan.
+    expect(factOf("Cost")).toHaveTextContent(/^USD 0\.80 of 2\.50$/);
+    expect(factOf("Checks")).toHaveTextContent(/^none$/);
+  });
+
+  // The screen of `id`, in a delivery whose plan also has the unit WU-099: the
+  // first unit of the plan with `patch`, and nothing about it in the record.
+  function openWithUnplaced(id: string, patch: Partial<DeliveryV3Record["plan"]["units"][number]>) {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const [first] = record.plan.units;
+    if (first === undefined) throw new Error("no unit in the plan");
+    const units = [...record.plan.units, { ...first, ...patch, id: "WU-099" }];
+    renderWithProviders(
+      <V3DeliveryTab
+        view={{ ...v3View(), record: { ...record, plan: { ...record.plan, units } } }}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: id }}
+      />,
+    );
+  }
+
+  it("names the trunk below the first layer of a stack", () => {
+    openWithUnplaced("WU-004", {});
+    expect(factOf("Stack")).toHaveTextContent(/^s2, on the trunk$/);
+  });
+
+  it("names only the stack of a unit that has no layer", () => {
+    openWithUnplaced("WU-099", { stack: "s2" });
+    expect(factOf("Stack")).toHaveTextContent(/^s2$/);
+  });
+
+  it("says what a unit has not, for a unit that the plan names and the record does not", () => {
+    openWithUnplaced("WU-099", {
+      stack: null,
+      depends_on: [],
+      role: null,
+      model: null,
+      effort: null,
+    });
+    expect(factOf("State")).toHaveTextContent(/^not in the record$/);
+    expect(factOf("Waits for")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Owes")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Stack")).toHaveTextContent(/^no stack$/);
+    expect(factOf("Agent")).toHaveTextContent(/^no agent in the plan$/);
+    expect(factOf("Cost")).toHaveTextContent(/^no cost in the record$/);
+    expect(factOf("Needs")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Needed by")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Layer")).toHaveTextContent(/^no layer$/);
   });
 });

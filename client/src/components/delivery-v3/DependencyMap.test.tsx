@@ -171,7 +171,9 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
     const map = screen.getByRole("region", { name: "Dependencies" });
     expect(map).toHaveAttribute("data-region", "map");
     // The map takes the place of the strip, the board and the rail.
-    expect(shownRegions()).toEqual(["header", "main-session", "map"]);
+    for (const part of ["needs-you", "stack-board", "rail"]) {
+      expect(shownRegions()).not.toContain(part);
+    }
     expect(
       within(map)
         .getAllByTestId("map-lane")

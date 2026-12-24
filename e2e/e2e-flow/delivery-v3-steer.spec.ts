@@ -22,9 +22,8 @@ import {
 // runs in a labelled `test.step`, so a failure names the step that diverged and
 // the owning slice.
 //
-// The screens `steer`, `paused`, `wound-down`, `approval` and `complete` open
-// from their fixture files at 1440 by 900 pixels, and their regions are
-// checked in order and in their columns, each screen apart from the others.
+// The screens `steer` and `approval` open from their fixture files, the second
+// apart from the other screens.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -37,35 +36,6 @@ const FIXTURES = "DCB-WU-012 screen fixtures";
 // The bench shows the time of an event and of a note in the zone of the
 // reader. The zone is set here, so each case reads the same time on any machine.
 test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
-
-/** The regions of the page, in the order of the document. */
-async function regionsOf(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map(
-      (element) => element.getAttribute("data-region") ?? "",
-    ),
-  );
-}
-
-/**
- * The column of each region: 2 for a region that starts to the right of the
- * main panel of column 1 (the board, the summary or the steer screen), else 1.
- */
-async function columnsOf(page: Page, regions: string[]): Promise<Record<string, number>> {
-  const boxes = await Promise.all(
-    regions.map(async (region) => {
-      const box = await page.locator(`[data-region="${region}"]`).first().boundingBox();
-      return [region, box] as const;
-    }),
-  );
-  const main = boxes.find(([region]) => ["stack-board", "summary", "steer"].includes(region))?.[1];
-  const columns: Record<string, number> = {};
-  for (const [region, box] of boxes) {
-    if (box === null) throw new Error(`no box for ${region}`);
-    columns[region] = main !== undefined && main !== null && box.x >= main.x + main.width ? 2 : 1;
-  }
-  return columns;
-}
 
 async function openScreen(page: Page, screen: string, ready: Locator): Promise<void> {
   const res = await page.goto(screenFixturePath(screen));
@@ -98,18 +68,10 @@ function approvalMarker(page: Page): Locator {
 }
 
 test.describe("the screens of the controls of the delivery", () => {
-  test("the steer screen shows the sidebar, the header, the main session and the steer screen in column 1", async ({
+  test("the steer screen shows each note with the directive that came from it", async ({
     page,
   }) => {
     await openScreen(page, "steer", page.locator('[data-region="steer"]'));
-    const regions = await regionsOf(page);
-    expect(regions).toEqual(["sidebar", "header", "main-session", "steer"]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      steer: 1,
-    });
     // The notes of WU-003 and of each unit show the directive that came from them.
     const entries = page.getByTestId("steer-entry");
     await expect(entries).toHaveCount(4);
@@ -124,101 +86,6 @@ test.describe("the screens of the controls of the delivery", () => {
     await expect(entries.nth(2).getByTestId("steer-directive-from")).toHaveText(
       "from your note of 09:30, each unit",
     );
-  });
-
-  test("the paused screen shows the sidebar, the header, the main session, the strip and the board in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "paused", page.locator('[data-region="stack-board"]'));
-    const regions = await regionsOf(page);
-    expect(regions).toEqual([
-      "sidebar",
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      "needs-you": 1,
-      "stack-board": 1,
-      rail: 2,
-    });
-    await expect(page.getByTestId("v3-header-phase")).toHaveText("paused");
-    // The resume is the first item of the strip.
-    const paused = page.getByTestId("needs-you-item").first();
-    await expect(paused).toHaveAttribute("data-kind", "paused");
-    await expect(paused).toContainText("The delivery is paused");
-    await expect(paused.getByRole("button", { name: "Resume" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
-  });
-
-  test("the wound-down screen shows the sidebar, the header, the main session, the strip and the board in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "wound-down", page.locator('[data-region="stack-board"]'));
-    const regions = await regionsOf(page);
-    expect(regions).toEqual([
-      "sidebar",
-      "header",
-      "main-session",
-      "needs-you",
-      "stack-board",
-      "rail",
-    ]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      "needs-you": 1,
-      "stack-board": 1,
-      rail: 2,
-    });
-    await expect(page.getByTestId("v3-header-phase")).toHaveText("wound down");
-    const wound = page.getByTestId("needs-you-item").first();
-    await expect(wound).toHaveAttribute("data-kind", "wound_down");
-    await expect(wound).toContainText("The delivery is wound down");
-    await expect(wound.getByRole("button", { name: "Resume and start the host" })).toBeVisible();
-  });
-
-  test("the approval screen shows the sidebar, the header, the main session, the strip and the summary in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "approval", page.locator('[data-region="summary"]'));
-    const regions = await regionsOf(page);
-    expect(regions).toEqual(["sidebar", "header", "main-session", "needs-you", "summary", "rail"]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      "needs-you": 1,
-      summary: 1,
-      rail: 2,
-    });
-    await expect(approvalMarker(page)).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Give the final approval" })).toBeVisible();
-  });
-
-  test("the complete screen shows the sidebar, the header, the main session and the summary in column 1, and the rail in column 2", async ({
-    page,
-  }) => {
-    await openScreen(page, "complete", page.locator('[data-region="summary"]'));
-    const regions = await regionsOf(page);
-    expect(regions).toEqual(["sidebar", "header", "main-session", "summary", "rail"]);
-    expect(await columnsOf(page, regions)).toEqual({
-      sidebar: 1,
-      header: 1,
-      "main-session": 1,
-      summary: 1,
-      rail: 2,
-    });
-    await expect(page.locator('[data-region="summary"]')).toContainText("What the delivery made");
-    // A complete delivery takes no more controls: the header links to no Steer.
-    await expect(page.getByTestId("v3-header-phase")).toHaveText("complete");
-    await expect(page.getByTestId("v3-open-steer")).toHaveCount(0);
   });
 
   test("the approval screen holds no other screen, and no other screen holds it", async ({

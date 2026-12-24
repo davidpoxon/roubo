@@ -1,6 +1,5 @@
 // What the host session asks of the operator, in the line "Main session" and
-// the strip of the v3 Delivery tab (DCB-FR-054; DCB-TC-101, DCB-TC-102), and
-// the regions of the `session-asks` screen (DCB-WU-027).
+// the strip of the v3 Delivery tab (DCB-FR-054; DCB-TC-101, DCB-TC-102).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +10,6 @@ import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delive
 import { renderWithProviders } from "../../test/renderWithProviders";
 import SessionLine from "./SessionLine";
 import V3DeliveryTab from "./V3DeliveryTab";
-import { shownRegions } from "../../test/regions";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
@@ -58,9 +56,10 @@ describe("DCB-TC-101 the line and the strip of a host that asks", () => {
     );
     expect(pulses()).toBe(true);
     expect(stripKinds()[0]).toBe("permission");
-    expect(screen.getAllByTestId("needs-you-item")[0]?.textContent).toContain(
-      "The main session asks for a permission",
-    );
+    const item = screen.getAllByTestId("needs-you-item")[0];
+    expect(item).toHaveTextContent("The main session asks for a permission");
+    // The operator cannot answer here, so the item says where.
+    expect(item).toHaveTextContent("It can do no new work until you answer in the terminal.");
   });
 
   it("dcb_tc_101 an answer ends asks: the next view with no attention shows no asks", () => {
@@ -95,12 +94,5 @@ describe("DCB-TC-102 a host with no known attention", () => {
     tab(withSession({ id: "s-1", state: "live", attention: null }));
     expect(lineState()).not.toBe("asks");
     expect(stripKinds()).not.toContain("permission");
-  });
-});
-
-describe("the session-asks screen", () => {
-  it("dcb_wu_027 shows the header, the main session, the strip, the board and the rail, in this order", () => {
-    tab(screenView("session-asks"));
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
   });
 });

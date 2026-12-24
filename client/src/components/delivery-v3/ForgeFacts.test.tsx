@@ -35,6 +35,11 @@ describe("the forge facts", () => {
     expect(screen.getByTestId("forge-head")).toHaveTextContent("a1b2c3d");
   });
 
+  it("sums up on the board how many of the required checks passed", () => {
+    render(<ForgeSummary facts={FACTS} />);
+    expect(screen.getByText("1 of 2 required passed")).toBeVisible();
+  });
+
   it("dcb_tc_125_shows_each_required_context_of_one_name_and_two_sources", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     render(

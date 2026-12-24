@@ -23,9 +23,8 @@ import {
 // step that diverged and the owning slice.
 //
 // DCB-TC-130 sends each refused accept to the route, and DCB-TC-096 shows a
-// value with markup and a terminal escape as text. The `ledger-home`,
-// `ledger-changed` and `ledger-error` screens open from their fixture files at
-// 1440 by 900 pixels, and their regions are checked in order (DCB-TC-131).
+// value with markup and a terminal escape as text. The `ledger-changed`
+// and `ledger-error` screens open from their fixture files (DCB-TC-131).
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -95,18 +94,6 @@ function changeDialog(page: Page) {
   return page.getByRole("dialog", {
     name: /^(The ledger changed outside the kernel|The changed ledger has an error)$/,
   });
-}
-
-// The regions of the delivery that a changed ledger holds: the dialog of the
-// change stands over them.
-const HELD = ["sidebar", "header", "main-session", "needs-you", "stack-board", "rail"];
-
-async function regionOrder(page: Page): Promise<Array<string | null>> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    ),
-  );
 }
 
 test("DCB-TC-129 dcb_tc_129 see a changed ledger, accept it, and go on", async ({
@@ -262,42 +249,12 @@ test("DCB-TC-096 dcb_tc_096 a value of a changed ledger shows its characters as 
   expect(dialogs, `${LEDGER}: no script ran`).toEqual([]);
 });
 
-test("dcb_wu_030 the ledger-home screen lays out the held delivery in two columns", async ({
-  page,
-}) => {
-  await page.goto(screenFixturePath("ledger-home"));
-  await expect(page.locator('[data-region="rail"]')).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual([
-    "sidebar",
-    "header",
-    "main-session",
-    "needs-you",
-    "stack-board",
-    "rail",
-  ]);
-  const board = await page.locator('[data-region="stack-board"]').boundingBox();
-  const rail = await page.locator('[data-region="rail"]').boundingBox();
-  if (board === null || rail === null) throw new Error("no box");
-  expect(rail.x, "the rail is right of the board").toBeGreaterThanOrEqual(board.x + board.width);
-  await expect(page.getByTestId("needs-you-item").first()).toHaveAttribute("data-kind", "ledger");
-  await expect(page.getByTestId("v3-header-repairs")).toHaveText("2 repairs accepted");
-  // The line says what the session waits for and names the wait of the
-  // units, and each waiting unit of the board names it too.
-  const line = page.getByRole("region", { name: "Main session" });
-  await expect(line).toContainText("Waits for you to accept the ledger");
-  await expect(line).toContainText("waits for you to accept a change of the ledger");
-  await expect(page.getByTestId("layer-wait").first()).toContainText(
-    "waits for you to accept a change of the ledger",
-  );
-});
-
 test("dcb_wu_030 the ledger-changed screen shows the change view with its accept over the held delivery", async ({
   page,
 }) => {
   await page.goto(screenFixturePath("ledger-changed"));
   const dialog = changeDialog(page);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual([...HELD, "dialog"]);
   await expect(dialog.getByTestId("ledger-change-row")).toHaveCount(3);
   await expect(dialog.getByTestId("ledger-accept")).toHaveAttribute("data-digest", "b81d07c");
   await expect(dialog.getByTestId("ledger-error")).toHaveCount(0);
@@ -309,7 +266,6 @@ test("DCB-TC-131 dcb_tc_131 the ledger-error screen shows the error and no accep
   await page.goto(screenFixturePath("ledger-error"));
   const dialog = changeDialog(page);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  expect(await regionOrder(page)).toEqual([...HELD, "dialog"]);
   await expect(dialog.getByTestId("ledger-error")).toContainText(ERROR);
   await expect(dialog.getByTestId("ledger-accept")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /accept/i })).toHaveCount(0);

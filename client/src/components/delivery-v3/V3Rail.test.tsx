@@ -12,11 +12,12 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import type { Case } from "@roubo/shared/testbench-contracts";
+import type { CaseStatus } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { caseResult, planCase, testbenchPlan } from "../../test/testbench-plan";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { shownRegions } from "../../test/regions";
@@ -81,27 +82,11 @@ function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
   return render(<V3Rail record={rec} now={now} />);
 }
 
-function planCase(id: string, title: string): Case {
-  return {
-    id,
-    title,
-    area: "delivery",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["DCB-FR-007"],
-    linked_user_story_ids: [],
-  };
-}
-
-function servePlan(): void {
-  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
-    plan: {
-      $schema: "x",
-      schemaVersion: "1.2.0",
-      specSlug: "demo-spec",
-      cases: [
+// `more` gives the result of cases that have none by default.
+function servePlan(more: Record<string, CaseStatus> = {}): void {
+  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+    testbenchPlan(
+      [
         planCase("DCB-TC-017", "Show the digest, the cases and the time split"),
         planCase("DCB-TC-018", "Show the cost with no soft budget"),
         planCase("DCB-TC-019", "Leave out the old views"),
@@ -110,27 +95,27 @@ function servePlan(): void {
           lifecycle: { state: "retired", reason: "gone" },
         },
       ],
-    },
-    results: {
-      caseResults: {
-        "DCB-TC-017": { observationMarks: {}, derivedStatus: "passed", notes: [] },
-        "DCB-TC-018": {
-          observationMarks: {},
-          derivedStatus: "passed",
-          statusOverride: {
-            status: "failed",
-            author: { name: "Ada", email: "ada@example.test" },
-            timestamp: "2026-12-15T10:00:00Z",
+      {
+        results: {
+          caseResults: {
+            "DCB-TC-017": caseResult("passed"),
+            "DCB-TC-018": {
+              ...caseResult("passed"),
+              statusOverride: {
+                status: "failed",
+                author: { name: "Ada", email: "ada@example.test" },
+                timestamp: "2026-12-15T10:00:00Z",
+              },
+            },
+            ...Object.fromEntries(
+              Object.entries(more).map(([id, status]) => [id, caseResult(status)]),
+            ),
           },
-          notes: [],
-        },
+          updatedAt: "2026-12-15T10:00:00Z",
+        } as api.TestbenchPlanResponse["results"],
       },
-      updatedAt: "2026-12-15T10:00:00Z",
-    },
-    stale: false,
-    planHash: "h",
-    recovered: false,
-  } as api.TestbenchPlanResponse);
+    ),
+  );
 }
 
 const DIGEST: V3Digest = {
@@ -390,6 +375,38 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
   });
 });
 
+describe("the open decision of a delivery that takes no answer", () => {
+  it("offers the card of the decision, and no option, once the delivery is wound down", async () => {
+    const options = v3FixtureRecord().decisions[0]?.options ?? [];
+    expect(options.length).toBeGreaterThan(0);
+    const { rerender } = renderWithProviders(
+      <V3DeliveryTab view={view(record())} projectId="demo" benchId={4} countOn={false} />,
+    );
+    const rail = () => within(screen.getByRole("list", { name: "Open decisions" }));
+    expect(
+      rail()
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(options);
+
+    rerender(
+      <V3DeliveryTab
+        view={view(record({ phase: "wound_down" }))}
+        projectId="demo"
+        benchId={4}
+        countOn={false}
+      />,
+    );
+    expect(
+      rail()
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Answer"]);
+    await userEvent.click(rail().getByRole("button", { name: "Answer decision D-1" }));
+    expect(screen.getByRole("region", { name: "Decisions and gate cases" })).toBeVisible();
+  });
+});
+
 describe("DCB-TC-017: the digest screen of the new core", () => {
   async function openDigest(rec = record()) {
     const result = renderWithProviders(
@@ -555,6 +572,33 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
   });
 
+  it("counts a case in progress apart from the cases that passed", async () => {
+    servePlan({ "DCB-TC-019": "in_progress" });
+    await openDigest();
+    expect(await screen.findByTestId("v3-cases-counts")).toHaveTextContent(
+      /^1 of 3 passed · 1 failed · 1 in progress$/,
+    );
+  });
+
+  it("names a change of the spec in the digest", async () => {
+    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+      ...DIGEST,
+      entries: [
+        {
+          kind: "drift",
+          id: "DR-1",
+          label: "One requirement amended",
+          status: "amended",
+          events: ["drift.added"],
+          lastSeq: 44,
+          lastAt: "2026-12-15T09:38:00Z",
+        },
+      ],
+    });
+    await openDigest();
+    expect(await screen.findByText("Spec change: One requirement amended")).toBeVisible();
+  });
+
   it("test_dcb_tc_017_the_time_split_adds_up_to_the_total_of_phase_times", async () => {
     await openDigest();
     const split = await screen.findByTestId("v3-time-split");
@@ -586,10 +630,10 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(await screen.findByRole("heading", { name: "Timeline of WU-002" })).toBeInTheDocument();
   });
 
-  it("lays out the digest screen: the header, the main session, then the digest region", async () => {
+  it("shows the digest in place of the board, and goes back to the board", async () => {
     await openDigest();
     await screen.findByTestId("v3-digest");
-    expect(shownRegions()).toEqual(["header", "main-session", "digest"]);
+    expect(shownRegions()).not.toContain("stack-board");
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     expect(shownRegions()).toContain("stack-board");
   });
@@ -723,18 +767,9 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     if (fixtureView.contract !== "v3") throw new Error("not v3");
     // The items of the screen are the cases of the fixture, as the fixture
     // bench serves them for the test plan.
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
-      plan: {
-        $schema: "x",
-        schemaVersion: "1.2.0",
-        specSlug: "demo",
-        cases: parsed.fixture.cases.map((item) => planCase(item.id, item.title)),
-      },
-      results: null,
-      stale: false,
-      planHash: "h",
-      recovered: false,
-    } as api.TestbenchPlanResponse);
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+      testbenchPlan(parsed.fixture.cases.map((item) => planCase(item.id, item.title))),
+    );
     await act(async () => {
       renderWithProviders(
         <V3DeliveryTab

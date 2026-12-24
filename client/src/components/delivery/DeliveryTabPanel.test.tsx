@@ -245,6 +245,9 @@ describe("DeliveryTabPanel", () => {
       const startup = await screen.findByTestId("delivery-startup");
       expect(startup).toHaveAttribute("role", "status");
       expect(startup).toHaveAttribute("data-phase", "attach-waiting");
+      expect(startup).toHaveTextContent("Waiting for the delivery");
+      expect(startup).toHaveTextContent("Workspace ready");
+      expect(startup).toHaveTextContent("Waiting for the running delivery to write its record");
       expect(startup.className).not.toMatch(/danger/);
       expect(screen.queryByTestId("delivery-read-error")).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();

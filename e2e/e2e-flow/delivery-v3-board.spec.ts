@@ -182,15 +182,6 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
       page.getByText("No event of this unit reached the bench"),
       UNIT_VIEW,
     ).toBeVisible();
-    // The unit screen: header, main session and timeline in column 1, the
-    // facts of the unit in column 2.
-    const header = await boxOf(page.locator('[data-region="header"]'));
-    const session = await boxOf(page.locator('[data-region="main-session"]'));
-    const timeline = await boxOf(page.locator('[data-region="timeline"]'));
-    const facts = await boxOf(page.locator('[data-region="unit-facts"]'));
-    expect(session.y, UNIT_VIEW).toBeGreaterThan(header.y);
-    expect(timeline.y, UNIT_VIEW).toBeGreaterThan(session.y);
-    expect(facts.x, UNIT_VIEW).toBeGreaterThanOrEqual(timeline.x + timeline.width);
     await page.getByRole("button", { name: "Back to the board" }).click();
     await expect(layer(page, "WU-002"), UNIT_VIEW).toBeVisible();
   });

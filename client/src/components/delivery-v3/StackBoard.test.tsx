@@ -373,6 +373,20 @@ describe("StackBoard", () => {
     expect(layerItem("WU-004")).toHaveAttribute("data-live", "false");
   });
 
+  it.each([
+    ["pending", "checks pending"],
+    ["failed", "checks failed"],
+    ["none", "no checks"],
+  ] as const)("says in words that the checks of a pull request are %s", (checks, text) => {
+    const pr = { number: 412, url: "https://github.com/demo/roubo/pull/412" };
+    board(
+      v3RecordWithStacks([{ id: "s1", layers: [v3Layer("WU-002", "published", { pr, checks })] }]),
+    );
+    const shown = within(layerItem("WU-002")).getByTestId("layer-checks");
+    expect(within(shown).getByText(text)).toBeVisible();
+    expect(within(shown).getByText("#412")).toBeVisible();
+  });
+
   it("dcb_fr_056_says_that_the_operator_can_merge_while_no_host_runs_or_the_ledger_is_held", () => {
     const record = v3FixtureRecord();
     const live = { ...record, host: { ...record.host, run_seen_at: NOW } };

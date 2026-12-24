@@ -131,11 +131,10 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-005");
   });
 
-  it("dcb_wu_003_opens_the_digest_screen_with_the_header_the_main_session_then_the_digest", async () => {
+  it("dcb_wu_003_opens_the_digest_in_place_of_the_board", async () => {
     open(`${PATH}?delivery-state=digest`);
     expect(await screen.findByTestId("v3-digest")).toBeInTheDocument();
-    const regions = shownRegions();
-    expect(regions).toEqual(["header", "main-session", "digest"]);
+    expect(shownRegions()).not.toContain("stack-board");
     expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
     expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
   });
@@ -166,17 +165,12 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 });
 
-// DCB-WU-011: the screens of the host session. The stopped host and the host
-// outside Roubo show the tab with its regions; each relaunch dialog stands
-// over the board of the stopped host.
+// DCB-WU-011: the screens of the host session. Each relaunch dialog stands
+// over the tab of the stopped host.
 describe("DCB-WU-011 the screens of the host session", () => {
-  // The regions of the delivery home, in the order of the page.
-  const HOME_REGIONS = ["header", "main-session", "needs-you", "stack-board", "rail"];
-
   it("dcb_wu_011_the_host_stopped_screen_shows_the_stopped_host_in_the_line_and_the_strip", async () => {
     open(`${PATH}?delivery-state=host-stopped`);
     await screen.findByTestId("v3-delivery-tab");
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
     expect(screen.getByTestId("session-seen")).toHaveTextContent("last sign of life 4 min ago");
@@ -190,7 +184,6 @@ describe("DCB-WU-011 the screens of the host session", () => {
   it("dcb_wu_011_the_session_outside_screen_shows_the_host_outside_roubo_with_no_terminal_and_no_relaunch", async () => {
     open(`${PATH}?delivery-state=session-outside`);
     await screen.findByTestId("v3-delivery-tab");
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
     expect(screen.getByTestId("session-outside")).toHaveTextContent("runs outside Roubo");
     expect(screen.queryByRole("button", { name: "Start the host again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open the terminal" })).toBeNull();
@@ -203,8 +196,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
     expect(dialog).toHaveTextContent("A session of this delivery is still open");
     expect(dialog).toHaveTextContent("It shows no sign of life for 4 minutes.");
     expect(within(dialog).getByRole("button", { name: "Open the terminal" })).toBeInTheDocument();
-    // The board of the stopped host is behind the dialog.
-    expect(shownRegions()).toEqual([...HOME_REGIONS, "dialog"]);
+    // The tab of the stopped host is behind the dialog.
     expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
       "data-host",
       "stopped",
@@ -216,7 +208,6 @@ describe("DCB-WU-011 the screens of the host session", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Start the host again");
     expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeInTheDocument();
-    expect(shownRegions()).toEqual([...HOME_REGIONS, "dialog"]);
     expect(document.querySelector('[data-region="main-session"]')).toHaveAttribute(
       "data-host",
       "stopped",

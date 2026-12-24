@@ -33,8 +33,8 @@ function fixtureSilence(view: Extract<ScreenFixtureResponse, { found: true }>["v
 
 // The bench `fixture` of the project `demo` (DCB-WU-028): with ROUBO_E2E=1,
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery
-// tab with the fixture of that screen, so the visual check of each prototype
-// screen reaches the built screen. The tab draws the fixture with the
+// tab with the fixture of that screen, so a browser test or a developer opens
+// a screen with no delivery behind it. The tab draws the fixture with the
 // components of the bench page, through the view of the fixture.
 //
 // A fixture that opens the `setup` dialog (DCB-WU-008) shows the Set up Spec

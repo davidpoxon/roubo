@@ -299,6 +299,9 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
       "awaiting_approval",
     );
     expect(document.querySelector('[data-region="stack-board"]')).toBeNull();
+    // The operator approves what the delivery made: each fact has its value.
+    const gate = screen.getByText("Gate WU-007");
+    expect(gate.nextElementSibling).toHaveTextContent("4 of 4 cases met");
     await userEvent.click(screen.getByRole("button", { name: "Give the final approval" }));
     await waitFor(() =>
       expect(sentRequests()).toEqual([{ kind: "approval", target: null, data: {} }]),

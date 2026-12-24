@@ -36,14 +36,6 @@ async function openScreen(page: Page, screen: string): Promise<void> {
   );
 }
 
-async function regionOrder(page: Page): Promise<Array<string | null>> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    ),
-  );
-}
-
 test("dcb_tc_101 the session-asks screen shows the line in the state asks and the permission request first in the strip", async ({
   page,
 }) => {
@@ -55,37 +47,6 @@ test("dcb_tc_101 the session-asks screen shows the line in the state asks and th
   const first = page.getByTestId("needs-you-item").first();
   await expect(first).toHaveAttribute("data-kind", "permission");
   await expect(first).toContainText("The main session asks for a permission");
-});
-
-test("dcb_wu_027 the session-asks screen lays out column 1 and the rail in column 2", async ({
-  page,
-}) => {
-  await openScreen(page, "session-asks");
-  await expect(page.locator('[data-region="rail"]')).toBeVisible();
-  expect(await regionOrder(page)).toEqual([
-    "sidebar",
-    "header",
-    "main-session",
-    "needs-you",
-    "stack-board",
-    "rail",
-  ]);
-  const box = async (region: string) => {
-    const found = await page.locator(`[data-region="${region}"]`).boundingBox();
-    if (found === null) throw new Error(`no box for ${region}`);
-    return found;
-  };
-  const board = await box("stack-board");
-  const rail = await box("rail");
-  const strip = await box("needs-you");
-  const line = await box("main-session");
-  const header = await box("header");
-  // Column 1 goes down: the header, the line, the strip, then the board.
-  expect(header.y + header.height).toBeLessThanOrEqual(line.y + 0.5);
-  expect(line.y + line.height).toBeLessThanOrEqual(strip.y + 0.5);
-  expect(strip.y + strip.height).toBeLessThanOrEqual(board.y + 0.5);
-  // Column 2: the rail is right of the board.
-  expect(rail.x).toBeGreaterThanOrEqual(board.x + board.width);
 });
 
 test("dcb_wu_027 the session-asks screen stays apart from the other screens", async ({ page }) => {

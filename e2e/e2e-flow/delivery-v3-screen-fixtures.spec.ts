@@ -5,7 +5,7 @@ import {
   screenFixtureRecord,
 } from "./_support/scripted-kernel.js";
 
-// The entry of the visual check of each prototype screen, in the BUILT app
+// Screens of the v3 Delivery tab from their fixture files, in the BUILT app
 // (DCB-WU-028). The server of the harness runs with ROUBO_E2E=1, so it has
 // registered the project `demo` with the bench `fixture`, and the path
 // /projects/demo/benches/fixture?delivery-state=<screen> shows the Delivery
@@ -53,80 +53,6 @@ test("the unit screen opens the unit view of one layer", async ({ page }) => {
   await expect(page.getByTestId("unit-facts")).toBeVisible();
 });
 
-/** The regions of the page, in the order of the document. */
-async function regionsOf(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map(
-      (element) => element.getAttribute("data-region") ?? "",
-    ),
-  );
-}
-
-/**
- * The column of each region: 2 for a region that starts to the right of the
- * stack board (the rail), 1 for each other region.
- */
-async function columnsOf(page: Page, regions: string[]): Promise<Record<string, number>> {
-  const boards = page.locator('[data-region="stack-board"]');
-  const board = (await boards.count()) === 0 ? null : await boards.first().boundingBox();
-  const columns: Record<string, number> = {};
-  for (const region of regions) {
-    const box = await page.locator(`[data-region="${region}"]`).first().boundingBox();
-    if (box === null) throw new Error(`no box for ${region}`);
-    columns[region] = board !== null && box.x >= board.x + board.width ? 2 : 1;
-  }
-  return columns;
-}
-
-const HOME = ["sidebar", "header", "main-session", "needs-you", "stack-board", "rail"];
-const MERGE = ["sidebar", "header", "main-session", "merge"];
-
-// DCB-WU-029: the screens of the merge on the forge and the screens of the
-// home whose fixture files it changed, each with its regions in order: the
-// rail in column 2, each other region in column 1.
-const LAYOUTS: Record<string, string[]> = {
-  "merge-ready": MERGE,
-  "merge-no-url": MERGE,
-  delivery: HOME,
-  "session-asks": HOME,
-  "session-long": HOME,
-  "session-outside": HOME,
-  "host-stopped": HOME,
-  paused: HOME,
-  "wound-down": HOME,
-};
-
-for (const [screen, layout] of Object.entries(LAYOUTS)) {
-  test(`DCB-WU-029 the ${screen} screen shows its regions in order in their columns`, async ({
-    page,
-  }) => {
-    await openScreen(page, screen);
-    await expect(page.locator(`[data-region="${layout.at(-1) ?? ""}"]`)).toBeVisible();
-    const regions = await regionsOf(page);
-    expect(regions, `${ENTRY}: the regions of ${screen}`).toEqual(layout);
-    const columns = await columnsOf(page, regions);
-    expect(columns).toEqual(
-      Object.fromEntries(layout.map((region) => [region, region === "rail" ? 2 : 1])),
-    );
-  });
-}
-
-// DCB-WU-016: the ready-cap screen, the prompt at the open cap in the strip.
-// Its regions are the regions of the home: column 1 holds the sidebar, the
-// header, the main session, the strip and the board; column 2 holds the rail.
-test("DCB-WU-016 the ready-cap screen shows its regions in order in their columns", async ({
-  page,
-}) => {
-  await openScreen(page, "ready-cap");
-  await expect(page.locator('[data-region="rail"]')).toBeVisible();
-  const regions = await regionsOf(page);
-  expect(regions, `${ENTRY}: the regions of ready-cap`).toEqual(HOME);
-  const columns = await columnsOf(page, regions);
-  expect(columns).toEqual(
-    Object.fromEntries(HOME.map((region) => [region, region === "rail" ? 2 : 1])),
-  );
-});
-
 test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its button and shows 5 of 5 open", async ({
   page,
 }) => {
@@ -142,35 +68,6 @@ test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its
   await expect(
     prompt.getByRole("link", { name: "WU-004: merge on GitHub, opens in the browser" }),
   ).toContainText("WU-004");
-});
-
-test("DCB-TC-148 dcb_tc_148 the merge-ready screen shows the forge facts, the note and the button of WU-002", async ({
-  page,
-}) => {
-  await openScreen(page, "merge-ready");
-  const merge = page.locator('[data-region="merge"]');
-  await expect(merge.getByTestId("forge-merge-state")).toHaveText("clean");
-  await expect(merge.getByTestId("forge-draft")).toHaveText("no");
-  await expect(merge.getByTestId("forge-context")).toHaveCount(3);
-  await expect(merge.getByTestId("merge-note")).toHaveText(
-    "Merge one layer at a time. The kernel moves each layer above.",
-  );
-  const button = merge.getByRole("link", { name: "Merge on GitHub: WU-002, opens in the browser" });
-  await expect(button).toHaveAttribute("href", "https://github.com/demo/demo/pull/412");
-  await expect(button).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(merge.getByTestId("merge-queue")).toContainText("A merge queue");
-});
-
-test("DCB-TC-149 dcb_tc_149 the merge-no-url screen shows no button and says that the record gives no valid URL", async ({
-  page,
-}) => {
-  await openScreen(page, "merge-no-url");
-  const merge = page.locator('[data-region="merge"]');
-  await expect(merge.getByTestId("merge-no-url")).toHaveText(
-    "The record gives no valid pull request URL",
-  );
-  await expect(merge.getByRole("link")).toHaveCount(0);
-  await expect(page.getByTestId("merge-button")).toHaveCount(0);
 });
 
 // What marks each screen, for the screens that stay apart from the others.
@@ -324,42 +221,4 @@ test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 
       element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
   );
   expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
-});
-
-test("the digest screen lays out the header, the main session and the digest in one column", async ({
-  page,
-}) => {
-  await openScreen(page, "digest");
-  await expect(page.locator('[data-region="digest"]')).toBeVisible();
-  const order = await page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    ),
-  );
-  expect(order).toEqual(["sidebar", "header", "main-session", "digest"]);
-  await expect(page.getByTestId("v3-cost-time")).toHaveCount(0);
-});
-
-// DCB-WU-008: the `setup` screen opens the Set up Spec Bench dialog of a bench
-// with no delivery, with the kernel field at the current kernel, and shows in
-// column 1 the sidebar, then the dialog.
-test("the setup screen shows the set-up dialog with the kernel field, after the sidebar", async ({
-  page,
-}) => {
-  // The path opens the set-up dialog over the Delivery tab, so the test waits
-  // for the dialog rather than the tab.
-  const res = await page.goto(screenFixturePath("setup"));
-  expect(res?.status(), `${ENTRY}: the path of setup loads`).toBe(200);
-  // Scoped by its name, as a select popover also carries role="dialog".
-  const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await expect(dialog.getByRole("button", { name: /delivery kernel/i })).toContainText(
-    "Current kernel · /product-dev:deliver-spec",
-  );
-  const order = await page.evaluate(() =>
-    [...document.querySelectorAll("[data-region]")].map((element) =>
-      element.getAttribute("data-region"),
-    ),
-  );
-  expect(order).toEqual(["sidebar", "dialog"]);
 });

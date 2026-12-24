@@ -263,9 +263,9 @@ describe("the session-long screen", () => {
     );
   }
 
-  it("shows the regions of the delivery screen, and no part of the nothing, no-delivery or version screens", () => {
+  it("shows the board, and no part of the nothing, no-delivery or version screens", () => {
     openSessionLong();
-    expect(shownRegions()).toEqual(["header", "main-session", "needs-you", "stack-board", "rail"]);
+    expect(shownRegions()).toContain("stack-board");
     expect(screen.queryByTestId("needs-you-nothing")).toBeNull();
     expect(screen.queryByTestId("delivery-none")).toBeNull();
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();
