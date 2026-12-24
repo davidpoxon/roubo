@@ -64,9 +64,8 @@ export function createConnection(proc: ChildProcess): JsonRpcConnection {
       connection.onNotification(method, (params: P) => handler(params));
     },
     onError(handler) {
+      // The connection also reports the errors of its reader and its writer.
       connection.onError(([error]) => handler(error));
-      reader.onError(handler);
-      writer.onError(([error]) => handler(error));
     },
     onClose(handler) {
       connection.onClose(handler);

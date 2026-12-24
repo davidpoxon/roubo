@@ -1,4 +1,4 @@
-import { assert, describe, it, expect, afterEach, beforeEach } from "vitest";
+import { assert, describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,9 +125,7 @@ describe("plugin-rpc", () => {
 });
 
 // Node turns a rejection that nothing handles into an uncaught exception, which
-// ends the host with every project and bench in it (#927). In these tests the
-// stdout of the plugin stays open, so the connection does too, and only a write
-// can fail. The write goes out before the `close` event of stdin arrives.
+// ends the host with every project and bench in it (#927).
 describe("a plugin that dies while the host writes to it", () => {
   let unhandled: unknown[];
   const onUnhandled = (reason: unknown) => {
@@ -148,6 +146,7 @@ describe("a plugin that dies while the host writes to it", () => {
     conn.onError((error) => rpcErrors.push(error));
     const tokenSource = new CancellationTokenSource();
 
+    // The request goes out before the connection sees the `close` event of stdin.
     assert(proc.stdin);
     proc.stdin.destroy();
     const error = await thrownBy(() =>
@@ -155,7 +154,7 @@ describe("a plugin that dies while the host writes to it", () => {
     );
 
     expect(error).toMatchObject({ code: ErrorCodes.MessageWriteError });
-    expect(rpcErrors).not.toHaveLength(0);
+    expect(rpcErrors).toHaveLength(1);
     // Node reports the rejection in the same turn of the event loop.
     await oneTurn();
     expect(unhandled).toEqual([]);
@@ -166,7 +165,8 @@ describe("a plugin that dies while the host writes to it", () => {
   it("cannot get a reply, and the host survives", async () => {
     const proc = spawnCaller();
     const conn = createConnection(proc);
-    const failedWrite = new Promise<Error>((resolve) => conn.onError(resolve));
+    const rpcErrors: Error[] = [];
+    conn.onError((error) => rpcErrors.push(error));
     conn.onRequest("host.example", () => {
       proc.stdin?.destroy();
       return { value: "never sent" };
@@ -180,7 +180,9 @@ describe("a plugin that dies while the host writes to it", () => {
       ),
     );
 
-    await expect(failedWrite).resolves.toMatchObject({ code: "ERR_STREAM_DESTROYED" });
+    // The library writes the reply, and when that fails an error reply. Only the
+    // rejection of the second write can be left with nothing to handle it.
+    await vi.waitFor(() => expect(rpcErrors).toHaveLength(2));
     await oneTurn();
     expect(unhandled).toEqual([]);
     conn.dispose();
