@@ -19,3 +19,12 @@ export function makeIntegration(
     ...overrides,
   };
 }
+
+/** The integration of a project whose GitHub.com plugin has this status. */
+export function integrationWith(
+  status: "enabled" | "disabled" | "errored",
+): ProjectIntegrationState {
+  return makeIntegration({
+    plugin: { id: "github-com", installed: true, status, manifest: { name: "GitHub.com" } },
+  });
+}

@@ -11,6 +11,7 @@ import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import { formatNotification, notificationRouteTo } from "../lib/notifications";
 import { inputChangedQueryKeys, publishInputChanged } from "../lib/input-changed";
+import { refreshQueries } from "../lib/issue-source-queries";
 import { deliveryQueryKey } from "./useDelivery";
 
 interface NotificationsEvent {
@@ -120,9 +121,7 @@ export function useNotificationStream(): void {
         // A watched input changed (HR-FR-016): refresh only the changed
         // input's keys, so the screen, selection, scroll and unsent input
         // stay, and hand the event to the notice list.
-        for (const queryKey of inputChangedQueryKeys(data)) {
-          void queryClient.invalidateQueries({ queryKey });
-        }
+        refreshQueries(queryClient, inputChangedQueryKeys(data));
         publishInputChanged(data);
         return;
       }

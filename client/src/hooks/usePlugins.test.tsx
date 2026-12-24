@@ -20,7 +20,7 @@ import {
 } from "./usePlugins";
 import { useProjectIntegration } from "./useProjectIntegration";
 import { refusal, server } from "../test/fake-server";
-import { makeIntegration } from "../test/integration";
+import { integrationWith } from "../test/integration";
 import { makeGithubRecord } from "../../../shared/test/plugins";
 const mockedUseToast = vi.mocked(_useToast);
 
@@ -182,12 +182,6 @@ describe("useUninstallPlugin", () => {
 // project, which stays fresh for 30 seconds. So each plugin action must refresh
 // it, or the page keeps the old status (#1873).
 describe("a plugin action refreshes the integration of each project (#1873)", () => {
-  function integrationWith(status: "enabled" | "disabled") {
-    return makeIntegration({
-      plugin: { id: "github-com", installed: true, status, manifest: { name: "GitHub.com" } },
-    });
-  }
-
   it.each([
     ["enable", useEnablePlugin, () => server.answer("POST /plugins/:pluginId/enable")],
     ["disable", useDisablePlugin, () => server.answer("POST /plugins/:pluginId/disable")],
@@ -222,6 +216,25 @@ describe("a plugin action refreshes the integration of each project (#1873)", ()
 
     await waitFor(() => expect(result.current.integration.data?.plugin?.status).toBe("enabled"));
   });
+
+  // #1889: the server leaves a plugin that does not start at the status errored.
+  it("after an enable that fails, a project has the status errored with no wait", async () => {
+    server.answer("POST /plugins/:pluginId/enable", refusal(409, { error: "does not start" }));
+    server.answer("GET /projects/:projectId/integration", integrationWith("disabled"));
+    const { result } = renderHookWithProviders(() => ({
+      integration: useProjectIntegration("p1"),
+      action: useEnablePlugin(),
+    }));
+    await waitFor(() => expect(result.current.integration.data?.plugin?.status).toBe("disabled"));
+
+    server.answer("GET /projects/:projectId/integration", integrationWith("errored"));
+    await act(async () => {
+      result.current.action.mutate("github-com");
+    });
+
+    await waitFor(() => expect(result.current.integration.data?.plugin?.status).toBe("errored"));
+  });
+
   // The page of a project is not on screen while the user is on the Plugins
   // page. The page decides its prompts from the copy in the cache, so that copy
   // is refreshed at the action, and not at the next render of the page.

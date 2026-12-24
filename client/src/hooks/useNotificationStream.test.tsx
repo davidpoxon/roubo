@@ -18,6 +18,8 @@ import {
 import { subscribeInputChanged } from "../lib/input-changed";
 import { deliverySnapshot } from "../test/delivery-fixtures";
 import { server } from "../test/fake-server";
+import { integrationWith } from "../test/integration";
+import { useProjectIntegration } from "./useProjectIntegration";
 
 const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
@@ -630,6 +632,39 @@ describe("useNotificationStream", () => {
         for (const spy of others) expect(spy).not.toHaveBeenCalled();
       }
     });
+
+    // #1881: the page of a project decides its prompts from the copy in the cache.
+    it.each([
+      ["a plugin folder", {}],
+      ["plugins-state.json", { input: "plugins-state.json" }],
+    ])(
+      "a project that is not on screen has the new plugin status after a change of %s",
+      async (_, input) => {
+        server.answer("GET /projects/:projectId/integration", integrationWith("disabled"));
+        const queryClient = makeQueryClient();
+        const page = renderHookWithProviders(() => useProjectIntegration("p1"), { queryClient });
+        await waitFor(() => expect(page.result.current.data?.plugin?.status).toBe("disabled"));
+        page.unmount();
+        renderHookWithProviders(() => useNotificationStream(), { queryClient });
+
+        server.answer("GET /projects/:projectId/integration", integrationWith("enabled"));
+        act(() =>
+          mockSource._fire({
+            type: "input-changed",
+            surface: "plugin",
+            outcome: "applied",
+            summary: "Plugin change applied.",
+            ...input,
+          }),
+        );
+
+        await waitFor(() =>
+          expect(queryClient.getQueryData(["project-integration", "p1"])).toEqual(
+            integrationWith("enabled"),
+          ),
+        );
+      },
+    );
 
     it("refreshes the settings key on a settings save made in the app", () => {
       const { invalidateSpy } = fireAndCollect({

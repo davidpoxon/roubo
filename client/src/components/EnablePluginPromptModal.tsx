@@ -3,7 +3,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-compone
 import { stampAriaModal } from "../lib/aria-modal";
 import { AlertTriangle, Power } from "lucide-react";
 import { ApiError } from "../lib/api";
-import { useEnablePlugin } from "../hooks/usePlugins";
+import { useEnablePlugin, useRefreshAfterPluginAction } from "../hooks/usePlugins";
 
 const STRINGS = {
   title: (pluginName: string) => `Enable ${pluginName} to load this project?`,
@@ -37,13 +37,18 @@ export default function EnablePluginPromptModal({
   onCancel,
   onEnabled,
 }: Props) {
-  const enableMutation = useEnablePlugin();
+  // The page closes this prompt when the plugin is not disabled any more, and a
+  // failed enable leaves it errored. So the page gets that status only when the
+  // user closes the prompt.
+  const enableMutation = useEnablePlugin({ refreshOnFailure: false });
+  const refresh = useRefreshAfterPluginAction();
   const [error, setError] = useState<string | null>(null);
 
   const isPending = enableMutation.isPending;
 
   function handleCancel() {
     if (isPending) return;
+    if (error !== null) refresh();
     onCancel();
   }
 
