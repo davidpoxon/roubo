@@ -39,6 +39,44 @@ export async function setTheme(page: Page, theme: Theme): Promise<void> {
   }, theme);
 }
 
+/** How much content the tallest scroll container of the page hides, in pixels. */
+async function hiddenHeight(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const containers = [...document.querySelectorAll("*")].filter(
+      (el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.checkVisibility(),
+    );
+    return Math.max(0, ...containers.map((el) => el.scrollHeight - el.clientHeight));
+  });
+}
+
+/**
+ * Do `scan` in a window as tall as its content. The app scrolls inside a
+ * container of its own, and axe skips text that is scrolled out of view there,
+ * so a scan in the usual window says nothing about what is below the fold
+ * (#1989). A container of a fixed height still scrolls after this.
+ */
+async function inTallWindow<T>(page: Page, scan: () => Promise<T>): Promise<T> {
+  const usual = page.viewportSize();
+  if (usual === null) return scan();
+  let { height } = usual;
+  let hidden = await hiddenHeight(page);
+  while (hidden > 1) {
+    height += hidden;
+    await page.setViewportSize({ width: usual.width, height });
+    const rest = await hiddenHeight(page);
+    if (rest >= hidden) break;
+    hidden = rest;
+  }
+  try {
+    return await scan();
+  } finally {
+    await page.setViewportSize(usual);
+  }
+}
+
 /**
  * Run axe's color-contrast rule scoped to the given subtree and assert zero
  * violations. Scoping to one element (not the whole page) keeps the check on the
@@ -54,7 +92,7 @@ export async function expectNoContrastViolations(
 ): Promise<void> {
   const handle = await scope.elementHandle();
   expect(handle, `${label}: scope element resolved`).not.toBeNull();
-  const violations = await page.evaluate(async (el) => {
+  const scan = async (el: SVGElement | HTMLElement | null) => {
     const globalAxe = (
       window as unknown as { axe: { run: (...args: unknown[]) => Promise<unknown> } }
     ).axe;
@@ -70,7 +108,8 @@ export async function expectNoContrastViolations(
       id: v.id,
       nodes: v.nodes.map((n) => ({ target: n.target, html: n.html, summary: n.failureSummary })),
     }));
-  }, handle);
+  };
+  const violations = await inTallWindow(page, () => page.evaluate(scan, handle));
   expect(violations, `${label}: axe color-contrast violations`).toEqual([]);
 }
 
@@ -116,7 +155,7 @@ const BLOCKING_IMPACTS = ["serious", "critical"];
  * red run names the rule and the element without a trace viewer.
  */
 export async function expectNoSeriousViolations(page: Page, label: string): Promise<void> {
-  const violations = await page.evaluate(async (impacts) => {
+  const scan = async (impacts: string[]) => {
     const globalAxe = (
       window as unknown as { axe: { run: (...args: unknown[]) => Promise<unknown> } }
     ).axe;
@@ -142,7 +181,8 @@ export async function expectNoSeriousViolations(page: Page, label: string): Prom
           summary: n.failureSummary,
         })),
       }));
-  }, BLOCKING_IMPACTS);
+  };
+  const violations = await inTallWindow(page, () => page.evaluate(scan, BLOCKING_IMPACTS));
   expect(violations, `${label}: axe serious or critical violations`).toEqual([]);
 }
 
@@ -168,7 +208,7 @@ export const WCAG_21_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
  * injected on the page.
  */
 export async function expectNoWcagAaViolations(page: Page, label: string): Promise<void> {
-  const violations = await page.evaluate(async (tags) => {
+  const scan = async (tags: string[]) => {
     const globalAxe = (
       window as unknown as { axe: { run: (...args: unknown[]) => Promise<unknown> } }
     ).axe;
@@ -191,7 +231,8 @@ export async function expectNoWcagAaViolations(page: Page, label: string): Promi
         summary: n.failureSummary,
       })),
     }));
-  }, WCAG_21_AA_TAGS);
+  };
+  const violations = await inTallWindow(page, () => page.evaluate(scan, WCAG_21_AA_TAGS));
   expect(violations, `${label}: axe WCAG 2.1 AA violations`).toEqual([]);
 }
 

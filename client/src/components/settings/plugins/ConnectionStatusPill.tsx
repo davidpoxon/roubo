@@ -79,7 +79,7 @@ function PillBody({
       {showTimestamp && timestampText && (
         <span
           data-testid="connection-status-pill-timestamp"
-          className={`ml-2 text-11 opacity-80 ${rechecking ? "animate-status-pulse" : ""}`}
+          className={`ml-2 text-11 ${rechecking ? "animate-status-pulse" : ""}`}
         >
           {timestampText}
         </span>
