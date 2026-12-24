@@ -1178,11 +1178,6 @@ async function restoreUpdateBackup(backupDir: string, target: string): Promise<v
   } catch {
     return;
   }
-  await registerOldCopy(target);
-}
-
-/** Register the previous plugin at `target` again, and start it, after a failed update. */
-async function registerOldCopy(target: string): Promise<void> {
   try {
     await pluginManager.registerInstalled(target);
   } catch {
@@ -1193,11 +1188,11 @@ async function registerOldCopy(target: string): Promise<void> {
 
 /**
  * Commit an UPDATE of an already-installed plugin (#688). Unlike the
- * install path, this must not lose the existing plugin: it tears down the old
- * runtime WITHOUT the active-integration guard (`uninstallForUpdate`), moves
- * the current directory aside as a backup, swaps the staged copy into place, and
- * registers it. Any failure after the teardown restores the previous plugin so
- * the consumer keeps a working install. The id was pinned to the
+ * install path, this must not lose the existing plugin: it moves the current
+ * directory aside as a backup, tears down the old runtime WITHOUT the
+ * active-integration guard (`uninstallForUpdate`), swaps the staged copy into
+ * place, and registers it. Any failure after the backup restores the previous
+ * plugin so the consumer keeps a working install. The id was pinned to the
  * installed plugin at preview time, so `manifest.id === replaceId`. While a
  * bench uses the plugin, an update that would break one of its bindings is
  * refused first, with code `plugin-swap-refused`, and nothing changes.
@@ -1235,25 +1230,12 @@ async function commitUpdate(
   const target = resolveWithin(pluginManager.getUserPluginsRoot(), entry.manifest.id);
   const backupDir = resolveWithin(stagingRoot(), `${stagingToken}-prev`);
 
-  // 1. Tear down the old runtime/registry without deleting the directory and
-  //    without the active-integration guard (the id is unchanged, so project
-  //    bindings stay valid). This comes before the move: a process that writes to
-  //    its log while it stops would make the directory at `target` again (#2004).
-  try {
-    await pluginManager.uninstallForUpdate(replaceId);
-  } catch (err) {
-    await rmStaging(entry.stagingDir);
-    staged.delete(stagingToken);
-    throw new InstallError("internal", (err as Error).message);
-  }
-
-  // 2. Preserve the existing copy by moving it aside (same filesystem as the
+  // 1. Preserve the existing copy by moving it aside (same filesystem as the
   //    staged copy, so this is the same atomic rename the install path relies
   //    on). After this the original is recoverable from `backupDir`.
   try {
     await rename(target, backupDir);
   } catch (err) {
-    await registerOldCopy(target);
     await rmStaging(entry.stagingDir);
     staged.delete(stagingToken);
     throw new InstallError(
@@ -1262,8 +1244,22 @@ async function commitUpdate(
     );
   }
 
-  // 3. Move the staged copy into place.
+  // 2. Tear down the old runtime/registry without deleting the directory
+  //    (already backed up) and without the active-integration guard (the id is
+  //    unchanged, so project bindings stay valid).
   try {
+    await pluginManager.uninstallForUpdate(replaceId);
+  } catch (err) {
+    await restoreUpdateBackup(backupDir, target);
+    await rmStaging(entry.stagingDir);
+    staged.delete(stagingToken);
+    throw new InstallError("internal", (err as Error).message);
+  }
+
+  // 3. Move the staged copy into place. A process that wrote to its log while it
+  //    stopped has made the directory at `target` again, for that log (#2004).
+  try {
+    await rmStaging(target);
     await rename(entry.stagingDir, target);
   } catch (err) {
     await restoreUpdateBackup(backupDir, target);

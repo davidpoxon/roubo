@@ -2789,10 +2789,11 @@ export function updateRefusal(pluginId: string, next: PluginManifest): UpdateRef
  * The two differences from `uninstall` are deliberate and exactly what the
  * update flow needs:
  *  - **No directory removal.** The installer owns the on-disk swap: it moves the
- *    existing directory aside as a backup after this, so destroying it here
- *    would defeat the rollback. The caller is responsible for the backup and for
- *    either landing the new copy or restoring the old one. Nothing writes to the
- *    directory once this returns.
+ *    existing directory aside as a backup before calling this, so destroying it
+ *    here would defeat the rollback. The caller is responsible for the backup
+ *    and for either landing the new copy or restoring the old one. The old
+ *    process can make the directory again for its log while it stops, and
+ *    writes nothing to it once this returns.
  *  - **No active-integration guard.** Re-installing the SAME id keeps every
  *    project's integration binding valid (the binding is by id, which does not
  *    change across an update), so refusing to update an in-use integration the

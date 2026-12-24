@@ -84,6 +84,9 @@ async function installedWithStop(id: string, code: string): Promise<PluginRecord
   return record;
 }
 
+/** The first line of the plugin comes when it stops. */
+const LAST_WORDS = `process.stderr.write("the plugin stops\\n", () => process.exit(0));`;
+
 /** Put version 1.2.0 of `redis` online on this host, and answer its entry. */
 async function release(
   host: string,
@@ -242,10 +245,7 @@ describe("POST /install/:token/confirm", () => {
   });
 
   it("updates a plugin that writes to its log for the first time when it stops", async () => {
-    const { pluginDir } = await installedWithStop(
-      "redis",
-      `process.stderr.write("the plugin stops\\n", () => process.exit(0));`,
-    );
+    const { pluginDir } = await installedWithStop("redis", LAST_WORDS);
     await publish([await release("releases.example")]);
     const { stagingToken } = await marketplace.update("redis");
     expectConsole("info", applied("swap"));
@@ -256,18 +256,16 @@ describe("POST /install/:token/confirm", () => {
     expect(fs.existsSync(path.join(pluginDir, "logs"))).toBe(false);
   });
 
-  it("keeps the old version running when it cannot move its folder aside", async () => {
-    await installed("redis");
+  it("starts the old version again when the new one cannot take its place", async () => {
+    await installedWithStop("redis", LAST_WORDS);
     await publish([await release("releases.example")]);
     const { stagingToken } = await marketplace.update("redis");
-    const taken = path.join(pluginInstaller.__test.stagingRoot(), `${stagingToken}-prev`);
-    fs.mkdirSync(path.join(taken, "in-the-way"), { recursive: true });
+    fs.rmSync(path.join(pluginInstaller.__test.stagingRoot(), stagingToken), { recursive: true });
 
     const { body } = await confirm(stagingToken).expect(500);
 
-    fs.rmSync(taken, { recursive: true });
     expect(body).toEqual({
-      error: expect.stringMatching(/^Failed to back up existing plugin: /),
+      error: expect.stringMatching(/^Failed to install plugin: /),
       code: "internal",
     });
     expect(pluginManager.getRecord("redis")?.manifest?.version).toBe("1.1.0");
@@ -333,10 +331,16 @@ describe("DELETE /:id", () => {
   });
 
   it("installs a plugin again whose last line came after it was removed", async () => {
+    const dir = plugins.dirOf("redis");
     const wrote = path.join(live.dir, "wrote");
-    // The process that writes the line lives longer than the plugin.
-    const child = `setTimeout(() => process.stderr.write("late\\n", () =>
-      require("fs").writeFileSync(${JSON.stringify(wrote)}, "")), 100)`;
+    // A process of the plugin that lives on until the folder is gone, and then writes.
+    const child = `
+      const fs = require("fs");
+      const look = setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(dir)})) return;
+        clearInterval(look);
+        process.stderr.write("late\\n", () => fs.writeFileSync(${JSON.stringify(wrote)}, ""));
+      }, 10);`;
     await installedWithStop(
       "redis",
       `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], {
