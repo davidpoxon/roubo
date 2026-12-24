@@ -3,9 +3,10 @@
 // the terminal of the agent is a stand-in.
 import { lastSpawn, useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RouboConfig } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
 import { makeIssue } from "../../shared/test/issues.js";
@@ -425,6 +426,7 @@ describe("GET /:projectId/labels", () => {
 
 describe("the issue of a bench", () => {
   const url = "/p1/benches/1/assign-issue";
+  let repository: string;
   let workspacePath: string;
 
   const assign = (body: object = { externalId: "42" }) => request(app).post(url).send(body);
@@ -436,11 +438,17 @@ describe("the issue of a bench", () => {
     live.addBench({ id: 1, projectId: "p1", branch: "main", workspacePath });
   }
 
+  // To make a repository takes longer than the rest of a test, so each one gets a copy.
+  beforeAll(() => {
+    repository = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-issues-"));
+    git(repository, "init", "-q", "-b", "main", "--template=");
+    git(repository, "commit", "-q", "--allow-empty", "-m", "Start");
+    return () => fs.rmSync(repository, { recursive: true, force: true });
+  });
+
   beforeEach(() => {
     workspacePath = path.join(live.dir, "workspace");
-    fs.mkdirSync(workspacePath);
-    git(workspacePath, "init", "-q", "-b", "main");
-    git(workspacePath, "commit", "-q", "--allow-empty", "-m", "Start");
+    fs.cpSync(repository, workspacePath, { recursive: true });
     agent.launchWith({ initialPrompt: { mode: "argv-positional" } });
     createAppJig({ ...JIG, content: "{{issueTitle}}: {{comments}}" });
     state.saveSettings({
