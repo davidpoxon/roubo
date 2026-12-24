@@ -1,597 +1,339 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
-import type { PluginManifest, ResolvedAgentPreset } from "@roubo/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentPluginState, ResolvedAgentPreset } from "@roubo/shared";
 
-vi.mock("../services/agent-plugin-registry.js", () => ({
-  listAgents: vi.fn(),
-  resolveAgent: vi.fn(),
-  isAgentNotAvailable: (value: unknown) =>
-    typeof value === "object" && value !== null && "reason" in value,
-  describeAgentNotAvailable: (n: { reason: string; pluginId: string }) =>
-    `Agent plugin "${n.pluginId}" is ${n.reason}.`,
-}));
-
-vi.mock("../services/agent-overrides.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/agent-overrides.js")>(
-    "../services/agent-overrides.js",
-  );
-  return {
-    ...actual,
-    getEffectiveAgentConfig: vi.fn(),
-    saveAgentConfig: vi.fn(),
-  };
-});
-
-// GET /presets runs the real preset service, so only the service's own
-// boundaries are stubbed: the settings read (which supplies the default agent
-// and the app-level presets) and the launch pipeline's default-agent resolution.
-// Stubbing `listAgentPresets` itself would pin nothing, because the degrade the
-// route exists to surface is produced inside it (#1084).
-vi.mock("../services/state.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/state.js")>();
-  return { ...actual, loadSettings: vi.fn() };
-});
-
-vi.mock("../services/agent-launch-pipeline.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/agent-launch-pipeline.js")>();
-  return { ...actual, resolveLaunchAgentId: vi.fn() };
-});
-
-// The choice probe is mocked at its two route-facing calls, so a case can set
-// each field's cached outcome directly and assert the warm without spawning. The
-// runner itself (which the version probe also uses) stays real.
-vi.mock("../services/agent-probe-runner.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/agent-probe-runner.js")>();
-  return { ...actual, warmChoiceProbes: vi.fn(), readChoiceProbe: vi.fn() };
-});
+// A probe is a process. Each one runs, until a test says what it gives.
+vi.mock("../services/probe-spawn.js", { spy: true });
 
 import router from "./agents.js";
-import { loadSettings } from "../services/state.js";
-import { resolveLaunchAgentId } from "../services/agent-launch-pipeline.js";
-import * as registry from "../services/agent-plugin-registry.js";
-import * as overrides from "../services/agent-overrides.js";
+import { DETECTION_TTL_MS, resetProbeRunnerCache } from "../services/agent-probe-runner.js";
 import { probeAgentVersion, resetAgentVersionProbeCache } from "../services/agent-version-probe.js";
-import { resetAgentConfigValidatorCache } from "../services/agent-config-validator.js";
-import { readChoiceProbe, warmChoiceProbes } from "../services/agent-probe-runner.js";
+import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
+import { spawnProbe } from "../services/probe-spawn.js";
+import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
-import { makeAgentManifest } from "../test/plugins.js";
+import {
+  installListingCommand,
+  LISTED_MODEL,
+  LISTING_AGENT,
+  useLiveAgents,
+} from "../test/live-agents.js";
 
-const manifest = (id: string, name: string, configSchema: unknown) =>
-  makeAgentManifest({ id, name, configSchema } as Partial<PluginManifest>);
+const app = appWith("/api/agents", router);
+const agentsDir = path.join(state.getRouboDir(), "agents");
 
-const app = () => appWith("/api/agents", router);
-
-const CLAUDE_SCHEMA = {
+const closed = <T extends object>(properties: T) => ({
   type: "object",
   additionalProperties: false,
-  properties: { model: { type: "string", enum: ["sonnet", "opus"] } },
-};
-
+  properties,
+});
+const CLAUDE_SCHEMA = closed({ model: { type: "string", enum: ["sonnet", "opus"] } });
+// As the shipped plugins do, it leaves `additionalProperties` out.
 const CODEX_SCHEMA = {
   type: "object",
-  additionalProperties: false,
   properties: { reasoningEffort: { type: "string", enum: ["low", "high"] } },
 };
+const WINDOW = { minVersion: "2.1.111", testedCeiling: "2.1.205" };
+const GUIDANCE = {
+  install: { command: "acme-installer", url: "https://example.com/install" },
+  update: { command: "acme update" },
+};
 
-const CLAUDE = manifest("claude-code", "Claude Code", CLAUDE_SCHEMA);
-const CODEX = manifest("codex-cli", "Codex CLI", CODEX_SCHEMA);
+async function agents(): Promise<AgentPluginState[]> {
+  return (await request(app).get("/api/agents").expect(200)).body.agents;
+}
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(registry.listAgents).mockReturnValue([]);
-  vi.mocked(registry.resolveAgent).mockImplementation(
-    (pluginId: string) =>
-      ({ pluginId, manifest: CLAUDE, connection: {} }) as ReturnType<typeof registry.resolveAgent>,
-  );
-  vi.mocked(overrides.getEffectiveAgentConfig).mockReturnValue({});
-  vi.mocked(overrides.saveAgentConfig).mockImplementation((_id, config) => ({
-    schemaVersion: 1,
-    config,
-  }));
-  resetAgentVersionProbeCache();
+async function agentOf(id: string): Promise<AgentPluginState> {
+  const agent = (await agents()).find((entry) => entry.id === id);
+  if (!agent) throw new Error(`${id} is not listed`);
+  return agent;
+}
+
+it("AP-TC-012 GET /api/agents gives an empty list when no agent plugin is installed", async () => {
+  expect(await agents()).toEqual([]);
 });
 
-describe("GET /api/agents", () => {
-  it("returns a clean empty list when no agent plugin is installed (AP-TC-012)", async () => {
-    const res = await request(app()).get("/api/agents");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ agents: [] });
-  });
-
-  it("returns each installed agent with its own schema and saved config (AP-TC-004)", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE, CODEX]);
-    vi.mocked(overrides.getEffectiveAgentConfig).mockImplementation((id: string) =>
-      id === "claude-code" ? { model: "opus" } : { reasoningEffort: "high" },
-    );
-
-    const res = await request(app()).get("/api/agents");
-    expect(res.status).toBe(200);
-    expect(res.body.agents).toHaveLength(2);
-    expect(res.body.agents[0]).toMatchObject({
-      id: "claude-code",
-      name: "Claude Code",
-      configSchema: CLAUDE_SCHEMA,
-      config: { model: "opus" },
-      unavailable: null,
-    });
-    expect(res.body.agents[1]).toMatchObject({
-      id: "codex-cli",
-      configSchema: CODEX_SCHEMA,
-      config: { reasoningEffort: "high" },
-    });
-  });
-
-  it("keeps an unresolvable agent visible with its blocker named", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(registry.resolveAgent).mockReturnValue({
-      reason: "not-consented",
-      pluginId: "claude-code",
-    });
-
-    const res = await request(app()).get("/api/agents");
-    expect(res.body.agents[0].unavailable).toEqual({
-      reason: "not-consented",
-      message: 'Agent plugin "claude-code" is not-consented.',
-    });
-  });
-});
-
-// #1084: the app-scoped resolved-preset list Settings reads. The point of
-// the route is that the client never re-derives resolution, so these cases pin
-// the fields it consumes, in particular the advisory `degraded` block.
-describe("GET /api/agents/presets", () => {
-  beforeEach(() => {
-    // Compiled validators are memoised by manifest id and version, so a case
-    // below that reuses an id with a different schema would otherwise validate
-    // against the previous one.
-    resetAgentConfigValidatorCache();
-    vi.mocked(loadSettings).mockReturnValue({ theme: "dark" });
-    vi.mocked(resolveLaunchAgentId).mockReturnValue("claude-code");
-  });
-
-  it("returns the built-ins followed by the app-level presets, with no project layer", async () => {
-    vi.mocked(loadSettings).mockReturnValue({
-      theme: "dark",
-      agentTools: [{ id: "at-1", name: "Deep work", agent: "claude-code" }],
-    });
-
-    const res = await request(app()).get("/api/agents/presets");
-    expect(res.status).toBe(200);
-    expect(
-      res.body.presets.map((preset: ResolvedAgentPreset) => [preset.id, preset.source]),
-    ).toEqual([
-      ["__builtin_agent__", "builtin"],
-      ["__builtin_agent_plan__", "builtin"],
-      ["__builtin_agent_auto__", "builtin"],
-      ["at-1", "app"],
-    ]);
-    expect(
-      res.body.presets.some((preset: ResolvedAgentPreset) => preset.source === "project"),
-    ).toBe(false);
-  });
-
-  it("reports a built-in that degraded, naming the dropped params", async () => {
-    // Claude Code's schema closes `additionalProperties` and never declares
-    // `mode`, so the two mode-setting built-ins drop it and launch as plain
-    // agents. Advisory, so neither is `unresolved`.
-    const res = await request(app()).get("/api/agents/presets");
-    expect(res.status).toBe(200);
-    const presets = res.body.presets as ResolvedAgentPreset[];
-    const plan = presets.find((preset) => preset.id === "__builtin_agent_plan__");
-    expect(plan?.degraded?.droppedParams).toEqual(["mode"]);
-    expect(plan?.degraded?.message).toContain("Agent (Plan)");
-    expect(plan?.degraded?.message).toContain("mode");
-    expect(plan?.unresolved).toBeUndefined();
-    expect(plan?.params).toEqual({});
-    // Plain `Agent` sets no params at all, so it has nothing to drop.
-    expect(presets.find((preset) => preset.id === "__builtin_agent__")?.degraded).toBeUndefined();
-  });
-
-  // #1149: the shipped agent plugins leave `additionalProperties` unset,
-  // so the drop above never fired for them and the route reported no degrade at
-  // all. A schema that just omits `mode` now reads the same as one refusing it.
-  it("reports the same degrade when the bound agent's schema merely omits the param", async () => {
-    const omits = {
-      ...manifest("codex-cli", "Codex CLI", {
-        type: "object",
-        properties: { reasoningEffort: { type: "string", enum: ["low", "high"] } },
-      }),
-      version: "3.0.0",
-    } as PluginManifest;
-    vi.mocked(registry.resolveAgent).mockImplementation(
-      (pluginId: string) =>
-        ({ pluginId, manifest: omits, connection: {} }) as ReturnType<typeof registry.resolveAgent>,
-    );
-    vi.mocked(resolveLaunchAgentId).mockReturnValue("codex-cli");
-
-    const res = await request(app()).get("/api/agents/presets");
-    expect(res.status).toBe(200);
-    const presets = res.body.presets as ResolvedAgentPreset[];
-    const plan = presets.find((preset) => preset.id === "__builtin_agent_plan__");
-    expect(plan?.degraded?.droppedParams).toEqual(["mode"]);
-    expect(plan?.degraded?.message).toContain("Agent (Plan)");
-    expect(plan?.degraded?.message).toContain("mode");
-    expect(plan?.degraded?.message).toContain("Codex CLI");
-    expect(plan?.unresolved).toBeUndefined();
-    expect(plan?.params).toEqual({});
-    expect(presets.find((preset) => preset.id === "__builtin_agent__")?.degraded).toBeUndefined();
-  });
-
-  it("leaves a built-in unmarked when the bound agent accepts its params", async () => {
-    // A distinct version, so this open schema gets its own memoised validator
-    // rather than overwriting the closed CLAUDE one other cases rely on.
-    const permissive = {
-      ...manifest("claude-code", "Claude Code", {
-        type: "object",
-        properties: { mode: { type: "string", enum: ["plan", "auto"] } },
-      }),
-      version: "2.0.0",
-    } as PluginManifest;
-    vi.mocked(registry.resolveAgent).mockImplementation(
-      (pluginId: string) =>
-        ({ pluginId, manifest: permissive, connection: {} }) as ReturnType<
-          typeof registry.resolveAgent
-        >,
-    );
-
-    const res = await request(app()).get("/api/agents/presets");
-    const presets = res.body.presets as ResolvedAgentPreset[];
-    expect(presets.every((preset) => preset.degraded === undefined)).toBe(true);
-    expect(presets.find((preset) => preset.id === "__builtin_agent_plan__")?.params).toEqual({
-      mode: "plan",
-    });
-  });
-});
-
-describe("GET /api/agents/:id/config", () => {
-  it("returns the saved config for an installed agent", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
-    vi.mocked(overrides.getEffectiveAgentConfig).mockReturnValue({ model: "opus" });
-
-    const res = await request(app()).get("/api/agents/claude-code/config");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ pluginId: "claude-code", config: { model: "opus" } });
-  });
-
-  it("400s on a malformed plugin id", async () => {
-    const res = await request(app()).get("/api/agents/Not_An_Id/config");
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid plugin id");
-  });
-
-  it("404s on an id that is not an installed agent plugin", async () => {
-    const res = await request(app()).get("/api/agents/nope/config");
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("Unknown agent plugin: nope");
-  });
-});
-
-describe("PUT /api/agents/:id/config", () => {
-  beforeEach(() => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE, CODEX]);
-  });
-
-  it("persists a valid config against the plugin's own file", async () => {
-    const res = await request(app())
-      .put("/api/agents/claude-code/config")
-      .send({ config: { model: "opus" } });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ pluginId: "claude-code", config: { model: "opus" } });
-    expect(overrides.saveAgentConfig).toHaveBeenCalledWith("claude-code", { model: "opus" });
-  });
-
-  it("rejects an out-of-enum value, naming the field and allowed values (AP-TC-011)", async () => {
-    const res = await request(app())
-      .put("/api/agents/claude-code/config")
-      .send({ config: { model: "gpt-5" } });
-
-    expect(res.status).toBe(400);
-    expect(res.body.fieldErrors).toEqual([
-      { path: "model", message: "Must be one of: sonnet, opus" },
-    ]);
-    expect(overrides.saveAgentConfig).not.toHaveBeenCalled();
-  });
-
-  it("validates against the addressed plugin's schema only (AP-TC-003)", async () => {
-    // `reasoningEffort` is Codex's field, not Claude Code's.
-    const rejected = await request(app())
-      .put("/api/agents/claude-code/config")
-      .send({ config: { reasoningEffort: "high" } });
-    expect(rejected.status).toBe(400);
-
-    const accepted = await request(app())
-      .put("/api/agents/codex-cli/config")
-      .send({ config: { reasoningEffort: "high" } });
-    expect(accepted.status).toBe(200);
-    expect(overrides.saveAgentConfig).toHaveBeenCalledWith("codex-cli", {
-      reasoningEffort: "high",
-    });
-  });
-
-  it("writes each plugin to its own id under interleaved saves (AP-TC-009)", async () => {
-    await request(app())
-      .put("/api/agents/claude-code/config")
-      .send({ config: { model: "opus" } });
-    await request(app())
-      .put("/api/agents/codex-cli/config")
-      .send({ config: { reasoningEffort: "low" } });
-    await request(app())
-      .put("/api/agents/claude-code/config")
-      .send({ config: { model: "sonnet" } });
-
-    expect(vi.mocked(overrides.saveAgentConfig).mock.calls).toEqual([
-      ["claude-code", { model: "opus" }],
-      ["codex-cli", { reasoningEffort: "low" }],
-      ["claude-code", { model: "sonnet" }],
-    ]);
-  });
-
-  it("400s on a body that is not { config: object }", async () => {
-    const res = await request(app()).put("/api/agents/claude-code/config").send({ model: "opus" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid body: { config: object } required");
-  });
-
-  it("400s on a malformed plugin id before any write", async () => {
-    const res = await request(app()).put("/api/agents/Bad_Id/config").send({ config: {} });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid plugin id");
-    expect(overrides.saveAgentConfig).not.toHaveBeenCalled();
-  });
-
-  it("404s on an id that is not an installed agent plugin", async () => {
-    const res = await request(app()).put("/api/agents/nope/config").send({ config: {} });
-    expect(res.status).toBe(404);
-  });
-});
-
-describe("GET /api/agents compatibility block (AP-TC-113, AP-TC-114)", () => {
-  const PROBE = {
-    args: ["--version"],
-    parse: "semver" as const,
-    minVersion: "2.1.111",
-    testedCeiling: "2.1.205",
-  };
-
-  function withCompatibility(min?: string, ceiling?: string): PluginManifest {
-    return {
-      ...CLAUDE,
+describe("with agents", () => {
+  installListingCommand();
+  useLiveAgents([
+    { id: "claude-code", name: "Claude Code", configSchema: CLAUDE_SCHEMA },
+    { id: "codex-cli", name: "Codex CLI", configSchema: CODEX_SCHEMA },
+    {
+      id: "acme-agent",
+      name: "Acme",
+      configSchema: closed({ mode: { type: "string", enum: ["plan", "auto"] } }),
+      agentCompatibility: WINDOW,
+      agentInstallGuidance: GUIDANCE,
+    },
+    {
+      ...LISTING_AGENT,
       agentCompatibility: {
-        ...(min !== undefined && { minVersion: min }),
-        ...(ceiling !== undefined && { testedCeiling: ceiling }),
-      },
-    } as PluginManifest;
-  }
-
-  it("renders the declared window with status unknown before any launch has probed", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([withCompatibility("2.1.111", "2.1.205")]);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0].compatibility).toEqual({
-      minVersion: "2.1.111",
-      testedCeiling: "2.1.205",
-      status: "unknown",
-    });
-  });
-
-  it("adds the detected version and its verdict once a probe has run, without re-probing", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([withCompatibility("2.1.111", "2.1.205")]);
-    // A launch probed the CLI at some earlier point; the route reads the cache.
-    await probeAgentVersion("claude-code", "/bin/echo", { ...PROBE, args: ["2.1.207"] });
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0].compatibility).toMatchObject({
-      detectedVersion: "2.1.207",
-      testedCeiling: "2.1.205",
-      status: "above-tested-ceiling",
-    });
-  });
-
-  it("warms a detected version from the manifest probe, with no launch (AP-TC-113)", async () => {
-    const manifest = {
-      ...withCompatibility("2.1.111", "2.1.205"),
-      agentCompatibility: {
-        minVersion: "2.1.111",
-        testedCeiling: "2.1.205",
-        probe: { command: "/bin/echo", args: ["2.1.180"], parse: "semver" as const },
-      },
-    } as PluginManifest;
-    vi.mocked(registry.listAgents).mockReturnValue([manifest]);
-
-    // First read kicks the warm off in the background and answers from cache, so
-    // the route never blocks on a spawn.
-    await request(app()).get("/api/agents");
-    await vi.waitFor(async () => {
-      const res = await request(app()).get("/api/agents");
-      expect(res.body.agents[0].compatibility).toMatchObject({
-        detectedVersion: "2.1.180",
-        status: "within-tested-range",
-      });
-    });
-  });
-
-  it("never probes an agent the host refuses to run", async () => {
-    const manifest = {
-      ...CLAUDE,
-      agentCompatibility: {
-        minVersion: "2.1.111",
-        // A command that would be observable if it were ever spawned.
-        probe: { command: "/bin/echo", args: ["9.9.9"], parse: "semver" as const },
-      },
-    } as PluginManifest;
-    // An agent with the same probe that the host may run, listed after it: once
-    // this one has its version, a probe of the refused one would have landed too.
-    const allowed = { ...manifest, id: "allowed-agent" } as PluginManifest;
-    vi.mocked(registry.listAgents).mockReturnValue([manifest, allowed]);
-    const resolveAny = vi.mocked(registry.resolveAgent).getMockImplementation();
-    vi.mocked(registry.resolveAgent).mockImplementation((id) =>
-      id === "claude-code"
-        ? ({ reason: "not-consented", pluginId: id } as ReturnType<typeof registry.resolveAgent>)
-        : (resolveAny?.(id) as ReturnType<typeof registry.resolveAgent>),
-    );
-
-    const res = await vi.waitFor(async () => {
-      const read = await request(app()).get("/api/agents");
-      expect(read.body.agents[1].compatibility).toMatchObject({ detectedVersion: "9.9.9" });
-      return read;
-    });
-
-    expect(res.body.agents[0].unavailable).toMatchObject({ reason: "not-consented" });
-    // The declared floor still renders; only the detection is withheld.
-    expect(res.body.agents[0].compatibility).toEqual({
-      minVersion: "2.1.111",
-      status: "unknown",
-    });
-  });
-
-  it("omits the block entirely for an agent that declares nothing and was never probed", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CODEX]);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0].compatibility).toBeUndefined();
-  });
-});
-
-describe("GET /api/agents install guidance (APCC-NFR-003)", () => {
-  it("passes the manifest's declared install and update steps through verbatim", async () => {
-    const agentInstallGuidance = {
-      install: { command: "acme-installer", url: "https://example.com/install" },
-      update: { command: "acme update" },
-    };
-    vi.mocked(registry.listAgents).mockReturnValue([
-      { ...CODEX, agentInstallGuidance } as PluginManifest,
-    ]);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0].installGuidance).toEqual(agentInstallGuidance);
-  });
-
-  it("omits the field for an agent that declares none", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CODEX]);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0]).not.toHaveProperty("installGuidance");
-  });
-});
-
-describe("GET /api/agents probed choices (#1268, APCC-TC-002, APCC-TC-003)", () => {
-  const CHOICE_PROBES = {
-    model: { command: "agent", args: ["models"], parse: "dash-line-pairs" as const },
-  };
-
-  const PROBED_SCHEMA = {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      model: { type: "string", title: "Model" },
-      effort: {
-        type: "string",
-        title: "Effort",
-        oneOf: [
-          { const: "low", title: "Low" },
-          { const: "high", title: "High" },
-        ],
+        ...WINDOW,
+        probe: {
+          command: LISTING_AGENT.choiceProbes.model.command,
+          args: ["2.1.180"],
+          parse: "semver",
+        },
       },
     },
-  };
+  ]);
 
-  const PROBED = {
-    ...manifest("cursor-cli", "Cursor CLI", PROBED_SCHEMA),
-    choiceProbes: CHOICE_PROBES,
-    agentInstallLocations: ["~/.local/bin"],
-  } as PluginManifest;
-
-  it("warms the declared choice probes and reports a field with no outcome yet as loading", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(readChoiceProbe).mockReturnValue(undefined);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(vi.mocked(warmChoiceProbes)).toHaveBeenCalledWith("cursor-cli", CHOICE_PROBES, [
-      "~/.local/bin",
-    ]);
-    expect(res.body.agents[0].choiceProbes).toEqual({ model: { state: "loading" } });
-    expect(res.body.agents[0].configSchema).toEqual(PROBED_SCHEMA);
+  beforeEach(() => {
+    fs.rmSync(agentsDir, { recursive: true, force: true });
+    state.saveSettings({ theme: "dark" });
+    upsertConsent("cursor-cli", []);
+    resetAgentVersionProbeCache();
+    resetProbeRunnerCache();
+    vi.mocked(spawnProbe).mockReset();
+    // A read starts its probes in the background: they end with the test.
+    return () => Promise.allSettled(vi.mocked(spawnProbe).mock.results.map(({ value }) => value));
   });
 
-  it("serves resolved choices in the same oneOf shape a static choice field uses", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(readChoiceProbe).mockImplementation((pluginId, field) =>
-      pluginId === "cursor-cli" && field === "model"
-        ? {
-            status: "ok",
-            value: [
-              { value: "gpt-5", label: "GPT-5" },
-              { value: "sonnet-4", label: "Sonnet 4" },
-            ],
-            at: Date.now(),
-          }
-        : undefined,
+  describe("GET /api/agents", () => {
+    it("AP-TC-004 gives each agent with its own schema and its saved config", async () => {
+      await request(app)
+        .put("/api/agents/claude-code/config")
+        .send({ config: { model: "opus" } })
+        .expect(200);
+      const list = await agents();
+      expect(list.map(({ id }) => id).sort()).toEqual([
+        "acme-agent",
+        "claude-code",
+        "codex-cli",
+        "cursor-cli",
+      ]);
+      expect(list.find(({ id }) => id === "claude-code")).toEqual({
+        id: "claude-code",
+        name: "Claude Code",
+        version: "1.0.0",
+        description: "A test plugin",
+        configSchema: CLAUDE_SCHEMA,
+        config: { model: "opus" },
+        unavailable: null,
+      });
+      expect(list.find(({ id }) => id === "codex-cli")).toMatchObject({
+        configSchema: CODEX_SCHEMA,
+        config: {},
+      });
+    });
+
+    it("gives the install and the update step of the manifest (APCC-NFR-003)", async () => {
+      expect((await agentOf("acme-agent")).installGuidance).toEqual(GUIDANCE);
+    });
+
+    it("names what blocks an agent, and starts no probe for it", async () => {
+      removeConsent("cursor-cli");
+      const agent = await agentOf("cursor-cli");
+      expect(agent).toMatchObject({
+        unavailable: {
+          reason: "not-consented",
+          message: expect.stringMatching(/^Agent plugin "cursor-cli" has not been consented/),
+        },
+        compatibility: { ...WINDOW, status: "unknown" },
+        choiceProbes: { model: { state: "loading" } },
+      });
+      expect(spawnProbe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the version of an agent (AP-TC-113, AP-TC-114)", () => {
+    it("AP-TC-114 is not known until a launch has asked for it, and then has a verdict", async () => {
+      const read = async () => (await agentOf("acme-agent")).compatibility;
+      expect(await read()).toEqual({ ...WINDOW, status: "unknown" });
+
+      await probeAgentVersion("acme-agent", "/bin/echo", {
+        ...WINDOW,
+        args: ["2.1.207"],
+        parse: "semver",
+      });
+      expect(await read()).toMatchObject({
+        detectedVersion: "2.1.207",
+        status: "above-tested-ceiling",
+      });
+    });
+
+    it("AP-TC-113 comes from the probe of the manifest with no launch", async () => {
+      await vi.waitFor(async () =>
+        expect((await agentOf("cursor-cli")).compatibility).toMatchObject({
+          detectedVersion: "2.1.180",
+          status: "within-tested-range",
+        }),
+      );
+    });
+  });
+
+  describe("the choices that the CLI of an agent gives (#1268, APCC-TC-002, APCC-TC-024)", () => {
+    const { model: DECLARED, effort } = LISTING_AGENT.configSchema.properties;
+    const lists = () =>
+      vi.mocked(spawnProbe).mock.calls.filter(([, args]) => args[0] !== "2.1.180").length;
+
+    async function readModel() {
+      const { choiceProbes, configSchema } = await agentOf("cursor-cli");
+      const { properties } = configSchema as typeof LISTING_AGENT.configSchema;
+      return { probe: choiceProbes?.model, model: properties.model };
+    }
+
+    const settled = (probeState: "resolved" | "failed") =>
+      vi.waitFor(async () => {
+        const read = await readModel();
+        expect(read.probe?.state).toBe(probeState);
+        return read;
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      return () => vi.useRealTimers();
+    });
+
+    it("load once, and then have the shape of a list of the schema", async () => {
+      expect(await readModel()).toEqual({ probe: { state: "loading" }, model: DECLARED });
+      const { model } = await settled("resolved");
+      expect(model).toEqual(LISTED_MODEL);
+      expect(Object.keys(model).sort()).toEqual(Object.keys(effort).sort());
+      expect(await readModel()).toMatchObject({ probe: { state: "resolved" } });
+      expect(lists()).toBe(1);
+    });
+
+    // The first read after the window must not answer with the old list. It
+    // reports loading, which is what keeps the client polling on this open.
+    it.each([
+      {
+        gives: "the new list",
+        output: { code: 0, stdout: "m-gamma - Gamma", stderr: "" },
+        probe: { state: "resolved" },
+        model: { ...DECLARED, oneOf: [{ const: "m-gamma", title: "Gamma" }] },
+      },
+      {
+        gives: "the cause of a failure",
+        output: { code: 1, stdout: "", stderr: "offline" },
+        probe: {
+          state: "failed",
+          cause: "probe-error",
+          reason: expect.stringContaining("offline"),
+        },
+        model: DECLARED,
+      },
+    ] as const)(
+      "load again after a time, and then give $gives",
+      async ({ output, probe, model }) => {
+        await settled("resolved");
+        vi.setSystemTime(Date.now() + DETECTION_TTL_MS + 1000);
+        vi.mocked(spawnProbe).mockResolvedValue(output);
+        expect(await readModel()).toEqual({ probe: { state: "loading" }, model: DECLARED });
+        expect(await settled(probe.state)).toEqual({ probe, model });
+      },
+    );
+  });
+
+  // #1084: the client never resolves a preset itself, so these tests are about
+  // the fields that it reads, and mostly the advisory `degraded` block.
+  describe("GET /api/agents/presets", () => {
+    const PLAN = "__builtin_agent_plan__";
+    const BUILT_IN = ["__builtin_agent__", PLAN, "__builtin_agent_auto__"];
+
+    async function presets(defaultAgentPluginId: string, tools = {}) {
+      state.saveSettings({
+        theme: "dark",
+        jigs: { autoInject: true, autoExecute: true, defaultAgentPluginId },
+        ...tools,
+      });
+      const res = await request(app).get("/api/agents/presets").expect(200);
+      return res.body.presets as ResolvedAgentPreset[];
+    }
+
+    it("gives the built-in presets and then the ones of the app", async () => {
+      const agentTools = [{ id: "at-1", name: "Deep work", agent: "claude-code" }];
+      const list = await presets("claude-code", { agentTools });
+      expect(list.map(({ id, source }) => [id, source])).toEqual([
+        ...BUILT_IN.map((id) => [id, "builtin"]),
+        ["at-1", "app"],
+      ]);
+    });
+
+    // One schema refuses the param, and the other does not name it (#1149).
+    it.each([
+      ["refuses", "claude-code", "Claude Code"],
+      ["does not name", "codex-cli", "Codex CLI"],
+    ])(
+      "tells which param a built-in preset loses when the schema %s it",
+      async (_case, id, name) => {
+        const list = await presets(id);
+        const plan = list.find((preset) => preset.id === PLAN);
+        expect(plan).toMatchObject({ params: {}, degraded: { droppedParams: ["mode"] } });
+        expect(plan?.degraded?.message).toMatch(/Agent \(Plan\).*mode/);
+        expect(plan?.degraded?.message).toContain(name);
+        expect(plan).not.toHaveProperty("unresolved");
+        expect(list.find((preset) => preset.id === BUILT_IN[0])).not.toHaveProperty("degraded");
+      },
     );
 
-    const res = await request(app()).get("/api/agents");
-    const { model, effort } = res.body.agents[0].configSchema.properties;
-
-    expect(res.body.agents[0].choiceProbes).toEqual({ model: { state: "resolved" } });
-    expect(model).toEqual({
-      type: "string",
-      title: "Model",
-      oneOf: [
-        { const: "gpt-5", title: "GPT-5" },
-        { const: "sonnet-4", title: "Sonnet 4" },
-      ],
+    it("keeps the params that the schema of the agent takes", async () => {
+      const list = await presets("acme-agent");
+      expect(list.filter((preset) => preset.degraded)).toEqual([]);
+      expect(list.find((preset) => preset.id === PLAN)?.params).toEqual({ mode: "plan" });
     });
-    // Same keys, same branch shape: the form cannot tell the two apart.
-    expect(Object.keys(model).sort()).toEqual(Object.keys(effort).sort());
-    expect(Object.keys(model.oneOf[0]).sort()).toEqual(Object.keys(effort.oneOf[0]).sort());
-    // The shared registry object is never rewritten by a read.
-    expect(PROBED_SCHEMA.properties.model).toEqual({ type: "string", title: "Model" });
   });
 
-  it("reports a failed probe with its cause and serves the declared property unchanged", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(readChoiceProbe).mockReturnValue({
-      status: "failed",
-      cause: "command-not-found",
-      reason: "Command not found: agent",
-      at: Date.now(),
+  describe("the config of an agent", () => {
+    const read = async (id: string) =>
+      (await request(app).get(`/api/agents/${id}/config`).expect(200)).body;
+    const put = (id: string, body: object) =>
+      request(app).put(`/api/agents/${id}/config`).send(body);
+
+    it("AP-TC-009 is saved for each agent on its own", async () => {
+      for (const [pluginId, config] of [
+        ["claude-code", { model: "opus" }],
+        ["codex-cli", { reasoningEffort: "low" }],
+        ["claude-code", { model: "sonnet" }],
+      ] as const) {
+        const res = await put(pluginId, { config }).expect(200);
+        expect(res.body).toEqual({ pluginId, config });
+      }
+      expect(await read("claude-code")).toEqual({
+        pluginId: "claude-code",
+        config: { model: "sonnet" },
+      });
+      expect(await read("codex-cli")).toEqual({
+        pluginId: "codex-cli",
+        config: { reasoningEffort: "low" },
+      });
     });
 
-    const res = await request(app()).get("/api/agents");
-
-    expect(res.body.agents[0].choiceProbes).toEqual({
-      model: { state: "failed", cause: "command-not-found", reason: "Command not found: agent" },
+    it("AP-TC-011 is refused with the field and its values when a value is not one of them", async () => {
+      const res = await put("claude-code", { config: { model: "gpt-5" } }).expect(400);
+      expect(res.body.fieldErrors).toEqual([
+        { path: "model", message: "Must be one of: sonnet, opus" },
+      ]);
+      expect((await read("claude-code")).config).toEqual({});
     });
-    expect(res.body.agents[0].configSchema).toEqual(PROBED_SCHEMA);
-  });
 
-  it("omits the state map for a manifest that declares no choice probes", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([CLAUDE]);
+    it("AP-TC-003 is held against the schema of its own agent", async () => {
+      await put("claude-code", { config: { reasoningEffort: "high" } }).expect(400);
+      const res = await put("codex-cli", { config: { reasoningEffort: "high" } }).expect(200);
+      expect(res.body.config).toEqual({ reasoningEffort: "high" });
+    });
 
-    const res = await request(app()).get("/api/agents");
+    it("is refused with 400 for a body with no config", async () => {
+      const res = await put("claude-code", { model: "opus" }).expect(400);
+      expect(res.body.error).toBe("Invalid body: { config: object } required");
+    });
 
-    expect(res.body.agents[0]).not.toHaveProperty("choiceProbes");
-    expect(res.body.agents[0].configSchema).toEqual(CLAUDE_SCHEMA);
-    expect(vi.mocked(readChoiceProbe)).not.toHaveBeenCalled();
-  });
+    it("answers 500 when it cannot be saved", async () => {
+      fs.writeFileSync(agentsDir, "not a folder");
+      const res = await put("claude-code", { config: { model: "opus" } }).expect(500);
+      expect(res.body.error).toMatch(/EEXIST|ENOTDIR/);
+    });
 
-  it("never warms a choice probe for an agent the host refuses to run", async () => {
-    vi.mocked(registry.listAgents).mockReturnValue([PROBED]);
-    vi.mocked(registry.resolveAgent).mockReturnValue({
-      reason: "not-consented",
-      pluginId: "cursor-cli",
-    } as ReturnType<typeof registry.resolveAgent>);
-    vi.mocked(readChoiceProbe).mockReturnValue(undefined);
-
-    const res = await request(app()).get("/api/agents");
-
-    expect(vi.mocked(warmChoiceProbes)).not.toHaveBeenCalled();
-    expect(res.body.agents[0].unavailable).toMatchObject({ reason: "not-consented" });
+    it.each([
+      [400, "Not_An_Id", "Invalid plugin id"],
+      [404, "nope", "Unknown agent plugin: nope"],
+    ])("answers %i for the id %s", async (status, id, error) => {
+      const got = await request(app).get(`/api/agents/${id}/config`).expect(status);
+      expect(got.body).toEqual({ error });
+      const saved = await put(id, { config: {} }).expect(status);
+      expect(saved.body).toEqual({ error });
+    });
   });
 });

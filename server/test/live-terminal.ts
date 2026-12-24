@@ -1,7 +1,7 @@
 // The real terminal service over a fake process for each session. Import this
 // module before any module of the server: the fake holds for the modules that
 // load after it.
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { spawn } from "node-pty";
 import type { Bench, TerminalSession } from "@roubo/shared";
 import { createMockPty, lastPtyOf } from "./terminal.js";
@@ -27,7 +27,16 @@ export async function openAgentSession(bench: Bench, agentPluginId: string) {
   return { session, pty: lastPtyOf(vi.mocked(spawn)) };
 }
 
-/** End each session of a test with the test. */
+/** The program that started last, with its process. */
+export function lastSpawn() {
+  const [file, args, options] = vi.mocked(spawn).mock.lastCall ?? [];
+  return { file, args, options, pty: lastPtyOf(vi.mocked(spawn)) };
+}
+
+/** Start each test with no program started, and end each session of a test with the test. */
 export function useLiveTerminal(): void {
+  beforeEach(() => {
+    vi.mocked(spawn).mockClear();
+  });
   afterEach(destroyAllSessions);
 }

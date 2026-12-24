@@ -49,7 +49,9 @@ app.use(express.json());
 app.use("/", router);
 
 const live = useLiveProjects();
-const tracker = useLiveTracker("tracker", "limited-tracker");
+const tracker = useLiveTracker("tracker");
+// It does not declare that it can file an issue or link two issues.
+useLiveTracker("limited-tracker", { capabilities: {} });
 let repo: string;
 
 beforeEach(() => {
