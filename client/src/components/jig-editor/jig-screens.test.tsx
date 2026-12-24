@@ -123,23 +123,31 @@ function serveJigs({ list, source }: Screens) {
     const jig = jigs.find((one) => one.id === id);
     return jig ? answer(jig) : refusal(404, { error: "Jig not found" });
   };
-  server.answer(routes.list, listJigs);
-  server.answer(routes.read, ({ params }) => answerFor(params.jigId, (jig) => jig));
-  server.answer(routes.create, ({ body }) => {
+  // An app route has no project. The server knows one project only.
+  const isUnknown = ({ projectId = "shop" }: Record<string, string>) => projectId !== "shop";
+  const noProject = refusal(404, { error: "Project not found" });
+  server.answer(routes.list, ({ params }) => (isUnknown(params) ? noProject : listJigs()));
+  server.answer(routes.read, ({ params }) =>
+    isUnknown(params) ? noProject : answerFor(params.jigId, (jig) => jig),
+  );
+  server.answer(routes.create, ({ params, body }) => {
+    if (isUnknown(params)) return noProject;
     const request = body as JigCreateRequest;
     const created = { ...makeJig(request.name, source), ...request };
     jigs = [...jigs, created];
     return created;
   });
-  server.answer(routes.change, ({ params, body }) =>
-    answerFor(params.jigId, (jig) => {
+  server.answer(routes.change, ({ params, body }) => {
+    if (isUnknown(params)) return noProject;
+    return answerFor(params.jigId, (jig) => {
       const { agentPluginId, ...texts } = body as JigUpdateRequest;
       const changed = { ...jig, ...texts, agentPluginId: agentPluginId ?? undefined };
       jigs = jigs.map((one) => (one === jig ? changed : one));
       return changed;
-    }),
-  );
+    });
+  });
   server.answer(routes.remove, ({ params }) => {
+    if (isUnknown(params)) return noProject;
     jigs = jigs.filter((jig) => jig.id !== params.jigId);
   });
   server.answer("GET /projects", [makeProject({ id: "shop" })]);
@@ -260,7 +268,11 @@ describe.each([APP, PROJECT])("the jigs of the $list settings", (screens) => {
   it("keeps a jig that is in use, and says where", async () => {
     server.answer(
       ROUTES[list].remove,
-      refusal(409, { error: "In use", code: "JIG_REFERENCED", references: [use] }),
+      refusal(409, {
+        error: "Jig is still referenced and cannot be deleted",
+        code: "JIG_REFERENCED",
+        references: [use],
+      }),
     );
     const user = userEvent.setup();
     openSettings(settings);

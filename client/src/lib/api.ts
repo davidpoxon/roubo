@@ -17,9 +17,7 @@ import type {
   TerminalSession,
   TerminalCreateResponse,
   NormalizedIssue,
-  NormalizedComment,
   PaginatedIssues,
-  AssignIssueResponse,
   CreateBenchWithIssueResponse,
   JigMeta,
   JigDetail,
@@ -269,10 +267,6 @@ export function unregisterProject(
 
 export function reloadProjectConfig(projectId: string): Promise<RegisteredProject> {
   return request(`/projects/${projectId}/reload-config`, { method: "POST" });
-}
-
-export function fetchProjectConfig(projectId: string) {
-  return request<{ config: RouboConfig; configValid: boolean }>(`/projects/${projectId}/config`);
 }
 
 // Benches
@@ -1381,8 +1375,7 @@ export function applyTransition(
   });
 }
 
-// Plugin RPC assignment (IP-WU-019). Distinct from `assignIssue` below, which
-// attaches an issue to a local bench. These call into the active integration
+// Plugin RPC assignment (IP-WU-019). These call into the active integration
 // plugin's assignIssue / unassignIssue methods to update the remote tracker.
 export function assignIssueToUser(
   projectId: string,
@@ -1403,35 +1396,6 @@ export function unassignIssueFromUser(
   return requestVoid(`/projects/${projectId}/issues/${encodeURIComponent(externalId)}/assign`, {
     method: "DELETE",
     body: JSON.stringify({ assigneeExternalId }),
-  });
-}
-
-export function fetchIssueComments(
-  projectId: string,
-  externalId: string,
-): Promise<NormalizedComment[]> {
-  return request(`/projects/${projectId}/issues/${encodeURIComponent(externalId)}/comments`);
-}
-
-export function fetchLabels(projectId: string): Promise<string[]> {
-  return request(`/projects/${projectId}/labels`);
-}
-
-export function assignIssue(
-  projectId: string,
-  benchId: number,
-  externalId: string,
-): Promise<AssignIssueResponse> {
-  return request(`/projects/${projectId}/benches/${benchId}/assign-issue`, {
-    method: "POST",
-    // The agent the assignment starts gets the theme at spawn (#1383).
-    body: JSON.stringify({ externalId, appTheme: resolvedTheme() }),
-  });
-}
-
-export function unassignIssue(projectId: string, benchId: number): Promise<Bench> {
-  return request(`/projects/${projectId}/benches/${benchId}/assign-issue`, {
-    method: "DELETE",
   });
 }
 
