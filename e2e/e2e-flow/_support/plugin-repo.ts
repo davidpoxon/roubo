@@ -3,8 +3,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext } from "@playwright/test";
+import { WORKER_SERVER } from "../../worker-servers.js";
 
 // A community plugin repository for the install journeys (IP-TC-159,
 // IP-TC-160), and the git server that the app clones it from.
@@ -16,14 +16,8 @@ import { expect, type APIRequestContext } from "@playwright/test";
 //
 // The repository holds a manifest and a one-line entry that runs the e2e stub,
 // as the other stub fixtures do. The entry resolves after the install, because
-// the app installs a plugin as a sibling of the stub under the e2e user plugin
-// directory (`e2e/fixtures/`, see playwright.config.ts).
-
-/** The directory that the e2e server takes user plugins from. */
-const USER_PLUGINS_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../fixtures",
-);
+// the app installs a plugin next to the stub, in the plugin directory of the
+// server (e2e/worker-servers.ts).
 
 /** The id, the name and the version of the community plugin. */
 export const COMMUNITY_PLUGIN = {
@@ -170,8 +164,8 @@ export async function servePluginRepo(): Promise<ServedPluginRepo> {
 /**
  * Take the community plugin out of the app and out of the user plugin
  * directory, so that each run starts with it not installed. An install leaves
- * the plugin in `e2e/fixtures/<id>`, POST /test/__reset does not remove it, and
- * a directory that a stopped run left there refuses the next install.
+ * the plugin in that directory, POST /test/__reset does not remove it, and a
+ * directory that a failed test left there refuses the next install.
  *
  * Call it after POST /test/__reset: the app refuses to uninstall a plugin that
  * a project still uses.
@@ -186,5 +180,8 @@ export async function removeCommunityPlugin(request: APIRequestContext): Promise
     refused.push(...(removed.ok() ? [] : [`${removed.status()} ${await removed.text()}`]));
   }
   expect(refused, `DELETE /api/plugins/${COMMUNITY_PLUGIN.id}`).toEqual([]);
-  fs.rmSync(path.join(USER_PLUGINS_DIR, COMMUNITY_PLUGIN.id), { recursive: true, force: true });
+  fs.rmSync(path.join(WORKER_SERVER.plugins, COMMUNITY_PLUGIN.id), {
+    recursive: true,
+    force: true,
+  });
 }

@@ -15,8 +15,8 @@ import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-m
 // The whole page, not the card: the #1304 regression sat in the sidebar.
 //
 // HOW EACH PROBE STATE IS PRODUCED. The #1276 manual recipe restarted the server
-// between states to empty the probe cache. One shared server serves this whole
-// run, so instead:
+// between states to empty the probe cache. One server serves every spec of a
+// Playwright worker, so instead:
 //
 //   - the `agent-choice-probe` bundled overlay declares a `dash-line-pairs`
 //     choice probe for its `probedModel` field, pointed at

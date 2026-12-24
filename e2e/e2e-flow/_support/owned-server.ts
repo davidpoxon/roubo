@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 // A Roubo server that one spec owns, on a home directory of its own.
 //
-// The shared server of an e2e run starts one time and `/test/__reset` clears
+// The server of a Playwright worker starts one time and `/test/__reset` clears
 // its state. A journey about the first start of the app (IP-TC-158) needs the
 // opposite: state that is on disk before the server starts, and a second start
 // on the same state. So the spec writes a home directory, starts the built
