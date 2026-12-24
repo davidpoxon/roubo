@@ -464,6 +464,7 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
           setupComplete: true,
         });
 
+        // The cleanup is in the server log.
         expectConsole(
           "info",
           `[bench-manager] pre-restart cleanup: composeDown(${COMPOSE_PROJECT}) succeeded for plugin '${DB_PLUGIN_ID}'`,
@@ -471,7 +472,6 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
         await benchManager.handleComponentPluginPreRestart(DB_PLUGIN_ID);
 
         expect(dockerService.composeDownByProject).toHaveBeenCalledWith(COMPOSE_PROJECT);
-        // The cleanup is in the server log.
       },
     );
 

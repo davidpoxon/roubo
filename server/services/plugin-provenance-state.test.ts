@@ -59,7 +59,7 @@ describe("loadProvenanceState", () => {
   it("backs up and recovers from a corrupt file", async () => {
     fs.mkdirSync(path.dirname(statePath()), { recursive: true });
     fs.writeFileSync(statePath(), "{ not json");
-    expectConsole("warn", "corrupt");
+    expectConsole("warn", "plugins-provenance.json corrupt (invalid JSON");
     const fresh = await freshImport();
 
     // No prior in-memory snapshot, so a corrupt file reads as "nothing recorded"
@@ -74,7 +74,10 @@ describe("loadProvenanceState", () => {
   it("backs up a file whose shape the schema rejects", async () => {
     fs.mkdirSync(path.dirname(statePath()), { recursive: true });
     fs.writeFileSync(statePath(), JSON.stringify({ schemaVersion: 99, plugins: {} }));
-    expectConsole("warn", "schema rejected");
+    expectConsole(
+      "warn",
+      /plugins-provenance\.json corrupt \(schema rejected[^]*\); backed up to /,
+    );
     const fresh = await freshImport();
     expect(fresh.loadProvenanceState()).toBeNull();
   });

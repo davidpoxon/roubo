@@ -38,7 +38,7 @@ beforeEach(() => {
   fs.rmSync(path.join(state.getRouboDir(), "issue-snapshots"), { recursive: true, force: true });
   issueSnapshotCache.clearAll();
   // Each read of the cut list says in the log which cache answered it.
-  routine = allowConsole("info", "[cut-list-cache] ");
+  routine = allowConsole("info", "[cut-list-cache] cache ");
 });
 
 /** A project whose issues come from the tracker, with this in its `roubo.yaml` too. */
@@ -274,7 +274,9 @@ describe("GET /:projectId/issues", () => {
       addProject();
       list(["1", "2"]);
       const { body: good } = await read("issues?pageSize=1").expect(200);
+      const discarded = allowConsole("info", "[cut-list-cache] discard plugin-evicted");
       await tracker.stop(pluginStatus);
+      expect(discarded).toHaveLength(pluginStatus === "disabled" ? 1 : 0);
       routine.length = 0;
       const served = expectConsole("warn", "[cut-list-cache] stale-serve");
 

@@ -615,8 +615,11 @@ describe("getDefaultJigId cascade", () => {
   });
 
   it("falls through from invalid project default through invalid app default to global", () => {
-    expectConsole("warn", "Configured project default jig 'deleted-project-bp' not found");
-    expectConsole("warn", "Configured app default jig 'deleted-app-bp' not found");
+    const project = expectConsole(
+      "warn",
+      "Configured project default jig 'deleted-project-bp' not found",
+    );
+    const app = expectConsole("warn", "Configured app default jig 'deleted-app-bp' not found");
     const repoDir = path.join(tmpDir, "repo");
     vi.mocked(projectRegistry.getProject).mockReturnValue({
       id: "project-1",
@@ -629,6 +632,7 @@ describe("getDefaultJigId cascade", () => {
     });
     invalidateCache();
     expect(getDefaultJigId("project-1")).toBe("__global_default__");
+    expect([project.length, app.length]).toEqual([1, 1]);
   });
 
   it("project wins over valid app default when project jig exists", () => {

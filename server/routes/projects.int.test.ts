@@ -603,6 +603,7 @@ describe("/:projectId/integration/fields", () => {
     await put({ repo: "acme/new" }).expect(200);
 
     await waitFor(() => lines.length > 0);
+    expect(lines).toHaveLength(1);
     expect(configOf("p1")?.project.repo).toBe("acme/new");
     expect(sources()).toBeUndefined();
   });
