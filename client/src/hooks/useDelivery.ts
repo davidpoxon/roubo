@@ -41,14 +41,16 @@ export const DELIVERY_TIME_REFETCH_MS = 60_000;
  * reads it again; the delivery view and a unit's drill-in share the one read.
  */
 export function useDeliveryTime(projectId: string, benchId: number, seq: number) {
-  return useQuery({
-    queryKey: ["delivery-time", projectId, benchId, seq] as const,
-    queryFn: () => api.fetchDeliveryTime(projectId, benchId),
-    retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.open === false ? false : DELIVERY_TIME_REFETCH_MS,
-    placeholderData: (previous) => previous,
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: ["delivery-time", projectId, benchId, seq] as const,
+      queryFn: () => api.fetchDeliveryTime(projectId, benchId),
+      retry: false,
+      refetchInterval: (query) =>
+        query.state.data?.open === false ? false : DELIVERY_TIME_REFETCH_MS,
+      placeholderData: (previous) => previous,
+    }),
+  );
 }
 
 /**

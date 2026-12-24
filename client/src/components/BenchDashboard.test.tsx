@@ -5,6 +5,7 @@ import { MemoryRouter, Routes, Route, Navigate, createMemoryRouter } from "react
 import { RouterProvider } from "react-router/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
+import type { Answer } from "../hooks/useHeldAnswer";
 import type { Bench, ProjectIntegrationState, RegisteredProject } from "@roubo/shared";
 
 const mockNavigate = vi.fn();
@@ -464,7 +465,7 @@ function stubDefaults({
   mockedUseProjectBenches.mockReturnValue({
     data: benches,
     isLoading: benchesLoading,
-  } as unknown as UseQueryResult<Bench[]>);
+  } as unknown as Answer<Bench[]>);
   mockedUseCreateBench.mockReturnValue({
     mutate: createMutate,
     isPending: false,

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ProjectSidebar from "./ProjectSidebar";
 import { RegisterProjectModalProvider } from "./RegisterProjectModalProvider";
 import type { UseQueryResult } from "@tanstack/react-query";
+import type { Answer } from "../hooks/useHeldAnswer";
 import type { RegisteredProject, Bench } from "@roubo/shared";
 
 vi.mock("../hooks/useProjects");
@@ -68,7 +69,7 @@ function stubNoData() {
   mockedUseProjects.mockReturnValue({ data: undefined } as unknown as UseQueryResult<
     RegisteredProject[]
   >);
-  mockedUseAllBenches.mockReturnValue({ data: undefined } as unknown as UseQueryResult<Bench[]>);
+  mockedUseAllBenches.mockReturnValue({ data: undefined } as unknown as Answer<Bench[]>);
 }
 
 beforeEach(() => {
@@ -109,7 +110,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar("/");
       const header = screen.getByRole("button", { name: "Projects" });
       expect(header).not.toHaveAttribute("aria-current");
@@ -125,7 +126,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       const { unmount } = renderSidebar("/projects");
       expect(screen.getByRole("button", { name: "Projects" })).toHaveAttribute(
         "aria-current",
@@ -140,7 +141,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar();
       expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Register project")).not.toBeInTheDocument();
@@ -151,7 +152,7 @@ describe("ProjectSidebar", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
-    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.getByText("My Project")).toBeInTheDocument();
   });
@@ -160,7 +161,7 @@ describe("ProjectSidebar", () => {
     mockedUseProjects.mockReturnValue({
       data: [makeProject({ config: undefined })],
     } as unknown as UseQueryResult<RegisteredProject[]>);
-    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.getByText("proj-1")).toBeInTheDocument();
   });
@@ -171,7 +172,7 @@ describe("ProjectSidebar", () => {
     >);
     mockedUseAllBenches.mockReturnValue({
       data: [makeBench(), makeBench({ id: 2, branch: "feat/other" })],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.getByText("2")).toBeInTheDocument();
   });
@@ -180,7 +181,7 @@ describe("ProjectSidebar", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
-    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.queryByText("0")).toBeNull();
   });
@@ -191,7 +192,7 @@ describe("ProjectSidebar", () => {
     >);
     mockedUseAllBenches.mockReturnValue({
       data: [makeBench({ branch: "feat/my-feature" })],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.getByText("feat/my-feature")).toBeInTheDocument();
   });
@@ -202,7 +203,7 @@ describe("ProjectSidebar", () => {
     >);
     mockedUseAllBenches.mockReturnValue({
       data: [makeBench({ status: "preparing" })],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar();
     expect(screen.getByRole("img", { name: "preparing" })).toBeInTheDocument();
   });
@@ -211,7 +212,7 @@ describe("ProjectSidebar", () => {
     mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
       RegisteredProject[]
     >);
-    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+    mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
     renderSidebar("/projects/proj-1");
     expect(screen.getByText("My Project").closest("button")).toHaveAttribute(
       "aria-current",
@@ -225,7 +226,7 @@ describe("ProjectSidebar", () => {
     >);
     mockedUseAllBenches.mockReturnValue({
       data: [makeBench({ id: 1 })],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar("/projects/proj-1/benches/1");
     expect(screen.getByText("My Project").closest("button")).not.toHaveAttribute("aria-current");
   });
@@ -239,7 +240,7 @@ describe("ProjectSidebar", () => {
         makeBench({ id: 1, branch: "feat/my-feature" }),
         makeBench({ id: 2, branch: "feat/other" }),
       ],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar("/projects/proj-1/benches/1");
     expect(screen.getByText("feat/my-feature").closest("button")).toHaveAttribute(
       "aria-current",
@@ -269,7 +270,7 @@ describe("ProjectSidebar", () => {
         makeBench({ id: 1, projectId: "proj-a", branch: "feat/alpha" }),
         makeBench({ id: 2, projectId: "proj-b", branch: "feat/beta" }),
       ],
-    } as unknown as UseQueryResult<Bench[]>);
+    } as unknown as Answer<Bench[]>);
     renderSidebar();
 
     const projectASection = screen.getByText("Project A").closest("div");
@@ -292,7 +293,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar();
       expect(screen.getByLabelText("Register project")).toBeInTheDocument();
     });
@@ -301,7 +302,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar();
       await userEvent.click(screen.getByLabelText("Register project"));
       expect(screen.getByTestId("register-modal")).toBeInTheDocument();
@@ -311,7 +312,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar();
       expect(screen.getByText("Register project")).toBeInTheDocument();
     });
@@ -320,7 +321,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
       renderSidebar();
       await userEvent.click(screen.getByText("Register project"));
       expect(screen.getByTestId("register-modal")).toBeInTheDocument();
@@ -345,7 +346,7 @@ describe("ProjectSidebar", () => {
             ],
           }),
         ],
-      } as unknown as UseQueryResult<Bench[]>);
+      } as unknown as Answer<Bench[]>);
       renderSidebar();
       const benchButton = screen.getByText("feat/my-feature").closest("button");
       expect(benchButton?.querySelector('[aria-label="Action needed"]')).not.toBeNull();
@@ -357,7 +358,7 @@ describe("ProjectSidebar", () => {
       >);
       mockedUseAllBenches.mockReturnValue({
         data: [makeBench({ notifications: [] })],
-      } as unknown as UseQueryResult<Bench[]>);
+      } as unknown as Answer<Bench[]>);
       renderSidebar();
       const benchButton = screen.getByText("feat/my-feature").closest("button");
       expect(benchButton?.querySelector('[aria-label="Action needed"]')).toBeNull();
@@ -382,7 +383,7 @@ describe("ProjectSidebar", () => {
             ],
           }),
         ],
-      } as unknown as UseQueryResult<Bench[]>);
+      } as unknown as Answer<Bench[]>);
       renderSidebar("/projects/proj-1/benches/1");
       const benchButton = screen.getByText("feat/my-feature").closest("button");
       expect(benchButton?.querySelector('[aria-label="Action needed"]')).toBeNull();
@@ -408,7 +409,7 @@ describe("ProjectSidebar", () => {
             ],
           }),
         ],
-      } as unknown as UseQueryResult<Bench[]>);
+      } as unknown as Answer<Bench[]>);
       renderSidebar();
       const projectButton = screen.getByText("My Project").closest("button");
       expect(projectButton?.querySelector('[aria-label="Action needed"]')).not.toBeNull();
@@ -434,7 +435,7 @@ describe("ProjectSidebar", () => {
             ],
           }),
         ],
-      } as unknown as UseQueryResult<Bench[]>);
+      } as unknown as Answer<Bench[]>);
       renderSidebar("/projects/proj-1/benches/1");
       const projectButton = screen.getByText("My Project").closest("button");
       expect(projectButton?.querySelector('[aria-label="Action needed"]')).not.toBeNull();
@@ -446,7 +447,7 @@ describe("ProjectSidebar", () => {
       mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
-      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as UseQueryResult<Bench[]>);
+      mockedUseAllBenches.mockReturnValue({ data: [] } as unknown as Answer<Bench[]>);
     }
 
     it("collapses to an icon rail that hides the project list and keeps the nav icons", async () => {
