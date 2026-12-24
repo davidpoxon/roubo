@@ -76,7 +76,9 @@ describe("with agents", () => {
     upsertConsent("cursor-cli", []);
     resetAgentVersionProbeCache();
     resetProbeRunnerCache();
-    vi.mocked(spawnProbe).mockClear();
+    vi.mocked(spawnProbe).mockReset();
+    // A read starts its probes in the background: they end with the test.
+    return () => Promise.allSettled(vi.mocked(spawnProbe).mock.results.map(({ value }) => value));
   });
 
   describe("GET /api/agents", () => {
