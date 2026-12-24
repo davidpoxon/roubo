@@ -30,9 +30,12 @@ import {
   getContainerId,
   getContainerInfoById,
 } from "./docker.js";
+import { oneTurn } from "../test/waits.js";
 import { runCommand } from "./exec.js";
 
 const mockRunCommand = vi.mocked(runCommand);
+/** What lets a `down` end the command. */
+const stoppable = { signal: expect.any(AbortSignal) };
 
 beforeEach(() => {
   mockListContainers.mockReset();
@@ -65,6 +68,9 @@ describe("composeUp", () => {
       ["compose", "-f", "docker-compose.yml", "-p", "roubo-project-bench-1", "up", "-d", "db"],
       "/repo",
       {},
+      undefined,
+      undefined,
+      stoppable,
     );
     expect(result).toEqual({ success: true, stdout: "started", stderr: "" });
   });
@@ -74,10 +80,15 @@ describe("composeUp", () => {
 
     await composeUp({ ...baseOpts, portOverrides: { "1433": "1434", "5432": "5433" } });
 
-    expect(mockRunCommand).toHaveBeenCalledWith("docker", expect.any(Array), "/repo", {
-      1433: "1434",
-      5432: "5433",
-    });
+    expect(mockRunCommand).toHaveBeenCalledWith(
+      "docker",
+      expect.any(Array),
+      "/repo",
+      { 1433: "1434", 5432: "5433" },
+      undefined,
+      undefined,
+      stoppable,
+    );
   });
 
   it("returns success:false when runCommand returns non-zero", async () => {
@@ -156,6 +167,65 @@ describe("composeDownByProject", () => {
   });
 });
 
+describe("a down while containers of the project start (#2043)", () => {
+  const PROJECT = "roubo-project-bench-1";
+  const files = { composeFile: "docker-compose.yml", cwd: "/repo", portOverrides: {} };
+  let ran: string[];
+  /** Ends the `up` or the `run` of a project, as `runCommand` does after its signal. */
+  let end: Record<string, () => void>;
+  let signals: Record<string, AbortSignal | undefined>;
+
+  beforeEach(() => {
+    ran = [];
+    end = {};
+    signals = {};
+    mockRunCommand.mockImplementation((_cmd, args, _cwd, _env, _timeoutMs, _stdin, options) => {
+      const projectName = args[args.indexOf("-p") + 1];
+      if (args.includes("down")) {
+        ran.push(projectName);
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }
+      signals[projectName] = options?.signal;
+      return new Promise((resolve) => {
+        end[projectName] = () => resolve({ code: 1, stdout: "", stderr: "", aborted: true });
+      });
+    });
+  });
+
+  it.each([
+    ["composeDown", () => composeDown(PROJECT, "docker-compose.yml", "/repo")],
+    ["composeDownByProject", () => composeDownByProject(PROJECT)],
+  ])("%s ends what starts in this project, and waits for it", async (_, down) => {
+    const other = "roubo-project-bench-2";
+    const up = composeUp({ ...files, service: "db", projectName: PROJECT });
+    const otherUp = composeUp({ ...files, service: "db", projectName: other });
+
+    const downed = down();
+    await oneTurn();
+    expect(signals[PROJECT]?.aborted).toBe(true);
+    expect(signals[other]?.aborted).toBe(false);
+    expect(ran).toEqual([]);
+
+    end[PROJECT]();
+    await downed;
+    expect(ran).toEqual([PROJECT]);
+    expect(await up).toMatchObject({ success: false });
+    end[other]();
+    await otherUp;
+  });
+
+  it("ends an init service too", async () => {
+    const init = composeRunInit({ ...files, initService: "db-init", projectName: PROJECT });
+
+    const downed = composeDownByProject(PROJECT);
+    expect(signals[PROJECT]?.aborted).toBe(true);
+    end[PROJECT]();
+    await downed;
+
+    expect(await init).toMatchObject({ success: false });
+  });
+});
+
 describe("composeRunInit", () => {
   const baseOpts = {
     composeFile: "docker-compose.yml",
@@ -185,6 +255,8 @@ describe("composeRunInit", () => {
       "/repo",
       {},
       undefined,
+      undefined,
+      stoppable,
     );
   });
 
@@ -199,6 +271,8 @@ describe("composeRunInit", () => {
       "/repo",
       { HOST_PORT: "1434" },
       undefined,
+      undefined,
+      stoppable,
     );
   });
 
@@ -207,7 +281,15 @@ describe("composeRunInit", () => {
 
     await composeRunInit({ ...baseOpts, timeoutMs: 60000 });
 
-    expect(mockRunCommand).toHaveBeenCalledWith("docker", expect.any(Array), "/repo", {}, 60000);
+    expect(mockRunCommand).toHaveBeenCalledWith(
+      "docker",
+      expect.any(Array),
+      "/repo",
+      {},
+      60000,
+      undefined,
+      stoppable,
+    );
   });
 
   it("returns success when init service succeeds", async () => {
