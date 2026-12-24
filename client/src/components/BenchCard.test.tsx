@@ -16,7 +16,9 @@ import { ApiError } from "../lib/api";
 import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { deliveryReadError, fourUnitRecord, NO_DELIVERY_RECORD } from "../test/delivery-fixtures";
+import { passTime } from "../test/fake-clock";
 import { refusal, server } from "../test/fake-server";
+import { idleMutation } from "../test/mutations";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router", async (importOriginal) => {
@@ -109,29 +111,45 @@ function makeDefaultMutations() {
 
 function renderCard(bench: Bench, projectName?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const card = (shown: Bench) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <BenchCard bench={bench} projectName={projectName} />
+        <BenchCard bench={shown} projectName={projectName} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender, ...rendered } = render(card(bench));
+  return { ...rendered, show: (next: Bench) => rerender(card(next)) };
 }
 
 const noop = () => {};
 
 function restartRuns() {
-  mockedUseRestartBenchWithConfig.mockReturnValue({
-    mutate: mockedUseRestartBenchWithConfig().mutate,
-    isPending: true,
-  } as unknown as ReturnType<typeof useRestartBenchWithConfig>);
+  const { mutate } = mockedUseRestartBenchWithConfig();
+  mockedUseRestartBenchWithConfig.mockReturnValue(idleMutation({ mutate, isPending: true }));
 }
 
 function cleanupRuns() {
-  mockedUseCleanupAndRetryBench.mockReturnValue({
-    mutate: mockedUseCleanupAndRetryBench().mutate,
-    isPending: true,
-  } as unknown as ReturnType<typeof useCleanupAndRetryBench>);
+  const { mutate } = mockedUseCleanupAndRetryBench();
+  mockedUseCleanupAndRetryBench.mockReturnValue(idleMutation({ mutate, isPending: true }));
+}
+
+/** Hover over the action for as long as its tooltip waits, and give the tooltip. */
+async function hoverForTooltip(action: HTMLElement) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    // A React Aria TooltipTrigger opens on hover only when the last input was
+    // the pointer, and user.hover fires pointerover on the button before any
+    // pointermove. Move the pointer over the page first, as a real mouse does
+    // on its way to the button (#1734).
+    await user.pointer({ target: document.body });
+    await user.hover(action);
+    await passTime(500);
+    return screen.getByRole("tooltip");
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 describe("BenchCard", () => {
@@ -170,7 +188,6 @@ describe("BenchCard", () => {
     });
 
     it("HR-TC-056: a bench a plugin swap left stale names the swap, not roubo.yaml", async () => {
-      const user = userEvent.setup();
       makeDefaultMutations();
       renderCard(makeBench({ stale: true, staleFromSwap: true }));
       const marker = screen.getByTestId("bench-card-stale-marker");
@@ -179,24 +196,19 @@ describe("BenchCard", () => {
       expect(marker).toHaveAccessibleDescription(/did not re-bind to the new plugin process/);
       expect(marker).not.toHaveAccessibleDescription(/roubo\.yaml/);
       // The reason on the restart action names the swap too.
-      await user.pointer({ target: document.body });
-      await user.hover(screen.getByRole("button", { name: /Restart with new config/ }));
-      const tooltip = await screen.findByRole("tooltip");
+      const tooltip = await hoverForTooltip(
+        screen.getByRole("button", { name: /Restart with new config/ }),
+      );
       expect(tooltip).toHaveTextContent(/did not re-bind to the new plugin process/);
       expect(tooltip).not.toHaveTextContent(YAML_REASON);
     });
 
     it("HR-TC-007: Restart with new config carries the reason and what it does", async () => {
-      const user = userEvent.setup();
       makeDefaultMutations();
       renderCard(makeBench({ stale: true }));
-      // A React Aria TooltipTrigger opens on hover only when the last input
-      // was the pointer, and user.hover fires pointerover on the button before
-      // any pointermove. Move the pointer over the page first, as a real mouse
-      // does on its way to the button (#1734).
-      await user.pointer({ target: document.body });
-      await user.hover(screen.getByRole("button", { name: /Restart with new config/ }));
-      const tooltip = await screen.findByRole("tooltip");
+      const tooltip = await hoverForTooltip(
+        screen.getByRole("button", { name: /Restart with new config/ }),
+      );
       expect(tooltip).toHaveTextContent(YAML_REASON);
       expect(tooltip).toHaveTextContent(RESTART_ACTION);
     });
@@ -276,11 +288,8 @@ describe("BenchCard", () => {
       }
 
       it("the pointer reaches the reason on the action", async () => {
-        const user = userEvent.setup();
         const { action } = renderAction();
-        await user.pointer({ target: document.body });
-        await user.hover(action);
-        expect(await screen.findByRole("tooltip")).toHaveTextContent(YAML_REASON);
+        expect(await hoverForTooltip(action)).toHaveTextContent(YAML_REASON);
       });
 
       it("the keyboard reaches the reason on the action, and a press does nothing", async () => {
@@ -301,6 +310,27 @@ describe("BenchCard", () => {
         expect(mockNavigate).not.toHaveBeenCalled();
       });
     });
+
+    it.each([
+      ["the bench gets busy", {}, { status: "clearing" as const }, noop],
+      ["the cleanup starts", { error: "Setup failed" }, {}, cleanupRuns],
+    ])(
+      "#1856: a key press does nothing when %s before the key goes up",
+      async (_, bench, change, arrange) => {
+        const user = userEvent.setup();
+        const { restartMutate, cleanupMutate } = makeDefaultMutations();
+        const { show } = renderCard(makeBench({ stale: true, ...bench }));
+        act(() => screen.getByRole("button", { name: /Restart with|Cleanup & Retry/ }).focus());
+        await user.keyboard("{Enter>}");
+        arrange();
+        show(makeBench({ stale: true, ...bench, ...change }));
+
+        await user.keyboard("{/Enter}");
+
+        expect(restartMutate).not.toHaveBeenCalled();
+        expect(cleanupMutate).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("content rendering", () => {

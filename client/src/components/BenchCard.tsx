@@ -91,6 +91,7 @@ export default function BenchCard({
   // the action of the card shows it in its tooltip (#1854).
   const staleReason = bench.staleFromSwap === true ? SWAP_STALE_BENCH_REASON : STALE_BENCH_REASON;
   const canTeardown = bench.status !== "clearing";
+  const cannotRestart = isBusy || restartWithConfig.isPending;
   const isPrimaryStartCTA =
     !isRunning &&
     bench.status === "idle" &&
@@ -254,11 +255,14 @@ export default function BenchCard({
                 {/* A stale bench with an error has no "Restart with new config",
                     so its one action carries the reason for the stale marker.
                     Both actions are pending and not disabled while they cannot
-                    be pressed, because no tooltip opens on a disabled button. */}
+                    be pressed, because no tooltip opens on a disabled button. A
+                    key that went down before that still presses a pending button
+                    when it goes up, so each `onPress` checks too. */}
                 <TooltipTrigger delay={500} isDisabled={bench.stale !== true}>
                   <Button
                     isPending={cleanupAndRetry.isPending}
                     onPress={() => {
+                      if (cleanupAndRetry.isPending) return;
                       if (warnsOfRecordLoss) setRetryConfirmOpen(true);
                       else runCleanupAndRetry();
                     }}
@@ -279,8 +283,9 @@ export default function BenchCard({
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 <TooltipTrigger delay={500}>
                   <Button
-                    isPending={isBusy || restartWithConfig.isPending}
-                    onPress={() =>
+                    isPending={cannotRestart}
+                    onPress={() => {
+                      if (cannotRestart) return;
                       restartWithConfig.mutate(
                         { projectId: bench.projectId, benchId: bench.id },
                         {
@@ -290,8 +295,8 @@ export default function BenchCard({
                               { duration: 8000 },
                             ),
                         },
-                      )
-                    }
+                      );
+                    }}
                     className="w-full outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <RefreshCw
