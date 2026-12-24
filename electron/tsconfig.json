@@ -7,6 +7,6 @@
     "moduleResolution": "bundler",
     "types": ["node"]
   },
-  "include": ["./src/**/*"],
+  "include": ["./src/**/*", "../client/src/global.d.ts"],
   "exclude": ["dist", "forge.config.ts"]
 }

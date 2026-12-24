@@ -33,8 +33,11 @@ if (app.isPackaged) {
 let serverHandle: ServerHandleLike | null = null;
 let currentUrl: string | null = null;
 let win: BrowserWindow | null = null;
-// Only the most recent pre-ready deep link is kept; earlier ones are superseded.
+// Only the most recent deep link from before the page listens is kept; earlier
+// ones are superseded.
 let pendingDeepLinkUrl: string | null = null;
+// True once the page listens for deep links. Electron keeps no message for a page
+// that does not listen yet, so a link that is sent before that is lost (#1981).
 let isReady = false;
 
 export function setWin(w: BrowserWindow | null): void {
@@ -63,7 +66,7 @@ export function handleShowNotification(req: unknown): void {
   notification.on("click", () => {
     win?.restore();
     win?.focus();
-    if (routeTo) win?.webContents.send("deep-link", routeTo);
+    if (routeTo) dispatchDeepLink(routeTo);
   });
   notification.show();
 }
@@ -143,6 +146,21 @@ if (!app.requestSingleInstanceLock()) {
 
   app.setAsDefaultProtocolClient("roubo");
 
+  // Linux: a link that starts the app is an argument of the process. macOS sends
+  // `open-url` instead.
+  const startUrl = process.argv.find((arg) => arg.startsWith("roubo://"));
+  if (startUrl) dispatchDeepLink(startUrl);
+
+  // The preload script sends this when the page starts to listen, and when it
+  // stops.
+  ipcMain.on("deep-link-listening", (_event, listening: boolean) => {
+    isReady = listening;
+    if (isReady && pendingDeepLinkUrl) {
+      handleDeepLink(pendingDeepLinkUrl);
+      pendingDeepLinkUrl = null;
+    }
+  });
+
   const overlayTheme = {
     light: { color: "#fafaf9", symbolColor: "#44403c" },
     dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
@@ -182,6 +200,11 @@ if (!app.requestSingleInstanceLock()) {
     win = newWin;
     newWin.on("closed", () => {
       win = null;
+      isReady = false;
+    });
+    // A new page, also the same one loaded again, does not listen yet.
+    newWin.webContents.on("did-navigate", () => {
+      isReady = false;
     });
     newWin.webContents.setWindowOpenHandler(windowOpenHandler);
     if (retryUntilReady) {
@@ -211,12 +234,6 @@ if (!app.requestSingleInstanceLock()) {
       console.log("[roubo] loading", currentUrl);
       createWindow(currentUrl, serverHandle === null);
       if (win) installApplicationMenu(win);
-
-      isReady = true;
-      if (pendingDeepLinkUrl) {
-        handleDeepLink(pendingDeepLinkUrl);
-        pendingDeepLinkUrl = null;
-      }
     })
     .catch((err: unknown) => {
       console.error("[roubo] bootstrap failed:", err);

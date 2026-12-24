@@ -380,6 +380,7 @@ describe("handleShowNotification", () => {
   });
 
   it("focuses window and navigates on click when routeTo is provided", () => {
+    setIsReady(true);
     const mockWin = {
       isFocused: vi.fn().mockReturnValue(false),
       restore: vi.fn(),

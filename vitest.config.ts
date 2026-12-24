@@ -10,6 +10,9 @@ const INTEGRATION = `${ROOTS}/**/*.{int,journey}.test.ts`;
 
 export default defineConfig({
   plugins: [react()],
+  // The default list leaves out `.cts`, which is the preload script of the desktop
+  // app (`electron/src/preload.cts`).
+  oxc: { include: /\.([cm]?ts|[jt]sx)$/ },
   test: {
     globals: true,
     restoreMocks: true,
@@ -61,7 +64,6 @@ export default defineConfig({
         "**/test/**",
         "server/dist/**",
         "**/node_modules/**",
-        "electron/src/main.ts",
         "e2e/**",
         // The /test router is mounted in every build, and each of its handlers
         // answers 404 unless ROUBO_E2E is "1". That gate is production
