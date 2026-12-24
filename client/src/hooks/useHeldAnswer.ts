@@ -32,14 +32,17 @@ export function useHeldAnswer<T>(query: UseQueryResult<T>): Answer<T> {
   if (query.isError && held?.at !== query.errorUpdatedAt) {
     setHeld({ error: query.error, at: query.errorUpdatedAt });
   }
+  // Placeholder data is the answer of an earlier query, so it does not replace
+  // the error either.
+  const reading = query.isPending || query.isPlaceholderData;
+  if (reading && held !== undefined && held.at === query.errorUpdatedAt) {
+    return { ...answered, isError: true, isSuccess: false, data: undefined, error: held.error };
+  }
   if (query.isSuccess) {
     return { ...answered, isError: false, isSuccess: true, data: query.data, error: null };
   }
   if (query.isError) {
     return { ...answered, isError: true, isSuccess: false, data: query.data, error: query.error };
-  }
-  if (held !== undefined && held.at === query.errorUpdatedAt) {
-    return { ...answered, isError: true, isSuccess: false, data: undefined, error: held.error };
   }
   return { ...waiting, isError: false, isSuccess: false, data: undefined, error: null };
 }

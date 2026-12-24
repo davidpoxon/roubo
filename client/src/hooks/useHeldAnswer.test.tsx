@@ -91,6 +91,24 @@ describe("a read on an interval that answers with an error", () => {
     },
   );
 
+  it("holds the error of a new time split over the split that it read before", async () => {
+    const reads = openReads(api.fetchDeliveryTime);
+    const { rerender, result } = renderHookWithProviders<unknown, { seq: number }>(
+      ({ seq }) => useDeliveryTime("demo", 1, seq),
+      { initialProps: { seq: 1 } },
+    );
+    await reads.answer({ open: true });
+
+    rerender({ seq: 2 });
+    expect(result.current).toMatchObject({ data: { open: true }, error: null });
+    await reads.fail("unreadable");
+    expect(result.current).toMatchObject({ error: { message: "unreadable" } });
+
+    await passTime(DELIVERY_TIME_REFETCH_MS);
+    expect(reads.count()).toBe(3);
+    expect(result.current).toMatchObject({ data: undefined, error: { message: "unreadable" } });
+  });
+
   it("does not show the error of one bench on a bench that it has not read yet", async () => {
     const reads = openReads(api.fetchDelivery);
     const { rerender, result } = renderHookWithProviders(
