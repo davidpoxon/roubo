@@ -37,3 +37,20 @@ export async function returnToMap(user: Clicker = userEvent): Promise<void> {
   const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
   await user.click(within(breadcrumb).getByRole("button", { name: "Delivery" }));
 }
+
+// The health chip of the rail.
+export function healthChip(): HTMLElement {
+  const rail = screen.getByRole("group", { name: "Delivery health" });
+  return within(rail).getByRole("button", { name: /^Show health detail: / });
+}
+
+// The Next boundary panel of the rail.
+export function boundaryPanel(): HTMLElement {
+  return screen.getByRole("region", { name: "Next boundary" });
+}
+
+// The Approve button of the lifecycle controls.
+export function approveButton(): HTMLElement {
+  const controls = screen.getByRole("region", { name: "Lifecycle" });
+  return within(controls).getByRole("button", { name: "Approve" });
+}

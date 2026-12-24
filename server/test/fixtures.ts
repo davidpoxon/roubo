@@ -93,30 +93,28 @@ export function createMockChild(
   pid = 1234,
   options?: { withStdin?: boolean },
 ): ChildProcess & EventEmitter {
-  const proc = new EventEmitter() as ChildProcess & EventEmitter;
-  proc.stdout = new EventEmitter() as any;
-  proc.stderr = new EventEmitter() as any;
-  if (options?.withStdin) {
-    const stdin = new EventEmitter() as any;
-    stdin.write = vi.fn();
-    stdin.end = vi.fn();
-    proc.stdin = stdin;
-  } else {
-    proc.stdin = null as any;
-  }
-  proc.stdio = [proc.stdin, proc.stdout, proc.stderr, null, null] as any;
-  proc.pid = pid;
-  proc.killed = false;
-  proc.connected = false;
-  proc.exitCode = null;
-  proc.signalCode = null;
-  proc.spawnargs = [];
-  proc.spawnfile = "";
-  proc.kill = vi.fn();
-  proc.send = vi.fn();
-  proc.disconnect = vi.fn();
-  proc.unref = vi.fn();
-  proc.ref = vi.fn();
-  proc[Symbol.dispose] = vi.fn();
-  return proc;
+  const stdout = new EventEmitter();
+  const stderr = new EventEmitter();
+  const stdin = options?.withStdin
+    ? Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn() })
+    : null;
+  return Object.assign(new EventEmitter(), {
+    stdin,
+    stdout,
+    stderr,
+    stdio: [stdin, stdout, stderr, null, null],
+    pid,
+    killed: false,
+    connected: false,
+    exitCode: null,
+    signalCode: null,
+    spawnargs: [],
+    spawnfile: "",
+    kill: vi.fn(),
+    send: vi.fn(),
+    disconnect: vi.fn(),
+    unref: vi.fn(),
+    ref: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  }) as unknown as ChildProcess & EventEmitter;
 }

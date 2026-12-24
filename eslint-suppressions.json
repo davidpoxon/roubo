@@ -331,7 +331,7 @@
   },
   "client/src/components/delivery/spec-bench-attach.journey.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/components/delivery/spec-bench-auto-mode.journey.test.tsx": {
@@ -349,11 +349,6 @@
       "count": 10
     }
   },
-  "client/src/components/delivery/spec-bench-disagreement.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
   "client/src/components/delivery/spec-bench-gate-sitting.journey.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 4
@@ -369,11 +364,6 @@
       "count": 4
     }
   },
-  "client/src/components/delivery/spec-bench-lifecycle.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
   "client/src/components/delivery/spec-bench-progress.journey.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 10
@@ -386,12 +376,12 @@
   },
   "client/src/components/delivery/spec-bench-review.journey.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/components/delivery/spec-bench-setup.journey.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 4
+      "count": 3
     }
   },
   "client/src/components/marketplace/Marketplace.test.tsx": {

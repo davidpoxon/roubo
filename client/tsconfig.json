@@ -5,9 +5,8 @@
     "module": "ES2022",
     "moduleResolution": "bundler",
     "types": ["vite/client"],
-    "rootDir": "./src",
-    "outDir": "./dist"
+    "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["dist", "src/**/*-live.test.tsx"]
+  "exclude": ["dist"]
 }

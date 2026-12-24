@@ -283,7 +283,9 @@ beforeEach(async () => {
   vi.mocked(stateService.updateBench).mockClear();
   // The delivery is wound down: no session runs.
   vi.mocked(getSession).mockImplementation((id) =>
-    id === SESSION_ID ? ({ id, status: "exited" } as ReturnType<typeof getSession>) : undefined,
+    id === SESSION_ID
+      ? ({ id, status: "exited" } as unknown as ReturnType<typeof getSession>)
+      : undefined,
   );
   vi.mocked(resolveGitIdentity).mockResolvedValue({
     name: "Ada Operator",

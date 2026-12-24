@@ -112,7 +112,7 @@ npm run lint:doc-links
 
 Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.config.ts`. Test files live next to the code they test (`foo.ts` → `foo.test.ts`). The config has three projects, `unit`, `dom` and `int`, which select files by name.
 
-The `*-live.test.tsx` files import the sources of the server, which the type check of the client does not allow: its root is `client/src`. So `client/tsconfig.json` leaves them out, and `npm run typecheck` does not cover them. Give no new test that name. Load the server with a specifier that is built at run time, as the `spec-bench-*.journey.test.tsx` files do, and the type check covers the test.
+A client test may import the sources of the server, and the type check of the client then covers them with its own settings. It writes no output: Vite builds the client. The `spec-bench-*.journey.test.tsx` files load the server with a specifier that is built at run time, in `client/src/test/spec-bench-server.ts`. The eight `*-live.test.tsx` files import it. They are older: give no new test that name.
 
 ```bash
 npm test                    # run everything once

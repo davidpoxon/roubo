@@ -31,16 +31,8 @@
 // real token registry, the real record loader over a record on disk in a
 // temporary bench workspace, the real event log, the real snapshot fold and
 // the real notification stream broadcast, which reaches the page's
-// `EventSource`. The bench manager is a stand-in that keeps the benches in
-// memory and makes each workspace a temporary folder, since provisioning a
-// worktree is no part of this journey, and the services that the journey does
-// not cross (plugins, tools, terminals, persisted state) are mocked as in the
-// route suites. Three reads of the page that no observation rests on (the
-// global bench list, the testbench spec list and the terminal list) are
-// answered empty here, and a request that nothing serves answers 404 and is
-// listed in the failure output. The client hooks and components that the
-// journey does not cross (projects, integration, settings, plugins, terminals,
-// logs, issue controls) are stubbed as in the page suites.
+// `EventSource`. The stand-ins below those routes are in
+// `client/src/test/spec-bench-server.ts`.
 //
 // Attach mode launches nothing: the author's tooling already runs. It writes
 // its record into the spec folder of the bench workspace, and takes its token
@@ -50,17 +42,24 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { declareServerJourney } from "../../test/spec-bench-server";
+import "../../test/server-terminal-stub";
+import {
+  BASE,
+  SPEC_FOLDER,
+  SPEC_SLUG,
+  journeySteps,
+  openBenchFromCard,
+  ownersOf,
+  renderBenchesPage,
+  requestJson,
+} from "../../test/spec-bench-journey";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import express from "express";
-import request from "supertest";
-import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Bench, RegisteredProject } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import {
   DELIVERY_EVENT_HOOK_PATH,
@@ -70,215 +69,7 @@ import {
   type DeliveryLaunchDescriptor,
   type DeliveryRecordSection,
 } from "@roubo/shared/delivery-bench";
-
-// ── Server services the journey does not cross ──
-//
-// The bench manager keeps the benches in memory, and each workspace is a
-// temporary folder that holds the bench's spec folder. The rest are mocked as
-// in the route suites: the routers import them, and the journey calls none.
-
-const benchStore = vi.hoisted(() => ({
-  benches: [] as Bench[],
-  workspaceRoot: "",
-}));
-
-vi.mock("../../../../server/services/bench-manager.js", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  class BenchError extends Error {
-    code: string;
-    constructor(message: string, code: string) {
-      super(message);
-      this.name = "BenchError";
-      this.code = code;
-    }
-  }
-  const createBench = vi.fn(
-    (
-      projectId: string,
-      _branch: string | undefined,
-      options?: { variant?: string; focusedSpecPath?: string; delivery?: { mode: string } },
-    ): Bench => {
-      if (projectId !== "demo") {
-        throw new BenchError(`Project ${projectId} not found`, "PROJECT_NOT_FOUND");
-      }
-      if (options?.focusedSpecPath !== ".specifications/fixture-spec") {
-        throw new BenchError("The fixture project has one spec, fixture-spec", "INVALID_FOCUS");
-      }
-      const id = benchStore.benches.length + 1;
-      const workspacePath = path.join(benchStore.workspaceRoot, `bench-${id}`);
-      fs.mkdirSync(path.join(workspacePath, options.focusedSpecPath), { recursive: true });
-      const bench: Bench = {
-        id,
-        projectId,
-        branch: `bench-${id}`,
-        workspacePath,
-        status: "preparing",
-        ports: {},
-        components: {},
-        createdAt: new Date().toISOString(),
-        provisioningSteps: [],
-        teardownSteps: [],
-        notifications: [],
-        variant: "specbench",
-        focusedSpecPath: `/repos/demo/${options.focusedSpecPath}`,
-        deliveryBindMode: options.delivery?.mode === "launch" ? "launch" : "attach",
-      };
-      benchStore.benches.push(bench);
-      return bench;
-    },
-  );
-  return {
-    BenchError,
-    createBench,
-    getBenches: vi.fn((projectId: string) =>
-      benchStore.benches.filter((bench) => bench.projectId === projectId),
-    ),
-    getBench: vi.fn((projectId: string, benchId: number) =>
-      benchStore.benches.find((bench) => bench.projectId === projectId && bench.id === benchId),
-    ),
-    isBenchLive: vi.fn((projectId: string, benchId: number) =>
-      benchStore.benches.some((bench) => bench.projectId === projectId && bench.id === benchId),
-    ),
-    whenWorkspaceProvisioned: vi.fn(async () => undefined),
-  };
-});
-vi.mock("../../../../server/services/state.js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, updateBench: vi.fn(), loadSettings: vi.fn(() => ({})) };
-});
-vi.mock("../../../../server/services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-vi.mock("../../../../server/services/plugin-manager.js", () => ({
-  invoke: vi.fn(),
-  getAgentManifests: vi.fn(() => []),
-  getRecord: vi.fn(),
-  getConnection: vi.fn(),
-  HOST_API_VERSION: "1.4.0",
-}));
-vi.mock("../../../../server/services/tool-launcher.js", () => ({
-  getResolvedTools: vi.fn(),
-  executeTool: vi.fn(),
-}));
-vi.mock("../../../../server/services/issue-assignment.js", () => ({
-  createBenchAndAssignFromIssue: vi.fn(),
-}));
-vi.mock("../../../../server/services/issue-formatting.js", () => ({
-  assignedIssueFetchId: vi.fn(),
-}));
-vi.mock("../../../../server/services/agent-presets.js", () => ({
-  listAgentPresets: vi.fn(() => []),
-}));
-vi.mock("../../../../server/services/agent-launch-pipeline.js", () => ({
-  resolveLaunchAgentId: vi.fn(),
-}));
-vi.mock("../../../../server/services/agent-permissions.js", () => ({
-  toLaunchPermissions: vi.fn(),
-}));
-vi.mock("../../../../server/services/project-registry.js", () => ({
-  getProject: vi.fn(),
-  resolveEnforceIssueDependencies: vi.fn(() => false),
-}));
-vi.mock("../../../../server/services/active-plugin.js", () => ({
-  resolveActivePlugin: vi.fn(),
-}));
-vi.mock("../../../../server/services/start-gate.js", () => ({
-  assertGateOpen: vi.fn(),
-  fetchIssueForStart: vi.fn(),
-}));
-vi.mock("../../../../server/services/git-state.js", () => ({
-  getDirtyState: vi.fn(),
-}));
-vi.mock("../../../../server/services/jig-manager.js", () => ({}));
-vi.mock("../../../../server/routes/plugin-route-helpers.js", () => ({
-  getActivePluginOrRespond: vi.fn(),
-  fetchPluginComments: vi.fn(),
-  resolveActivePluginQuiet: vi.fn(),
-}));
-
-// ── Stubs for what the journey does not cross ──
-
-vi.mock("../../hooks/useProjects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useProjects")>();
-  return { ...actual, useProjects: vi.fn() };
-});
-vi.mock("../../hooks/useProjectIntegration", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useProjectIntegration")>();
-  return {
-    ...actual,
-    useProjectIntegration: vi.fn(() => ({ data: undefined, isLoading: false, isError: false })),
-  };
-});
-vi.mock("../../hooks/useSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useSettings")>();
-  return {
-    ...actual,
-    useSettings: vi.fn(() => ({ settings: undefined, isLoading: false, updateSettings: vi.fn() })),
-  };
-});
-vi.mock("../../hooks/useGlobalCap", () => ({
-  useGlobalCap: vi.fn(() => ({
-    current: 0,
-    max: null,
-    isCapped: false,
-    isAtCap: false,
-    isOverCap: false,
-  })),
-}));
-vi.mock("../../hooks/useToast", () => ({
-  useToast: () => ({ addToast: vi.fn(), removeToast: vi.fn() }),
-}));
-vi.mock("../../hooks/useRegisterProjectModal", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useRegisterProjectModal")>();
-  return { ...actual, useRegisterProjectModal: () => ({ open: vi.fn() }) };
-});
-vi.mock("../../hooks/useClearingTracker", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useClearingTracker")>();
-  return {
-    ...actual,
-    useTeardownTracker: () => ({ register: vi.fn(), teardowns: new Map() }),
-  };
-});
-vi.mock("../../hooks/useContainers", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useContainers")>();
-  return { ...actual, useUnassignContainer: () => ({ mutate: vi.fn(), isPending: false }) };
-});
-vi.mock("../../hooks/usePlugins", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/usePlugins")>();
-  return {
-    ...actual,
-    usePlugins: () => ({ data: { hostApiVersion: "1.0.0", plugins: [] } }),
-  };
-});
-vi.mock("../../hooks/useBenchIssue", () => ({
-  useBenchIssue: vi.fn(() => ({ data: undefined })),
-}));
-vi.mock("../../hooks/useElapsed", () => ({ useElapsed: () => null }));
-vi.mock("../IssueQueuePanel", () => ({ default: () => <div data-testid="issue-queue-panel" /> }));
-vi.mock("../CreateBenchModal", () => ({ default: () => null }));
-vi.mock("../IssuePickerModal", () => ({ default: () => null }));
-vi.mock("../BranchConflictDialog", () => ({ default: () => null }));
-vi.mock("../MissingPluginDialog", () => ({ default: () => null }));
-vi.mock("../EnablePluginPromptModal", () => ({ default: () => null }));
-vi.mock("../settings/plugins/ConsentReviewDialog", () => ({ default: () => null }));
-vi.mock("../ComponentStatusDot", () => ({ default: () => <span data-testid="status-dot" /> }));
-vi.mock("../ToolButtons", () => ({ default: () => <span data-testid="tool-buttons" /> }));
-vi.mock("../LogStream", () => ({ default: () => <div data-testid="log-stream" /> }));
-vi.mock("../TerminalTabs", () => ({ default: () => <div data-testid="terminal-tabs" /> }));
-vi.mock("../Terminal", () => ({ default: () => <div data-testid="live-terminal" /> }));
-vi.mock("../AssignContainerModal", () => ({ default: () => null }));
-vi.mock("../IssueTransitionDropdown", () => ({ default: () => null }));
-vi.mock("../IssueAssignControl", () => ({ default: () => null }));
-vi.mock("../testbench/TestBenchPanel", () => ({ default: () => null }));
-
-import { useProjects } from "../../hooks/useProjects";
-import { useNotificationStream } from "../../hooks/useNotificationStream";
-import BenchDashboard from "../BenchDashboard";
-import BenchesTab from "../BenchesTab";
-import BenchDetail from "../BenchDetail";
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
-import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
 import { declareIntegrationTest } from "../../test/integration-test";
 
 // ── Owning slices (this journey's blocked-by set) ──
@@ -301,40 +92,8 @@ const OUTSIDE_BLOCKED_BY = {
   map: "delivery map graph and list views (SB-FR-010)",
 } as const;
 
-type BlockedBySlice = keyof typeof OWNERS;
-type OutsideSlice = keyof typeof OUTSIDE_BLOCKED_BY;
-
-function owners(blockedBy: BlockedBySlice[], outside: OutsideSlice[] = []): string {
-  const named = blockedBy.map((key) => OWNERS[key]).join("; ");
-  if (outside.length === 0) return named;
-  const also = outside.map((key) => OUTSIDE_BLOCKED_BY[key]).join("; ");
-  return `${named}\n  also crossed, outside the blocked-by set: ${also}`;
-}
-
-// ── Fixture project and spec (SB-TC-018 preconditions) ──
-
-const PROJECT_ID = "demo";
-const REPO_PATH = "/repos/demo";
-const SPEC_SLUG = "fixture-spec";
-const SPEC_FOLDER = `.specifications/${SPEC_SLUG}`;
 const UNIT_ID = "A";
 const MAP_UPDATE_BUDGET_MS = 2000;
-
-function fixtureProject(): RegisteredProject {
-  return {
-    id: PROJECT_ID,
-    repoPath: REPO_PATH,
-    configValid: true,
-    config: {
-      project: { displayName: "Demo", name: "demo", repo: "" },
-      layout: { type: "single-repo" },
-      components: {},
-      ports: {},
-      benches: { max: 3 },
-    } as unknown as RegisteredProject["config"],
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-  } as RegisteredProject;
-}
 
 // ── The tooling author's generic script ──
 //
@@ -556,301 +315,6 @@ function writeRecordAndBatch(): AuthorDocuments {
   return { record, batch };
 }
 
-// ── The Roubo server ──
-
-interface RoutedResponse {
-  ok: boolean;
-  status: number;
-  statusText: string;
-  json: () => Promise<unknown>;
-}
-
-function copy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function respond(status: number, body: unknown): RoutedResponse {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    statusText: String(status),
-    json: () => Promise.resolve(body),
-  };
-}
-
-interface FakeEventSource {
-  onmessage: ((event: MessageEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onopen: ((event: Event) => void) | null;
-  readyState: number;
-  close: () => void;
-}
-
-// The real routers and the real notification stream broadcast, loaded once the
-// mocks above are in place. Each specifier is built at run time so that the
-// client's type check, whose root is client/src, does not take in the server's
-// sources; the shape the journey uses of each module is declared here.
-const SERVER_ROOT = "../../../../server";
-
-interface RouterModule {
-  default: express.Router;
-}
-
-interface DeliveryHooksModule extends RouterModule {
-  deliveryEventBodyParser: express.RequestHandler;
-}
-
-interface SseModule {
-  addClient: (res: express.Response) => void;
-  _resetClientsForTest: () => void;
-}
-
-interface EventLogModule {
-  forgetDeliveryEventLog: () => void;
-}
-
-interface ServerModules {
-  benches: RouterModule;
-  delivery: RouterModule;
-  hooks: DeliveryHooksModule;
-  sse: SseModule;
-  eventLog: EventLogModule;
-}
-
-async function loadServerModule<T>(file: string): Promise<T> {
-  return (await import(/* @vite-ignore */ `${SERVER_ROOT}/${file}`)) as T;
-}
-
-async function loadServerModules(): Promise<ServerModules> {
-  return {
-    benches: await loadServerModule<RouterModule>("routes/benches.js"),
-    delivery: await loadServerModule<RouterModule>("routes/delivery.js"),
-    hooks: await loadServerModule<DeliveryHooksModule>("routes/delivery-hooks.js"),
-    sse: await loadServerModule<SseModule>("services/sse.js"),
-    eventLog: await loadServerModule<EventLogModule>("services/delivery-event-log.js"),
-  };
-}
-
-type SupertestMethod = (url: string) => request.Test;
-
-class RouboServer {
-  unrouted: string[] = [];
-  private readonly app = express();
-  private streams: FakeEventSource[] = [];
-
-  // The routers mounted as server/index.ts mounts them: the event route's own
-  // body parser first, then the global JSON parser, then the routers.
-  constructor(modules: ServerModules) {
-    this.app.use(DELIVERY_EVENT_HOOK_PATH, modules.hooks.deliveryEventBodyParser);
-    this.app.use(express.json({ limit: "210kb" }));
-    this.app.use("/api/projects", modules.benches.default);
-    this.app.use("/api/projects", modules.delivery.default);
-    this.app.use("/api/hooks", modules.hooks.default);
-    this.app.use((req: express.Request, res: express.Response) => {
-      this.unrouted.push(`${req.method} ${req.originalUrl}`);
-      res
-        .status(404)
-        .json({ error: `No route serves ${req.method} ${req.path}`, code: "NOT_FOUND" });
-    });
-    // The page's notification stream is a client of the real broadcast.
-    modules.sse.addClient({
-      setHeader: () => undefined,
-      flushHeaders: () => undefined,
-      on: () => undefined,
-      write: (chunk: string) => {
-        this.toStreams(chunk);
-        return true;
-      },
-    } as unknown as express.Response);
-  }
-
-  private toStreams(chunk: string): void {
-    for (const line of chunk.split("\n")) {
-      if (!line.startsWith("data: ")) continue;
-      const data = line.slice("data: ".length);
-      for (const stream of this.streams) {
-        if (stream.readyState === 1) stream.onmessage?.({ data } as MessageEvent);
-      }
-    }
-  }
-
-  openStream(): FakeEventSource {
-    const source: FakeEventSource = {
-      onmessage: null,
-      onerror: null,
-      onopen: null,
-      readyState: 1,
-      close: () => {
-        source.readyState = 2;
-      },
-    };
-    this.streams.push(source);
-    return source;
-  }
-
-  // The tooling writes its record into the spec folder of the bench workspace,
-  // once the workspace is ready.
-  writeWorkspaceRecord(benchId: number, record: unknown): void {
-    const bench = benchStore.benches.find((b) => b.id === benchId);
-    if (!bench) throw new Error(`the bench manager holds no bench ${benchId}`);
-    bench.status = "active";
-    const folder = join(bench.workspacePath, SPEC_FOLDER);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, DELIVERY_RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
-  }
-
-  // The three reads of the page that no observation of the journey rests on,
-  // answered empty: their routers (the global bench list, testbench, terminals)
-  // reach services that this journey does not cross.
-  private pageOnlyRead(method: string, path: string): RoutedResponse | undefined {
-    if (method !== "GET") return undefined;
-    const base = `/api/projects/${PROJECT_ID}`;
-    if (path === "/api/benches") return respond(200, copy(benchStore.benches));
-    if (path === `${base}/testbench/specs`) return respond(200, { specs: [], invalid: [] });
-    if (new RegExp(`^${base}/benches/\\d+/terminals$`).test(path)) return respond(200, []);
-    return undefined;
-  }
-
-  // Every other request goes to the real routers, in-process, through
-  // supertest.
-  async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<RoutedResponse> {
-    const url = new URL(String(input), "http://localhost");
-    const method = (init?.method ?? "GET").toUpperCase();
-    const pageOnly = this.pageOnlyRead(method, url.pathname);
-    if (pageOnly) return pageOnly;
-    const agent = request(this.app) as unknown as Record<string, SupertestMethod>;
-    let pending = agent[method.toLowerCase()](`${url.pathname}${url.search}`);
-    for (const [name, value] of Object.entries((init?.headers ?? {}) as Record<string, string>)) {
-      pending = pending.set(name, value);
-    }
-    const res = typeof init?.body === "string" ? await pending.send(init.body) : await pending;
-    return respond(res.status, res.body as unknown);
-  }
-}
-
-// ── The author's tooling ──
-//
-// Already running when the operator attaches. It writes its record into the
-// bench workspace, takes a token from the attach handout, and posts its batch
-// to the event URL with that token.
-class AuthorTooling {
-  constructor(
-    private readonly server: RouboServer,
-    private readonly documents: AuthorDocuments,
-  ) {}
-
-  writeRecord(benchId: number): void {
-    this.server.writeWorkspaceRecord(benchId, this.documents.record);
-  }
-
-  async attach(benchId: number): Promise<{ status: number; body: unknown }> {
-    const res = await fetch(`/api/projects/${PROJECT_ID}/benches/${benchId}/delivery/attach`, {
-      method: "POST",
-    });
-    return { status: res.status, body: await res.json() };
-  }
-
-  async postBatch(
-    descriptor: DeliveryLaunchDescriptor,
-  ): Promise<{ status: number; body: unknown }> {
-    const res = await fetch(descriptor.eventUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${descriptor.token}`,
-      },
-      body: JSON.stringify({ events: this.documents.batch }),
-    });
-    return { status: res.status, body: await res.json() };
-  }
-}
-
-// ── Failure-output wrapper ──
-
-let serverModules: ServerModules;
-let server: RouboServer;
-
-async function step<T>(
-  label: string,
-  expectation: string,
-  owners: string,
-  body: () => T | Promise<T>,
-): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    const unrouted =
-      server.unrouted.length > 0 ? `\n  unserved requests: ${server.unrouted.join(", ")}` : "";
-    throw new Error(
-      `SB-TC-018 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${owners}${unrouted}`,
-      { cause },
-    );
-  }
-}
-
-function StreamHarness() {
-  useNotificationStream();
-  return null;
-}
-
-function renderRoubo() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}`]}>
-        <StreamHarness />
-        <Routes>
-          <Route path="/projects/:projectId" element={<BenchDashboard />}>
-            <Route index element={<BenchesTab />} />
-          </Route>
-          <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-beforeAll(async () => {
-  benchStore.workspaceRoot = mkdtempSync(join(tmpdir(), "spec-bench-journey-"));
-  serverModules = await loadServerModules();
-});
-
-afterAll(() => {
-  rmSync(benchStore.workspaceRoot, { recursive: true, force: true });
-});
-
-beforeEach(() => {
-  localStorage.clear();
-  benchStore.benches.length = 0;
-  serverModules.eventLog.forgetDeliveryEventLog();
-  server = new RouboServer(serverModules);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => server.fetch(input, init)),
-  );
-  vi.stubGlobal(
-    "EventSource",
-    vi.fn(function FakeEventSourceCtor() {
-      return server.openStream();
-    }),
-  );
-  vi.mocked(useProjects).mockReturnValue({
-    data: [fixtureProject()],
-    isLoading: false,
-  } as unknown as ReturnType<typeof useProjects>);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  serverModules.sse._resetClientsForTest();
-  serverModules.eventLog.forgetDeliveryEventLog();
-});
-
 // The parts of the Delivery tab that the snapshot renders: the health rail,
 // the header's progress, the map, and the view of cost, health and controls with each
 // of its parts.
@@ -886,19 +350,14 @@ const SNAPSHOT_KEYS_OF_SECTION: Record<DeliveryRecordSection, (keyof DeliverySna
   lifecycle: ["lifecycle"],
 };
 
-interface AttachedSpecBench {
-  benchId: number;
-  descriptor: DeliveryLaunchDescriptor;
-}
-
 // Step 2: the attach-mode create on the real bench route, the record in the
 // workspace, the attach handout on the real delivery route, then the bench
 // opened on the record.
 async function setUpAttachedSpecBench(
   user: ReturnType<typeof userEvent.setup>,
-  tooling: AuthorTooling,
-): Promise<AttachedSpecBench> {
-  const res = await fetch(`/api/projects/${PROJECT_ID}/benches`, {
+  record: unknown,
+): Promise<{ descriptor: DeliveryLaunchDescriptor }> {
+  const created = await requestJson<Bench>("the create route", 201, `${BASE}/benches`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -907,33 +366,32 @@ async function setUpAttachedSpecBench(
       delivery: { mode: "attach" },
     }),
   });
-  const created = (await res.json()) as Bench & { error?: string };
-  expect(res.status, `the create route answered ${JSON.stringify(created)}`).toBe(201);
   expect(created.deliveryBindMode).toBe("attach");
-  const benchId = created.id;
-  tooling.writeRecord(benchId);
 
-  const handout = await tooling.attach(benchId);
-  expect(handout.status, `the attach route answered ${JSON.stringify(handout.body)}`).toBe(201);
-  const descriptor = handout.body as DeliveryLaunchDescriptor;
+  // The author's tooling already runs. It writes its record into the workspace.
+  const folder = join(created.workspacePath, SPEC_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, DELIVERY_RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
+
+  const delivery = `${BASE}/benches/${created.id}/delivery`;
+  const descriptor = await requestJson<DeliveryLaunchDescriptor>(
+    "the attach route",
+    201,
+    `${delivery}/attach`,
+    { method: "POST" },
+  );
   expect(typeof descriptor.token, "the attach handout carries no token").toBe("string");
   expect(new URL(descriptor.eventUrl).pathname).toBe(DELIVERY_EVENT_HOOK_PATH);
 
-  const read = await fetch(`/api/projects/${PROJECT_ID}/benches/${benchId}/delivery`);
-  const snapshot = (await read.json()) as unknown;
-  expect(read.status, `GET /delivery answered ${JSON.stringify(snapshot)}`).toBe(200);
+  const snapshot = await requestJson<object>("GET /delivery", 200, delivery);
   const missing = DELIVERY_RECORD_SECTIONS.filter((section) =>
-    SNAPSHOT_KEYS_OF_SECTION[section].some((key) => !Object.hasOwn(snapshot as object, key)),
+    SNAPSHOT_KEYS_OF_SECTION[section].some((key) => !Object.hasOwn(snapshot, key)),
   );
   expect(missing, `the snapshot has no ${missing.join(", ")}`).toEqual([]);
 
   // The operator opens Roubo on the Benches page, where the new bench is.
-  renderRoubo();
-  await user.click(
-    await screen.findByRole("link", { name: new RegExp(`Bench ${benchId}`) }, { timeout: 3000 }),
-  );
-  const deliveryTab = await screen.findByRole("tab", { name: /delivery/i });
-  expect(deliveryTab).toHaveAttribute("aria-selected", "true");
+  renderBenchesPage();
+  await openBenchFromCard(user, created.id);
   await waitFor(
     () => {
       const errorShown = screen.queryByTestId("delivery-read-error");
@@ -948,30 +406,31 @@ async function setUpAttachedSpecBench(
     "attached to a running delivery",
   );
   expect(screen.getByTestId(`unit-node-${UNIT_ID}`)).toHaveAttribute("data-status", "pending");
-  return { benchId, descriptor };
+  return { descriptor };
 }
 
+const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
+const journey = declareServerJourney();
+const step = journeySteps("SB-TC-018", () => journey.server.unrouted);
+
 declareIntegrationTest();
-expectCrossCheckWithoutGit();
 
 describe("Spec Bench published contract journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-018: Tooling author opens a Spec Bench from the published contract alone", async () => {
     const user = userEvent.setup();
 
     // Step 1 is a setup step: the generic script writes from the schemas alone.
-    const documents = await step(
+    const { record, batch } = await step(
       "1. Using only the generated JSON schemas under schema/, write a record and an event batch with a generic script",
       "a record and a batch of one event that each meet their published schema",
       owners(["contract"]),
       () => writeRecordAndBatch(),
     );
-    const tooling = new AuthorTooling(server, documents);
-
     const { descriptor } = await step(
       "2. Set up a Spec Bench in attach mode against that record",
       "the create route and the attach handout each answer 201, and the snapshot renders every section",
       owners(["contract"], ["attach", "setup", "deliveryTab"]),
-      () => setUpAttachedSpecBench(user, tooling),
+      () => setUpAttachedSpecBench(user, record),
     );
 
     await step(
@@ -980,10 +439,14 @@ describe("Spec Bench published contract journey", { timeout: JOURNEY_TIMEOUT_MS 
       owners(["ingest"], ["attach", "map"]),
       async () => {
         const posted = Date.now();
-        const answer = await tooling.postBatch(descriptor);
-        expect(answer.status, `the event endpoint answered ${JSON.stringify(answer.body)}`).toBe(
-          202,
-        );
+        await requestJson("the event endpoint", 202, descriptor.eventUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${descriptor.token}`,
+          },
+          body: JSON.stringify({ events: batch }),
+        });
         await waitFor(
           () =>
             expect(screen.getByTestId(`unit-node-${UNIT_ID}`)).toHaveAttribute(
