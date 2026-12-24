@@ -2,115 +2,101 @@
 // effort of the main session, checked against the values that the delivery
 // agent declares in its configSchema.
 //
-// What runs for real: the route, the check, the choice materializer and the
-// resolution of the default agent. The agent registry, the bench manager, the
-// state file and the probe cache are stand-ins.
+// The server runs for real, with its state file and its agent plugins. The spawn
+// of a choice probe is the one stand-in.
 import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, PluginManifest } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
 
-const hoisted = vi.hoisted(() => ({
-  agents: [] as PluginManifest[],
-  defaultAgent: undefined as string | undefined,
-}));
-
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-}));
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn(),
-  loadSettings: vi.fn(() => ({ jigs: { defaultAgentPluginId: hoisted.defaultAgent } })),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-vi.mock("../services/agent-plugin-registry.js", () => ({
-  listAgents: vi.fn(() => hoisted.agents),
-  resolveAgent: vi.fn((pluginId: string) =>
-    hoisted.agents.some((m) => m.id === pluginId)
-      ? { pluginId, manifest: {}, connection: {} }
-      : { reason: "not-installed", pluginId },
-  ),
-  isAgentNotAvailable: (value: object) => "reason" in value,
-  describeAgentNotAvailable: () => "not available",
-}));
-vi.mock("../services/terminal.js", () => ({ getSession: vi.fn() }));
-vi.mock("../services/agent-probe-runner.js", () => ({
-  readChoiceProbe: vi.fn(() => undefined),
-  // A run of the probe that leaves the outcome that readChoiceProbe gives.
-  refreshChoiceProbes: vi.fn(async () => ({})),
+vi.mock("../services/probe-spawn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/probe-spawn.js")>()),
+  spawnProbe: vi.fn(),
 }));
 
-import { readChoiceProbe, refreshChoiceProbes } from "../services/agent-probe-runner.js";
+import { resetProbeRunnerCache } from "../services/agent-probe-runner.js";
+import { spawnProbe } from "../services/probe-spawn.js";
 import { findUndeclaredAgentParam } from "../services/delivery-agent-params.js";
-import * as benchManager from "../services/bench-manager.js";
 import * as stateService from "../services/state.js";
-import { makeBench } from "../test/fixtures.js";
+import { useLiveAgents, type AgentManifest } from "../test/live-agents.js";
+import { useLiveProjects } from "../test/live-projects.js";
 import router, {
   checkDeliveryAgentParams,
   declaredAgentParamChoices,
 } from "./delivery-v3-agent-params.js";
 
-function manifest(id: string, configSchema?: Record<string, unknown>): PluginManifest {
-  return {
-    id,
-    name: id,
-    version: "1.0.0",
-    kind: "agent",
-    ...(configSchema !== undefined && { configSchema }),
-  } as unknown as PluginManifest;
-}
-
 // One declares a model and an effort, one declares other values, and one
 // declares neither.
-const DECLARES_BOTH = manifest("agent-both", {
-  type: "object",
-  properties: {
-    model: {
-      type: "string",
-      oneOf: [
-        { const: "opus", title: "Opus" },
-        { const: "sonnet", title: "Sonnet" },
-      ],
+const DECLARES_BOTH: AgentManifest = {
+  id: "agent-both",
+  configSchema: {
+    type: "object",
+    properties: {
+      model: {
+        type: "string",
+        oneOf: [
+          { const: "opus", title: "Opus" },
+          { const: "sonnet", title: "Sonnet" },
+        ],
+      },
+      effort: { type: "string", enum: ["low", "medium", "high"] },
     },
-    effort: { type: "string", enum: ["low", "medium", "high"] },
   },
-});
-const DECLARES_OTHER = manifest("agent-other", {
-  type: "object",
-  properties: {
-    model: { type: "string", enum: ["gpt-5", "gpt-5-mini"] },
-    effort: { type: "string", oneOf: [{ const: "minimal" }, { const: "maximal" }] },
+};
+const DECLARES_OTHER: AgentManifest = {
+  id: "agent-other",
+  configSchema: {
+    type: "object",
+    properties: {
+      model: { type: "string", enum: ["gpt-5", "gpt-5-mini"] },
+      effort: { type: "string", oneOf: [{ const: "minimal" }, { const: "maximal" }] },
+    },
   },
-});
-const DECLARES_NEITHER = manifest("agent-neither", {
-  type: "object",
-  properties: { extraArgs: { type: "string" }, model: { type: "string" } },
-});
+};
+const DECLARES_NEITHER: AgentManifest = {
+  id: "agent-neither",
+  configSchema: {
+    type: "object",
+    properties: { extraArgs: { type: "string" }, model: { type: "string" } },
+  },
+};
+
+// The models of this one come from a probe; its schema has a free-text model.
+const PROBED: AgentManifest = {
+  id: "agent-probed",
+  configSchema: {
+    type: "object",
+    properties: { model: { type: "string" }, effort: { type: "string", enum: ["high"] } },
+  },
+  choiceProbes: {
+    model: { command: process.execPath, args: ["--list-models"], parse: "dash-line-pairs" },
+  },
+};
 
 const BASE = "/api/projects/demo/benches/1/delivery/agent-params";
 
+const live = useLiveProjects();
+useLiveAgents([DECLARES_BOTH, DECLARES_OTHER, DECLARES_NEITHER, PROBED]);
 let bench: Bench;
 let app: express.Express;
 
+function setDefaultAgent(id: string): void {
+  stateService.saveSettings({
+    ...stateService.loadSettings(),
+    jigs: { autoInject: false, autoExecute: false, defaultAgentPluginId: id },
+  });
+}
+
 beforeEach(() => {
-  hoisted.agents = [DECLARES_BOTH, DECLARES_OTHER, DECLARES_NEITHER];
-  hoisted.defaultAgent = "agent-both";
-  bench = makeBench({
-    id: 1,
+  setDefaultAgent("agent-both");
+  bench = live.addBench({
     projectId: "demo",
-    status: "active",
     variant: "specbench",
     focusedSpecPath: "/repo/.specifications/demo-spec",
     deliveryBindMode: "launch",
   });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === "demo" && benchId === 1 ? bench : undefined,
-  );
-  vi.mocked(stateService.updateBench).mockClear();
-  vi.mocked(readChoiceProbe).mockReset();
-  vi.mocked(readChoiceProbe).mockReturnValue(undefined);
+  resetProbeRunnerCache();
+  vi.mocked(spawnProbe).mockReset();
   app = express();
   app.use(express.json());
   app.use("/api/projects", router);
@@ -142,9 +128,10 @@ describe("DCB-TC-112: PUT /agent-params takes only the values the delivery agent
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ agentParams: { model: "sonnet", effort: "high" } });
     expect(bench.deliveryAgentParams).toEqual({ model: "sonnet", effort: "high" });
-    expect(stateService.updateBench).toHaveBeenCalledWith(
-      expect.objectContaining({ deliveryAgentParams: { model: "sonnet", effort: "high" } }),
-    );
+    expect(live.persisted("demo", 1)?.deliveryAgentParams).toEqual({
+      model: "sonnet",
+      effort: "high",
+    });
   });
 
   it("dcb_tc_112 answers 400 for a model that the agent does not declare, and keeps nothing", async () => {
@@ -155,7 +142,7 @@ describe("DCB-TC-112: PUT /agent-params takes only the values the delivery agent
     expect(res.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });
     expect(res.body.error).toMatch(/gpt-5, gpt-5-mini/);
     expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5" });
-    expect(stateService.updateBench).not.toHaveBeenCalled();
+    expect(live.persisted("demo", 1)?.deliveryAgentParams).toBeUndefined();
   });
 
   it("dcb_tc_112 answers 400 for an effort when the agent declares no effort", async () => {
@@ -167,7 +154,7 @@ describe("DCB-TC-112: PUT /agent-params takes only the values the delivery agent
 
   it("dcb_tc_112 checks the values of the default agent when the bench chose none", async () => {
     expect((await request(app).put(BASE).send({ model: "opus" })).status).toBe(200);
-    hoisted.defaultAgent = "agent-other";
+    setDefaultAgent("agent-other");
     expect((await request(app).put(BASE).send({ model: "opus" })).status).toBe(400);
   });
 
@@ -203,48 +190,27 @@ describe("DCB-TC-113: no choice stores no key", () => {
 });
 
 describe("DCB-TC-106: a model that comes from a choice probe", () => {
-  // The models of this agent come from a probe; its schema has a free-text model.
-  const PROBED = {
-    ...manifest("agent-probed", {
-      type: "object",
-      properties: { model: { type: "string" }, effort: { type: "string", enum: ["high"] } },
-    }),
-    choiceProbes: { model: { command: "agent-cli", args: ["--list-models"], parse: "lines" } },
-  } as unknown as PluginManifest;
-
   beforeEach(() => {
-    hoisted.agents = [PROBED];
     bench.deliveryAgentPluginId = PROBED.id;
   });
 
   it("dcb_tc_106 runs the probe first, and keeps the model when the run gives no answer", async () => {
+    vi.mocked(spawnProbe).mockRejectedValue(new Error("the command did not start"));
     const res = await request(app).put(BASE).send({ model: "gpt-5", effort: "high" });
-    expect(vi.mocked(refreshChoiceProbes)).toHaveBeenCalledWith(
-      PROBED.id,
-      PROBED.choiceProbes,
-      undefined,
-    );
+    expect(vi.mocked(spawnProbe).mock.calls.map(([, args]) => args)).toEqual([["--list-models"]]);
     expect(res.status).toBe(200);
     expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5", effort: "high" });
   });
 
   it("dcb_tc_106 answers 200 and keeps the model when the probe failed", async () => {
-    vi.mocked(readChoiceProbe).mockReturnValue({
-      status: "failed",
-      reason: "the command exited with 1",
-      at: Date.now(),
-    } as unknown as ReturnType<typeof readChoiceProbe>);
+    vi.mocked(spawnProbe).mockResolvedValue({ code: 1, stdout: "", stderr: "offline" });
     const res = await request(app).put(BASE).send({ model: "gpt-5" });
     expect(res.status).toBe(200);
     expect(bench.deliveryAgentParams).toEqual({ model: "gpt-5" });
   });
 
   it("dcb_tc_106 answers 400 for a model that a fresh answer of the probe does not list", async () => {
-    vi.mocked(readChoiceProbe).mockReturnValue({
-      status: "ok",
-      value: [{ value: "gpt-6", label: "GPT 6" }],
-      at: Date.now(),
-    } as unknown as ReturnType<typeof readChoiceProbe>);
+    vi.mocked(spawnProbe).mockResolvedValue({ code: 0, stdout: "gpt-6 - GPT 6\n", stderr: "" });
     const res = await request(app).put(BASE).send({ model: "gpt-5" });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: "INVALID_AGENT_PARAMS", field: "model" });

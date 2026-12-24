@@ -3,16 +3,13 @@
 // controls of the operator over a whole delivery (DCB-WU-012; DCB-TC-086 to
 // DCB-TC-093, DCB-TC-105).
 //
-// What runs for real: the v3 control route, the view route, the control read
-// of the delivery hooks, the record service, the v3 control store and the old
-// control outbox. The bench manager, the state file write, the terminal
-// service, the operator's git identity and the launch of a session are
-// stand-ins.
+// The server runs for real, with its state file. The process of a terminal
+// session, the operator that git names and the launch port are stand-ins.
+import { useV3Bench, V3_BENCH_ROUTE as BASE } from "../test/delivery-v3-bench.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PersistedBench } from "@roubo/shared";
+import { describe, expect, it, vi } from "vitest";
 import {
   V3_CONTROL_KINDS,
   V3_PHASES,
@@ -21,61 +18,24 @@ import {
 } from "@roubo/shared/delivery-v3/contract";
 import { V3_CONTROL_PHASES } from "@roubo/shared/delivery-v3/selectors/controls";
 
-const persisted: PersistedBench[] = [];
-
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn((bench: PersistedBench) => {
-    persisted.push(structuredClone(bench));
-  }),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-  getSessionAttention: vi.fn(() => null),
-}));
-
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
-vi.mock("../services/delivery-session-launcher.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/delivery-session-launcher.js")>()),
-  launchDeliverySession: vi.fn(),
-}));
-
-import { getSession } from "../services/terminal.js";
-import { launchDeliverySession } from "../services/delivery-session-launcher.js";
 import {
-  forgetDeliveryControlMemory,
   hasDeliveryControlWaiter,
   issueDeliveryControl,
 } from "../services/delivery-control-outbox.js";
 import {
   READ_ERROR_GRACE_MS,
-  _resetRecordServiceForTest,
   peekBenchV3Record,
   pollWatchedBenches,
   recordServiceCounters,
 } from "../services/delivery-v3/record-service.js";
-import { useV3Bench, V3_BENCH_ROUTE as BASE } from "../test/delivery-v3-bench.js";
+import { useDeliveryLaunches } from "../test/delivery-launches.js";
+import { at } from "../../shared/test/items.js";
 import { deliveryRecord, deliveryV3Record } from "../../shared/test/delivery.js";
 
 const v3 = useV3Bench();
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
 
-beforeEach(() => {
-  persisted.length = 0;
-  vi.mocked(launchDeliverySession).mockReset();
-  vi.mocked(launchDeliverySession).mockResolvedValue({ sessionId: "host-2" });
-});
+const launches = useDeliveryLaunches();
 
 function v3Record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   return {
@@ -197,7 +157,7 @@ describe("DCB-TC-127: no merge command and no merge route", () => {
     expect(control.body).toMatchObject({ code: "UNKNOWN_KIND", kind: "merge.request" });
     // The control store has no new control, and no process started.
     expect(storedCount()).toBe(0);
-    expect(launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
   });
 });
 
@@ -241,7 +201,7 @@ describe("DCB-TC-091: refuse a control in a phase that does not permit it", () =
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("PHASE_REFUSES");
     expect(storedCount()).toBe(0);
-    expect(persisted).toEqual([]);
+    expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
   });
 });
@@ -338,12 +298,9 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
       const res = await postControl({ kind: "thread.message", target: null, data: { text } });
       expect(res.status).toBe(201);
     }
-    const saved = persisted.at(-1)?.deliveryV3Controls;
-    expect(saved?.controls).toHaveLength(3);
     // The restart: the memory goes, and the bench comes back from state.json.
-    forgetDeliveryControlMemory();
-    _resetRecordServiceForTest();
-    v3.restart({ ...v3.bench, deliveryV3Controls: structuredClone(saved) });
+    v3.restart();
+    expect(storedCount()).toBe(3);
     // 2. Read the controls above 0.
     const first = await kernelRead(0);
     expect(first.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([
@@ -373,13 +330,6 @@ async function readKinds(after = 0): Promise<Array<Record<string, unknown>>> {
   const read = await kernelRead(after);
   expect(read.status).toBe(200);
   return read.body.controls as Array<Record<string, unknown>>;
-}
-
-function liveSession(id: string): void {
-  v3.bench.deliverySessionId = id;
-  vi.mocked(getSession).mockImplementation((sessionId: string) =>
-    sessionId === id ? ({ id, status: "live" } as ReturnType<typeof getSession>) : undefined,
-  );
 }
 
 describe("DCB-TC-086: send a steering note to chosen units and to each unit", () => {
@@ -438,14 +388,14 @@ describe("DCB-TC-088: pause a delivery", () => {
 
 describe("DCB-TC-089: resume a paused delivery", () => {
   it("test_dcb_tc_089_the_kernel_reads_one_resume_and_roubo_starts_no_second_host_session", async () => {
-    liveSession("host-1");
+    const host = v3.openHostSession();
     writeRecord(v3Record({ phase: "paused" }));
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1 });
     expect((await readKinds()).map((control) => control.kind)).toEqual(["resume"]);
-    expect(launchDeliverySession).not.toHaveBeenCalled();
-    expect(v3.bench.deliverySessionId).toBe("host-1");
+    expect(launches.requests).toEqual([]);
+    expect(v3.bench.deliverySessionId).toBe(host);
   });
 });
 
@@ -519,7 +469,7 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
     expect(view.body.history.map((c: { control_seq: number }) => c.control_seq)).toEqual([4, 5, 6]);
     // A restart keeps them too: the store went to state.json.
     expect(
-      persisted.at(-1)?.deliveryV3Controls?.handled?.map((entry) => entry.control.control_seq),
+      v3.persisted()?.deliveryV3Controls?.handled?.map((entry) => entry.control.control_seq),
     ).toEqual([4, 5, 6]);
   });
 });
@@ -575,7 +525,7 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
       expect(res.status).toBe(400);
       expect(res.body).toMatchObject({ code: "INVALID_CONTROL", errors: [error] });
       expect(storedCount()).toBe(0);
-      expect(persisted).toEqual([]);
+      expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
       expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
     },
   );
@@ -597,21 +547,21 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
-    expect(launchDeliverySession).toHaveBeenCalledTimes(1);
-    expect(launchDeliverySession).toHaveBeenCalledWith(v3.bench, {
-      resume: "demo-delivery-3",
-      kernel: "next",
-    });
+    expect(launches.requests).toHaveLength(1);
+    expect(launches.requests).toMatchObject([
+      { kernel: "next", descriptor: { resume: "demo-delivery-3" } },
+    ]);
+    v3.token = at(launches.requests, 0).descriptor.token;
     expect((await readKinds()).map((control) => control.kind)).toEqual(["resume"]);
   });
 
   it("test_dcb_tc_105_a_resume_in_wound_down_with_a_live_session_starts_none_and_writes_nothing", async () => {
-    liveSession("host-1");
+    v3.openHostSession();
     writeRecord(v3Record({ phase: "wound_down" }));
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "DELIVERY_SESSION_LIVE", state: "wound_down" });
-    expect(launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
     expect(storedCount()).toBe(0);
   });
 
@@ -620,17 +570,17 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     const res = await postControl({ kind: "resume", target: "WU-1", data: {} });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_CONTROL");
-    expect(launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
     expect(storedCount()).toBe(0);
   });
 
   it("dcb_wu_012_a_host_that_started_gets_its_resume_when_the_record_is_not_v3_after_the_start", async () => {
     writeRecord(v3Record({ phase: "wound_down" }));
-    vi.mocked(launchDeliverySession).mockImplementation(async () => {
+    launches.start = async () => {
       // The read after the start finds no record of contract 3.
       fs.rmSync(path.join(v3.specFolder, "delivery-observation.json"));
       return { sessionId: "host-2" };
-    });
+    };
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
@@ -640,12 +590,13 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
   });
 
   it("test_dcb_tc_105_a_host_that_does_not_start_leaves_no_resume", async () => {
-    vi.mocked(launchDeliverySession).mockRejectedValue(new Error("no agent"));
+    launches.start = () => Promise.reject(new Error("no agent"));
     writeRecord(v3Record({ phase: "wound_down" }));
     const res = await postControl({ kind: "resume", target: null, data: {} });
     expect(res.status).toBe(502);
     expect(res.body.code).toBe("DELIVERY_LAUNCH_FAILED");
     expect(storedCount()).toBe(0);
+    v3.token = at(launches.requests, 0).descriptor.token;
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
   });
 });

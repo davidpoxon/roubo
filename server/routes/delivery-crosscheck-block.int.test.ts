@@ -6,67 +6,15 @@
 // never refused for the cross-check. Each class is injected alone through the
 // cross-check's own sources (git, the stacks resource, the pull request query
 // and the results file), so the routes read the list the real loader built.
+import "../test/git-identity.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Bench } from "@roubo/shared";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/state.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/state.js")>()),
-  updateBench: vi.fn(),
-}));
-
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-vi.mock("../services/sse.js", () => ({
-  broadcast: vi.fn(),
-  broadcastBenchDecisionMode: vi.fn(),
-  broadcastDeliveryFrame: vi.fn(),
-}));
-
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
-// The workspace here is no git checkout: the gate pin service records the
-// sitting alone, as it does once the pin is in place. Its git sequence runs
-// against a real repository in delivery-gate-pin.int.test.ts.
-vi.mock("../services/gate-pin.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/gate-pin.js")>()),
-  openGatePin: vi.fn(async (target: Bench, input: { gateId: string }) => {
-    const sitting = { gateId: input.gateId, openedAt: new Date().toISOString() };
-    target.deliverySitting = sitting;
-    return sitting;
-  }),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
-import * as stateService from "../services/state.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
-import { openGatePin } from "../services/gate-pin.js";
-import {
-  deliveryLaunchBlock,
-  launchDeliverySession,
-} from "../services/delivery-session-launcher.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import {
@@ -79,6 +27,9 @@ import {
   setDeliveryCrossCheckDeps,
 } from "../services/delivery-cross-check-loader.js";
 import router from "./delivery.js";
+import { useDeliveryLaunches } from "../test/delivery-launches.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { git } from "../../shared/test/git.js";
 import {
   AFTER_UPDATE,
   BEFORE_UPDATE,
@@ -87,7 +38,7 @@ import {
   crossCheckResults,
   gitAnswer,
   githubAnswer,
-  HEAD,
+  type UnitId,
   writeCrossCheckSpec,
 } from "../test/delivery-crosscheck-fixture.js";
 
@@ -159,6 +110,7 @@ function is(cls: DeliveryCrossCheckClass): boolean {
 function writeSpec(): void {
   writeCrossCheckSpec(specFolder, {
     gates: gates(),
+    heads,
     ...(is("plan-hash-mismatch") && { recordPlanHash: "plan-hash-of-another-plan" }),
     ...(gateAfterB === "provisional-stale" && { resultsPlanHash: "plan-hash-of-another-plan" }),
     caseResults: crossCheckResults(
@@ -191,7 +143,14 @@ function writeSpec(): void {
   });
 }
 
-let tmp: string;
+const live = useLiveProjects();
+useDeliveryLaunches();
+// The repository of the bench, which all the tests share: a sitting adds its
+// worktree beside it, and takes away the one of the sitting before.
+let checkouts: string;
+let workspace: string;
+// The commit of each unit.
+let heads: Record<UnitId, string>;
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
@@ -211,17 +170,14 @@ async function inject(cls: DeliveryCrossCheckClass | null): Promise<void> {
 // A new bench over the workspace, with no control, no sitting and no
 // cross-check read yet: what one class of a case starts from.
 function freshBench(): void {
-  bench = {
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
     variant: "specbench",
-    focusedSpecPath: "/repo/.specifications/fixture-spec",
-    workspacePath: path.join(tmp, "workspace"),
+    focusedSpecPath: specFolder,
+    workspacePath: workspace,
     deliveryDecisionMode: "auto",
     deliveryBindMode: "launch",
-    components: {},
-    notifications: [],
-  } as unknown as Bench;
+  });
   injected = null;
   gateAfterB = null;
   lifecycleState = "running";
@@ -229,31 +185,37 @@ function freshBench(): void {
   forgetDeliveryControlMemory();
 }
 
+beforeAll(() => {
+  checkouts = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roubo-crosscheck-")));
+  workspace = path.join(checkouts, "workspace");
+  fs.mkdirSync(workspace);
+  git(workspace, "init", "-q", "-b", "main");
+  const commit = (unit: UnitId): string => {
+    git(workspace, "commit", "-q", "--allow-empty", "-m", unit);
+    return git(workspace, "rev-parse", "HEAD");
+  };
+  heads = { A: commit("A"), B: commit("B"), C: commit("C"), D: commit("D") };
+});
+
+afterAll(() => {
+  fs.rmSync(checkouts, { recursive: true, force: true });
+});
+
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-crosscheck-block-"));
-  specFolder = path.join(tmp, "workspace", ".specifications", "fixture-spec");
+  specFolder = path.join(workspace, ".specifications", "fixture-spec");
+  fs.rmSync(specFolder, { recursive: true, force: true });
   fs.mkdirSync(specFolder, { recursive: true });
   freshBench();
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
-  vi.mocked(benchManager.isBenchLive).mockReturnValue(true);
-  vi.mocked(stateService.updateBench).mockClear();
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
-  });
-  vi.mocked(deliveryLaunchBlock).mockReset();
-  vi.mocked(deliveryLaunchBlock).mockReturnValue(undefined);
-  vi.mocked(launchDeliverySession).mockReset();
-  vi.mocked(launchDeliverySession).mockResolvedValue({ sessionId: "session-2" });
   setDeliveryCrossCheckDeps({
     readGit: async () =>
-      gitAnswer({
-        ...(is("branch-missing") && { D: null }),
-        ...(is("head-commit-differs") && { A: { localHead: "e".repeat(40) } }),
-        ...(is("record-stale") && { B: { committedAt: AFTER_UPDATE } }),
-      }),
+      gitAnswer(
+        {
+          ...(is("branch-missing") && { D: null }),
+          ...(is("head-commit-differs") && { A: { localHead: "e".repeat(40) } }),
+          ...(is("record-stale") && { B: { committedAt: AFTER_UPDATE } }),
+        },
+        heads,
+      ),
     resolveGitHubRepository: async () => ({ owner: "example", repo: "fixture" }),
     githubToken: async () => null,
     fetch: async (input) =>
@@ -277,7 +239,6 @@ afterEach(() => {
   setDeliveryCrossCheckDeps();
   forgetDeliveryEventLog();
   forgetDeliveryControlMemory();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 function expectNotCrossCheckBlocked(res: request.Response, what: string): void {
@@ -336,10 +297,7 @@ describe("the cross-check's blocking classes", () => {
 
       const sitting = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-b" });
       expect(sitting.status, cls).toBe(201);
-      expect(sitting.body, cls).toEqual({
-        gateId: "gate-after-b",
-        openedAt: expect.any(String) as unknown as string,
-      });
+      expect(sitting.body, cls).toMatchObject({ gateId: "gate-after-b", state: "open" });
       expect(bench.deliverySitting, cls).toEqual(sitting.body);
 
       const approval = await request(app).post(`${base}/approve`).send({});
@@ -419,14 +377,14 @@ describe("POST /:projectId/benches/:id/delivery/sittings", () => {
     await inject(null);
     const res = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-c" });
     expect(res.status).toBe(201);
-    expect(res.body.gateId).toBe("gate-after-c");
-    expect(Number.isNaN(Date.parse(res.body.openedAt as string))).toBe(false);
-    expect(bench.deliverySitting).toEqual(res.body);
-    expect(openGatePin).toHaveBeenCalledWith(bench, {
+    expect(res.body).toMatchObject({
       gateId: "gate-after-c",
-      commit: HEAD.C,
+      commit: heads.C,
       resultsSpecPath: specFolder,
     });
+    expect(Number.isNaN(Date.parse(res.body.openedAt as string))).toBe(false);
+    expect(bench.deliverySitting).toEqual(res.body);
+    expect(git(`${workspace}-pin`, "rev-parse", "HEAD")).toBe(heads.C);
   });
 
   it("answers 202 with the open sitting for the same gate, and 409 SITTING_OPEN for another", async () => {

@@ -52,11 +52,10 @@ import {
   noteInputContent,
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
-import { addClient, _resetClientsForTest } from "./sse.js";
 import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
-import type { Response } from "express";
 import { consoleLines } from "../test/output.js";
 import { inputEventsOf } from "../test/input-events.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
 
 const LINE_RE =
   /^\[input-watcher\] surface=\S+ path=\S+ outcome=(applied|rejected|deduped|self-write|refused) hash8=([0-9a-f]{8}|none) durationMs=\d+$/;
@@ -1020,32 +1019,9 @@ describe("watchInput logging", () => {
 });
 
 describe("watchInput input-changed events", () => {
-  let streamed: unknown[];
-
-  function streamClient(): Response {
-    return {
-      setHeader: vi.fn(),
-      flushHeaders: vi.fn(),
-      on: vi.fn(),
-      write: vi.fn((chunk: string) => {
-        const match = /^data: (.*)\n\n$/s.exec(chunk);
-        if (match) streamed.push(JSON.parse(match[1]));
-        return true;
-      }),
-    } as unknown as Response;
-  }
+  const streamed = useStreamedFrames();
 
   const inputEvents = () => inputEventsOf(streamed);
-
-  beforeEach(() => {
-    _resetClientsForTest();
-    streamed = [];
-    addClient(streamClient());
-  });
-
-  afterEach(() => {
-    _resetClientsForTest();
-  });
 
   it("HR-TC-040 an applied roubo.yaml under two benches sends one event with surface, outcome, projectId, benchIds and summary", async () => {
     const file = path.join(projectDir, "roubo.yaml");
