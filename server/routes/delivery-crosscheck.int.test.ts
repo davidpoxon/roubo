@@ -388,9 +388,7 @@ describe("POST /api/hooks/delivery-event and the cross-check", () => {
     await whenDeliveryCrossCheckIdle(bench.projectId, bench.id);
   }
 
-  function runs(): number {
-    return deliveryCrossCheckRunCount(bench.projectId, bench.id);
-  }
+  const runs = () => deliveryCrossCheckRunCount(bench.projectId, bench.id);
 
   it("SB-TC-071 runs one refresh per posted unit.boundary, pr.submitted, gate.reached, unit.changed and gate.changed, and none for another type", async () => {
     writeSpec(CROSS_CHECK_PLAN_HASH, []);

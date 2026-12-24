@@ -135,7 +135,8 @@ import { TrackerActionError } from "../services/tracker-action-gateway.js";
 import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import type { Case, CaseResult } from "@roubo/shared/testbench-contracts";
 import type { Tracker } from "@roubo/shared/work-units-contract";
-import { caseResult, gate, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
+import { gate, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
+import { caseResult } from "../../shared/test/testbench.js";
 
 const app = express();
 app.use(express.json());

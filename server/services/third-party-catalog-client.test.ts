@@ -23,28 +23,11 @@ vi.mock("./state.js", async (importOriginal) => {
 });
 
 import { createThirdPartyCatalogClient } from "./catalog-client.js";
-import { oversizedEntries, makeSource } from "../test/catalog.js";
+import { oversizedEntries, makeSource, catalogEntry } from "../test/catalog.js";
+
+const sampleEntries = () => [catalogEntry("acme-tool")];
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-// Plain, unsigned catalog entries as a third-party feed would serve them. Note
-// `verified: false`: the client passes entries through untouched and never flips
-// this to true (only the first-party signed path can set `verified`).
-function sampleEntries(idPrefix = "acme"): MarketplaceCatalogEntry[] {
-  return [
-    {
-      id: `${idPrefix}-tool`,
-      name: "Acme Tool",
-      kind: "component",
-      version: "1.0.0",
-      summary: "an unsigned third-party tool",
-      source: { type: "git", url: "https://example.invalid/acme.git", directory: "plugins/acme" },
-      provenance: "acme/plugins@tool",
-      integrity: "sha256-acme",
-      verified: false,
-    },
-  ];
-}
 
 // Serve a real, streamable `Response` carrying a plain `{ entries }` body (no
 // signature, no key-ring), so every test flows through fetchGuardedJson's

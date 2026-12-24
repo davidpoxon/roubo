@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +16,7 @@ import {
   refreshDeliveryCrossCheckOnEvents,
   setDeliveryCrossCheckDeps,
 } from "../services/delivery-cross-check-loader.js";
+import { git } from "../../shared/test/git.js";
 
 let tmp: string;
 
@@ -89,13 +89,6 @@ describe("Spec Bench host: componentRoot", () => {
 });
 
 describe("Spec Bench host: verifyVariantState", () => {
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args],
-      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    ).trim();
-
   it("is sound while the spec folder and the pin are on disk", async () => {
     const pin = path.join(tmp, "pin");
     fs.mkdirSync(pin);

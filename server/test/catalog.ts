@@ -15,6 +15,25 @@ export function makeSource(overrides: Partial<MarketplaceSource> = {}): Marketpl
   };
 }
 
+/** The entry of a third-party component that a git source gives. */
+export function catalogEntry(
+  id: string,
+  overrides: Partial<MarketplaceCatalogEntry> = {},
+): MarketplaceCatalogEntry {
+  return {
+    id,
+    name: id,
+    kind: "component",
+    version: "1.0.0",
+    summary: `The plugin ${id}`,
+    source: { type: "git", url: `https://example.invalid/${id}.git`, directory: `plugins/${id}` },
+    provenance: `acme/plugins@${id}`,
+    integrity: `sha256-${id}`,
+    verified: false,
+    ...overrides,
+  };
+}
+
 /** `count` valid entries like `entry`, which together are over a small size cap. */
 export function oversizedEntries(
   entry: MarketplaceCatalogEntry,

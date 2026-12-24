@@ -787,9 +787,8 @@ describe("the call to a gate sitting after gate.reached", () => {
     return res;
   }
 
-  function sittingNotifications() {
-    return bench.notifications.filter((n) => n.type === "delivery-sitting");
-  }
+  const sittingNotifications = () =>
+    bench.notifications.filter((n) => n.type === "delivery-sitting");
 
   // The `controls` delivery frames sent for the bench since the last clear.
   function controlsFrames(): unknown[][] {

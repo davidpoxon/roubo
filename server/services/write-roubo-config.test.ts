@@ -9,7 +9,7 @@ import { UnsafePathError } from "../lib/safe-path.js";
 import { makeDemoConfig } from "../test/fixtures.js";
 
 const baseConfig = () =>
-  makeDemoConfig({ integration: { plugin: "ghe", instance: "https://ghe.megaleo.com" } });
+  makeDemoConfig({ integration: { plugin: "ghe", instance: "https://ghe.example.com" } });
 
 let tmpDir: string;
 
@@ -30,7 +30,7 @@ describe("writeRouboConfig", () => {
 
     const parsed = YAML.parse(fs.readFileSync(configPath, "utf-8")) as RouboConfig;
     expect(parsed.integration?.plugin).toBe("ghe");
-    expect(parsed.integration?.instance).toBe("https://ghe.megaleo.com");
+    expect(parsed.integration?.instance).toBe("https://ghe.example.com");
   });
 
   it("creates the .roubo directory when it does not exist yet", () => {
@@ -50,7 +50,7 @@ describe("writeRouboConfig", () => {
     // every save. A plain URL contains no space after its colon, so it stays
     // unquoted too.
     expect(raw).toContain("plugin: ghe");
-    expect(raw).toContain("instance: https://ghe.megaleo.com");
+    expect(raw).toContain("instance: https://ghe.example.com");
     expect(raw).not.toContain('plugin: "ghe"');
     expect(raw).not.toContain("plugin: 'ghe'");
   });

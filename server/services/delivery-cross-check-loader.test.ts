@@ -233,9 +233,7 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function runs(): number {
-  return deliveryCrossCheckRunCount(bench.projectId, bench.id);
-}
+const runs = () => deliveryCrossCheckRunCount(bench.projectId, bench.id);
 
 async function idle(): Promise<void> {
   await whenDeliveryCrossCheckIdle(bench.projectId, bench.id);
@@ -245,9 +243,8 @@ async function refreshOnEvent(seq: number, type = "unit.boundary"): Promise<void
   await refreshDeliveryCrossCheckOnEvents(bench, [event(seq, type)]);
 }
 
-function crossCheckNotifications() {
-  return bench.notifications.filter((n) => n.type === "delivery-crosscheck");
-}
+const crossCheckNotifications = () =>
+  bench.notifications.filter((n) => n.type === "delivery-crosscheck");
 
 describe("SB-TC-071: when the cross-check refreshes", () => {
   it("SB-TC-071 runs once on load, once per refreshing event, once per debounced file change and once on the 60-second backstop", async () => {

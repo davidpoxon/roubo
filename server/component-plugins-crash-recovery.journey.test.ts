@@ -49,7 +49,7 @@ import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from "vitest";
 import type { Response } from "express";
 import type { RegisteredProject, RouboConfig, PersistedState } from "@roubo/shared";
-import { stepsOf } from "../shared/test/journey.js";
+import { stepsOf, trackedSteps } from "../shared/test/journey.js";
 
 // The slices this journey integrates, from #682's blocked-by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
@@ -419,15 +419,7 @@ afterAll(() => {
 describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling survival, auto-recovery, zero orphans", () => {
   it("runs the full journey end to end and matches CP-TC-061", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     seedRunningBench();
     // Subscribe to SSE before the crash so S007 captures the full transition.

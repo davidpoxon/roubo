@@ -3,7 +3,7 @@ import type { Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contr
 import type { Tracker } from "@roubo/shared/work-units-contract";
 import type { GateResults, VerifyUnit } from "../lib/gate-evaluator.js";
 import type { LoadedVerifyUnit } from "../services/work-unit-loader.js";
-import { benchResults } from "../../shared/test/testbench.js";
+import { benchResults, caseResult } from "../../shared/test/testbench.js";
 
 /** The gate `id` over these cases. */
 export function gate(
@@ -25,12 +25,13 @@ export function gate(
   };
 }
 
-/** The tracker entry of the GitHub issue `ref`, a number or `owner/repo#number`. */
+/** The tracker entry of the GitHub issue `ref`: `owner/repo#number`, or a number of the repository `o/r`. */
 export function trackerOf(ref: string): Tracker {
+  const [repo, number] = ref.includes("#") ? ref.split("#") : ["o/r", ref];
   return {
     system: "github",
     ref,
-    url: `https://github.com/o/r/issues/${ref.split("#").at(-1)}`,
+    url: `https://github.com/${repo}/issues/${number}`,
     blocked_by_refs: [],
   };
 }
@@ -43,11 +44,6 @@ export function loaded(slug: string, unit: VerifyUnit): LoadedVerifyUnit {
 /** A case of a plan with no steps. */
 export function planCase(id: string, level: number, type = "functional"): Case {
   return { id, title: id, description: "", level, type, steps: [] } as never;
-}
-
-/** The result of a case with no marks and no notes. */
-export function caseResult(derivedStatus: CaseStatus): CaseResult {
-  return { observationMarks: {}, derivedStatus, notes: [] };
 }
 
 /** The results of these cases, as the evaluator of a gate reads them. */

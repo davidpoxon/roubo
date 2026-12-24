@@ -14,7 +14,6 @@ import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
-import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import {
   validateDeliveryControl,
   validateDeliveryControlReadResponse,
@@ -126,7 +125,11 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { resolveGitIdentity } from "./git-helpers.js";
 import { git } from "../../shared/test/git.js";
-import { deliveryRecord as fixtureRecord, deliveryEvent } from "../../shared/test/delivery.js";
+import {
+  deliveryRecord as fixtureRecord,
+  deliveryEvent,
+  decisionRaised,
+} from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { cleared, lastPersisted } from "../test/benches.js";
 
@@ -474,7 +477,7 @@ describe("Answering a decision", () => {
     expect(applied.body).toMatchObject({ code: "DECISION_NOT_OPEN", status: "answered" });
 
     await postEvents(bench, token, [
-      raised(9, "decision-3"),
+      decisionRaised(9, "decision-3"),
       deliveryEvent(10, "decision.defaulted", { decision_id: "decision-3" }),
     ]);
     const defaulted = await answer(bench, "decision-3", { option: "two" });
@@ -484,15 +487,6 @@ describe("Answering a decision", () => {
     expect((await readControls(bench, token, "0")).body.latestSeq).toBe(1);
   });
 });
-
-function raised(seq: number, decisionId: string): DeliveryEvent {
-  return deliveryEvent(seq, "decision.raised", {
-    decision_id: decisionId,
-    question: "One or two?",
-    options: ["one", "two"],
-    default: "one",
-  });
-}
 
 function overturn(bench: Bench, decisionId: string, body: unknown) {
   return request(app)

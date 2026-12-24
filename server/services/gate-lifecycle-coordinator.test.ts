@@ -8,41 +8,17 @@ import {
   GateAuditLog,
   type GateLifecycleDeps,
 } from "./gate-lifecycle-coordinator.js";
-import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import type { GateAuditEntry, NormalizedIssue } from "@roubo/shared";
-import type { Tracker } from "@roubo/shared/work-units-contract";
 import { makeIssue as anIssue } from "../../shared/test/issues.js";
+import { gate, trackerOf } from "../test/gates.js";
+
+const makeGate = (ref: string | null) =>
+  gate("WU-040", ["TC-001"], ref === null ? {} : { tracker: trackerOf(ref) });
 
 const makeIssue = (over: Partial<NormalizedIssue> = {}) =>
   anIssue({ externalId: "451", allowedTransitions: ["close"], ...over });
 
 // ── Builders ──
-
-// Pass `null` for trackerRef to model an unfiled gate (no tracker block); a
-// string sets the ref. A bare call defaults to "451".
-function makeGate(trackerRef: string | null = "451"): VerifyUnit {
-  const tracker: Tracker | undefined =
-    trackerRef === null
-      ? undefined
-      : {
-          system: "github",
-          ref: trackerRef,
-          url: `https://github.com/o/r/issues/${trackerRef}`,
-          blocked_by_refs: [],
-        };
-  return {
-    id: "WU-040",
-    title: "Verify batch Phase 2",
-    type: "task",
-    kind: "verify",
-    description: "Gate over Phase 2",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: ["TC-001"] },
-    ...(tracker ? { tracker } : {}),
-  };
-}
 
 // A deps factory: an `invoke` that returns the supplied issue for getIssue and
 // records applyTransition calls, plus an in-memory audit log. A fixed clock keeps

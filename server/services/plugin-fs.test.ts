@@ -12,6 +12,7 @@ import {
 } from "./plugin-fs.js";
 import { thrownBy } from "../test/thrown.js";
 import { makeManifest, makePermissions, makePluginRecord } from "../test/plugins.js";
+import { makePluginLog } from "../test/output.js";
 
 const makeRecord = (pluginDir: string, paths: string[] = []) =>
   makePluginRecord({
@@ -139,14 +140,11 @@ describe("plugin-fs", () => {
 
   describe("assertPathAllowed", () => {
     let tmpRoot: string;
-    let logCalls: Array<["info" | "warn" | "error", string]>;
-    const log = (level: "info" | "warn" | "error", text: string) => {
-      logCalls.push([level, text]);
-    };
+    const { log, logCalls } = makePluginLog();
 
     beforeEach(async () => {
       tmpRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "plugin-fs-assert-")));
-      logCalls = [];
+      logCalls.length = 0;
     });
 
     afterEach(async () => {

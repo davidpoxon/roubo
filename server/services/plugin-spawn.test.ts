@@ -13,6 +13,7 @@ import {
 } from "./plugin-spawn.js";
 import { thrownBy } from "../test/thrown.js";
 import { makeManifest, makePermissions } from "../test/plugins.js";
+import { makePluginLog } from "../test/output.js";
 
 describe("plugin-spawn", () => {
   describe("resolveAllowedExecutables", () => {
@@ -63,13 +64,10 @@ describe("plugin-spawn", () => {
   });
 
   describe("assertSpawnAllowed", () => {
-    let logCalls: Array<["info" | "warn" | "error", string]>;
-    const log = (level: "info" | "warn" | "error", text: string) => {
-      logCalls.push([level, text]);
-    };
+    const { log, logCalls } = makePluginLog();
 
     function reset() {
-      logCalls = [];
+      logCalls.length = 0;
     }
 
     it("passes for an allowed executable", () => {
@@ -141,11 +139,7 @@ describe("plugin-spawn", () => {
     let declaredDir: string;
     let workspacesRoot: string;
     let benchDir: string;
-    let logCalls: Array<["info" | "warn" | "error", string]>;
-
-    const log = (level: "info" | "warn" | "error", text: string) => {
-      logCalls.push([level, text]);
-    };
+    const { log, logCalls } = makePluginLog();
 
     beforeAll(async () => {
       tmpRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "roubo-spawn-")));
@@ -166,7 +160,7 @@ describe("plugin-spawn", () => {
     });
 
     function reset() {
-      logCalls = [];
+      logCalls.length = 0;
     }
 
     async function denialFor(run: () => Promise<unknown>): Promise<{

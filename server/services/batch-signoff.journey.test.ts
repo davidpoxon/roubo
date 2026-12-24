@@ -130,15 +130,8 @@ import {
 } from "./gate-lifecycle-coordinator.js";
 import type { GateAuditEntry } from "@roubo/shared";
 import type { Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
-import {
-  caseResult,
-  gate,
-  gateResults,
-  loaded,
-  planAndResults,
-  planCase,
-  trackerOf,
-} from "../test/gates.js";
+import { gate, gateResults, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
+import { caseResult } from "../../shared/test/testbench.js";
 import { makeIssue } from "../../shared/test/issues.js";
 
 // ── Owning slices (this e2e unit's blocked-by set, [#725, #726] per

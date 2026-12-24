@@ -124,6 +124,19 @@ import {
   releaseEntry,
   serveCatalogs,
 } from "../test/marketplace-install.js";
+import { makePluginRecord, makeAgentManifest } from "../test/plugins.js";
+
+const installedAgentRecord = () =>
+  makePluginRecord({
+    id: PLUGIN_ID,
+    manifest: makeAgentManifest({
+      id: PLUGIN_ID,
+      name: "Gemini CLI",
+      version: "0.4.0",
+      agentCompatibility: { minVersion: "0.4.0", testedCeiling: "0.6.1" },
+    }),
+    status: "enabled",
+  });
 
 const PLUGIN_ID = "gemini-cli";
 const ASSET_URL = "https://releases.example.invalid/gemini-cli-0.4.0.tgz";
@@ -176,35 +189,6 @@ const AGENT_ENTRY = releaseEntry(ASSET_URL, {
   summary: "Run benches on an AI coding agent.",
   provenance: "github.com/davidpoxon/roubo-plugins",
 });
-
-function installedAgentRecord(): PluginRecord {
-  return {
-    id: PLUGIN_ID,
-    manifest: {
-      id: PLUGIN_ID,
-      name: "Gemini CLI",
-      version: "0.4.0",
-      description: "An agent plugin published to the marketplace as a built artifact.",
-      kind: "agent",
-      roubo: "^1.0.0",
-      entry: "dist/index.js",
-      agentCompatibility: { minVersion: "0.4.0", testedCeiling: "0.6.1" },
-      permissions: {
-        network: { hosts: [] },
-        credentials: { slots: [] },
-        filesystem: { paths: [] },
-        processes: false,
-      },
-    },
-    manifestPath: path.join(pluginsRoot, PLUGIN_ID, "roubo-plugin.yaml"),
-    pluginDir: path.join(pluginsRoot, PLUGIN_ID),
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-  } as PluginRecord;
-}
 
 beforeAll(async () => {
   sandbox.root = await trackTmp("roubo-ap522-state-");

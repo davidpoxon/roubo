@@ -149,6 +149,20 @@ import * as consentState from "./plugin-consent-state.js";
 import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
 import { buildArtifact, catalogOf, fakeDownload, trackTmp } from "../test/marketplace-install.js";
+import { makePluginRecord, makeAgentManifest, makePermissions } from "../test/plugins.js";
+
+const installedRecord = () =>
+  makePluginRecord({
+    id: PLUGIN_ID,
+    manifest: makeAgentManifest({
+      id: PLUGIN_ID,
+      name: "ACME Agent",
+      version: PLUGIN_VERSION,
+      agentCompatibility: { minVersion: MIN_VERSION, testedCeiling: TESTED_CEILING },
+      permissions: makePermissions({ network: { hosts: ["api.acme.example"] } }),
+    }),
+    status: "enabled",
+  });
 
 // ── Owning slices (AP-FR-020) ──
 //
@@ -310,35 +324,6 @@ function readableManifestEntry(integrity: string): MarketplaceCatalogEntry {
 
 function setCatalog(entry: MarketplaceCatalogEntry) {
   vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalogOf(entry));
-}
-
-function installedRecord(): PluginRecord {
-  return {
-    id: PLUGIN_ID,
-    manifest: {
-      id: PLUGIN_ID,
-      name: "ACME Agent",
-      version: PLUGIN_VERSION,
-      description: "A third-party agent plugin published to the hosted marketplace.",
-      kind: "agent",
-      roubo: "^1.0.0",
-      entry: "dist/index.js",
-      agentCompatibility: { minVersion: MIN_VERSION, testedCeiling: TESTED_CEILING },
-      permissions: {
-        network: { hosts: ["api.acme.example"] },
-        credentials: { slots: [] },
-        filesystem: { paths: [] },
-        processes: false,
-      },
-    },
-    manifestPath: path.join(pluginsRoot, PLUGIN_ID, "roubo-plugin.yaml"),
-    pluginDir: path.join(pluginsRoot, PLUGIN_ID),
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-  } as PluginRecord;
 }
 
 beforeAll(async () => {

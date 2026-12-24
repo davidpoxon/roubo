@@ -18,6 +18,7 @@ import { classifyError } from "./integration-test.js";
 import { thrownBy } from "../test/thrown.js";
 import { makeConnection } from "../test/plugin-broker.js";
 import { need } from "../../shared/test/items.js";
+import { makePluginLog } from "../test/output.js";
 
 // Self-signed cert for localhost, duplicated from plugin-http.int.test.ts (the
 // canonical source). Embedded so the host.fetch TLS test stays hermetic.
@@ -132,10 +133,8 @@ function makeStoreSpy(): CredentialStoreLike & {
 }
 
 describe("plugin-host-api", () => {
-  let logCalls: Array<["info" | "warn" | "error", string]>;
-
   beforeEach(() => {
-    logCalls = [];
+    logCalls.length = 0;
     clearInstanceRegistry();
   });
 
@@ -143,9 +142,7 @@ describe("plugin-host-api", () => {
     clearInstanceRegistry();
   });
 
-  const log = (level: "info" | "warn" | "error", text: string) => {
-    logCalls.push([level, text]);
-  };
+  const { log, logCalls } = makePluginLog();
 
   describe("host.credentials.get (TC-070: slot-scope enforcement)", () => {
     it("denies a get for a slot not declared in the manifest, never reaching the store", async () => {

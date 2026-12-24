@@ -17,21 +17,7 @@ vi.mock("./notification.js", () => ({
 import * as notification from "./notification.js";
 import { makeBench } from "../test/fixtures.js";
 import { applyDeliveryDecisionNotifications } from "./delivery-decision.js";
-import { deliveryEvent as event } from "../../shared/test/delivery.js";
-
-function raised(seq: number, decisionId: string, unitId?: string): DeliveryEvent {
-  return event(
-    seq,
-    "decision.raised",
-    {
-      decision_id: decisionId,
-      question: `Question of ${decisionId}?`,
-      options: ["one", "two"],
-      default: "one",
-    },
-    unitId,
-  );
-}
+import { deliveryEvent as event, decisionRaised as raised } from "../../shared/test/delivery.js";
 
 beforeEach(() => {
   vi.clearAllMocks();

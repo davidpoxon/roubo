@@ -1,7 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { assert, describe, expect, it } from "vitest";
-import { repoRoot } from "../scripts/generate-schema.js";
 import {
   checkContractCompatibility,
   parseSchemaVersion,
@@ -22,26 +19,17 @@ import {
   type DeliveryControlKind,
 } from "./delivery-control-contract.js";
 import { DELIVERY_TEXT_MAX_LENGTH } from "./delivery-observation-contract.js";
-import { generatedSchema } from "./test/generated-schema.js";
+import { generatedSchema, baselineText } from "./test/contract-schemas.js";
 
 const liveSchema = (file = FILE) => generatedSchema<JsonSchema>(file);
 
 const FILE = "delivery-control.schema.json";
-const baselineDir = join(repoRoot, "shared", "__fixtures__", "contract-baselines");
-
 // The control read response is its own generated artifact, with its own
 // baseline and pin, checked by the same gate as the control.
 const READ_RESPONSE_FILE = "delivery-control-read-response.schema.json";
 
-function baselineBytes(file = FILE): string {
-  return readFileSync(
-    join(baselineDir, file.replace(".schema.json", ".baseline.schema.json")),
-    "utf8",
-  );
-}
-
 function baselineSchema(file = FILE): JsonSchema {
-  return JSON.parse(baselineBytes(file));
+  return JSON.parse(baselineText(file));
 }
 
 // zod renders the discriminated union as a root `oneOf`, one option per kind.

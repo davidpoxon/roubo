@@ -42,6 +42,7 @@ import { fetch } from "undici";
 import { resolveWithin } from "../lib/safe-path.js";
 import { makePluginRecord as mockRecord } from "../test/plugins.js";
 import { fakeDownload, listStaging, trackTmp } from "../test/marketplace-install.js";
+import { manifestWithUnknownKey } from "../../shared/test/manifests.js";
 
 const ECHO_MANIFEST = `id: echo
 name: Echo
@@ -207,29 +208,10 @@ describe("previewFromGitUrl", () => {
 describe("an unknown manifest key is reported against the declared roubo range (#1118)", () => {
   const UNKNOWN_KEY = "somethingThisHostDoesNotKnow";
 
-  function manifestWithUnknownKey(roubo: string): string {
-    return `id: future
-name: Future
-version: 0.0.0
-description: Declares a field this host does not know
-kind: integration
-roubo: ${roubo}
-entry: ./index.js
-${UNKNOWN_KEY}:
-  - /opt/thing
-permissions:
-  network:
-    hosts: []
-  credentials:
-    slots: []
-  filesystem:
-    paths: []
-  processes: false
-`;
-  }
+  const futureManifest = (roubo: string) => manifestWithUnknownKey("future", roubo, UNKNOWN_KEY);
 
   it("rejects with incompatible-host naming the required Roubo version, not a zod error", async () => {
-    fakeClone(manifestWithUnknownKey("^9.0.0"));
+    fakeClone(futureManifest("^9.0.0"));
     await expect(
       pluginInstaller.previewFromGitUrl("https://github.com/example/future.git"),
     ).rejects.toMatchObject({
@@ -242,7 +224,7 @@ permissions:
   it("still fails the strict parse when the host IS in the declared range", async () => {
     // The range check must not become a way to smuggle an unknown key past
     // validation: a manifest this host satisfies is rejected exactly as before.
-    fakeClone(manifestWithUnknownKey("^1.0.0"));
+    fakeClone(futureManifest("^1.0.0"));
     await expect(
       pluginInstaller.previewFromGitUrl("https://github.com/example/in-range.git"),
     ).rejects.toMatchObject({

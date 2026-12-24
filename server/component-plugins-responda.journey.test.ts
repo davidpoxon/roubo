@@ -71,7 +71,7 @@ import { _resetForTest as resetComponentLogStore } from "./services/component-lo
 import * as dockerService from "./services/docker.js";
 import * as ledger from "./services/resource-ownership-ledger.js";
 import * as benchManager from "./services/bench-manager.js";
-import { stepsOf } from "../shared/test/journey.js";
+import { stepsOf, trackedSteps } from "../shared/test/journey.js";
 import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
@@ -273,15 +273,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
 
   it("runs the full responda journey end to end and matches CP-TC-033", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
@@ -588,15 +580,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
   it("runs the full roubo journey end to end and matches CP-TC-034", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];

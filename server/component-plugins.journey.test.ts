@@ -68,7 +68,7 @@ import * as ledger from "./services/resource-ownership-ledger.js";
 import * as componentRegistry from "./services/component-plugin-registry.js";
 import * as dockerService from "./services/docker.js";
 import * as benchManager from "./services/bench-manager.js";
-import { stepsOf } from "../shared/test/journey.js";
+import { stepsOf, trackedSteps } from "../shared/test/journey.js";
 import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
@@ -325,15 +325,7 @@ function projectWithBinding(): RegisteredProject {
 describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and runs", () => {
   it("runs the full journey end to end and matches CP-TC-027", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const pluginAuthoringDir = join(sampleProjectDir, "author", PLUGIN_ID);
 

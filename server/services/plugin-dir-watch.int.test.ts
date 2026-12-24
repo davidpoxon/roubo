@@ -127,6 +127,7 @@ import {
 } from "./plugin-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { isAlive } from "../test/process.js";
+import { consoleLines } from "../test/output.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -290,15 +291,9 @@ beforeEach(async () => {
   hoisted.consented = new Set();
   hoisted.events = [];
   hoisted.enableState = null;
-  lines = [];
+  lines = consoleLines();
   setChanges = [];
   stopSetListener = onPluginSetChanged((change) => setChanges.push(change));
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
   pluginManager.__test.reset();
   await pluginManager.initialize();
 });

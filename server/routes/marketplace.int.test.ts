@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
 import request from "supertest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceListing, MarketplaceSourceStatus } from "@roubo/shared";
@@ -52,6 +51,7 @@ import router from "./marketplace.js";
 import * as marketplace from "../services/marketplace.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
 import * as sourcesState from "../services/marketplace-sources-state.js";
+import { appWith } from "../test/app.js";
 
 const listCatalog = vi.mocked(marketplace.listCatalog);
 const resolveEntry = vi.mocked(marketplace.resolveEntry);
@@ -62,12 +62,7 @@ const listSourceSummaries = vi.mocked(sourcesState.listSourceSummaries);
 const addSource = vi.mocked(sourcesState.addSource);
 const removeSource = vi.mocked(sourcesState.removeSource);
 
-function makeApp() {
-  const app = express();
-  app.use(express.json());
-  app.use("/api/marketplace", router);
-  return app;
-}
+const makeApp = () => appWith("/api/marketplace", router);
 
 const ENTRY = {
   id: "redis",

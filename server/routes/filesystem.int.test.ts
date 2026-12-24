@@ -7,6 +7,7 @@ vi.mock("node:fs/promises");
 vi.mock("node:os", () => ({ homedir: () => "/mock-home" }));
 
 import { readdir, access } from "node:fs/promises";
+import { appWith } from "../test/app.js";
 
 async function loadRouter(): Promise<express.Router> {
   vi.resetModules();
@@ -15,11 +16,7 @@ async function loadRouter(): Promise<express.Router> {
 }
 
 async function makeApp(): Promise<express.Express> {
-  const router = await loadRouter();
-  const app = express();
-  app.use(express.json());
-  app.use("/", router);
-  return app;
+  return appWith("/", await loadRouter());
 }
 
 const originalEnv = process.env.ROUBO_FILESYSTEM_ROOTS;

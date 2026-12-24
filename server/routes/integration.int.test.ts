@@ -11,12 +11,14 @@ import type {
 vi.mock("../services/project-registry.js");
 vi.mock("../services/plugin-manager.js");
 vi.mock("../services/credential-store.js");
+
 vi.mock("../services/plugin-activation.js", () => ({
   ensurePluginActivated: vi.fn().mockResolvedValue(undefined),
   forgetProjectActivation: vi.fn(),
   forgetPluginActivation: vi.fn(),
   resolveSources: vi.fn().mockReturnValue([]),
 }));
+
 vi.mock("../services/integration-overrides.js", async () => {
   const actual = await vi.importActual<typeof import("../services/integration-overrides.js")>(
     "../services/integration-overrides.js",
@@ -56,6 +58,7 @@ import * as integrationOverrides from "../services/integration-overrides.js";
 import * as promoteIntegration from "../services/promote-integration.js";
 import { PromoteIntegrationError } from "../services/promote-integration.js";
 import { cutListQueryService } from "../services/cut-list-query-service.js";
+import { methodNotFound } from "../test/plugins.js";
 
 const app = express();
 app.use(express.json());
@@ -1460,12 +1463,6 @@ describe("PUT /:projectId/integration/sources", () => {
 });
 
 describe("GET /:projectId/integration/filter-facets", () => {
-  function methodNotFound(method: string): Error & { code: string } {
-    const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-    err.code = "MethodNotFound";
-    return err;
-  }
-
   it("returns 404 when the project is unknown", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
 
@@ -1530,12 +1527,6 @@ describe("GET /:projectId/integration/filter-facets", () => {
 });
 
 describe("GET /:projectId/integration/facet-options", () => {
-  function methodNotFound(method: string): Error & { code: string } {
-    const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-    err.code = "MethodNotFound";
-    return err;
-  }
-
   it("returns 404 when the project is unknown", async () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
 

@@ -12,7 +12,9 @@ import type {
 import { canonicalize } from "../lib/canonical-json.js";
 import { fingerprintKeyId } from "./marketplace-integrity.js";
 import { createCatalogClient } from "./catalog-client.js";
-import { oversizedEntries, spkiPem } from "../test/catalog.js";
+import { oversizedEntries, spkiPem, catalogEntry } from "../test/catalog.js";
+
+const sampleEntries = () => [catalogEntry("ghe", { kind: "integration", verified: true })];
 
 // Catalog-client degrade-chain tests (CPHM-FR-001 / FR-009 / NFR-003, issue
 // #845). The client is exercised through dependency injection: a generated root
@@ -22,22 +24,6 @@ import { oversizedEntries, spkiPem } from "../test/catalog.js";
 // empty listing (the first-party SEED channel was retired, #993).
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-function sampleEntries(): MarketplaceCatalogEntry[] {
-  return [
-    {
-      id: "ghe",
-      name: "GitHub Enterprise",
-      kind: "integration",
-      version: "0.1.0",
-      summary: "GHE integration",
-      source: { type: "git", url: "https://example.invalid/ghe.git", directory: "plugins/ghe" },
-      provenance: "roubo/plugins@ghe",
-      integrity: "sha256-ghe",
-      verified: true,
-    },
-  ];
-}
 
 interface Keys {
   rootPub: KeyObject;
@@ -519,20 +505,6 @@ describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", 
   const originalE2E = process.env.ROUBO_E2E;
   let cacheHome: string;
 
-  function googleClaspEntry(): MarketplaceCatalogEntry {
-    return {
-      id: "google-clasp",
-      name: "google-clasp",
-      kind: "component",
-      version: "1.0.0",
-      summary: "Apps Script deploy component",
-      source: { type: "git", url: "https://ghe.acme.internal/acme/google-clasp.git" },
-      provenance: "acme/google-clasp",
-      integrity: "sha256-google-clasp",
-      verified: false,
-    };
-  }
-
   beforeEach(async () => {
     cacheHome = await mkdtemp(path.join(tmpdir(), "catalog-tp-seam-"));
     vi.resetModules();
@@ -553,6 +525,8 @@ describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", 
   it("is a no-op (returns null) outside the ROUBO_E2E gate", async () => {
     delete process.env.ROUBO_E2E;
     const mod = await import("./catalog-client.js");
-    expect(await mod.seedThirdPartyCacheForE2E("acme-abcd1234", [googleClaspEntry()])).toBeNull();
+    expect(
+      await mod.seedThirdPartyCacheForE2E("acme-abcd1234", [catalogEntry("google-clasp")]),
+    ).toBeNull();
   });
 });

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
 import request from "supertest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Express, Router } from "express";
+import type { Router } from "express";
 import type { PluginRecord } from "@roubo/shared";
 import { allOutput, captureOutput } from "../test/output.js";
+import { appWith } from "../test/app.js";
 
 const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
 
@@ -111,12 +111,7 @@ async function freshImports(): Promise<void> {
   router = routerMod.default;
 }
 
-function mountApp(): Express {
-  const app = express();
-  app.use(express.json());
-  app.use("/", router);
-  return app;
-}
+const mountApp = () => appWith("/", router);
 
 function readPersisted(): string {
   return readFileSync(statePath(), "utf-8");

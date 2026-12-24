@@ -73,14 +73,14 @@ describe("promoteIntegrationToCommitted", () => {
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(committed));
     vi.mocked(integrationOverrides.getEffectiveWithGlobal).mockReturnValue({
       plugin: "ghe",
-      instance: "https://ghe.megaleo.com",
+      instance: "https://ghe.example.com",
     });
 
     promoteIntegrationToCommitted("demo");
 
     const parsed = readWritten();
     expect(parsed.integration?.plugin).toBe("ghe");
-    expect(parsed.integration?.instance).toBe("https://ghe.megaleo.com");
+    expect(parsed.integration?.instance).toBe("https://ghe.example.com");
     expect(parsed.integration?.sources).toBeUndefined();
     // Unrelated config is preserved.
     expect(parsed.project.repo).toBe("acme/demo");
@@ -88,7 +88,7 @@ describe("promoteIntegrationToCommitted", () => {
   });
 
   it("omits instance when the effective plugin has none (e.g. github-com)", () => {
-    const committed = baseConfig({ plugin: "ghe", instance: "https://ghe.megaleo.com" });
+    const committed = baseConfig({ plugin: "ghe", instance: "https://ghe.example.com" });
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(committed));
     vi.mocked(integrationOverrides.getEffectiveWithGlobal).mockReturnValue({
       plugin: "github-com",

@@ -456,7 +456,7 @@ describe("deriveAndPersistGithubSources", () => {
 
   it("preserves the committed plugin and instance verbatim, writing only sources", async () => {
     const config = baseConfig();
-    config.integration = { plugin: "ghe", instance: "https://ghe.megaleo.com" };
+    config.integration = { plugin: "ghe", instance: "https://ghe.example.com" };
     vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue(activePluginFor("ghe"));
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(config));
     vi.mocked(pluginManager.invoke).mockResolvedValue({
@@ -472,7 +472,7 @@ describe("deriveAndPersistGithubSources", () => {
     const written = fs.readFileSync(path.join(tmpDir, ".roubo", "roubo.yaml"), "utf-8");
     const parsed = YAML.parse(written) as RouboConfig;
     expect(parsed.integration?.plugin).toBe("ghe");
-    expect(parsed.integration?.instance).toBe("https://ghe.megaleo.com");
+    expect(parsed.integration?.instance).toBe("https://ghe.example.com");
     expect(parsed.integration?.sources?.Repository).toHaveLength(1);
     expect(written).not.toContain("github-com");
   });

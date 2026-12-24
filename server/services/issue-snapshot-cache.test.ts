@@ -1,29 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListIssuesParams, PaginatedIssues } from "@roubo/shared";
 import { clearAll, clearSnapshot, getSnapshot, recordSnapshot } from "./issue-snapshot-cache.js";
-
-function makeIssue(externalId: string, title: string) {
-  return {
-    integrationId: "e2e-stub",
-    externalId,
-    externalUrl: `https://example.test/${externalId}`,
-    title,
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2026-05-27T00:00:00.000Z",
-    raw: null,
-  };
-}
+import { makeIssue } from "../../shared/test/issues.js";
 
 function makeResponse(overrides: Partial<PaginatedIssues> = {}): PaginatedIssues {
   return {
-    items: [makeIssue("e2e-stub#1", "first")],
+    items: [makeIssue({ externalId: "e2e-stub#1", title: "first" })],
     nextCursor: null,
     ...overrides,
   };
@@ -79,15 +61,17 @@ describe("issue-snapshot-cache (IP-FR-014)", () => {
 
   it("overwrites the snapshot when a newer first page arrives for the same key", () => {
     recordSnapshot("e2e-stub", "p1", makeParams(), makeResponse(), "E2E Stub", true);
-    const newer = makeResponse({ items: [makeIssue("e2e-stub#2", "second")] });
+    const newer = makeResponse({
+      items: [makeIssue({ externalId: "e2e-stub#2", title: "second" })],
+    });
     recordSnapshot("e2e-stub", "p1", makeParams(), newer, "E2E Stub", true);
     const snapshot = getSnapshot("e2e-stub", "p1", makeParams());
     expect(snapshot?.response.items[0].externalId).toBe("e2e-stub#2");
   });
 
   it("isolates snapshots per projectId so two projects sharing one plugin do not cross-pollute", () => {
-    const responseA = makeResponse({ items: [makeIssue("a#1", "from A")] });
-    const responseB = makeResponse({ items: [makeIssue("b#1", "from B")] });
+    const responseA = makeResponse({ items: [makeIssue({ externalId: "a#1", title: "from A" })] });
+    const responseB = makeResponse({ items: [makeIssue({ externalId: "b#1", title: "from B" })] });
     recordSnapshot("e2e-stub", "p-a", makeParams(), responseA, "E2E Stub", true);
     recordSnapshot("e2e-stub", "p-b", makeParams(), responseB, "E2E Stub", true);
     expect(getSnapshot("e2e-stub", "p-a", makeParams())?.response.items[0].externalId).toBe("a#1");
@@ -97,8 +81,12 @@ describe("issue-snapshot-cache (IP-FR-014)", () => {
   it("isolates snapshots per filters so a filtered read does not poison an unfiltered fallback", () => {
     const filtered = makeParams({ filters: { labels: ["bug"] } });
     const unfiltered = makeParams();
-    const filteredResponse = makeResponse({ items: [makeIssue("bug#1", "bug only")] });
-    const unfilteredResponse = makeResponse({ items: [makeIssue("any#1", "anything")] });
+    const filteredResponse = makeResponse({
+      items: [makeIssue({ externalId: "bug#1", title: "bug only" })],
+    });
+    const unfilteredResponse = makeResponse({
+      items: [makeIssue({ externalId: "any#1", title: "anything" })],
+    });
     recordSnapshot("e2e-stub", "p1", filtered, filteredResponse, "E2E Stub", true);
     recordSnapshot("e2e-stub", "p1", unfiltered, unfilteredResponse, "E2E Stub", true);
     expect(getSnapshot("e2e-stub", "p1", filtered)?.response.items[0].externalId).toBe("bug#1");
@@ -112,7 +100,7 @@ describe("issue-snapshot-cache (IP-FR-014)", () => {
       "e2e-stub",
       "p1",
       sourcesA,
-      makeResponse({ items: [makeIssue("a#1", "from a")] }),
+      makeResponse({ items: [makeIssue({ externalId: "a#1", title: "from a" })] }),
       "E2E Stub",
       true,
     );
@@ -120,7 +108,7 @@ describe("issue-snapshot-cache (IP-FR-014)", () => {
       "e2e-stub",
       "p1",
       sourcesB,
-      makeResponse({ items: [makeIssue("b#1", "from b")] }),
+      makeResponse({ items: [makeIssue({ externalId: "b#1", title: "from b" })] }),
       "E2E Stub",
       true,
     );

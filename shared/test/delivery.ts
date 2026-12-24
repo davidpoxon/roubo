@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
+  type DeliveryDecision,
   type DeliveryEvent,
   type DeliveryRecord,
 } from "../delivery-observation-contract.js";
@@ -61,4 +62,46 @@ export function deliveryEventNow(
   unitId?: string,
 ): DeliveryEvent {
   return deliveryEvent(seq, type, payload, unitId, { ts: new Date().toISOString() });
+}
+
+/** The event that raises the decision `decisionId`, with the options `one` and `two`. */
+export function decisionRaised(
+  seq: number,
+  decisionId: string,
+  unitId?: string,
+  over: Partial<DeliveryEvent> = {},
+): DeliveryEvent {
+  const payload = {
+    decision_id: decisionId,
+    question: `Question of ${decisionId}?`,
+    options: ["one", "two"],
+    default: "one",
+  };
+  return deliveryEvent(seq, "decision.raised", payload, unitId, over);
+}
+
+/**
+ * A decision of the unit B that its agent took: the second of two options, where
+ * the first one is the default.
+ */
+export function agentDecision(
+  id: string,
+  overrides: Partial<DeliveryDecision> = {},
+): DeliveryDecision {
+  return {
+    id,
+    question: `Which layout for ${id}?`,
+    options: ["one file per unit", "one file per stack"],
+    default: "one file per unit",
+    status: "decided",
+    unit_id: "B",
+    raised_at: "2026-10-16T10:00:00Z",
+    author: "agent",
+    chosen: "one file per stack",
+    rationale: `Rationale of ${id}.`,
+    affected_units: ["B", "C"],
+    review: { status: "unreviewed" },
+    decided_at: "2026-10-16T10:00:01Z",
+    ...overrides,
+  };
 }

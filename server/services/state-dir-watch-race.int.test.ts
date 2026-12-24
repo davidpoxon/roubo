@@ -21,6 +21,7 @@ import type {
   PersistedState,
   PluginEnableState,
 } from "@roubo/shared";
+import { consoleLines } from "../test/output.js";
 
 const hoisted = vi.hoisted(() => ({
   events: [] as Omit<InputChangedEvent, "type">[],
@@ -91,6 +92,7 @@ vi.mock("./plugin-manager.js", async () => {
     }),
   };
 });
+
 vi.mock("./project-registry.js", () => ({ applyProjectsFileEdit: vi.fn(() => []) }));
 vi.mock("./credential-store.js", () => ({ set: vi.fn(() => Promise.resolve()) }));
 
@@ -178,13 +180,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   hoisted.events = [];
   hoisted.live = new Set([2]);
-  lines = [];
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
+  lines = consoleLines();
   writeJson("state.json", { benches: [bench(2, "bench-2", 3000), bench(3, "bench-3", 3100)] });
   writeJson("settings.json", { theme: "dark" });
   writeJson("plugins-state.json", {

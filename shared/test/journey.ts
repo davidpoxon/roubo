@@ -28,6 +28,18 @@ export function stepsOf(caseId: string, owners: string) {
 }
 
 /**
+ * `step`, and it notes the label of each step that passed in `executed`, for a
+ * journey that asserts the order of its steps.
+ */
+export function trackedSteps(step: ReturnType<typeof stepsOf>, executed: string[]) {
+  return async function track<T>(...args: [string, string, () => T | Promise<T>, string?]) {
+    const result = await step<T>(...args);
+    executed.push(args[0]);
+    return result;
+  };
+}
+
+/**
  * Make the `expectStep` of one journey, for a case whose steps have ids: a
  * failure names the step, both values and the owners of the step.
  */

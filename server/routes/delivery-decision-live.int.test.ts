@@ -55,7 +55,11 @@ import { _resetClientsForTest } from "../services/sse.js";
 import { makeBench } from "../test/fixtures.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import notificationsRouter from "./notifications.js";
-import { deliveryRecord as fixtureRecord, deliveryEventNow } from "../../shared/test/delivery.js";
+import {
+  deliveryRecord as fixtureRecord,
+  deliveryEventNow,
+  decisionRaised,
+} from "../../shared/test/delivery.js";
 import { openNotificationsStream } from "../test/notifications-stream.js";
 import { postDeliveryEvents } from "../test/delivery-events.js";
 
@@ -72,14 +76,8 @@ let stream: AbortController;
 const decisionEvent = (seq: number, type: string, payload: Record<string, unknown>) =>
   deliveryEventNow(seq, type, payload, "B");
 
-function raised(seq: number, decisionId: string): DeliveryEvent {
-  return decisionEvent(seq, "decision.raised", {
-    decision_id: decisionId,
-    question: `Which layout for ${decisionId}?`,
-    options: ["one file per unit", "one file per stack"],
-    default: "one file per unit",
-  });
-}
+const raised = (seq: number, decisionId: string) =>
+  decisionRaised(seq, decisionId, "B", { ts: new Date().toISOString() });
 
 const post = (events: DeliveryEvent[]) => postDeliveryEvents(origin, TOKEN, events);
 
@@ -151,7 +149,7 @@ describe("Decision notification over the live event path", () => {
       dedupeKey: "decision-3",
       metadata: {
         decisionId: "decision-3",
-        question: "Which layout for decision-3?",
+        question: "Question of decision-3?",
         unitId: "B",
       },
     });
@@ -192,7 +190,7 @@ describe("Decision notification over the live event path", () => {
     const answered = await post([
       decisionEvent(first + 3, "decision.answered", {
         decision_id: "decision-3",
-        answer: "one file per unit",
+        answer: "one",
       }),
     ]);
     expect(answered.status).toBe(202);

@@ -2,19 +2,11 @@
 // whatever branch the main checkout had checked out, not the branch it named.
 // Only a real repository shows which ref, HEAD, and working tree actually move.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fastForwardLocalBranch } from "./git-helpers.js";
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
-}
+import { git } from "../../shared/test/git.js";
 
 const DIVERGED =
   "Could not fast-forward 'main': your local branch has diverged from origin/main. " +

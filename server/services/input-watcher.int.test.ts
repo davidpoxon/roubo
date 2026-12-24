@@ -55,7 +55,8 @@ import {
 import { addClient, _resetClientsForTest } from "./sse.js";
 import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
 import type { Response } from "express";
-import type { InputChangedEvent } from "@roubo/shared";
+import { consoleLines } from "../test/output.js";
+import { inputEventsOf } from "../test/input-events.js";
 
 const LINE_RE =
   /^\[input-watcher\] surface=\S+ path=\S+ outcome=(applied|rejected|deduped|self-write|refused) hash8=([0-9a-f]{8}|none) durationMs=\d+$/;
@@ -136,14 +137,8 @@ beforeEach(() => {
   hoisted.rouboDir = stateDir;
   hoisted.projects = [{ id: "proj", repoPath: projectDir }];
   resetSelfWriteTokens();
-  lines = [];
+  lines = consoleLines();
   watches = [];
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
 });
 
 afterEach(async () => {
@@ -1040,11 +1035,7 @@ describe("watchInput input-changed events", () => {
     } as unknown as Response;
   }
 
-  function inputEvents(): InputChangedEvent[] {
-    return streamed.filter(
-      (e): e is InputChangedEvent => (e as { type?: string }).type === "input-changed",
-    );
-  }
+  const inputEvents = () => inputEventsOf(streamed);
 
   beforeEach(() => {
     _resetClientsForTest();

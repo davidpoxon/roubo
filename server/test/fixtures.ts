@@ -4,35 +4,9 @@ import type { ChildProcess } from "node:child_process";
 import type { Dirent } from "node:fs";
 import type { RouboConfig, RegisteredProject, Bench, PersistedBench } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
+import { makeConfig } from "../../shared/test/config.js";
 
-export function makeConfig(overrides?: Partial<RouboConfig>): RouboConfig {
-  return {
-    project: {
-      name: "test-project",
-      displayName: "Test Project",
-      type: "web",
-      repo: "org/test-project",
-    },
-    layout: { type: "single-repo" },
-    components: {
-      // The canonical components-map entry is now a plugin binding (#652). The
-      // legacy inline fields (`type` / `command` / `docker` / ...) are still
-      // carried on many bench-manager fixtures because that behavioural dispatch
-      // has not moved onto the plugin contract yet (#663, F1.11); they ride the
-      // `ComponentBinding` transition shim. This default stays binding-only so it
-      // round-trips through the strict zod schema in config-parser tests.
-      backend: {
-        plugin: { id: "process" },
-        config: { command: "dotnet run --project src/Api/Api.csproj" },
-      },
-    },
-    ports: {
-      backend: { base: 5000 },
-    },
-    benches: { max: 5 },
-    ...overrides,
-  };
-}
+export { makeConfig };
 
 export function makeProject(overrides?: Partial<RegisteredProject>): RegisteredProject {
   return {

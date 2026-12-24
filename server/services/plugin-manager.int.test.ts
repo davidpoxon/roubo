@@ -264,6 +264,7 @@ import * as projectRegistry from "./project-registry.js";
 import * as activePlugin from "./active-plugin.js";
 import { need } from "../../shared/test/items.js";
 import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
+import { methodNotFound } from "../test/plugins.js";
 
 let dockerPullMock = pullsAtOnce;
 let dockerFollowProgressMock = progressEnds;
@@ -3199,12 +3200,6 @@ describe("getConnectionStatus (IP-WU-044)", () => {
 
   type InvokerArgs = [string, string, unknown, { timeoutMs?: number } | undefined];
   let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;
-
-  function methodNotFound(method: string): Error & { code: string } {
-    const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-    err.code = "MethodNotFound";
-    return err;
-  }
 
   beforeEach(() => {
     pluginManager.__test.reset();
