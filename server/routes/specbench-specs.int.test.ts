@@ -3,18 +3,13 @@
 // the delivery record committed where a new bench's worktree would start
 // (SB-FR-003, SB-TC-007 step 2).
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
-
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
 
 import * as projectRegistry from "../services/project-registry.js";
 import {
@@ -22,6 +17,9 @@ import {
   loadCommittedDeliveryRecord,
 } from "../lib/delivery-record-loader.js";
 import router from "./specbench-specs.js";
+import { gate, workUnit } from "../test/gates.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { specDir, writeWorkUnits } from "../test/spec-folder.js";
 import { git } from "../../shared/test/git.js";
 
 const FIXTURE_RECORD = fileURLToPath(
@@ -59,12 +57,9 @@ function deliveryOf(record: DeliveryRecord, unitsDone: number) {
 }
 
 function useWorktreeSource(branchFromDefault: boolean, pullLatest: boolean): void {
-  vi.mocked(projectRegistry.getProject).mockReturnValue({
-    id: "demo",
-    repoPath: repo,
-    config: {},
-    settings: { worktreeSource: { branchFromDefault, pullLatest } },
-  } as unknown as ReturnType<typeof projectRegistry.getProject>);
+  projectRegistry.updateProjectSettings("demo", {
+    worktreeSource: { branchFromDefault, pullLatest },
+  });
 }
 
 // An origin for the checkout, with `main` as its default branch, and a second
@@ -82,62 +77,33 @@ function withOrigin(): string {
 
 const SUMMARY = "/api/projects/demo/specbench/specs/fixture-spec/summary";
 
+const live = useLiveProjects();
 let scratch: string;
 let repo: string;
-let app: express.Express;
 
-function unit(id: string, kind?: "verify" | "e2e") {
-  return {
-    id,
-    title: `Unit ${id}`,
-    type: kind === "verify" ? "task" : "feature",
-    ...(kind && { kind }),
-    description: `Unit ${id}`,
-    acceptance_criteria: ["It works"],
-    milestone: "Phase 1",
-    labels: [],
-    estimate: 1,
-    depends_on: [],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: ["TC-001"] },
-  };
-}
-
-function writeWorkUnits(slug: string, body: unknown): void {
-  const folder = path.join(repo, ".specifications", slug);
-  fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, "work-units.json"), JSON.stringify(body));
-}
+const app = express();
+app.use("/api/projects", router);
 
 beforeEach(() => {
-  scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "specbench-specs-")));
+  scratch = live.dir;
   repo = path.join(scratch, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
   git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+  live.addProject("demo", {}, repo);
   useWorktreeSource(false, false);
-  app = express();
-  app.use("/api/projects", router);
-});
-
-afterEach(() => {
-  fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 describe("GET /:projectId/specbench/specs/:slug/summary", () => {
   it("SB-TC-006: counts the spec's delivery units and its verify gates", async () => {
-    writeWorkUnits("fixture-spec", {
-      $schema: "https://roubo.dev/schema/work-units/v1.0.0.json",
-      schemaVersion: "1.0.0",
-      specSlug: "fixture-spec",
-      units: [
-        unit("A"),
-        unit("B"),
-        unit("G1", "verify"),
-        unit("C"),
-        unit("G2", "verify"),
-        unit("D", "e2e"),
-      ],
-    });
+    writeWorkUnits(repo, "fixture-spec", [
+      workUnit("A"),
+      workUnit("B"),
+      gate("G1", ["TC-001"]),
+      workUnit("C"),
+      gate("G2", ["TC-001"]),
+      workUnit("D", ["TC-001"], { kind: "e2e" }),
+    ]);
     const res = await request(app).get("/api/projects/demo/specbench/specs/fixture-spec/summary");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ slug: "fixture-spec", units: 4, gates: 2 });
@@ -305,14 +271,14 @@ describe("GET /:projectId/specbench/specs/:slug/summary", () => {
   });
 
   it("answers 0 units and 0 gates for a spec with no work-units.json", async () => {
-    fs.mkdirSync(path.join(repo, ".specifications", "bare"), { recursive: true });
+    specDir(repo, "bare");
     const res = await request(app).get("/api/projects/demo/specbench/specs/bare/summary");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ slug: "bare", units: 0, gates: 0 });
   });
 
   it("answers 400 for a work-units.json that does not validate", async () => {
-    writeWorkUnits("broken", { units: "nope" });
+    fs.writeFileSync(path.join(specDir(repo, "broken"), "work-units.json"), '{"units":"nope"}');
     const res = await request(app).get("/api/projects/demo/specbench/specs/broken/summary");
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("WORK_UNITS_INVALID");
@@ -325,7 +291,6 @@ describe("GET /:projectId/specbench/specs/:slug/summary", () => {
   });
 
   it("answers 404 for a project that is not registered", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
     const res = await request(app).get("/api/projects/nope/specbench/specs/fixture-spec/summary");
     expect(res.status).toBe(404);
   });

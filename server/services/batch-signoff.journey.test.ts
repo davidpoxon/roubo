@@ -2,432 +2,111 @@
 // opens the batches overview, picks Phase 2, verifies its subset, and signs off;
 // Phase 2 then reads passed/closed and Phase 3 unblocks.
 //
-// Sibling to gate.journey.test.ts (which does this for VG-TC-040). The "running
-// system" here is the REAL, already-merged batch stack composed as one continuous
-// journey, not a mock of the gate logic (AC-1):
-//   - S001 + S004 (overview cards) read the gate state through the REAL gates-route
-//     projection (#725, server/routes/gates.ts: evaluateLoadedGate / effectiveGates),
-//     driven over HTTP with supertest exactly as gates.int.test.ts exercises it. The
-//     projection wraps the REAL evaluateGate (#720, server/lib/gate-evaluator.ts).
-//     We do NOT hand-roll a divergent card mapping: the card status IS the route's
-//     GateState.status, with passed->passed and pending->verifying.
-//   - S002 (TestBench scope) reads the Phase 2 gate's implements.test_case_ids, the
-//     pre-resolved gating subset the batch view scopes to (#725 batch-subset; #726
-//     batch view).
-//   - S003 (mark passed) flips the three gating CaseResults and drives the REAL
-//     evaluateGate (#720): pending -> passed with an empty unresolved set, which is
-//     the signal that makes the sign-off action active (#726).
-//   - S004 (sign off) drives the REAL onGatePassed (#721,
-//     server/services/gate-lifecycle-coordinator.ts): it closes the Phase 2 tracker
-//     via the plugin transition and audit-logs it. The overview then re-reads Phase 2
-//     as passed and signed off, and Phase 3 with no blocker.
+// Sibling to gate.journey.test.ts (which does this for VG-TC-040). The routes run
+// over the spec of a real repository and a TestBench on it, and each step is a
+// request that the client sends:
+//   - S001 and S004 read the overview cards (server/routes/gates.ts). A card reads
+//     "verifying" for the route status "pending", and "passed" for "passed".
+//   - S002 opens the TestBench of the Phase 2 gate, which is the plan of the bench
+//     filtered to the gate (server/routes/testbench.ts).
+//   - S003 marks the observation of each of the three cases.
+//   - S004 signs the gate off, which closes its issue in the tracker.
 //
-// The only faked seams are external to the gate logic: the integration plugin (one
-// fake for onGatePassed, through its injectable GateLifecycleDeps, and for the
-// getIssue call of the gates route) and the on-disk plan/results/work-units the
-// gates route reads (supplied through the same module mocks gates.int.test.ts uses:
-// readPlanAndResults, loadVerifyUnits, gateOverrideStore). The gate functions themselves and the route
-// projection are the real production code.
+// The tracker is a real plugin over issues in a file, and the author of a mark is a
+// stand-in, because git runs a process for it.
 //
 // A gate has no blocked status (its states are passed/failed/pending/stale). The
 // overview shows Phase 3 as blocked from the `blockedBy` that the route derives: each
 // gate that Phase 3 depends on and that is not signed off.
 //
-// Drift guard (AC-2): each it() is named after its VG-TC-024 step id and the step's
-// expected observation is kept explicit, so a change to the authoritative VG-TC-024 in
+// Drift guard (AC-2): each step names its VG-TC-024 step id, and its expected
+// observation is kept explicit, so a change to the authoritative VG-TC-024 in
 // .specifications/verify-gate/test-cases.json forces this test to be updated.
-//
-// Failure-output contract (AC-3): every assertion attaches an expected-vs-actual
-// message naming the owning slice from this unit's blocked-by set ([#725,
-// #726], from .specifications/verify-gate/issues.json), so a red run localizes the
-// integration drift to one attributable slice. Where a step composes a function
-// owned by an upstream slice (evaluateGate #720, onGatePassed #721), the message
-// names the blocked-by slice whose surface drives that function in this journey
-// (the gate API / batch UI), with the composed-function slice noted alongside.
-
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
-
-// ── Disk seams the gates route reads, faked at the module boundary exactly as
-// gates.int.test.ts does, so the REAL route projection (evaluateLoadedGate /
-// effectiveGates, #725) runs over an in-memory world. ──
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-vi.mock("../services/work-unit-loader.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/work-unit-loader.js")>(
-    "../services/work-unit-loader.js",
-  );
-  const loadVerifyUnits = vi.fn();
-  // effectiveGates now loads via loadVerifyUnitsWithDiagnostics (#874); delegate to
-  // the mocked loadVerifyUnits with no invalid specs so this journey's overview
-  // reads drive the route unchanged.
-  const loadVerifyUnitsWithDiagnostics = vi.fn((repoPath: string, slug?: string) => ({
-    loaded: loadVerifyUnits(repoPath, slug),
-    invalidSpecs: [],
-  }));
-  return {
-    WorkUnitsValidationError: actual.WorkUnitsValidationError,
-    loadVerifyUnits,
-    loadVerifyUnitsWithDiagnostics,
-    buildWorkUnitCaseMap: vi.fn(() => new Map()),
-    // The blockedBy derivation (#914) also reads the units that a gate covers. The
-    // Phase 3 gate names the Phase 2 gate in its own depends_on, so the derivation
-    // needs no unit here.
-    loadAllUnitsForSlug: vi.fn(() => []),
-  };
-});
-
-vi.mock("../services/gate-override-store.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/gate-override-store.js")>(
-    "../services/gate-override-store.js",
-  );
-  return {
-    GateOverrideStoreError: actual.GateOverrideStoreError,
-    loadOverrides: vi.fn(),
-    saveOverrides: vi.fn(),
-    removeOverrides: vi.fn(),
-  };
-});
-
-vi.mock("../lib/testbench-store.js", async () => {
-  const actual = await vi.importActual<typeof import("../lib/testbench-store.js")>(
-    "../lib/testbench-store.js",
-  );
-  return {
-    MissingPlanError: actual.MissingPlanError,
-    UnsafePathError: actual.UnsafePathError,
-    readPlanAndResults: vi.fn(),
-    toGateResults: actual.toGateResults,
-  };
-});
-
-// The gates route reads the tracker of a passed gate through the active plugin.
-vi.mock("../services/active-plugin.js", () => ({
-  resolveActivePlugin: vi.fn(),
-}));
-
-vi.mock("../services/plugin-manager.js", () => ({
-  invoke: vi.fn(),
-}));
-
+import { expect, it } from "vitest";
+import "../test/git-identity.js";
 import gatesRouter from "../routes/gates.js";
-import * as activePlugin from "../services/active-plugin.js";
-import * as pluginManager from "../services/plugin-manager.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as workUnitLoader from "../services/work-unit-loader.js";
-import * as testbenchStore from "../lib/testbench-store.js";
-import { emptyGateOverrides } from "@roubo/shared/gate-overrides-contract";
-import * as gateOverrideStore from "../services/gate-override-store.js";
-import type { LoadedVerifyUnit } from "../services/work-unit-loader.js";
-import { evaluateGate, type GateResults } from "../lib/gate-evaluator.js";
-import {
-  onGatePassed,
-  GateAuditLog,
-  type GateLifecycleDeps,
-} from "./gate-lifecycle-coordinator.js";
-import type { GateAuditEntry } from "@roubo/shared";
-import type { Case, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
-import { gate, gateResults, loaded, planAndResults, planCase, trackerOf } from "../test/gates.js";
-import { caseResult } from "../../shared/test/testbench.js";
-import { makeIssue } from "../../shared/test/issues.js";
+import testbenchRouter from "../routes/testbench.js";
+import { gate, trackerOf } from "../test/gates.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { useLiveTracker } from "../test/live-tracker.js";
+import { makeCase, writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
 
-// ── Owning slices (this e2e unit's blocked-by set, [#725, #726] per
-// .specifications/verify-gate/issues.json). Each step is attributed to the
-// blocked-by slice whose surface drives it; the composed-function slice is noted
-// where it differs (evaluateGate is #720, onGatePassed is #721). ──
-const SLICE_S001 = "gate API routes: the GateState overview projection";
-const SLICE_S002 = "batch-subset / TestBench batch view scope";
-const SLICE_S003 = "batch view: mark-passed drives the real evaluateGate";
-const SLICE_S004 = "batch view: sign-off action drives the real onGatePassed / overview re-read";
-
-// ── Fixture identifiers (VG-TC-024 preconditions: three phases, milestone-aligned
-// units, Phase 1 closed, Phase 2 verifying over [TC-019, TC-020, TC-024], Phase 3
-// blocked by the Phase 2 gate). ──
-const PROJECT_ID = "proj-verify-gate";
-const PLUGIN_ID = "github-com";
 const SLUG = "verify-gate";
-const PLAN_HASH = "sha256-plan-v1";
-
-// Phase 1 gate: already passed/closed (#420 in the case). Its single gating case
-// is recorded passed.
 const PHASE1_GATE = "WU-020";
-const PHASE1_CASE = "TC-018";
-
-// Phase 2 gate WU-040: verifying. Its implements.test_case_ids IS the subset the
-// batch view scopes to (S002).
 const PHASE2_GATE = "WU-040";
-const PHASE2_TRACKER = "440";
 const PHASE2_CASES = ["TC-019", "TC-020", "TC-024"];
-
-// Phase 3 gate: depends on the Phase 2 gate, so the overview shows it as blocked
-// until the Phase 2 gate is signed off.
 const PHASE3_GATE = "WU-060";
-const PHASE3_CASE = "TC-032";
 
-// A recorded-results body for the Phase 2 gating cases, for the pure evaluateGate
-// drive in S003.
-function phase2Results(statuses: Record<string, CaseStatus>): GateResults {
-  const all = PHASE2_CASES.map((id) => [id, statuses[id] ?? "not_started"] as const);
-  return gateResults(PLAN_HASH, Object.fromEntries(all));
-}
+const live = useLiveProjects();
+const tracker = useLiveTracker("tracker");
 
-// ── Shared in-test fixture world, threaded across the ordered it() blocks so the
-// journey is continuous. ──
-
-// The Phase 2 gate carries a tracker so onGatePassed has an issue to close.
-const phase2Gate = gate(PHASE2_GATE, PHASE2_CASES, {
-  covers: ["WU-031", "WU-032", "WU-033"],
-  tracker: trackerOf(PHASE2_TRACKER),
-});
-
-const audit = new GateAuditLog();
-
-// The mutable recorded-results world the gates route reads, keyed by gateId. S003
-// flips the Phase 2 cases here, so the S004 overview re-read sees them passed.
-const recordedResults: Record<string, Record<string, CaseStatus>> = {
-  [PHASE1_GATE]: { [PHASE1_CASE]: "passed" },
-  [PHASE2_GATE]: { "TC-019": "not_started", "TC-020": "not_started", "TC-024": "not_started" },
-  [PHASE3_GATE]: { [PHASE3_CASE]: "not_started" },
-};
-
-// The plan cases per gate, so readPlanAndResults can hand the route a plan whose
-// cases match each gate's gating set. All L1 so the default-policy narrowing keeps
-// the whole set gating.
-const planCasesByGate: Record<string, Case[]> = {
-  [PHASE1_GATE]: [planCase(PHASE1_CASE, 1)],
-  [PHASE2_GATE]: PHASE2_CASES.map((id) => planCase(id, 1)),
-  [PHASE3_GATE]: [planCase(PHASE3_CASE, 1)],
-};
-
-// The faked external integration plugin, for onGatePassed and for the gates route.
-// It records each transition that production asks for, and getIssue returns the
-// Phase 2 tracker issue (#440): open, and closed after a transition.
-const transitions: unknown[] = [];
-const invoke = (async (_pluginId: string, method: string, params: unknown) => {
-  if (method === "applyTransition") transitions.push(params);
-  if (method === "getIssue" || method === "applyTransition") {
-    return makeIssue({
-      externalId: PHASE2_TRACKER,
-      currentState: transitions.length > 0 ? "closed" : "open",
-      allowedTransitions: ["close"],
-    }) as never;
-  }
-  throw new Error(`unexpected method ${method}`);
-}) as unknown as GateLifecycleDeps["invoke"];
-
-const deps: GateLifecycleDeps = {
-  invoke,
-  recordAudit: (entry) => audit.record(entry),
-  now: () => "2026-06-23T00:00:00.000Z",
-};
-
-// The three gate cards, in phase order, the overview lists.
-const overviewGates: LoadedVerifyUnit[] = [
-  loaded(SLUG, gate(PHASE1_GATE, [PHASE1_CASE])),
-  loaded(SLUG, phase2Gate),
-  loaded(SLUG, { ...gate(PHASE3_GATE, [PHASE3_CASE]), depends_on: [PHASE2_GATE] }),
-];
-
-// The gates route mounted on a real express app, driven over HTTP with supertest
-// so the REAL projection runs end to end.
 const app = express();
 app.use(express.json());
 app.use("/", gatesRouter);
+app.use("/", testbenchRouter);
 
-// Map the route's GateState.status to the overview card's label: passed->passed,
-// pending->verifying. This is the SAME projection the route exposes (we read its
-// GateState.status verbatim); the label rename is the card vocabulary, not a
-// divergent re-evaluation.
-function cardStatus(routeStatus: string): string {
-  if (routeStatus === "passed") return "passed";
-  if (routeStatus === "pending") return "verifying";
-  return routeStatus;
+/** The cards of the overview, by the id of the gate. */
+async function readOverview() {
+  const res = await request(app).get("/demo/gates");
+  expect(res.status).toBe(200);
+  return Object.fromEntries(res.body.gates.map((card: { gateId: string }) => [card.gateId, card]));
 }
 
-// Read the live overview cards through the real gates route.
-interface OverviewCard {
-  status: string;
-  card: string;
-  signedOff: boolean;
-  blockedBy: string[];
-}
+it("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the subset, and signs off", async () => {
+  // Three phases: Phase 1 is signed off, and Phase 3 depends on the Phase 2 gate.
+  const { repoPath } = live.addProject("demo", { integration: { plugin: tracker.id } });
+  writeWorkUnits(repoPath, SLUG, [
+    gate(PHASE1_GATE, ["TC-018"], { tracker: trackerOf("420") }),
+    gate(PHASE2_GATE, PHASE2_CASES, { tracker: trackerOf("440") }),
+    gate(PHASE3_GATE, ["TC-032"], { depends_on: [PHASE2_GATE], tracker: trackerOf("460") }),
+  ]);
+  const plan = writePlan(
+    repoPath,
+    SLUG,
+    ["TC-018", ...PHASE2_CASES, "TC-032"].map((id) => makeCase(id)),
+  );
+  writeCaseResults(repoPath, SLUG, plan, { "TC-018": "passed" });
+  live.addBench({
+    projectId: "demo",
+    variant: "testbench",
+    workspacePath: repoPath,
+    focusedSpecPath: `${repoPath}/.specifications/${SLUG}/test-cases.json`,
+  });
+  tracker.closed("o/r#420");
+  tracker.open("o/r#440");
+  tracker.open("o/r#460");
 
-async function readOverview(): Promise<Record<string, OverviewCard>> {
-  const res = await request(app).get(`/${PROJECT_ID}/gates`);
-  expect(
-    res.status,
-    `TC-024 overview read diverged (serves S001 and S004): expected GET /${PROJECT_ID}/gates to return 200, got ${res.status}. Owning slice: gate API routes.`,
-  ).toBe(200);
-  const byId: Record<string, OverviewCard> = {};
-  for (const { gateId, status, signedOff, blockedBy } of res.body.gates) {
-    byId[gateId] = { status, card: cardStatus(status), signedOff, blockedBy };
+  // S001-O01: Phase 1 passed, Phase 2 verifying, Phase 3 blocked by Phase 2.
+  const before = await readOverview();
+  expect(before[PHASE1_GATE]).toMatchObject({ status: "passed", signedOff: true });
+  expect(before[PHASE2_GATE]).toMatchObject({ status: "pending", signedOff: false, blockedBy: [] });
+  expect(before[PHASE3_GATE]).toMatchObject({ status: "pending", blockedBy: [PHASE2_GATE] });
+
+  // S002-O01: the TestBench of the Phase 2 card has exactly TC-019, TC-020, TC-024.
+  const opened = await request(app).get(`/demo/benches/1/testbench/plan?gateIds=${PHASE2_GATE}`);
+  expect(opened.body.plan.cases.map((c: { id: string }) => c.id)).toEqual(PHASE2_CASES);
+  // The sign-off is refused while the three cases are open.
+  const early = await request(app).post(`/demo/gates/${PHASE2_GATE}/sign-off`);
+  expect(early.status).toBe(409);
+
+  // S003-O01: each of the three cases shows passed, and then the gate does.
+  for (const id of PHASE2_CASES) {
+    const marked = await request(app)
+      .put(`/demo/benches/1/testbench/cases/${id}/observations/O1`)
+      .send({ result: "pass" });
+    expect(marked.body.derivedStatus).toBe("passed");
   }
-  return byId;
-}
+  const verified = await readOverview();
+  expect(verified[PHASE2_GATE]).toMatchObject({ status: "passed", signedOff: false });
+  expect(verified[PHASE3_GATE].blockedBy).toEqual([PHASE2_GATE]);
 
-beforeEach(() => {
-  // Re-wire the disk-seam mocks against the live shared world on every test, so
-  // mutations in S003 are reflected when S004 re-reads the overview.
-  vi.mocked(projectRegistry.getProject).mockReturnValue({
-    repoPath: "/repo",
-    config: {},
-  } as never);
-  vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue(emptyGateOverrides());
-  vi.mocked(workUnitLoader.buildWorkUnitCaseMap).mockReturnValue(new Map());
-  vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue(overviewGates);
-  vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-    pluginId: PLUGIN_ID,
-    integrationId: PLUGIN_ID,
-    pageSize: 50,
-  });
-  vi.mocked(pluginManager.invoke).mockImplementation(invoke as typeof pluginManager.invoke);
-  vi.mocked(testbenchStore.readPlanAndResults).mockImplementation((_root, slug) => {
-    // The route reads one gate's plan+results per loaded gate; resolve which gate
-    // this read is for by matching the slug's gates. All gates share one slug
-    // here, so the route reads the same slug per gate but the case sets differ;
-    // return a plan+results union covering all three gates so each gate resolves
-    // its own gating set from its own declared test_case_ids.
-    void slug;
-    const allCases: Case[] = Object.values(planCasesByGate).flat();
-    const allResults: Record<string, CaseResult> = {};
-    for (const statuses of Object.values(recordedResults)) {
-      for (const [id, status] of Object.entries(statuses)) {
-        allResults[id] = caseResult(status);
-      }
-    }
-    return planAndResults(PLAN_HASH, allCases, allResults) as never;
-  });
-});
-
-describe("VG-TC-024: verifier opens the overview, picks Phase 2, verifies the subset, and signs off", () => {
-  it("S001: navigate to the batches overview -> three cards: Phase 1 passed, Phase 2 verifying, Phase 3 blocked (S001-O01)", async () => {
-    const overview = await readOverview();
-
-    // S001-O01: Phase 1 reads passed.
-    expect(
-      overview[PHASE1_GATE]?.card,
-      `TC-024 step S001 (S001-O01) diverged: expected the Phase 1 card to read "passed", got "${overview[PHASE1_GATE]?.card}" (route status "${overview[PHASE1_GATE]?.status}"). Owning slice: ${SLICE_S001}.`,
-    ).toBe("passed");
-
-    // S001-O01: Phase 2 reads verifying (route status pending -> card verifying).
-    expect(
-      overview[PHASE2_GATE]?.card,
-      `TC-024 step S001 (S001-O01) diverged: expected the Phase 2 card to read "verifying", got "${overview[PHASE2_GATE]?.card}" (route status "${overview[PHASE2_GATE]?.status}"). Owning slice: ${SLICE_S001}.`,
-    ).toBe("verifying");
-
-    // S001-O01: Phase 3 is blocked, by the Phase 2 gate.
-    expect(
-      overview[PHASE3_GATE]?.blockedBy,
-      `TC-024 step S001 (S001-O01) diverged: expected the Phase 3 card to be blocked by the Phase 2 gate, got ${JSON.stringify(
-        overview[PHASE3_GATE],
-      )}. Owning slice: ${SLICE_S001}.`,
-    ).toEqual([PHASE2_GATE]);
-  });
-
-  it("S002: click the Phase 2 gate card -> TestBench opens scoped to exactly TC-019, TC-020, TC-024 (S002-O01)", () => {
-    // S002-O01: the batch view scopes to the Phase 2 gate's pre-resolved gating
-    // set. Resolve that set through the REAL evaluateGate (#720) rather than
-    // re-reading the fixture's own implements input: with every gating case still
-    // not_started, the gate reads verifying (pending) and its unresolvedCaseIds IS
-    // the full gating subset the batch view scopes to. So the scope the verifier
-    // opens is produced by production code, not asserted against a constant.
-    const scoped = evaluateGate(phase2Gate, phase2Results({}), PLAN_HASH);
-    expect(
-      scoped.status,
-      `TC-024 step S002 (S002-O01) diverged: expected the Phase 2 gate to read verifying (pending) when its batch is opened, got "${scoped.status}". Owning slice: ${SLICE_S002}.`,
-    ).toBe("pending");
-    expect(
-      [...scoped.unresolvedCaseIds].sort(),
-      `TC-024 step S002 (S002-O01) diverged: expected the Phase 2 batch to scope to exactly [TC-019, TC-020, TC-024], got ${JSON.stringify(
-        scoped.unresolvedCaseIds,
-      )}. Owning slice: ${SLICE_S002}.`,
-    ).toEqual(["TC-019", "TC-020", "TC-024"]);
-  });
-
-  it("S003: mark TC-019, TC-020, TC-024 passed -> all three show passed and the sign-off action becomes active (S003-O01)", () => {
-    // Precondition: before the flips, the Phase 2 gate is not passed (sign-off is
-    // not yet active). Drive the REAL evaluateGate (#720) with the recorded
-    // not_started cases.
-    const before = evaluateGate(phase2Gate, phase2Results({}), PLAN_HASH);
-    expect(
-      before.status,
-      `TC-024 step S003 diverged: expected the Phase 2 gate to read NOT passed before the gating cases are marked passed, got "${before.status}". Owning slice: ${SLICE_S003}.`,
-    ).not.toBe("passed");
-
-    // S003: execute and mark TC-019, then TC-020, then TC-024 passed. Flip them in
-    // the shared recorded-results world so the S004 overview re-read sees them.
-    recordedResults[PHASE2_GATE] = { "TC-019": "passed", "TC-020": "passed", "TC-024": "passed" };
-
-    const after = evaluateGate(phase2Gate, phase2Results(recordedResults[PHASE2_GATE]), PLAN_HASH);
-
-    // S003-O01: all three gating cases show passed (empty unresolved set) and the
-    // gate transitions to passed, which is the signal the sign-off action becomes
-    // active.
-    expect(
-      after.status,
-      `TC-024 step S003 (S003-O01) diverged: expected the Phase 2 gate to transition to "passed" once all three gating cases are marked passed (so the sign-off action becomes active), got "${after.status}". Owning slice: ${SLICE_S003}.`,
-    ).toBe("passed");
-    expect(
-      after.unresolvedCaseIds,
-      `TC-024 step S003 (S003-O01) diverged: expected no unresolved gating cases once all three pass, got ${JSON.stringify(
-        after.unresolvedCaseIds,
-      )}. Owning slice: ${SLICE_S003}.`,
-    ).toEqual([]);
-  });
-
-  it("S004: sign off the Phase 2 batch -> overview reads Phase 2 passed/closed (S004-O01) and Phase 3 unblocks (S004-O02)", async () => {
-    // S004: sign off. Drive the REAL onGatePassed (#721) against the shared fake
-    // plugin: it closes the Phase 2 tracker.
-    await onGatePassed(PROJECT_ID, phase2Gate, PLUGIN_ID, deps);
-
-    // The sign-off is recorded in the audit log (a close referencing #440).
-    const entries = audit.query();
-    expect(
-      entries,
-      `TC-024 step S004 (S004-O01) diverged: expected exactly one audit entry recording the Phase 2 sign-off, got ${entries.length}: ${JSON.stringify(
-        entries,
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toHaveLength(1);
-    expect(
-      entries[0],
-      `TC-024 step S004 (S004-O01) diverged: expected the audit entry to record outcome "closed" for tracker #${PHASE2_TRACKER} via plugin "${PLUGIN_ID}", got ${JSON.stringify(
-        entries[0],
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toEqual<GateAuditEntry>({
-      ts: "2026-06-23T00:00:00.000Z",
-      projectId: PROJECT_ID,
-      pluginId: PLUGIN_ID,
-      gateId: PHASE2_GATE,
-      trackerRef: PHASE2_TRACKER,
-      transitionName: "close",
-      outcome: "closed",
-    });
-
-    // S004-O01, S004-O02: re-read the cards through the REAL gates route. S003 flipped
-    // the recorded cases to passed, and the tracker is closed now, so Phase 2 is
-    // passed and signed off, and it blocks Phase 3 no more.
-    const overview = await readOverview();
-    expect(
-      overview[PHASE2_GATE],
-      `TC-024 step S004 (S004-O01) diverged: expected the overview to read the Phase 2 card passed and signed off, got ${JSON.stringify(
-        overview[PHASE2_GATE],
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toMatchObject({ card: "passed", signedOff: true });
-    expect(
-      overview[PHASE3_GATE]?.blockedBy,
-      `TC-024 step S004 (S004-O02) diverged: expected the Phase 3 card to have no blocker after the sign-off of Phase 2, got ${JSON.stringify(
-        overview[PHASE3_GATE],
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toEqual([]);
-    // The plugin is asked, once, to close the tracker of the Phase 2 gate.
-    expect(
-      transitions,
-      `TC-024 step S004 (S004-O01) diverged: expected one "close" transition of the Phase 2 gate tracker #${PHASE2_TRACKER}, got ${JSON.stringify(
-        transitions,
-      )}. Owning slice: ${SLICE_S004}.`,
-    ).toEqual([{ externalId: `o/r#${PHASE2_TRACKER}`, transition: "close" }]);
-  });
+  // S004-O01, S004-O02: the sign-off closes the Phase 2 issue, and Phase 3 unblocks.
+  const signedOff = await request(app).post(`/demo/gates/${PHASE2_GATE}/sign-off`);
+  expect(signedOff.status).toBe(200);
+  expect(tracker.issue("o/r#440").currentState).toBe("closed");
+  const after = await readOverview();
+  expect(after[PHASE2_GATE]).toMatchObject({ status: "passed", signedOff: true });
+  expect(after[PHASE3_GATE].blockedBy).toEqual([]);
 });

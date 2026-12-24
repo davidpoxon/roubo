@@ -1,0 +1,85 @@
+// A real integration plugin for a route test, whose issues are in a file. The
+// server calls it as it calls the plugin of GitHub.
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach } from "vitest";
+import type { NormalizedIssue } from "@roubo/shared";
+import { makeIssue } from "../../shared/test/issues.js";
+import { upsertConsent } from "../services/plugin-consent-state.js";
+import { useLivePlugins } from "./live-plugins.js";
+
+interface TrackerFile {
+  issues: NormalizedIssue[];
+  template: NormalizedIssue;
+  calls: { method: string; params: unknown }[];
+  refusals: Record<string, string>;
+}
+
+export interface LiveTracker {
+  /** The id of the plugin, for `integration.plugin` of a project. */
+  id: string;
+  /** Put an open issue with this id in the tracker, which a user can close. */
+  open(externalId: string): void;
+  /** Put a closed issue with this id in the tracker, which a user can reopen. */
+  closed(externalId: string): void;
+  /** The issue as the tracker has it now. */
+  issue(externalId: string): NormalizedIssue;
+  /** Each request of the server, in order. */
+  calls(): TrackerFile["calls"];
+  /** Let each request of this method fail with this message. */
+  refuse(method: string, message: string): void;
+}
+
+/**
+ * Install and start a tracker with this id. Each test starts with no issue and
+ * with the consent for the plugin. `limitedId` names a second tracker, whose
+ * manifest does not declare that it can file an issue or link two issues.
+ */
+export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
+  const plugins = useLivePlugins("tracker", [
+    {
+      id,
+      kind: "integration",
+      capabilities: { supportsCreateIssue: true, supportsBlockingLinks: true },
+    },
+    ...(limitedId === undefined ? [] : [{ id: limitedId, kind: "integration" as const }]),
+  ]);
+  const file = () => path.join(plugins.dirOf(id), "tracker.json");
+  const read = () => JSON.parse(fs.readFileSync(file(), "utf8")) as TrackerFile;
+  const change = (edit: (state: TrackerFile) => void) => {
+    const state = read();
+    edit(state);
+    fs.writeFileSync(file(), JSON.stringify(state));
+  };
+  const put = (issue: NormalizedIssue) =>
+    change((state) => {
+      state.issues = [...state.issues.filter((i) => i.externalId !== issue.externalId), issue];
+    });
+  beforeEach(() => {
+    const template = makeIssue({ integrationId: id, allowedTransitions: ["close"] });
+    const empty: TrackerFile = { issues: [], template, calls: [], refusals: {} };
+    fs.writeFileSync(file(), JSON.stringify(empty));
+    upsertConsent(id, []);
+  });
+  return {
+    id,
+    open: (externalId) =>
+      put(makeIssue({ integrationId: id, externalId, allowedTransitions: ["close"] })),
+    closed: (externalId) =>
+      put(
+        makeIssue({
+          integrationId: id,
+          externalId,
+          currentState: "closed",
+          allowedTransitions: ["reopen"],
+        }),
+      ),
+    issue(externalId) {
+      const found = read().issues.find((issue) => issue.externalId === externalId);
+      if (!found) throw new Error(`the tracker has no issue ${externalId}`);
+      return found;
+    },
+    calls: () => read().calls,
+    refuse: (method, message) => change((state) => void (state.refusals[method] = message)),
+  };
+}
