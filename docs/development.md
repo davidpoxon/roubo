@@ -78,7 +78,7 @@ npm run lint:string-keys
 # docs/plugin-sdk.md and the agent surface of the SDK agree
 npm run lint:sdk-docs
 
-# The SDK types agree with the schema in shared/, and the barrel exports the agent contract types
+# The SDK types agree with the schema in shared/, and the barrel exports each name that a plugin author can import
 npm run lint:sdk-types
 
 # The hand-written JSON Schemas, the benches docs, the copied delivery schemas and the committed work units agree with zod

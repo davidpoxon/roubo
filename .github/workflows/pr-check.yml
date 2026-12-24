@@ -83,8 +83,8 @@ jobs:
       - run: npm run lint:sdk-docs
       # #1890 (APCC-TC-010, AP-TC-118): fail the build if the notification union
       # that the SDK ships and the schema in shared/ do not carry the same
-      # members, or if the SDK barrel stops exporting a type of the agent
-      # contract.
+      # members, or if the SDK barrel stops exporting a name that a plugin
+      # author can import (#1977).
       - run: npm run lint:sdk-types
       # #1892 (#1471, AP-TC-118): fail the build if the server bundle leaves a
       # dependency external, if the SDK package is not publishable, or if a
