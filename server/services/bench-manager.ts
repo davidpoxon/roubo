@@ -1107,15 +1107,35 @@ export function isBenchLive(projectId: string, benchId: number): boolean {
 }
 
 /**
- * Whether the bench is gone or goes away: a Clear runs, or a forced unregister of
- * its project. Such a bench starts nothing more, and its status is not written.
+ * Calls off what each bench starts (#2030). Clear, a forced unregister of the
+ * project and Cleanup & Retry stop what runs, and a start that waits for one of
+ * those, such as for a setup, would start its next process after that. So they
+ * abort the signal first. A start that sees it launches nothing more, and writes
+ * no status and no record of the bench.
  */
-function isGoingAway(bench: Bench): boolean {
-  return (
-    bench.status === "clearing" ||
-    unregisteringProjects.has(bench.projectId) ||
-    !isBenchLive(bench.projectId, bench.id)
-  );
+const startAborts = new WeakMap<Bench, AbortController>();
+
+function startAbort(bench: Bench): AbortController {
+  const existing = startAborts.get(bench);
+  if (existing) return existing;
+  const controller = new AbortController();
+  startAborts.set(bench, controller);
+  return controller;
+}
+
+/** Calls off the starts of a bench, and refuses a new one until `allowStarts`. */
+function callOffStarts(bench: Bench): void {
+  startAbort(bench).abort();
+  // An imperative plugin starts its processes itself, through the broker.
+  pluginManager.unregisterBrokerContextsOfBench(bench.projectId, bench.id);
+}
+
+function allowStarts(bench: Bench): void {
+  startAborts.delete(bench);
+}
+
+function startsAreCalledOff(bench: Bench): boolean {
+  return startAborts.get(bench)?.signal.aborted === true;
 }
 
 /**
@@ -1216,9 +1236,12 @@ export async function removeProjectBenchWorkspaces(
   persisted: { id: number; workspacePath: string }[],
 ): Promise<{ leftovers: string[] }> {
   unregisteringProjects.add(projectId);
+  const own = [...benches.values()].filter((bench) => bench.projectId === projectId);
+  own.forEach(callOffStarts);
   try {
     return await removeWorkspacesOf(projectId, repoPath, persisted);
   } finally {
+    own.forEach(allowStarts);
     unregisteringProjects.delete(projectId);
   }
 }
@@ -1665,20 +1688,20 @@ async function runComponentsInOrder(
   // dispatched but its lifecycle reported `error`) still halts, resilient or not.
   resilient = false,
 ): Promise<void> {
+  const { signal } = startAbort(bench);
+  if (signal.aborted) return;
   // Bench-level setup (e.g. `npm ci` at the monorepo root). Gated on the
   // `bench-setup` step being seeded onto bench.provisioningSteps, which only
   // happens on bench-level Start, and only while the command has not yet run to
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
-    if (isGoingAway(bench)) return;
     updateStep(bench.provisioningSteps, "bench-setup", "running");
     const result = await runBenchSetupCommand(bench, config, bench.workspacePath);
     // The setup command can run for up to ten minutes, which is ample time for
-    // the operator to press Clear. Persisting below for a bench that is gone
-    // would re-add the removed record, and because updateBench filters then
-    // pushes on (projectId, id), it would overwrite a new bench that had since
-    // reused this id with the cleared bench's branch, ports and workspace.
-    if (isGoingAway(bench)) return;
+    // the operator to press Clear. A persist below for a bench that is gone could
+    // overwrite a new bench that has taken its id since, with the branch, ports
+    // and workspace of the cleared one.
+    if (signal.aborted) return;
     if (result.code !== 0) {
       const errorMsg = result.stderr || `Bench setup failed with exit code ${result.code}`;
       updateStep(bench.provisioningSteps, "bench-setup", "error", errorMsg);
@@ -1704,8 +1727,6 @@ async function runComponentsInOrder(
       throw new BenchError(`Invalid component name '${name}'`, "INVALID_COMPONENT");
     }
 
-    if (isGoingAway(bench)) return;
-
     const componentStatus = bench.components[name];
     updateStep(bench.provisioningSteps, `${COMPONENT_STEP_PREFIX}${name}`, "running");
 
@@ -1716,11 +1737,11 @@ async function runComponentsInOrder(
 
     let failure: Error | undefined;
     try {
-      await launchComponent(bench.projectId, bench.id, name);
+      await launchComponent(bench, name, signal);
     } catch (err) {
       failure = err as Error;
     }
-    if (isGoingAway(bench)) return;
+    if (signal.aborted) return;
     if (failure) {
       // provisionComponent throws when the component's plugin cannot be
       // dispatched (unbound / unconsented / plugin not running) or a launch fails.
@@ -2264,6 +2285,7 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // Stop in-flight worktree provisioning now; runTeardownBackground waits for it
   // to settle before removing anything (#1433).
   provisioningAborts.get(key)?.abort();
+  callOffStarts(bench);
 
   // Mark any in-flight provisioning steps as cancelled for UI feedback
   for (const step of bench.provisioningSteps) {
@@ -2476,6 +2498,7 @@ async function runTeardownBackground(
         : "Nothing was left behind on disk.") +
       `\nThe bench was kept, so you can clear it again to retry.`;
     bench.status = "error";
+    allowStarts(bench);
     notificationService.createNotification(bench, "bench-error", undefined, {
       leftoverWorkspacePath,
       leftoverBranch,
@@ -2725,7 +2748,7 @@ export async function handleComponentPluginRestarted(pluginId: string): Promise<
       // since pushed it to `error`, AC2). Either signal means "recover it".
       const wasPending = pending?.has(recoveryHandle(bench, name)) ?? false;
       if (priorStatus !== "running" && priorStatus !== "starting" && !wasPending) continue;
-      await launchComponent(bench.projectId, bench.id, name).catch((err) => {
+      await launchComponent(bench, name, startAbort(bench).signal).catch((err) => {
         console.warn(
           `[bench-manager] post-restart re-provision: launchComponent(${name}) failed for ` +
             `plugin '${pluginId}' bench ${bench.id}: ${err}`,
@@ -3007,49 +3030,58 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   const priorConfig = benchConfig(bench, project.config);
   assertNotUnregistering(projectId);
 
-  // Clean up stale resources
-  terminalService.destroyBenchSessions(projectId, benchId);
+  callOffStarts(bench);
+  try {
+    // Clean up stale resources
+    terminalService.destroyBenchSessions(projectId, benchId);
 
-  // Stop every component's engine-spawned process (a no-op for docker-backed
-  // components); no component-type / docker-field branch in core (#663).
-  for (const name of Object.keys(bench.components)) {
-    const pluginId = benchPluginId(projectId, benchId, name);
-    if (pluginId) {
-      await processManager.stopProcess(componentProcessId(pluginId, bench, name)).catch(() => {});
+    // Stop every component's engine-spawned process (a no-op for docker-backed
+    // components); no component-type / docker-field branch in core (#663).
+    for (const name of Object.keys(bench.components)) {
+      const pluginId = benchPluginId(projectId, benchId, name);
+      if (pluginId) {
+        await processManager.stopProcess(componentProcessId(pluginId, bench, name)).catch(() => {});
+      }
+      await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
     }
-    await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
-  }
-  for (const id of ledgerProcessIds(projectId, benchId)) {
-    await processManager.stopProcess(id).catch(() => {});
-  }
+    for (const id of ledgerProcessIds(projectId, benchId)) {
+      await processManager.stopProcess(id).catch(() => {});
+    }
 
-  if (fs.existsSync(bench.workspacePath)) {
-    const downedComposeFiles = new Set<string>();
-    for (const name of Object.keys(priorConfig.components)) {
-      const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-      if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
-        const projectName = dockerService.getComposeProjectName(projectId, benchId);
-        await dockerService
-          .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
-          .catch(() => {});
-        downedComposeFiles.add(descriptor.composeFile);
+    if (fs.existsSync(bench.workspacePath)) {
+      const downedComposeFiles = new Set<string>();
+      for (const name of Object.keys(priorConfig.components)) {
+        const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
+        if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
+          const projectName = dockerService.getComposeProjectName(projectId, benchId);
+          await dockerService
+            .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
+            .catch(() => {});
+          downedComposeFiles.add(descriptor.composeFile);
+        }
       }
     }
+
+    extractWorkspacePermissions(projectId, bench.workspacePath);
+
+    // A directory rmSync cannot remove is logged by the helper; the re-provision's
+    // own pre-flight then retries it, so it is not fatal here.
+    await removeBenchWorktree(project.repoPath, bench.workspacePath, {
+      benchId,
+      strict: true,
+      label: "Cleanup & Retry",
+    });
+    stateService.removeBench(projectId, benchId);
+    // A forced unregister may have started during the awaits above. Its removal
+    // would not see the worktree this retry is about to add (#1435).
+    assertNotUnregistering(projectId);
+  } catch (err) {
+    // A start that was called off leaves its `preparing` behind.
+    if (bench.status === "preparing") bench.status = "error";
+    throw err;
+  } finally {
+    allowStarts(bench);
   }
-
-  extractWorkspacePermissions(projectId, bench.workspacePath);
-
-  // A directory rmSync cannot remove is logged by the helper; the re-provision's
-  // own pre-flight then retries it, so it is not fatal here.
-  await removeBenchWorktree(project.repoPath, bench.workspacePath, {
-    benchId,
-    strict: true,
-    label: "Cleanup & Retry",
-  });
-  stateService.removeBench(projectId, benchId);
-  // A forced unregister may have started during the awaits above. Its removal
-  // would not see the worktree this retry is about to add (#1435).
-  assertNotUnregistering(projectId);
 
   // Reset bench state for re-provisioning. The workspace is set up again from
   // scratch, so the bench takes a new snapshot of the live definitions, as
@@ -3478,6 +3510,7 @@ async function provisionComponent(
   projectId: string,
   benchId: number,
   componentName: string,
+  signal: AbortSignal,
 ): Promise<void> {
   const bench = getBench(projectId, benchId);
   if (!bench) throw new BenchError(`Bench not found`, "NOT_FOUND");
@@ -3535,6 +3568,7 @@ async function provisionComponent(
       bench,
       buildBenchContext(projectId, benchId, componentName, root, tplCtx.ports, resolvedEnv),
       componentStatus,
+      signal,
     );
     return;
   }
@@ -3581,6 +3615,7 @@ async function provisionComponent(
         },
       });
     } catch (err) {
+      if (signal.aborted) return;
       // `translate` can push a status before it throws, and a push REPLACES
       // bench.components[name], so the failure goes on the live entry (#1922).
       const failed = bench.components[componentName] ?? componentStatus;
@@ -3592,6 +3627,7 @@ async function provisionComponent(
       return;
     }
 
+    if (signal.aborted) return;
     if (rawDescriptor && typeof rawDescriptor === "object" && "kind" in rawDescriptor) {
       componentDescriptors.set(
         descriptorKindKey(projectId, benchId, componentName),
@@ -3604,6 +3640,7 @@ async function provisionComponent(
   // split above (#887), so the broker is already live for this launch: a
   // privileged call this component's plugin makes accumulates an AuditEntry into
   // THIS bench's AuditLog. Dropped on bench teardown alongside clearAuditLog.
+  const report = buildReportStatus(projectId, benchId);
   const lifecycleCtx: LifecycleContext = {
     pluginId: binding.pluginId,
     projectId,
@@ -3611,7 +3648,9 @@ async function provisionComponent(
     componentName,
     workspacePath: root,
     ports: tplCtx.ports,
-    reportStatus: buildReportStatus(projectId, benchId),
+    reportStatus: (status) => {
+      if (!signal.aborted) report(status);
+    },
     // Forward the engine-driven compose / init / migration output into the
     // component log store so a plugin-backed docker component surfaces logs at
     // GET .../components/:name/logs; a declarative database plugin never calls
@@ -3619,7 +3658,7 @@ async function provisionComponent(
     // (AC1, #886).
     reportLog: buildReportLog(projectId, benchId),
     setupComplete: componentStatus.setupComplete,
-    isCancelled: () => isGoingAway(bench),
+    signal,
   };
 
   const result = await runDescriptor(rawDescriptor, lifecycleCtx, {
@@ -3627,7 +3666,7 @@ async function provisionComponent(
     docker: dockerService,
     ledger,
   });
-  if (isGoingAway(bench)) return;
+  if (signal.aborted) return;
 
   // The engine's reportStatus sink REPLACES bench.components[name] with a fresh
   // object, so re-read the live status here rather than mutate the now-stale
@@ -3675,10 +3714,12 @@ async function provisionImperativeComponent(
   bench: Bench,
   benchContext: HostBenchContext,
   componentStatus: ComponentStatus,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
     await pluginManager.invoke(pluginId, "start", benchContext);
   } catch (err) {
+    if (signal.aborted) return;
     // The hook can push a status before it throws, and a push REPLACES
     // bench.components[name], so the failure goes on the live entry: written to
     // the stale local, it left the component `starting` for good (#1922).
@@ -3690,6 +3731,8 @@ async function provisionImperativeComponent(
     updateBenchStatus(bench);
     return;
   }
+
+  if (signal.aborted) return;
 
   // The plugin pushed its status through reportStatus, which REPLACES
   // bench.components[name]; re-read the live status rather than the stale local.
@@ -3728,16 +3771,17 @@ async function provisionImperativeComponent(
  * (the route-facing entry point) wraps it.
  */
 async function launchComponent(
-  projectId: string,
-  benchId: number,
+  { projectId, id: benchId }: Bench,
   componentName: string,
+  signal: AbortSignal,
 ): Promise<void> {
   if (PROTOTYPE_POLLUTING_KEYS.includes(componentName)) {
     throw new BenchError(`Invalid component name '${componentName}'`, "INVALID_COMPONENT");
   }
 
   await waitForPluginSwap(projectId, benchId, componentName);
-  await provisionComponent(projectId, benchId, componentName);
+  if (signal.aborted) return;
+  await provisionComponent(projectId, benchId, componentName, signal);
 }
 
 /**
@@ -3779,6 +3823,12 @@ function assertStartableWorkspace(bench: Bench): void {
   if (workspaceReady.has(benchKey(bench.projectId, bench.id))) {
     throw new BenchError(
       `Bench ${bench.id} cannot be started yet: its workspace is still being created`,
+      "INVALID_STATE",
+    );
+  }
+  if (startsAreCalledOff(bench)) {
+    throw new BenchError(
+      `Bench ${bench.id} cannot be started now: what runs in it is being stopped`,
       "INVALID_STATE",
     );
   }
@@ -4658,6 +4708,9 @@ export async function refreshComponentStatuses() {
       : new Map<string, ContainerStatusResult>();
 
   for (const bench of benches.values()) {
+    // What stops the bench sets the status of each component. The query of an
+    // imperative plugin would give the plugin its broker context back.
+    if (startsAreCalledOff(bench)) continue;
     const project = projectRegistry.getProject(bench.projectId);
     if (!project?.config) continue;
     const config = benchConfig(bench, project.config);

@@ -54,6 +54,7 @@ const runs = (id = "runner", lines = 1) => ({
 });
 
 const url = "/p1/benches/1";
+let repoPath: string;
 let workspacePath: string;
 
 /** A project whose component `backend` runs, with this in its `roubo.yaml` too. */
@@ -91,6 +92,7 @@ const copyRepository = useRepository((repository) => {
 });
 
 beforeEach(() => {
+  repoPath = path.join(live.dir, "repo");
   workspacePath = path.join(live.dir, "workspace");
   fs.mkdirSync(workspacePath);
 });
@@ -269,19 +271,16 @@ describe("GET /:projectId/benches/:id", () => {
   });
 });
 
+/** A bench in a worktree of the repository of the project. */
+function addWorktree(components: RouboConfig["components"] = { backend: runs() }): Bench {
+  copyRepository(repoPath);
+  fs.rmdirSync(workspacePath);
+  git(repoPath, "worktree", "add", "-q", "-b", "bench-1", workspacePath);
+  live.addProject("p1", { components }, repoPath);
+  return addBench({ branch: "bench-1" });
+}
+
 describe("DELETE /:projectId/benches/:id", () => {
-  let repoPath: string;
-
-  /** A bench in a worktree of the repository of the project. */
-  function addWorktree(): void {
-    repoPath = path.join(live.dir, "repo");
-    copyRepository(repoPath);
-    fs.rmdirSync(workspacePath);
-    git(repoPath, "worktree", "add", "-q", "-b", "bench-1", workspacePath);
-    live.addProject("p1", { components: { backend: runs() } }, repoPath);
-    addBench();
-  }
-
   const makeDirty = () => fs.writeFileSync(path.join(workspacePath, "new.txt"), "work");
   const branches = () => git(repoPath, "branch", "--format=%(refname:short)").split("\n");
 
@@ -457,8 +456,7 @@ describe("the components of a bench", () => {
     beforeEach(async () => {
       const { plugin, config } = runs();
       const setup = `echo $$ > setup.tmp; mv setup.tmp setup; ${rest}`;
-      addProject({ components: { backend: { plugin, config: { ...config, setup } } } });
-      bench = addBench();
+      bench = addWorktree({ backend: { plugin, config: { ...config, setup } } });
       bench.components.backend.setupComplete = false;
       started = start().then((res) => res);
       await waitFor(() => fs.existsSync(inWorkspace("setup")));
@@ -472,7 +470,11 @@ describe("the components of a bench", () => {
 
       expect(isAlive(setupPid)).toBe(false);
       expect(getProcessPid(mainId)).toBeUndefined();
-      expect(bench).toMatchObject({ status: "clearing", notifications: [] });
+      expect(bench).toMatchObject({
+        status: "clearing",
+        components: { backend: { status: "stopped" } },
+        notifications: [],
+      });
       expect(live.persisted("p1", 1)).toBeUndefined();
     });
 
@@ -483,6 +485,32 @@ describe("the components of a bench", () => {
 
       expect(isAlive(setupPid)).toBe(false);
       expect(getProcessPid(mainId)).toBeUndefined();
+    });
+
+    it("do not start when the bench is cleaned up and set up again", async () => {
+      projectRegistry.updateProjectSettings("p1", {
+        worktreeSource: { branchFromDefault: false, pullLatest: false },
+      });
+      // Another component failed to start, so the bench offers the retry.
+      bench.error = "Component 'worker' failed to start";
+      await request(app).post(`${url}/cleanup-and-retry`).expect(200);
+      await started;
+      await benchManager.whenWorkspaceProvisioned("p1", 1);
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
+      expect(bench).toMatchObject({ status: "idle", notifications: [] });
+      expect(bench.components.backend).toEqual({
+        name: "backend",
+        status: "stopped",
+        setupComplete: false,
+      });
+      expect(fs.readdirSync(workspacePath)).not.toContain("setup");
+
+      // It can start again. Clear ends that start before the next test.
+      await request(app).post(`${url}/start`).expect(200);
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
     });
   });
 

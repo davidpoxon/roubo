@@ -1649,6 +1649,100 @@ describe("imperative component dispatch (#887)", () => {
     expect(pluginManager.invoke).not.toHaveBeenCalledWith("process", "start", expect.anything());
   });
 
+  // Clear ends the command that the start hook waits for, so the hook goes on.
+  it.each([
+    ["ends", () => Promise.resolve()],
+    ["throws", () => Promise.reject(new Error("the command was ended"))],
+  ])(
+    "takes the broker from the plugin before Clear stops what runs, and reports no fault when its start hook %s (#2030)",
+    async (_, settle) => {
+      setupExistingBench({
+        config: twoProcessComponents(),
+        ports: { backend: 5001, worker: 5002 },
+      });
+      setupProcessMocks();
+      vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+      const components = benchManager.getBench("test-project", 1)?.components;
+      if (!components) throw new Error("expected bench");
+      components.backend.setupComplete = false;
+      components.worker.status = "running";
+      let endHook: () => void = () => {};
+      const hook = new Promise<void>((resolve) => {
+        endHook = resolve;
+      });
+      vi.mocked(pluginManager.invoke).mockImplementation((_plugin, method) =>
+        method === "start" ? hook.then(settle) : Promise.resolve(undefined),
+      );
+      const started = benchManager.startComponent("test-project", 1, "backend");
+      await vi.waitFor(() =>
+        expect(pluginManager.invoke).toHaveBeenCalledWith("process", "start", expect.anything()),
+      );
+      vi.mocked(stateService.updateBench).mockClear();
+      vi.mocked(processManager.stopProcess).mockImplementation(async () => {
+        expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith(
+          "test-project",
+          1,
+        );
+        await benchManager.refreshComponentStatuses();
+        endHook();
+        await started;
+      });
+
+      const bench = benchManager.teardownBench("test-project", 1);
+      await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+      expect(bench.teardownSteps.map((step) => step.status)).not.toContain("error");
+      expect(pluginManager.registerBrokerContext).toHaveBeenCalledTimes(1);
+      expect(notificationService.createNotification).not.toHaveBeenCalled();
+      expect(stateService.updateBench).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not ask a plugin to start when Clear comes while the start waits for a plugin swap (#2030)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockResolvedValue(undefined);
+    const swapState = await import("./plugin-swap-state.js");
+    swapState.openSwapGap("process");
+    const started = benchManager.startComponent("test-project", 1, "backend");
+
+    benchManager.teardownBench("test-project", 1);
+    swapState.closeSwapGap("process");
+    await started;
+
+    expect(pluginManager.invoke).not.toHaveBeenCalled();
+    expect(pluginManager.registerBrokerContext).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["answers", () => Promise.resolve({ schemaVersion: 1, kind: "process", command: "true" })],
+    ["throws", () => Promise.reject(new Error("the plugin was stopped"))],
+  ])("keeps nothing of a translate that %s after Clear (#2030)", async (_, settle) => {
+    setupExistingBench();
+    setupProcessMocks();
+    let endTranslate: () => void = () => {};
+    vi.mocked(pluginManager.invoke).mockReturnValue(
+      new Promise<void>((resolve) => {
+        endTranslate = resolve;
+      }).then(settle),
+    );
+    const started = benchManager.startComponent("test-project", 1, "backend");
+    await vi.waitFor(() => expect(pluginManager.invoke).toHaveBeenCalled());
+    benchManager.teardownBench("test-project", 1);
+    await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+    endTranslate();
+    await started;
+
+    expect(notificationService.createNotification).not.toHaveBeenCalled();
+    // A new bench takes the id, and its plugin is asked again.
+    setupExistingBench();
+    vi.mocked(pluginManager.invoke).mockClear();
+    await benchManager.startComponent("test-project", 1, "backend");
+    expect(pluginManager.invoke).toHaveBeenCalledWith("process", "translate", expect.anything());
+  });
+
   it("keeps the shared ledger entry when a sibling on the same plugin is still live (AC4)", async () => {
     setupExistingBench({ config: twoProcessComponents(), ports: { backend: 5001, worker: 5002 } });
     setupProcessMocks();

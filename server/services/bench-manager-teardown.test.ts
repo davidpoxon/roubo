@@ -434,6 +434,8 @@ describe("teardownBench", () => {
       }),
     );
     errorSpy.mockRestore();
+    expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+    await oneTurn();
   });
 
   it("transitions bench to error state when branch delete fails", async () => {

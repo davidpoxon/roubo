@@ -104,11 +104,11 @@ export interface LifecycleContext {
    */
   setupComplete?: boolean;
   /**
-   * Whether the bench is going away. What runs then is stopped, and a setup that
-   * is stopped can end with the exit code 0, so the engine starts no further
+   * Aborted when the start is called off. What runs then is stopped, and a setup
+   * that is stopped can end with the exit code 0, so the engine starts no further
    * phase (#2030).
    */
-  isCancelled?: () => boolean;
+  signal?: AbortSignal;
 }
 
 /** The connection string resolved for a docker component, when one is templated. */
@@ -690,9 +690,9 @@ function describeValidationFailure(raw: unknown, error: { message: string }): st
   return `Invalid ProvisionDescriptor: ${error.message}`;
 }
 
-/** Reports the phase that starts now, or throws when the bench goes away. */
+/** Reports the phase that starts now, or throws when the start is called off. */
 function startPhase(ctx: LifecycleContext, phases: ComponentPhase[], label: string): void {
-  if (ctx.isCancelled?.()) throw new Error("The bench is being removed");
+  if (ctx.signal?.aborted) throw new Error("The start was called off");
   push(ctx, "starting", phases, label);
 }
 

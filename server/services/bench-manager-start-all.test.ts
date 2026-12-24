@@ -900,9 +900,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
 
   it("does not persist bench setup completion when the bench was cleared mid-run (#997)", async () => {
     // `benches.setup` can run for up to ten minutes, so Clear can land while it
-    // is still going. Persisting unguarded would re-add the removed record, and
-    // because updateBench filters then pushes on (projectId, id) it could also
-    // overwrite a new bench that had since reused this id.
+    // is still going. A persist for the bench that is gone could overwrite a new
+    // bench that has taken its id since.
     const endBenchSetup = await startUntilBenchSetup();
     benchManager.teardownBench("test-project", 1);
     await benchIsGone();
@@ -922,6 +921,7 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     );
     const bench = benchManager.teardownBench("test-project", 1);
     await vi.waitFor(() => expect(processManager.stopProcess).toHaveBeenCalled());
+    expect(() => benchManager.startAllComponents("test-project", 1)).toThrow(/being stopped/);
 
     await endBenchSetup();
 
@@ -930,6 +930,78 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     expect(bench.status).toBe("clearing");
     stopped();
     await benchIsGone();
+  });
+
+  it("does not run the bench setup when Clear comes right after Start (#2030)", async () => {
+    setupBenchWithSetupState(
+      makeConfig({
+        benches: { max: 5, setup: "npm ci" },
+        components: { backend: { type: "process", command: "npm start" } },
+      }),
+      { backend: true },
+    );
+    vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    benchManager.startAllComponents("test-project", 1);
+    benchManager.teardownBench("test-project", 1);
+    await benchIsGone();
+
+    expect(execModule.runCommand).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([expect.stringContaining("npm ci")]),
+      expect.anything(),
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it("can start again when a retry that called a start off does not remove the workspace (#2030)", async () => {
+    const endBenchSetup = await startUntilBenchSetup();
+    const bench = benchManager.getBench("test-project", 1);
+    if (!bench) throw new Error("expected bench");
+    bench.error = "Component 'worker' failed to start";
+    vi.mocked(stateService.removeBench).mockImplementationOnce(() => {
+      throw new Error("the state file is read-only");
+    });
+
+    await expect(benchManager.cleanupAndRetryBench("test-project", 1)).rejects.toThrow("read-only");
+    await endBenchSetup();
+
+    expect(bench.status).toBe("error");
+    expect(processManager.startProcess).not.toHaveBeenCalled();
+    expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+    await endBenchSetup();
+  });
+
+  it("leaves no status of an old start on a bench that a retry set up again (#2030)", async () => {
+    setupBenchWithSetupState(
+      makeConfig({
+        components: { backend: { type: "process", command: "npm start", setup: "npm ci" } },
+      }),
+      { backend: false },
+    );
+    setupProcessMocks();
+    vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+    let endSetup: () => void = () => {};
+    vi.mocked(processManager.runProcess).mockReturnValue(
+      new Promise((resolve) => {
+        endSetup = () => resolve({ exitCode: 143, timedOut: false });
+      }),
+    );
+    const bench = benchManager.startAllComponents("test-project", 1);
+    await vi.waitFor(() => expect(processManager.runProcess).toHaveBeenCalled());
+    bench.error = "Component 'worker' failed to start";
+    await benchManager.cleanupAndRetryBench("test-project", 1);
+    await benchManager.whenWorkspaceProvisioned("test-project", 1);
+
+    endSetup();
+    await oneTurn();
+
+    expect(bench.components.backend).toEqual({
+      name: "backend",
+      status: "stopped",
+      setupComplete: false,
+    });
   });
 
   it("passes a multi-part bench setup command to the login shell as a single script", async () => {
