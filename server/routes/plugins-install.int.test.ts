@@ -256,6 +256,25 @@ describe("POST /install/:token/confirm", () => {
     expect(fs.existsSync(path.join(pluginDir, "logs"))).toBe(false);
   });
 
+  it("keeps the old version running when it cannot move its folder aside", async () => {
+    await installed("redis");
+    await publish([await release("releases.example")]);
+    const { stagingToken } = await marketplace.update("redis");
+    const taken = path.join(pluginInstaller.__test.stagingRoot(), `${stagingToken}-prev`);
+    fs.mkdirSync(path.join(taken, "in-the-way"), { recursive: true });
+
+    const { body } = await confirm(stagingToken).expect(500);
+
+    fs.rmSync(taken, { recursive: true });
+    expect(body).toEqual({
+      error: expect.stringMatching(/^Failed to back up existing plugin: /),
+      code: "internal",
+    });
+    expect(pluginManager.getRecord("redis")?.manifest?.version).toBe("1.1.0");
+    expect(await pluginManager.invoke("redis", "ping", {})).toBe("pong");
+    expect(notices()).toEqual([]);
+  });
+
   it("starts the old version again when the new one cannot take its place", async () => {
     await installedWithStop("redis", LAST_WORDS);
     await publish([await release("releases.example")]);
