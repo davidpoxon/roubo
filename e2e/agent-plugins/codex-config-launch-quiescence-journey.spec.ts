@@ -550,12 +550,11 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // Precondition: "The Codex CLI plugin is installed and enabled". The overlay is
-  // force-disabled by every /test/__reset (`enableOnly`), so
-  // it is enabled here. It also has to be
-  // CONSENTED: `resolveAgent` refuses an unconsented agent before it ever hands
-  // out a connection, so without this the card would read unavailable and the
-  // launch would 403.
+  // Precondition: "The Codex CLI plugin is installed and enabled". The reset does
+  // not name the overlay, so it is enabled here. It also has to be CONSENTED:
+  // `resolveAgent` refuses an unconsented agent before it ever hands out a
+  // connection, so without this the card would read unavailable and the launch
+  // would 403.
   await enablePlugin(request, CODEX_PLUGIN_ID);
   await consentAgent(request, CODEX_PLUGIN_ID);
   await waitForAvailableAgents(request, [CODEX_PLUGIN_ID]);

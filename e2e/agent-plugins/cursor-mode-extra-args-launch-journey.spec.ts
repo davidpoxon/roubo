@@ -346,9 +346,9 @@ test.beforeEach(async ({ request }) => {
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: the Cursor CLI plugin is installed, enabled and consented. The
-  // overlay is force-disabled by every /test/__reset
-  // (`enableOnly`), so it is enabled here. `resolveAgent` refuses an unconsented agent, so
-  // without consent the card would read unavailable and the launch would 403.
+  // reset does not name the overlay, so it is enabled here. `resolveAgent` refuses
+  // an unconsented agent, so without consent the card would read unavailable and
+  // the launch would 403.
   await enablePlugin(request, PLUGIN_ID);
   await consentAgent(request, PLUGIN_ID);
   await waitForAvailableAgents(request, [PLUGIN_ID]);

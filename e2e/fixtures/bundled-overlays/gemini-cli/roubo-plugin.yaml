@@ -39,9 +39,9 @@ agentCompatibility:
 # overlay's (model / effort / mode / extraArgs). The AP-TC-087 guard counts
 # `config-field-<key>` test ids PAGE-WIDE while every agent card mounts its form
 # expanded, so a `model` property here would make that guard read two controls
-# where it expects one and fail on a fixture artefact. The force-disable on every
-# reset is the first protection; these key names are the second, so neither
-# alone has to hold.
+# where it expects one and fail on a fixture artefact. The disable at each
+# reset that does not name the overlay is the first protection; these key names
+# are the second, so neither alone has to hold.
 configSchema:
   type: object
   properties:

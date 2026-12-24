@@ -9,8 +9,8 @@ contractVersion: 1
 descriptorSchemaVersion: 1
 # Mirrors e2e/fixtures/first-party-manifests/process/roubo-plugin.yaml, the
 # snapshot of the published manifest, except that the entry is this overlay's
-# own runtime. The overlay is installed but force-disabled by every
-# /test/__reset, so a spec that needs a process component to start opts in
+# own runtime. The overlay is installed, and a /test/__reset that does not name
+# it disables it, so a spec that needs a process component to start opts in
 # (POST /api/plugins/process/enable, then POST /api/plugins/process/consent).
 configSchema:
   type: object

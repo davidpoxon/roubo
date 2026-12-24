@@ -82,11 +82,10 @@ const observe = makeObserve("AP-TC-115");
 //      guard deliberately does not restate it.
 //
 //      The "moves into the Installed section" half of S004 IS driven: the
-//      overlay is force-disabled by every /test/__reset
-//      (`enableOnly` in server/routes/test.ts), so before
-//      consent its card carries the unavailable notice, and consenting plus
-//      enabling is what clears it. The before/after pair is read on the real
-//      screen.
+//      reset does not name the overlay and so disables it (`enableOnly` in
+//      server/routes/test.ts), so before consent its card carries the
+//      unavailable notice, and consenting plus enabling is what clears it. The
+//      before/after pair is read on the real screen.
 //
 //   4. S005-O02 expects the plugin status to show "Configured". No such status
 //      ships: AgentPluginCard renders `Ready` for an available agent and

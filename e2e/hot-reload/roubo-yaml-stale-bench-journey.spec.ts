@@ -280,8 +280,8 @@ async function cardText(card: Locator): Promise<string> {
 
 // Precondition: the 'web' component is bound to the `process` component
 // plugin. The e2e harness swaps the bundled plugins for its overlays, and the
-// `process` overlay (e2e/fixtures/bundled-overlays/process/) is installed but
-// forced disabled by every /test/__reset, so this test opts in: it enables the
+// `process` overlay (e2e/fixtures/bundled-overlays/process/) is installed, and
+// the reset disables it, so this test opts in: it enables the
 // overlay and records the consent a user gives before a first start. The next
 // reset disables it again.
 async function enableProcessPlugin(request: APIRequestContext): Promise<void> {

@@ -267,9 +267,9 @@ test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  // Precondition: the Cursor plugin is installed. The overlay is force-disabled
-  // by every reset, so it is enabled here, and consented, because `resolveAgent`
-  // refuses an unconsented agent.
+  // Precondition: the Cursor plugin is installed. The reset does not name the
+  // overlay, so it is enabled here, and consented, because `resolveAgent` refuses
+  // an unconsented agent.
   await enablePlugin(request, CURSOR_PLUGIN_ID);
   await consentAgent(request, CURSOR_PLUGIN_ID);
   await waitForAvailableAgents(request, [CURSOR_PLUGIN_ID]);

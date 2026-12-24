@@ -178,9 +178,8 @@ test.beforeEach(async ({ request }) => {
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "The Claude Code plugin is installed and enabled". The overlay
-  // is discovered under ROUBO_BUNDLED_PLUGINS_DIR and `isPluginEnabled` defaults a
-  // missing entry to enabled, so nothing has to enable it. It does have to be
-  // CONSENTED: `resolveAgent` refuses an unconsented agent before it ever hands
+  // is discovered under ROUBO_BUNDLED_PLUGINS_DIR, and the reset above names it,
+  // which enables it. It does have to be CONSENTED: `resolveAgent` refuses an unconsented agent before it ever hands
   // out a connection, so without this the card would read unavailable and the
   // launch would 403.
   const consent = await request.post(`/api/plugins/${PLUGIN_ID}/consent`, {
