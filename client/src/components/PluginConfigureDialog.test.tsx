@@ -244,13 +244,18 @@ beforeEach(() => {
 });
 
 describe("PluginConfigureDialog", () => {
-  it("renders the connection-status chip in the dialog header (IP-WU-064, IP-TC-168)", () => {
-    installMocks({ test: vi.fn(), save: vi.fn() });
-    renderDialog();
-    const header = screen.getByTestId("plugin-configure-dialog-header");
-    expect(header).toBeInTheDocument();
-    const pill = screen.getByTestId("connection-status-pill");
-    expect(pill).toHaveAttribute("data-state", "connected");
+  it("shows the plugin and its status chip in the header, with no Test Connection (IP-TC-109, IP-TC-168)", () => {
+    const test = vi.fn();
+    installMocks({ test, save: vi.fn() });
+    const icon = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'/>";
+    renderDialog({ plugin: makePlugin({ icon }) });
+    const header = within(screen.getByTestId("plugin-configure-dialog-header"));
+    const image = header.getByRole("presentation");
+    expect(image).toHaveAttribute("src", icon);
+    expect(image).toHaveAttribute("width", "24");
+    expect(header.getByRole("heading", { name: /^Configure GitHub/ })).toBeInTheDocument();
+    expect(header.getByText("Connected")).toBeInTheDocument();
+    expect(test).not.toHaveBeenCalled();
   });
 
   it("announces modality: aria-modal on the dialog and an inert background (#902)", () => {

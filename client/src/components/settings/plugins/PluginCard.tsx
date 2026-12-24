@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Button, Dialog, DialogTrigger, Modal, ModalOverlay, Switch } from "react-aria-components";
 import { stampAriaModal } from "../../../lib/aria-modal";
-import { Plug, Puzzle } from "lucide-react";
 import type { ConnectionStatus, PluginRecord } from "@roubo/shared";
 import {
   useConnectionStatus,
@@ -17,6 +16,7 @@ import { recordProvenance } from "../../marketplace/plugin-provenance";
 import Spinner from "../../Spinner";
 import ConnectionStatusPill from "./ConnectionStatusPill";
 import ConsentReviewDialog from "./ConsentReviewDialog";
+import PluginIcon from "./PluginIcon";
 import SourceLabel from "./SourceLabel";
 import ErroredBanner from "./ErroredBanner";
 import IncompatibleBanner from "./IncompatibleBanner";
@@ -294,34 +294,6 @@ export default function PluginCard({ plugin, hostApiVersion }: Props) {
         />
       )}
     </article>
-  );
-}
-
-function PluginIcon({ plugin }: { plugin: PluginRecord }) {
-  const icon = plugin.manifest?.icon;
-  // Bundled plugins ship `data:` URIs; path-based icons aren't served by the
-  // host today.
-  const usable = typeof icon === "string" && icon.startsWith("data:");
-  if (usable) {
-    return (
-      <img
-        src={icon}
-        alt=""
-        data-testid="plugin-icon"
-        className="h-8 w-8 shrink-0 rounded-md"
-        width={32}
-        height={32}
-      />
-    );
-  }
-  const Fallback = plugin.source === "user" ? Puzzle : Plug;
-  return (
-    <div
-      data-testid="plugin-icon-fallback"
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-bg-hover text-text-body"
-    >
-      <Fallback size={16} aria-hidden />
-    </div>
   );
 }
 

@@ -48,12 +48,14 @@ describe("EnablePluginPromptModal", () => {
     expect(screen.getByTestId("enable-plugin-confirm")).toBeInTheDocument();
   });
 
-  it("focuses the primary confirm button on open (IP-TC-152)", () => {
+  // The keys of the dialog, in part. The browser journey of IP-TC-152 has them all
+  // (e2e/e2e-flow/enable-plugin-greenfield.spec.ts).
+  it("focuses the primary confirm button on open", () => {
     renderModal();
     expect(screen.getByTestId("enable-plugin-confirm")).toHaveFocus();
   });
 
-  it("Enter on the focused primary button confirms (IP-TC-152)", async () => {
+  it("Enter on the focused primary button confirms", async () => {
     const user = userEvent.setup();
     mockedApi.enablePlugin.mockResolvedValue(undefined);
     const onEnabled = vi.fn();
@@ -66,7 +68,7 @@ describe("EnablePluginPromptModal", () => {
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
   });
 
-  it("Esc cancels without calling the enable RPC (IP-TC-152, IP-TC-121)", async () => {
+  it("Esc cancels without calling the enable RPC (IP-TC-121)", async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
     renderModal({ onCancel });
@@ -184,13 +186,13 @@ describe("EnablePluginPromptModal", () => {
   });
 });
 
-// IP-TC-152 (WCAG 2.1 AA): the Enable-plugin prompt modal must pass an axe-core
+// WCAG 2.1 AA: the Enable-plugin prompt modal must pass an axe-core
 // scan. We render the idle state (initial focus on the Enable confirm button)
 // and the error state (after a failed enable attempt surfaces the inline
 // error banner), since these are the two visually distinct trees the user can
 // encounter. The pending state shares markup with idle except for a disabled
 // Enable button, so it's covered by the idle scan.
-describe("EnablePluginPromptModal: axe-core (IP-TC-152, WCAG 2.1 AA)", () => {
+describe("EnablePluginPromptModal: axe-core (WCAG 2.1 AA)", () => {
   const mockedEnablePlugin = vi.mocked(enablePlugin);
 
   function renderWithClient(ui: React.ReactElement) {

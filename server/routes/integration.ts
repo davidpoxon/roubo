@@ -71,9 +71,11 @@ function buildState(projectId: string): ProjectIntegrationState {
       id: effective.plugin,
       installed: record !== null,
       status: record?.status ?? null,
+      source: record?.source,
       manifest: record?.manifest
         ? {
             name: record.manifest.name,
+            icon: record.manifest.icon,
             configSchema: record.manifest.configSchema,
             permissions: record.manifest.permissions,
             defaultIntegrationConfig: record.manifest.defaultIntegrationConfig,

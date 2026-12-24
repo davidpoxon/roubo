@@ -21,7 +21,7 @@ test.beforeEach(async ({ request }) => {
   await registerFixtureProject(request, { projectId: PROJECT_ID, plugin: "github-com" });
 });
 
-test("greenfield → Enable lands the project loaded and flips github-com to enabled", async ({
+test("IP-TC-152: greenfield → the modal keeps the focus, Escape gives it back, and Enter enables github-com and loads the project", async ({
   page,
   request,
 }) => {
@@ -31,7 +31,8 @@ test("greenfield → Enable lands the project loaded and flips github-com to ena
   // and renders the Enable-plugin prompt modal against its disabled
   // integration. The sidebar row carries `data-project-id` so we don't have
   // to assume the display name.
-  await page.locator(`[data-project-id="${PROJECT_ID}"] >> role=button`).first().click();
+  const projectRow = page.locator(`[data-project-id="${PROJECT_ID}"] >> role=button`).first();
+  await projectRow.click();
 
   const modal = page.getByTestId("enable-plugin-modal");
   await expect(modal).toBeVisible();
@@ -50,6 +51,15 @@ test("greenfield → Enable lands the project loaded and flips github-com to ena
   await page.keyboard.press("Tab");
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+
+  // Escape gives the focus back to the row that opened the modal. The project
+  // page does not ask a second time, so the page is loaded again.
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+  await expect(projectRow).toBeFocused();
+  await loadAppShell(page);
+  await projectRow.click();
   await expect(confirm).toBeFocused();
 
   // IP-NFR-022: Enter triggers the focused Confirm button (IP-FR-078 path).

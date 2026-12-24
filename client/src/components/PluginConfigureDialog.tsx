@@ -65,6 +65,7 @@ import SubmodulesEditor from "./project-settings/SubmodulesEditor";
 import { passwordFieldKeys } from "./config-schema-utils";
 import { INPUT } from "./setup/styles";
 import ConnectionStatusPill from "./settings/plugins/ConnectionStatusPill";
+import PluginIcon from "./settings/plugins/PluginIcon";
 import { derivePluginConnectionState } from "./settings/plugins/derivePluginConnectionState";
 import SourcePicker from "./SourcePicker";
 
@@ -645,8 +646,9 @@ function ConfigureFlow(props: ConfigureFlowProps) {
     <>
       <div
         data-testid="plugin-configure-dialog-header"
-        className="flex items-start gap-3 px-5 py-4 border-b border-border shrink-0"
+        className="flex items-center gap-3 px-5 py-4 border-b border-border shrink-0"
       >
+        <PluginIcon plugin={plugin} size={24} />
         <Heading slot="title" className="flex-1 min-w-0 text-16 font-semibold text-text-primary">
           {STRINGS.titlePrefix}
           {manifest?.name ?? plugin.id}

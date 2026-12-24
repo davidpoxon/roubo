@@ -225,6 +225,32 @@ describe("BatchView", () => {
     expect(signOff.getAttribute("data-disabled")).toBeNull();
   });
 
+  it("VG-TC-038: enables 'Sign off batch' when the last gating case is marked passed", async () => {
+    // The server judges the gate, so it answers "passed" only after the mark.
+    const marked = { ...planWithCaseStatus("passed").results.caseResults["TC-024"], notes: [] };
+    mockedApi.fetchGate.mockImplementation(async () =>
+      mockedApi.markObservation.mock.calls.length === 0
+        ? (gateState({ unresolvedCaseIds: ["TC-024"], coveringUnitIds: ["WU-10"] }) as never)
+        : (gateState({ status: "passed" }) as never),
+    );
+    const data = planWithCaseStatus("not_started");
+    data.plan.cases[0].steps = [
+      { id: "S001", instruction: "Look", observations: [{ id: "S001-O01", expected: "It works" }] },
+    ] as never;
+    mockedApi.fetchTestbenchPlan.mockResolvedValue(data as never);
+    mockedApi.markObservation.mockResolvedValue(marked as never);
+
+    renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
+    await userEvent.click(await screen.findByText("A gating case"));
+    expect(screen.getByRole("button", { name: "Sign off batch" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Pass" }));
+
+    expect(mockedApi.markObservation).toHaveBeenCalledWith("p1", 3, "TC-024", "S001-O01", "pass");
+    expect(await screen.findByText(/All gating cases passed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign off batch" })).toBeEnabled();
+  });
+
   it("signs off via the server and re-reads 'Reopen' from server state, not local state (AC5)", async () => {
     // First read: passed, not signed off. After the mutation invalidates, the
     // gate re-reads as signed off, so the button must toggle from server state.
