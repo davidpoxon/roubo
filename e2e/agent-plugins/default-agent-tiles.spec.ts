@@ -59,6 +59,8 @@ const SLICE = {
   gate: { title: "Verify gate: Phase 2 Claude Parity & Launch Surfaces" },
 } as const;
 
+const CODEX_TOAST = `Default agent set to ${CODEX_AGENT_NAME}`;
+
 const STEPS: Record<string, JourneyStep> = {
   S001: {
     id: "S001",
@@ -126,14 +128,14 @@ test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", a
 
   // The toast is read FIRST because it self-destructs after 3000ms
   // (ToastProvider), so every other read below has to happen after it, not
-  // before it. `role="status"` is what makes it locatable without matching on
-  // its own text, so the text can be part of what is asserted.
-  const toast = page.getByRole("status");
-  await toast
-    .first()
+  // before it. Wait for this toast and not for any status message: the notice of
+  // a changed state file has the same role and can come first.
+  const statuses = page.getByRole("status");
+  await statuses
+    .filter({ hasText: CODEX_TOAST })
     .waitFor({ state: "visible", timeout: 5_000 })
     .catch(() => {});
-  const toastTexts = (await toast.allTextContents()).map((text) => text.trim());
+  const statusTexts = (await statuses.allTextContents()).map((text) => text.trim());
 
   // The tile is a controlled radio fed by the settings query cache, and the
   // mutation's optimistic update re-renders on a later task than the click, so
@@ -175,8 +177,8 @@ test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", a
   observe(
     STEPS.S001,
     "S001-O03",
-    toastTexts.includes(`Default agent set to ${CODEX_AGENT_NAME}`),
-    `a toast reads "Default agent set to ${CODEX_AGENT_NAME}"`,
-    toastTexts.length === 0 ? "no toast was shown" : JSON.stringify(toastTexts),
+    statusTexts.includes(CODEX_TOAST),
+    `a toast reads "${CODEX_TOAST}"`,
+    statusTexts.length === 0 ? "no toast was shown" : JSON.stringify(statusTexts),
   );
 });

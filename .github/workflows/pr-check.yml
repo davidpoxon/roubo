@@ -203,14 +203,14 @@ jobs:
       - uses: ./.github/actions/npm-ci
       - run: npm run build
 
-  # #1909: the Vitest suite runs in three shards, each on its own runner.
+  # #1909: the Vitest suite runs in four shards, each on its own runner.
   # Vitest splits the test files, so each file runs in one shard and none is
-  # left out. A shard alone covers about 57% of the code, so a shard applies
+  # left out. A shard alone covers only a part of the code, so a shard applies
   # no coverage threshold: it writes its results and its coverage to a blob
-  # report, and the `test` job below merges the three reports and applies the
+  # report, and the `test` job below merges the four reports and applies the
   # thresholds to the merged coverage.
   test-shard:
-    name: test shard ${{ matrix.shard }} of 3
+    name: test shard ${{ matrix.shard }} of 4
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -218,7 +218,7 @@ jobs:
       # every failed test of the suite, not only the first shard to fail.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
       packages: read
@@ -244,7 +244,7 @@ jobs:
       # Vitest, and `github-actions` is one of them on a runner. Name it, so
       # that a failed test still annotates the pull request with its file,
       # its line and its message.
-      - run: npm run coverage:shard -- --shard=${{ matrix.shard }}/3 --reporter=github-actions
+      - run: npm run coverage:shard -- --shard=${{ matrix.shard }}/4 --reporter=github-actions
       - name: Upload the blob report of the shard
         uses: actions/upload-artifact@v7
         with:
@@ -287,12 +287,12 @@ jobs:
           path: .vitest/blob
           pattern: vitest-blob-*
           merge-multiple: true
-      - name: Fail unless each of the three shards gave a report
+      - name: Fail unless each of the four shards gave a report
         run: |
           count=$(find .vitest/blob -name 'blob-*.json' | wc -l)
           echo "Blob reports: ${count}"
-          if [ "$count" -ne 3 ]; then
-            echo "::error::Expected 3 blob reports, found ${count}. A shard ended before it gave its report (the shards: ${{ needs.test-shard.result }}), see its log. If this is a re-run of an old run, its reports have expired: re-run all jobs."
+          if [ "$count" -ne 4 ]; then
+            echo "::error::Expected 4 blob reports, found ${count}. A shard ended before it gave its report (the shards: ${{ needs.test-shard.result }}), see its log. If this is a re-run of an old run, its reports have expired: re-run all jobs."
             exit 1
           fi
       - uses: actions/setup-node@v7.1.0

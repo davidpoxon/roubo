@@ -19,11 +19,8 @@ export const TEST_PROJECT_REPO_PATH = path.resolve(
 export const TEST_PROJECT_ID = "e2e-cut-list-project";
 
 /**
- * Register the fixture project after a `/test/__reset`. Pre-deletes any
- * stale registration first because `state.json` survives across Playwright
- * runs when the dev server is reused (`reuseExistingServer: !CI`) and
- * `/test/__reset` re-initialises from disk. The DELETE swallows 404 so a
- * cold start (no prior registration) still proceeds. Returns the registered
+ * Register the fixture project after a `/test/__reset`. Deletes a registration
+ * that is left first, and takes a 404 as none left. Returns the registered
  * project's id so the caller can navigate to `/projects/${id}`.
  */
 export async function registerTestProject(request: APIRequestContext): Promise<string> {

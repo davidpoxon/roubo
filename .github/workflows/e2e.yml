@@ -1,19 +1,19 @@
 name: e2e
 
-# Reusable workflow: runs the Playwright e2e suite once, in four shards, and
+# Reusable workflow: runs the Playwright e2e suite once, in two shards, and
 # publishes the duration of the suite as both a job output and a named
 # artifact. Called by:
 #   - pr-check.yml (single call per PR)
 #   - e2e-reliability.yml (ten calls per run, aggregated for IP-TC-148 / IP-NFR-018)
 #
-# Each shard runs on its own runner with its own server (#1909). Playwright
-# splits the suite by test count, so each test runs in one shard and no test
-# is left out. The `e2e` job needs every shard: it fails when one shard fails,
-# and it is the check that a pull request waits for, so its name stays.
+# Each shard runs on its own runner (#1909), with two workers that each have a
+# server of their own (#1974, e2e/worker-servers.ts). Playwright splits the
+# suite by test count, so each test runs in one shard and no test is left out.
+# The `e2e` job needs every shard: it fails when one shard fails, and it is the
+# check that a pull request waits for, so its name stays.
 #
-# The duration is the sum of the `npx playwright test` steps of the shards. It
-# is the time of the suite, not the wait for the result, which is about the
-# time of the slowest shard.
+# The duration is the sum of the `npx playwright test` steps of the shards, not
+# the wait for the result, which is about the time of the slowest shard.
 #
 # Each caller passes a unique `run_index` so artifact names don't collide
 # when the reliability workflow uploads ten of them in one run.
@@ -32,12 +32,12 @@ on:
         type: boolean
     outputs:
       duration_seconds:
-        description: "Seconds of the `npx playwright test` steps of the four shards, added up. Excludes checkout, install, and build."
+        description: "Seconds of the `npx playwright test` steps of the two shards, added up. Excludes checkout, install, and build."
         value: ${{ jobs.e2e.outputs.duration_seconds }}
 
 jobs:
   shard:
-    name: shard ${{ matrix.shard }} of 4
+    name: shard ${{ matrix.shard }} of 2
     runs-on: ubuntu-latest
     # #1448: several times the slowest successful shard, so a hang fails the
     # job but a slow, healthy run does not.
@@ -47,7 +47,7 @@ jobs:
       # every failed test of the suite, not only the first shard to fail.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     permissions:
       contents: read
       packages: read
@@ -58,8 +58,6 @@ jobs:
     outputs:
       duration_1: ${{ steps.run-playwright.outputs.duration_1 }}
       duration_2: ${{ steps.run-playwright.outputs.duration_2 }}
-      duration_3: ${{ steps.run-playwright.outputs.duration_3 }}
-      duration_4: ${{ steps.run-playwright.outputs.duration_4 }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -91,10 +89,10 @@ jobs:
         run: |
           set -e
           start=$(date +%s)
-          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --shard="$SHARD/4"'
+          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --shard="$SHARD/2"'
           end=$(date +%s)
           duration=$((end - start))
-          echo "Playwright shard ${SHARD} of 4 ran in ${duration}s"
+          echo "Playwright shard ${SHARD} of 2 ran in ${duration}s"
           echo "duration_${SHARD}=${duration}" >> "$GITHUB_OUTPUT"
       - name: Upload the time of each test
         # Also after a failed test: the summary then has the times of the others.
@@ -150,7 +148,7 @@ jobs:
           pattern: playwright-times-${{ inputs.run_index }}-shard-*
       - name: Add the test times to the summary
         if: ${{ hashFiles('.playwright/shards/**/times.json') != '' }}
-        run: node scripts/e2e-time-summary.mjs .playwright/shards 4
+        run: node scripts/e2e-time-summary.mjs .playwright/shards 2
       - name: Fail unless every shard passed
         if: ${{ needs.shard.result != 'success' }}
         run: |
@@ -161,12 +159,10 @@ jobs:
         env:
           D1: ${{ needs.shard.outputs.duration_1 }}
           D2: ${{ needs.shard.outputs.duration_2 }}
-          D3: ${{ needs.shard.outputs.duration_3 }}
-          D4: ${{ needs.shard.outputs.duration_4 }}
           RUN_INDEX: ${{ inputs.run_index }}
         run: |
           set -e
-          for d in "$D1" "$D2" "$D3" "$D4"; do
+          for d in "$D1" "$D2"; do
             case "$d" in
               ''|*[!0-9]*)
                 echo "::error::A shard reported no duration."
@@ -174,8 +170,8 @@ jobs:
                 ;;
             esac
           done
-          duration=$((D1 + D2 + D3 + D4))
-          echo "Playwright suite ran in ${duration}s over four shards (${D1}s, ${D2}s, ${D3}s, ${D4}s)"
+          duration=$((D1 + D2))
+          echo "Playwright suite ran in ${duration}s over two shards (${D1}s, ${D2}s)"
           echo "duration_seconds=${duration}" >> "$GITHUB_OUTPUT"
           mkdir -p e2e-duration
           printf '{"duration_seconds": %d, "run_index": "%s"}\n' \

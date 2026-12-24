@@ -24,10 +24,11 @@ if (first.size === 0) {
 
 console.log(`${first.size} over the limit of ${timeText(LIMIT_MS)}. Running each again:`);
 const places = [...first.values()].map(({ file, line }) => `${file}:${line}`);
-// Its own file, so that the times of the whole shard stay for the summary.
+// Its own file, so that the times of the whole shard stay for the summary, and
+// one worker, so that no other file runs beside a test that is judged again.
 const again = spawnSync("npx", ["playwright", "test", ...places], {
   stdio: "inherit",
-  env: { ...process.env, E2E_TIMES_FILE: AGAIN },
+  env: { ...process.env, E2E_TIMES_FILE: AGAIN, E2E_WORKERS: "1" },
 });
 if (again.status !== 0) process.exit(again.status ?? 1);
 

@@ -60,7 +60,7 @@ const router: Router = Router();
 // `js/missing-rate-limiting` on the file-system access in
 // /__register-fixture-project.
 //
-// #925: the full Playwright suite (workers: 1) fires well over 120 /test/*
+// #925: the Playwright suite of one worker fires well over 120 /test/*
 // requests inside a single 60s window (many __reset + __register-fixture-project
 // + __seed-* calls), so the limiter's window fills mid-suite and later
 // fixture-registering specs get a 429, breaking 10x determinism (NFR-018). Exempt

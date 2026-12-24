@@ -4,7 +4,7 @@ import { CURSOR_BUILDS, CURSOR_VERSION_PATH } from "./cursor-version-path.mjs";
 
 // The installed-build channel for the APCC-TC-052 journey.
 //
-// One shared server serves the whole Playwright run, so the spec cannot swap the
+// One server serves every spec of a Playwright worker, so the spec cannot swap the
 // CLI on the PATH between steps. Instead the `cursor-cli` overlay's probe and
 // launch descriptor both name `roubo-e2e-cursor-stub`, and the stub reads this
 // file on every `--version` run to decide which build to report. A launch
