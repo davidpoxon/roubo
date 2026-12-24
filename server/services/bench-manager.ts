@@ -432,6 +432,11 @@ export function initialize() {
   }
 }
 
+interface ComponentContainer extends ContainerStatusResult {
+  /** The id of the container, when the user assigned it. */
+  assignedId?: string;
+}
+
 /**
  * The state of the container of each component that has one, by
  * `descriptorKindKey`. The compose containers of all benches take one call to
@@ -441,8 +446,8 @@ export function initialize() {
  */
 async function readContainerStatuses(
   list: Iterable<Bench>,
-): Promise<Map<string, ContainerStatusResult & { assignedId?: string }>> {
-  const statuses = new Map<string, ContainerStatusResult & { assignedId?: string }>();
+): Promise<Map<string, ComponentContainer>> {
+  const statuses = new Map<string, ComponentContainer>();
   const composeQueries = new Map<string, { projectName: string; service: string }>();
   for (const bench of list) {
     for (const name of Object.keys(configOfBench(bench)?.components ?? {})) {
@@ -479,6 +484,11 @@ async function readContainerStatuses(
     }
   }
   return statuses;
+}
+
+/** The user can assign or remove a container while Docker answers. */
+function isOldAnswer(container: ComponentContainer, bench: Bench, componentName: string): boolean {
+  return container.assignedId !== bench.assignedContainers?.[componentName]?.containerId;
 }
 
 export async function reconcile() {
@@ -540,6 +550,7 @@ export async function reconcile() {
     // resource backs each component, with no config docker-field read.
     for (const name of Object.keys(benchConfig(bench, project.config).components)) {
       const container = containerStatuses.get(descriptorKindKey(bench.projectId, bench.id, name));
+      if (container && isOldAnswer(container, bench, name)) continue;
       const binding = resolveBenchBinding(bench.projectId, bench.id, name);
       const pluginId = isNotBound(binding) ? undefined : binding.pluginId;
       if (container) {
@@ -3943,12 +3954,13 @@ function benchHasLiveComponentOnPlugin(
 }
 
 /**
- * The components that Stop left beside an assigned container, with the id of that
- * container: the user owns it, so Stop does not touch it. Every other component
- * with a container has the status of the container (#2041). A start puts a new
- * entry in bench.components, so the component follows its container again.
+ * The components that Stop left beside an assigned container: the user owns that
+ * container, so Stop does not touch it. Every other component with a container has
+ * the status of the container (#2041). A start puts a new entry in
+ * bench.components, so the component follows its container again, and so it does
+ * after each change of its assignment.
  */
-const stoppedBesideContainer = new WeakMap<ComponentStatus, string>();
+const stoppedBesideContainer = new WeakSet<ComponentStatus>();
 
 /**
  * Write the stopped state to a component entry. A hook or a process that is
@@ -4026,8 +4038,7 @@ export async function stopComponent(
   // As above, a reported `url` survives the stop (#1206).
   const stopped = bench.components[componentName] ?? componentStatus;
   markComponentStopped(stopped);
-  const assigned = bench.assignedContainers?.[componentName];
-  if (assigned) stoppedBesideContainer.set(stopped, assigned.containerId);
+  if (bench.assignedContainers?.[componentName]) stoppedBesideContainer.add(stopped);
 
   // Drop this component's own resource-ownership rows so a normal stop leaves no
   // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
@@ -4424,8 +4435,15 @@ export function applyStateFileEdit(persisted: PersistedState): BenchStateEdit {
         refused = true;
         result.refused.push({ ...ref, status: liveStatus });
       } else {
+        const assignedBefore = bench.assignedContainers;
         const target = bench as unknown as Record<HandEditableField, unknown>;
         for (const field of changed) target[field] = record[field];
+        for (const [name, component] of Object.entries(bench.components)) {
+          const assignedId = bench.assignedContainers?.[name]?.containerId;
+          if (assignedId !== assignedBefore?.[name]?.containerId) {
+            stoppedBesideContainer.delete(component);
+          }
+        }
         result.applied.push(ref);
       }
     }
@@ -4764,12 +4782,10 @@ export async function refreshComponentStatuses() {
       );
       const pluginId = benchPluginId(bench.projectId, bench.id, name);
       const container = containerStatuses.get(descriptorKindKey(bench.projectId, bench.id, name));
+      if (container && isOldAnswer(container, bench, name)) continue;
 
       if (container) {
-        const assignedId = bench.assignedContainers?.[name]?.containerId;
-        // The user can assign or remove a container while Docker answers.
-        if (container.assignedId !== assignedId) continue;
-        if (assignedId && stoppedBesideContainer.get(componentStatus) === assignedId) continue;
+        if (stoppedBesideContainer.has(componentStatus)) continue;
         // Track the container id alongside the live status so the reported
         // ComponentStatus carries the id while the container runs, and drops it
         // when the container goes unhealthy or stops out of band
@@ -4988,6 +5004,7 @@ export async function unassignContainer(
   if (bench.components[componentName]) {
     bench.components[componentName].status = "stopped";
     bench.components[componentName].containerId = undefined;
+    stoppedBesideContainer.delete(bench.components[componentName]);
   }
 
   stateService.updateBench(stateService.toPersistedBench(bench));
