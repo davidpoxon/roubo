@@ -12,7 +12,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { LIMIT_FACTOR, timesOf, timeText } from "./lib/test-times.mjs";
+import { LIMIT_FACTOR, testCell, timesOf, timeText } from "./lib/test-times.mjs";
 
 const GROWTH_WARNING = 0.1;
 const LISTED_FILES = 5;
@@ -61,7 +61,7 @@ const percent = (part) => `${part >= 0 ? "+" : ""}${(part * 100).toFixed(1)}%`;
 function budgetLines(overBudget) {
   const rows = overBudget.map(
     ({ file, name, level, ms, budget }) =>
-      `| ${timeText(ms)}${ms > budget * LIMIT_FACTOR ? " (over the limit)" : ""} | ${level}, ${timeText(budget)} | \`${file}\` | ${name.replace(/[\\|]/g, "\\$&")} |`,
+      `| ${timeText(ms)}${ms > budget * LIMIT_FACTOR ? " (over the limit)" : ""} | ${level}, ${timeText(budget)} | \`${file}\` | ${testCell(name)} |`,
   );
   return [
     "## Tests over their time budget",

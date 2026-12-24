@@ -6,6 +6,7 @@ import {
   resetWithScenario,
   showTestBenchCasesView,
 } from "./_support/scenario.js";
+import { markCase } from "./_support/testbench-marks.js";
 import {
   SATCA_TC033_BLOCKING_CASE_ID,
   SATCA_TC033_GATE_ID,
@@ -127,21 +128,6 @@ async function openGateView(page: Page) {
   return gatePanel;
 }
 
-// Mark a case's single observation from the Cases review. Same shape as the
-// sibling journeys' helper: React Aria's Radio is a <label> hosting the press
-// responder, so the visible text is the click target.
-async function markCase(page: Page, caseId: string, result: "pass" | "fail"): Promise<void> {
-  const panel = page.getByRole("tabpanel");
-  await panel.getByTestId("case-row").filter({ hasText: caseId }).click();
-  const group = panel.getByRole("radiogroup", { name: /^Mark observation pass or fail:/ });
-  const label = result === "pass" ? "Pass" : "Fail";
-  await group.getByText(label, { exact: true }).click();
-  await expect(
-    group.getByRole("radio", { name: label }),
-    `${SATCA_TC033_OWNING_SLICES.marks}: ${caseId} marked ${result}`,
-  ).toBeChecked();
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
@@ -197,7 +183,7 @@ test("SATCA-TC-033: retiring the only blocking case releases a pending gate", as
     await showTestBenchCasesView(page);
     // Only the first case is marked. The second is never started, which is the
     // precondition's "held only by one case that has never been started".
-    await markCase(page, SATCA_TC033_PASSED_CASE_ID, "pass");
+    await markCase(page, SATCA_TC033_PASSED_CASE_ID, "pass", SATCA_TC033_OWNING_SLICES.marks);
   });
 
   // ── S001: open the gate view, note the state and the unresolved case ─────────

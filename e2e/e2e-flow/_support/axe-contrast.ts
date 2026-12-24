@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -10,11 +11,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 // theme flip, treating `incomplete` as not-a-failure) are exactly what rots when
 // duplicated, so they live here once and every contrast spec imports them.
 
-// The bundled axe-core dist (axe-core/axe.js). Injected verbatim into the page so
-// `window.axe` is available; @axe-core/playwright is not a dependency, so we wire
-// the injection + scoped run by hand.
+// The minified dist of axe-core, run in the page so that `window.axe` is
+// available; @axe-core/playwright is not a dependency, so we wire the injection
+// and the scoped run by hand. The source runs without a script element, which
+// would cost each page twice the time: it is 0.6 MB, and a trace copies the DOM.
 const require = createRequire(import.meta.url);
-const AXE_PATH = require.resolve("axe-core");
+const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 export type Theme = "light" | "dark";
 
@@ -86,8 +88,7 @@ export async function scanBothThemes(page: Page, scope: Locator, state: string):
 
 /** Inject axe-core into the page and freeze CSS transitions so a scan is deterministic. */
 export async function injectAxe(page: Page): Promise<void> {
-  await page.addScriptTag({ path: AXE_PATH });
-  await page.waitForFunction(() => "axe" in window);
+  await page.evaluate(AXE);
   // Freeze CSS transitions/animations. Many elements carry `transition-colors`,
   // so a live theme flip animates each one from its dark to its light colour
   // over ~150ms; an axe run fired mid-flip would measure a transient

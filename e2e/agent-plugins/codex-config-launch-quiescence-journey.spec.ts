@@ -160,12 +160,14 @@ const JIG_NAME = "AP-TC-056 injection probe";
 const JIG_MARKER = "ap-tc-056-injection-marker";
 const JIG_CONTENT = `Codex jig payload for AP-TC-056 (${JIG_MARKER}). Injected as the trailing argv positional.`;
 
-/**
- * The declared window the overlay mirrors from the shipped plugin. The second
- * confirmation poll waits twice this, so a second notification raised one window
- * later would be caught rather than missed.
- */
+/** The declared window the overlay mirrors from the shipped plugin. */
 const QUIESCENCE_DEBOUNCE_MS = 3000;
+
+/**
+ * How long the confirmation poll watches for a second notification: one window
+ * and a margin, so one that is raised a window later is caught.
+ */
+const SECOND_WINDOW_MS = QUIESCENCE_DEBOUNCE_MS + 500;
 
 /**
  * The floor the observed waiting delay has to clear. Set between the generic
@@ -657,9 +659,8 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
   // below carries it exactly as a real one would.
   await setJigSettings(request, { autoInject: true, autoExecute: true, defaultJigId: jigId });
 
-  await openTerminalTab(page);
-
-  // A second, plain terminal session, opened BEFORE the launch.
+  // A second, plain terminal session, opened BEFORE the launch, and before the
+  // page: the page reads the list of the sessions again only every 5 seconds.
   //
   // `TerminalTabs` dismisses the session notifications of whichever tab is in
   // FRONT, because a user looking straight at a session does not need telling it
@@ -673,6 +674,7 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
     data: {},
   });
   expect(shell.status(), "POST a plain shell session to hold the foreground").toBe(201);
+  await openTerminalTab(page);
   const shellTab = page.getByText(`Terminal 1`, { exact: true });
   await shellTab.waitFor({ state: "visible", timeout: 15_000 });
 
@@ -770,18 +772,18 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
       : `agent-waiting raised ${delayMs}ms after the session was created`,
   );
 
-  // Watch for a second notification through two further windows: had one been
-  // raised, it would have landed inside that span.
+  // Watch for a second notification a little longer than one further window: a
+  // second quiet period would have raised it by then.
   const readWaiting = async () =>
     (await notificationsForSession(request, sessionId)).filter((n) => n.type === "agent-waiting");
-  await waitUntil(async () => (await readWaiting()).length > 1, QUIESCENCE_DEBOUNCE_MS * 2);
+  await waitUntil(async () => (await readWaiting()).length > 1, SECOND_WINDOW_MS);
   const settled = await readWaiting();
   observe(
     STEPS_056.S003,
     "S003-O02",
     waitingNotifications.length === 1 && settled.length === 1,
-    "exactly one waiting notification is raised for the session, and it stays one across a further two debounce windows",
-    `agent-waiting notifications: ${waitingNotifications.length} at first read, ${settled.length} after a further ${QUIESCENCE_DEBOUNCE_MS * 2}ms`,
+    "exactly one waiting notification is raised for the session, and it stays one across a further debounce window",
+    `agent-waiting notifications: ${waitingNotifications.length} at first read, ${settled.length} after a further ${SECOND_WINDOW_MS}ms`,
   );
 
   // --- S004: ending the session raises an exited notification ----------------

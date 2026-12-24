@@ -5,6 +5,7 @@ import {
   resetWithScenario,
   showTestBenchCasesView,
 } from "./_support/scenario.js";
+import { markCase } from "./_support/testbench-marks.js";
 import {
   SATCA_TC020_FAILED_CASE_ID,
   SATCA_TC020_OWNING_SLICES,
@@ -106,22 +107,6 @@ async function openCasesReview(page: Page): Promise<void> {
   await showTestBenchCasesView(page);
 }
 
-// Select a case and mark its single observation, waiting for the mark to
-// round-trip (the segment renders aria-checked once set). Same shape as the
-// TC-043 journey's helper: React Aria's Radio is a <label> hosting the press
-// responder, so the visible text is the click target.
-async function markCase(page: Page, caseId: string, result: "pass" | "fail"): Promise<void> {
-  const panel = page.getByRole("tabpanel");
-  await panel.getByTestId("case-row").filter({ hasText: caseId }).click();
-  const group = panel.getByRole("radiogroup", { name: /^Mark observation pass or fail:/ });
-  const label = result === "pass" ? "Pass" : "Fail";
-  await group.getByText(label, { exact: true }).click();
-  await expect(
-    group.getByRole("radio", { name: label }),
-    `${SATCA_TC020_OWNING_SLICES.marks}: ${caseId} marked ${result}`,
-  ).toBeChecked();
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
@@ -173,9 +158,9 @@ test("SATCA-TC-020: retiring from the panel moves a case out of the rollup and i
   const overall = panel.getByRole("img", { name: /^Overall:/ });
 
   await test.step("Precondition: record a result against each live case so the rollup has a contribution to lose", async () => {
-    await markCase(page, SATCA_TC020_RETIRE_CASE_ID, "pass");
-    await markCase(page, SATCA_TC020_PASSED_CASE_ID, "pass");
-    await markCase(page, SATCA_TC020_FAILED_CASE_ID, "fail");
+    await markCase(page, SATCA_TC020_RETIRE_CASE_ID, "pass", SATCA_TC020_OWNING_SLICES.marks);
+    await markCase(page, SATCA_TC020_PASSED_CASE_ID, "pass", SATCA_TC020_OWNING_SLICES.marks);
+    await markCase(page, SATCA_TC020_FAILED_CASE_ID, "fail", SATCA_TC020_OWNING_SLICES.marks);
   });
 
   // ── S001: note the rollup totals and the live case count ─────────────────────

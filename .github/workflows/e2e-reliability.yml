@@ -37,6 +37,8 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       run_index: ${{ matrix.run_index }}
+      # Duration has no pass or fail rule here, so neither has a single test.
+      hold_time_limit: false
     permissions:
       contents: read
       packages: read

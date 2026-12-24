@@ -167,8 +167,12 @@ export default defineConfig({
   // deterministic runs, and serial execution is the simplest contract.
   workers: 1,
   retries: 0,
-  reporter: process.env.CI ? "github" : "list",
+  reporter: [[process.env.CI ? "github" : "list"], ["./scripts/e2e-time-reporter.mjs"]],
   use: {
+    // A click waits until its element stands still, so each fade and slide of a
+    // dialog, a menu or a page is a wait. The app shows none of them to a user who
+    // asks for reduced motion (#1973).
+    contextOptions: { reducedMotion: "reduce" },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
