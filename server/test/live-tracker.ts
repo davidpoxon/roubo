@@ -3,13 +3,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach } from "vitest";
-import type { NormalizedIssue } from "@roubo/shared";
+import type { NormalizedComment, NormalizedIssue } from "@roubo/shared";
 import { makeIssue } from "../../shared/test/issues.js";
 import { upsertConsent } from "../services/plugin-consent-state.js";
 import { useLivePlugins } from "./live-plugins.js";
 
 interface TrackerFile {
   issues: NormalizedIssue[];
+  comments: Record<string, NormalizedComment[]>;
   template: NormalizedIssue;
   calls: { method: string; params: unknown }[];
   refusals: Record<string, string>;
@@ -22,6 +23,8 @@ export interface LiveTracker {
   open(externalId: string): void;
   /** Put a closed issue with this id in the tracker, which a user can reopen. */
   closed(externalId: string): void;
+  /** Put an issue with a comment of `octocat` in the tracker. */
+  addWithComment(issue: Partial<NormalizedIssue>, comment: string): void;
   /** The issue as the tracker has it now. */
   issue(externalId: string): NormalizedIssue;
   /** Each request of the server, in order. */
@@ -57,7 +60,7 @@ export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
     });
   beforeEach(() => {
     const template = makeIssue({ integrationId: id, allowedTransitions: ["close"] });
-    const empty: TrackerFile = { issues: [], template, calls: [], refusals: {} };
+    const empty: TrackerFile = { issues: [], comments: {}, template, calls: [], refusals: {} };
     fs.writeFileSync(file(), JSON.stringify(empty));
     upsertConsent(id, []);
   });
@@ -74,6 +77,21 @@ export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
           allowedTransitions: ["reopen"],
         }),
       ),
+    addWithComment(fields, body) {
+      const issue = makeIssue({ integrationId: id, ...fields });
+      put(issue);
+      change((state) => {
+        state.comments[issue.externalId] = [
+          {
+            externalId: "1",
+            author: { externalId: "octocat", displayName: "octocat" },
+            body,
+            createdAt: issue.updatedAt,
+            updatedAt: issue.updatedAt,
+          },
+        ];
+      });
+    },
     issue(externalId) {
       const found = read().issues.find((issue) => issue.externalId === externalId);
       if (!found) throw new Error(`the tracker has no issue ${externalId}`);

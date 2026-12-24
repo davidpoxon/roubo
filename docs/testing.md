@@ -84,7 +84,7 @@ A route test sends a request, and the services behind the route run as in the ap
 
 - `useLiveProjects()` of `server/test/live-projects.ts` gives each test a temp directory, and registers projects and benches there. Assert on the answer, and on what `persisted()` reads from the state file, not on a call of `state.ts`.
 - Use a stand-in only for what leaves the server: a process, git, Docker, a terminal, the network. Put it as far out as you can. `live-terminal.ts` replaces the process of a terminal and not the terminal service, and `useDeliveryLaunches()` replaces the start of an agent and not the launcher.
-- `useLiveAgents()` installs agent plugins from their manifests, so a manifest that the app refuses also fails the test. `useLiveTracker()` does the same for an integration plugin whose issues are in a file: put an issue there, send the request, and read the issue again.
+- `useLiveAgents()` installs agent plugins from their manifests, so a manifest that the app refuses also fails the test. With `useScriptedAgent()`, the test also writes the launch that the plugin answers, and reads what the server asked for. `useLiveTracker()` does the same for an integration plugin whose issues are in a file: put an issue there, send the request, and read the issue again.
 - `server/test/spec-folder.ts` writes the files of a spec: the plan, the results, the work units and the manifest.
 
 ## Wait on a condition, not for a time

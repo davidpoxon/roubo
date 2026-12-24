@@ -17,6 +17,7 @@ function find(state, externalId) {
 
 const METHODS = {
   getIssue: (state, { externalId }) => find(state, externalId),
+  getComments: (state, { externalId }) => state.comments[externalId] ?? [],
   applyTransition(state, { externalId, transition }) {
     const issue = find(state, externalId);
     if (!issue.allowedTransitions.includes(transition)) {

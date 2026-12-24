@@ -28,6 +28,7 @@ import {
   _resetRecordServiceForTest,
   committedV3SpecDelivery,
   forgetBenchDeliveryRecord,
+  isLiveV3DeliveryHost,
   peekBenchV3DeliveryId,
   pollWatchedBenches,
   readBenchDeliveryView,
@@ -418,6 +419,19 @@ describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", ()
     expect(timeToViewOfNextPoll()).toBeLessThanOrEqual(2_000);
     const view = readBenchDeliveryView(bench);
     expect(view.contract === "v3" && view.record.host.run_seen_at).toBe("2026-12-15T09:41:07Z");
+  });
+});
+
+describe("the live host check (DCB-FR-055)", () => {
+  it("is true only for the delivery session of the bench while its v3 record is live", () => {
+    const host = { ...bench, deliverySessionId: "session-1" };
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(false);
+    writeRecord(v3Record());
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(true);
+    expect(isLiveV3DeliveryHost(host, "another-session")).toBe(false);
+    write("{ half written");
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(false);
+    expect(isLiveV3DeliveryHost({ ...host, focusedSpecPath: "/x/.." }, "session-1")).toBe(false);
   });
 });
 
