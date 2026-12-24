@@ -23,9 +23,9 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { render, act, waitFor } from "@testing-library/react";
-import type { NormalizedIssue, PaginatedIssues } from "@roubo/shared";
+import type { NormalizedIssue } from "@roubo/shared";
 import {
   applyFilters,
   createEmptyFilters,
@@ -34,14 +34,8 @@ import {
 } from "../lib/cut-list-filters";
 import { useIssues } from "../hooks/useIssues";
 import { renderWithProviders } from "../test/renderWithProviders";
-import * as api from "../lib/api";
 import { p95 } from "../../../shared/test/stats";
-
-vi.mock("../lib/api", () => ({
-  fetchIssuesPage: vi.fn(),
-}));
-
-const mockedFetch = vi.mocked(api.fetchIssuesPage);
+import { server } from "../test/fake-server";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const TOGGLE_ITERATIONS = 50;
@@ -118,14 +112,6 @@ function FetchInvariantHarness({ projectId, onReady }: { projectId: string; onRe
   );
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
-afterEach(() => {
-  vi.resetAllMocks();
-});
-
 test.runIf(RUN)(
   "IP-TC-151: filter recompute + re-render p95 < 50ms across 50 toggles on 500 issues",
   async () => {
@@ -200,10 +186,10 @@ test.runIf(RUN)(
 
 describe("IP-TC-151: filter toggles do not trigger additional server fetches", () => {
   test("fetchIssuesPage call count is stable across 50 facet toggles", async () => {
-    mockedFetch.mockResolvedValue({
+    server.answer("GET /projects/:projectId/issues", {
       items: buildIssues(ITEM_COUNT),
       nextCursor: null,
-    } as PaginatedIssues);
+    });
 
     let setter: SetFilters | null = null;
     renderWithProviders(
@@ -215,9 +201,9 @@ describe("IP-TC-151: filter toggles do not trigger additional server fetches", (
       />,
     );
 
-    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests("GET /projects/:projectId/issues")).toHaveLength(1));
     await waitFor(() => expect(setter).not.toBeNull());
-    const callsAfterLoad = mockedFetch.mock.calls.length;
+    const callsAfterLoad = server.requests("GET /projects/:projectId/issues").length;
     const setFilters = setter as SetFilters | null;
     if (!setFilters) throw new Error("filter setter not ready");
 
@@ -230,6 +216,6 @@ describe("IP-TC-151: filter toggles do not trigger additional server fetches", (
       active = next;
     }
 
-    expect(mockedFetch.mock.calls.length).toBe(callsAfterLoad);
+    expect(server.requests("GET /projects/:projectId/issues").length).toBe(callsAfterLoad);
   });
 });

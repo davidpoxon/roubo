@@ -1,19 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DirtyReason } from "@roubo/shared";
 import BenchDetail from "./BenchDetail";
-import { ApiError, startComponent as apiStartComponent } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { server } from "../test/fake-server";
 
 vi.mock("../hooks/useBenches");
-// Only the component start request is replaced, so a test can run the real
-// useStartComponent against React Query and settle the request itself (#1657).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  startComponent: vi.fn(),
-}));
 vi.mock("../hooks/useProjects");
 vi.mock("../hooks/useProjectIntegration", () => ({
   useProjectIntegration: vi.fn(() => ({ data: undefined })),
@@ -133,6 +128,8 @@ import { useTeardownTracker } from "../hooks/useClearingTracker";
 import { useUnassignContainer } from "../hooks/useContainers";
 import { usePlugins } from "../hooks/usePlugins";
 import { useToast } from "../hooks/useToast";
+
+const START_COMPONENT = "POST /projects/:projectId/benches/:benchId/components/:component/start";
 
 const mockUseBenchDetail = vi.mocked(useBenchDetail);
 const mockUseProjects = vi.mocked(useProjects);
@@ -1861,7 +1858,8 @@ describe("BenchDetail", () => {
         await vi.importActual<typeof import("../hooks/useBenches")>("../hooks/useBenches");
       vi.mocked(useStartComponent).mockImplementation(actual.useStartComponent);
       const rejects: ((err: unknown) => void)[] = [];
-      vi.mocked(apiStartComponent).mockImplementation(
+      server.answer(
+        START_COMPONENT,
         () => new Promise((_resolve, reject) => void rejects.push(reject)),
       );
       return rejects;
@@ -1967,14 +1965,18 @@ describe("BenchDetail", () => {
       renderHarness();
 
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
-      expect(apiStartComponent).toHaveBeenCalledWith("proj-1", 1, "server");
+      expect(server.requests(START_COMPONENT)).toEqual([
+        { path: "/projects/proj-1/benches/1/components/server/start" },
+      ]);
       switchTo(9);
       await act(async () => rejects[0](missingPluginError()));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");
       await userEvent.click(screen.getByTestId("missing-plugin-dialog-installed"));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 1, "server");
+      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
+        path: "/projects/proj-1/benches/1/components/server/start",
+      });
     });
 
     // React Query runs a mutate call's own callbacks only for the latest call,
@@ -1987,13 +1989,17 @@ describe("BenchDetail", () => {
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
       switchTo(2);
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 2, "server");
+      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
+        path: "/projects/proj-1/benches/2/components/server/start",
+      });
       await act(async () => rejects[0](missingPluginError()));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");
       await userEvent.click(screen.getByTestId("missing-plugin-dialog-installed"));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 1, "server");
+      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
+        path: "/projects/proj-1/benches/1/components/server/start",
+      });
     });
   });
 

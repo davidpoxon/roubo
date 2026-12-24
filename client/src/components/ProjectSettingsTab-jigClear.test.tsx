@@ -8,7 +8,7 @@
 // useBlocker (in a data router, as in production) so the real dirty-transition
 // path is exercised. Only data hooks and unrelated sibling tiles are mocked.
 import { StrictMode } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { render } from "@testing-library/react";
@@ -30,13 +30,8 @@ import {
   useUpdateIssueTypeMappings,
 } from "../hooks/useIssueTypes";
 import { useUpdateProjectBenchOverrides } from "../hooks/useProjectBenchOverrides";
+import { server } from "../test/fake-server";
 
-// A real hook that this file does not replace calls this endpoint. It is not
-// under test here, so the query stays loading (#1840).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
-}));
 // Unrelated sibling tiles: stub to keep the surface focused on the jig path.
 vi.mock("./IssueSourceTile", () => ({ default: () => <div data-testid="issue-source-tile" /> }));
 vi.mock("./settings/SetupTile", () => ({ default: () => <div data-testid="setup-tile" /> }));
@@ -99,6 +94,7 @@ const project: RegisteredProject = {
 } as unknown as RegisteredProject;
 
 beforeEach(() => {
+  server.hold("GET /projects/:projectId/agents");
   vi.clearAllMocks();
 
   vi.mocked(useProjects).mockReturnValue({

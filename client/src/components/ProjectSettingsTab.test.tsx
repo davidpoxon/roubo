@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
@@ -11,16 +11,8 @@ import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { useToast } from "../hooks/useToast";
 import { useSettingsOverviewDraft } from "./project-settings/useSettingsOverviewDraft";
 import { LocationCapture } from "../test/location";
+import { server } from "../test/fake-server";
 
-// The real hooks of the parts that this file does not replace call these
-// endpoints. None is under test here, so each query stays loading (#1840).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  fetchSettings: vi.fn(() => new Promise(() => undefined)),
-  fetchIssueTypes: vi.fn(() => new Promise(() => undefined)),
-  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
-  fetchConnectionStatus: vi.fn(() => new Promise(() => undefined)),
-}));
 vi.mock("../hooks/useProjects", () => ({
   useProjects: vi.fn(),
 }));
@@ -235,6 +227,10 @@ function renderTab(projectId = "my-app") {
 }
 
 beforeEach(() => {
+  server.hold("GET /settings");
+  server.hold("GET /projects/:projectId/issue-types");
+  server.hold("GET /projects/:projectId/agents");
+  server.hold("GET /plugins/:pluginId/connection-status");
   vi.clearAllMocks();
   mockBlocker = { state: "unblocked", proceed: vi.fn(), reset: vi.fn() };
   mockJigsResult.data = [];

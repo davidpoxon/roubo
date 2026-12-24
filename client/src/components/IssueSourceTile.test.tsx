@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -10,15 +10,9 @@ import {
   usePromoteProjectIntegration,
 } from "../hooks/useProjectIntegration";
 import { useInstalledPlugins } from "../hooks/useInstalledPlugins";
+import { server } from "../test/fake-server";
 
 const mockPromoteMutate = vi.fn();
-
-// A real hook that this file does not replace calls this endpoint. It is not
-// under test here, so the query stays loading (#1840).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  fetchIntegrationFields: vi.fn(() => new Promise(() => undefined)),
-}));
 
 vi.mock("../hooks/useProjectIntegration", () => ({
   useProjectIntegration: vi.fn(),
@@ -88,6 +82,7 @@ function renderTile() {
 }
 
 beforeEach(() => {
+  server.hold("GET /projects/:projectId/integration/fields");
   vi.clearAllMocks();
   mockedUseInstalledPlugins.mockReturnValue({
     data: [],

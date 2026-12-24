@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, Navigate, createMemoryRouter } from "react-router";
@@ -7,21 +7,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Answer } from "../hooks/useHeldAnswer";
 import type { Bench, ProjectIntegrationState, RegisteredProject } from "@roubo/shared";
+import { server } from "../test/fake-server";
 
 const mockNavigate = vi.fn();
-// The real hooks of the parts that this file does not replace call these
-// endpoints. None is under test here, so each query stays loading (#1840).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  fetchProjectSettings: vi.fn(() => new Promise(() => undefined)),
-  fetchIssueTypes: vi.fn(() => new Promise(() => undefined)),
-  fetchProjectPermissions: vi.fn(() => new Promise(() => undefined)),
-  fetchAgentPermissionsCapabilities: vi.fn(() => new Promise(() => undefined)),
-  fetchProjectAgents: vi.fn(() => new Promise(() => undefined)),
-  fetchRawConfig: vi.fn(() => new Promise(() => undefined)),
-  scanRepo: vi.fn(() => new Promise(() => undefined)),
-  fetchEnvKeys: vi.fn(() => new Promise(() => undefined)),
-}));
+
+beforeEach(() => {
+  server.hold("GET /projects/:projectId/settings");
+  server.hold("GET /projects/:projectId/issue-types");
+  server.hold("GET /projects/:projectId/permissions");
+  server.hold("GET /projects/:projectId/permissions/capabilities");
+  server.hold("GET /projects/:projectId/agents");
+  server.hold("GET /projects/:projectId/config/raw");
+  server.hold("POST /projects/scan");
+  server.hold("GET /settings/env-keys");
+});
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return {

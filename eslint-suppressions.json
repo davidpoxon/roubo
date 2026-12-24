@@ -31,7 +31,7 @@
   },
   "client/src/components/EnablePluginPromptModal.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 20
+      "count": 18
     }
   },
   "client/src/components/ErrorBoundary.test.tsx": {
