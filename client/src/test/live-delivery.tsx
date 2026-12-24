@@ -93,7 +93,6 @@ export const BENCH_ID = 1;
 export const DELIVERY = `/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery`;
 const TOKEN = "delivery-token-of-the-live-bench";
 const RECORD_FILE = "delivery-observation.json";
-/** Who the git identity of the machine names. */
 const WAIT = { timeout: 3000 };
 
 const nodeFetch = globalThis.fetch;

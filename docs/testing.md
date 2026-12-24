@@ -103,7 +103,7 @@ Some modules at the edge of the server have one shared fake each. A second fake 
 
 A test imports the fake before any module of the server. A module that gets a shared fake later also goes in the `SHARED_FAKES` list of `eslint.config.js` and in this table. The one exception, a test that measures the start of a real terminal, is in the same file.
 
-A module inside the app, such as `state.js` or `plugin-manager.js`, gets no shared fake, because a shared fake of it makes it easy to test without the code that a user runs. Use the real one, with the helpers above. Some shared files replace such modules for the tests of one subject only, such as `server/test/bench-manager.ts` for the bench manager.
+A module inside the app, such as `state.js` or `plugin-manager.js`, gets no shared fake, because a shared fake of it makes it easy to test without the code that a user runs. Use the real one, with the helpers above. Some shared files replace such modules for the tests of one subject only, such as `server/test/bench-manager.ts` for the bench manager. That one also replaces the branch functions of `git-helpers.js`.
 
 ## Wait on a condition, not for a time
 
