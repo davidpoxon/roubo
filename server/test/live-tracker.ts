@@ -3,10 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach } from "vitest";
-import type { NormalizedComment, NormalizedIssue } from "@roubo/shared";
+import type { NormalizedComment, NormalizedIssue, PluginManifest } from "@roubo/shared";
 import { makeIssue } from "../../shared/test/issues.js";
 import { upsertConsent } from "../services/plugin-consent-state.js";
-import { useLivePlugins } from "./live-plugins.js";
+import { useLivePlugins, type LiveManifest } from "./live-plugins.js";
 
 interface TrackerFile {
   issues: NormalizedIssue[];
@@ -14,6 +14,8 @@ interface TrackerFile {
   template: NormalizedIssue;
   calls: { method: string; params: unknown }[];
   refusals: Record<string, string>;
+  answers: Record<string, unknown>;
+  login: { slot: string; token: string } | null;
 }
 
 export interface LiveTracker {
@@ -27,25 +29,36 @@ export interface LiveTracker {
   addWithComment(issue: Partial<NormalizedIssue>, comment: string): void;
   /** The issue as the tracker has it now. */
   issue(externalId: string): NormalizedIssue;
-  /** Each request of the server, in order. */
+  /** Each request of the server for a method that the tracker has, in order. */
   calls(): TrackerFile["calls"];
+  /** The parameters of the requests for this method, in order. */
+  callsOf(method: string): unknown[];
   /** Let each request of this method fail with this message. */
   refuse(method: string, message: string): void;
+  /**
+   * Answer each request of this method with this value. It gives the tracker a
+   * method that it does not have, or takes the place of one that it has.
+   */
+  answer(method: string, value: unknown): void;
+  /**
+   * Accept this token only, which `validateConfig` asks the host for. The
+   * manifest must declare the slot.
+   */
+  acceptToken(slot: string, token: string): void;
 }
 
 /**
- * Install and start a tracker with this id. Each test starts with no issue and
- * with the consent for the plugin. `limitedId` names a second tracker, whose
- * manifest does not declare that it can file an issue or link two issues.
+ * Install and start a tracker with this id, and with these fields in its
+ * manifest. Each test starts with no issue and with the consent for the plugin.
  */
-export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
+export function useLiveTracker(id: string, manifest: Partial<PluginManifest> = {}): LiveTracker {
   const plugins = useLivePlugins("tracker", [
     {
       id,
       kind: "integration",
       capabilities: { supportsCreateIssue: true, supportsBlockingLinks: true },
-    },
-    ...(limitedId === undefined ? [] : [{ id: limitedId, kind: "integration" as const }]),
+      ...manifest,
+    } as LiveManifest,
   ]);
   const file = () => path.join(plugins.dirOf(id), "tracker.json");
   const read = () => JSON.parse(fs.readFileSync(file(), "utf8")) as TrackerFile;
@@ -60,7 +73,15 @@ export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
     });
   beforeEach(() => {
     const template = makeIssue({ integrationId: id, allowedTransitions: ["close"] });
-    const empty: TrackerFile = { issues: [], comments: {}, template, calls: [], refusals: {} };
+    const empty: TrackerFile = {
+      issues: [],
+      comments: {},
+      template,
+      calls: [],
+      refusals: {},
+      answers: {},
+      login: null,
+    };
     fs.writeFileSync(file(), JSON.stringify(empty));
     upsertConsent(id, []);
   });
@@ -98,6 +119,12 @@ export function useLiveTracker(id: string, limitedId?: string): LiveTracker {
       return found;
     },
     calls: () => read().calls,
+    callsOf: (method) =>
+      read()
+        .calls.filter((call) => call.method === method)
+        .map((call) => call.params),
     refuse: (method, message) => change((state) => void (state.refusals[method] = message)),
+    answer: (method, value) => change((state) => void (state.answers[method] = value)),
+    acceptToken: (slot, token) => change((state) => void (state.login = { slot, token })),
   };
 }
