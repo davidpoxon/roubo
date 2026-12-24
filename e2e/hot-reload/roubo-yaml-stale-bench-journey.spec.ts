@@ -5,6 +5,9 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
+import { enableProcessPlugin, noticeTexts } from "./_support/input-changes.js";
+import { readBenches } from "../e2e-flow/_support/benches.js";
+import type { Bench, ComponentStatus } from "@roubo/shared";
 
 // HR-TC-002 (HR-US-002): the integration-level drift guard for the hot-reload
 // journey "save roubo.yaml under a running bench: the bench keeps its
@@ -117,53 +120,28 @@ function processAlive(pid: number | undefined): boolean {
   }
 }
 
-interface ComponentWire {
-  status: string;
-  pid?: number;
-  error?: string;
+async function getBench(request: APIRequestContext, benchId: number): Promise<Bench | undefined> {
+  return (await readBenches(request, PROJECT_ID)).find((b) => b.id === benchId);
 }
 
-interface BenchWire {
-  id: number;
-  status: string;
-  stale?: boolean;
-  error?: string;
-  components: Record<string, ComponentWire>;
-  componentSnapshot?: {
-    components: Record<string, { config?: { command?: string } }>;
-  };
-}
-
-async function listBenches(request: APIRequestContext): Promise<BenchWire[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches`);
-  expect(res.status(), `GET /api/projects/${PROJECT_ID}/benches`).toBe(200);
-  return (await res.json()) as BenchWire[];
-}
-
-async function getBench(
-  request: APIRequestContext,
-  benchId: number,
-): Promise<BenchWire | undefined> {
-  return (await listBenches(request)).find((b) => b.id === benchId);
-}
-
-function describeWeb(web: ComponentWire | undefined): string {
+function describeWeb(web: ComponentStatus | undefined): string {
   if (web === undefined) return "no 'web' component";
   return `web status=${web.status}, pid=${web.pid ?? "none"}${web.error ? ` (${web.error})` : ""}`;
 }
 
-function snapshotCommand(bench: BenchWire | undefined): string {
-  return bench?.componentSnapshot?.components.web?.config?.command ?? "none";
+function snapshotCommand(bench: Bench | undefined): string {
+  const command = bench?.componentSnapshot?.components.web?.config?.command;
+  return typeof command === "string" ? command : "none";
 }
 
 /** Poll until `done` holds for the bench, or the deadline passes. */
 async function waitForBench(
   request: APIRequestContext,
   benchId: number,
-  done: (bench: BenchWire) => boolean,
+  done: (bench: Bench) => boolean,
   timeoutMs: number,
-): Promise<BenchWire | undefined> {
-  let bench: BenchWire | undefined;
+): Promise<Bench | undefined> {
+  let bench: Bench | undefined;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     bench = await getBench(request, benchId);
@@ -260,12 +238,6 @@ async function hides(locator: Locator, timeout = 10_000): Promise<boolean> {
   );
 }
 
-/** The text of each notice on screen, for the actual side of a divergence. */
-async function noticeTexts(page: Page): Promise<string> {
-  const texts = await page.getByTestId("input-change-notices").getByRole("status").allInnerTexts();
-  return texts.length === 0 ? "no notice" : texts.map((t) => JSON.stringify(t)).join(", ");
-}
-
 /** The card of one bench on the project's Benches view. */
 function benchCard(page: Page, benchId: number): Locator {
   return page
@@ -276,21 +248,6 @@ function benchCard(page: Page, benchId: number): Locator {
 async function cardText(card: Locator): Promise<string> {
   if ((await card.count()) === 0) return "no card for the bench";
   return ((await card.first().textContent()) ?? "").replace(/\s+/g, " ").trim();
-}
-
-// Precondition: the 'web' component is bound to the `process` component
-// plugin. The e2e harness swaps the bundled plugins for its overlays, and the
-// `process` overlay (e2e/fixtures/bundled-overlays/process/) is installed, and
-// the reset disables it, so this test opts in: it enables the
-// overlay and records the consent a user gives before a first start. The next
-// reset disables it again.
-async function enableProcessPlugin(request: APIRequestContext): Promise<void> {
-  const enable = await request.post("/api/plugins/process/enable");
-  expect(enable.status(), "precondition: POST /api/plugins/process/enable").toBe(204);
-  const res = await request.post("/api/plugins/process/consent", {
-    data: { acknowledgedCategories: [] },
-  });
-  expect(res.status(), "precondition: POST /api/plugins/process/consent").toBe(200);
 }
 
 let runLogDir: string | null = null;
@@ -304,7 +261,7 @@ test.afterEach(async ({ request }) => {
   // End the terminal and stop the bench, so neither outlives the test.
   const benches = await request.get(`/api/projects/${PROJECT_ID}/benches`);
   if (benches.ok()) {
-    for (const bench of (await benches.json()) as BenchWire[]) {
+    for (const bench of (await benches.json()) as Bench[]) {
       for (const session of await listSessions(request, bench.id)) {
         await request.delete(
           `/api/projects/${PROJECT_ID}/benches/${bench.id}/terminals/${session.id}`,
@@ -386,7 +343,7 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
     `precondition: the bench runs 'web' (${describeWeb(running?.components.web)})`,
   ).toBe("running");
 
-  let before: ComponentWire | undefined;
+  let before: ComponentStatus | undefined;
   let sessionId = "";
 
   await test.step("S001: note the running bench's components and open a terminal on it", async () => {

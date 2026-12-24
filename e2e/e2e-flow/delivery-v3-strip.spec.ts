@@ -1,15 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { DeliveryV3Decision, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
   scriptedLayer,
   waitSince,
-  type ScriptedBench,
   type ScriptedStack,
+  stackOfTwo,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The strip of what needs the operator and the decision cards of the v3
 // Delivery tab, in the BUILT app (DCB-WU-010).
@@ -37,14 +38,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
-}
 
 async function regionOrder(page: Page): Promise<Array<string | null>> {
   return page.evaluate(() =>
@@ -74,15 +67,6 @@ const DECISION: DeliveryV3Decision = {
   resolved_at: null,
 };
 
-function stacksWith(wu001: ScriptedStack["layers"][number]): ScriptedStack[] {
-  return [
-    {
-      id: "s1",
-      layers: [wu001, scriptedLayer("WU-002", "open", { base: "WU-001" })],
-    },
-  ];
-}
-
 const READY = scriptedLayer("WU-001", "ready", {
   checks: "passed",
   pr: { number: 501, url: "https://github.com/demo/demo/pull/501" },
@@ -95,7 +79,7 @@ function record(
   wu001: ScriptedStack["layers"][number],
   patch: Partial<DeliveryV3Record>,
 ): DeliveryV3Record {
-  return kernel.recordOf(stacksWith(wu001), { thread: [], ...patch });
+  return kernel.recordOf(stackOfTwo(wu001, "WU-002"), { thread: [], ...patch });
 }
 
 test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the strip", async ({

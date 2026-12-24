@@ -1,6 +1,9 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { AGENT_ARGV_LOG_PATH, clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import type { TerminalSession } from "@roubo/shared";
+import { selectChoice } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-087".
@@ -48,6 +51,7 @@ const PLUGIN_ID = "claude-code";
 const AGENT_NAME = "Claude Code";
 const PROJECT_ID = "ap-tc-087-claude-launch";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 // The overlay's manifest declares no permission category (empty network hosts,
 // empty credential slots, empty filesystem paths, `processes: false`), so the
@@ -118,61 +122,8 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  agentPluginId?: string;
-}
-
-/**
- * Pick one closed-choice control on the schema-driven form by its option label.
- *
- * `card` scopes the field, and every `config-field-*` read below is scoped the
- * same way. The test ids are only unique WITHIN a card: `AgentPluginCard` mounts
- * each card's disclosure open, so every installed agent renders its own form at
- * once, and a page-wide read would count another agent's `model` control
- * alongside this one the moment a second schema-bearing agent is installed
- * (which the codex-cli overlay now is).
- */
-async function selectChoice(
-  page: Page,
-  card: Locator,
-  field: string,
-  optionLabel: string,
-): Promise<void> {
-  // React Aria's Select renders the trigger as a Button inside the testid'd root
-  // and portals its ListBox to the document body, so the option is located at
-  // page level rather than within the field.
-  await card.getByTestId(`config-field-${field}`).locator("button").click();
-  await page.getByRole("option", { name: optionLabel, exact: true }).click();
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench.
- *
- * Live PTY sessions are held in a module-level map keyed by project + bench and
- * are NOT among the things `/test/__reset` clears, so a session opened by an
- * earlier run of this spec (against the same fixed project id and bench id)
- * would still be listed here. Clearing them at both ends of the test is what
- * keeps "a new session opened" observable rather than shadowed by a leftover
- * (NFR-018), and keeps the idling stub from outliving the run.
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
 test.beforeEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -219,7 +170,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   clearCapturedArgv();
 });
 
@@ -358,10 +309,10 @@ test("AP-TC-087: configure Claude defaults, launch, and verify the assembled arg
   clearCapturedArgv();
   await launchButton.click();
 
-  let sessions: TerminalSessionEntry[] = [];
-  let live: TerminalSessionEntry | undefined;
+  let sessions: TerminalSession[] = [];
+  let live: TerminalSession | undefined;
   for (let attempt = 0; attempt < 40 && live === undefined; attempt += 1) {
-    sessions = await listSessions(request);
+    sessions = await listSessions(request, BENCH);
     live = sessions.find(
       (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
     );

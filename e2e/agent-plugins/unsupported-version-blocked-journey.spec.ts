@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   CURSOR_AGENT_NAME,
@@ -9,6 +9,14 @@ import {
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
 import { CURSOR_BUILDS, clearCursorBuild, setCursorBuild } from "./_support/cursor-version.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  describeSessions,
+  waitForLiveSession,
+  openTerminalTab,
+  openLaunchMenu,
+  allAgentsRow,
+} from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-052".
@@ -55,7 +63,7 @@ const WITHIN_VERSION = CURSOR_BUILDS.within.split("-")[0];
 const PROJECT_ID = "apcc-us-007-cursor-journey";
 // `/test/__register-fixture-project` writes `seedBenches[i]` with `id: i + 1`.
 const BENCH_ID = 1;
-const ALL_AGENTS_SECTION = "All agents";
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 // The slice this unit is blocked by, used by the FR-020 failure-output contract
 // to attribute a divergence to an owning slice. There is one: the slice that
@@ -93,13 +101,6 @@ interface Compatibility {
   cause?: string;
 }
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
 interface LaunchOutcome {
   status: number;
   body: { launchFailure?: { class?: string; message?: string } } | null;
@@ -126,83 +127,6 @@ async function waitForCompatibility(request: APIRequestContext): Promise<Compati
     compatibility = await readCompatibility(request);
   }
   return compatibility;
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  if (res.status() !== 200) return [];
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are NOT
- * cleared by `/test/__reset`, so a session from an earlier run would read as
- * "a terminal left open" and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until a live Cursor session exists, or give up after 15s. */
-async function waitForLiveSession(
-  request: APIRequestContext,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return { seen };
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  if (sessions.length === 0) return "no terminal sessions on the bench";
-  return sessions
-    .map((s) => `${s.id}: status=${s.status}, agent=${s.agentPluginId}, command=${s.command}`)
-    .join("; ");
-}
-
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
-/**
- * Open the split button's grouped launch menu and wait for its agent rows. Every
- * wait here is TOLERATED, not an assertion: a menu that never opens leaves the
- * caller's observation to report the divergence through the FR-020 block.
- */
-async function openLaunchMenu(page: Page): Promise<void> {
-  const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
-  await trigger.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  if ((await trigger.count()) === 0) return;
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  await menu.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  await menu
-    .getByTestId("launch-agent-item")
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .catch(() => {});
-}
-
-/** The "All agents" row for Cursor CLI, named `<agent name>: <params or blocker>`. */
-function allAgentsRow(page: Page): Locator {
-  return page
-    .getByRole("group", { name: ALL_AGENTS_SECTION })
-    .getByRole("menuitem", { name: new RegExp(`^${AGENT_NAME}:`) });
 }
 
 /**
@@ -243,7 +167,7 @@ test.beforeEach(async ({ request }) => {
   // config's 30s per-test default on a cold server.
   test.setTimeout(90_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   // The build file lives in the OS temp dir, so a run killed before afterEach
   // would leave it behind. Start from the stub's in-window default.
   clearCursorBuild();
@@ -270,7 +194,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   clearCursorBuild();
 });
 
@@ -325,10 +249,10 @@ test(
     );
 
     // --- S003: a launch from the bench Terminal tab is blocked ----------------
-    await openTerminalTab(page);
+    await openTerminalTab(page, BENCH);
     const blocked = await captureLaunch(page, async () => {
       await openLaunchMenu(page);
-      const row = allAgentsRow(page);
+      const row = allAgentsRow(page, AGENT_NAME);
       await row.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
       if ((await row.count()) === 0) return false;
       await row.click();
@@ -359,7 +283,7 @@ test(
       panelVisible ? `"${panelText}"` : "no blocked-launch panel to read",
     );
 
-    const afterBlock = await listSessions(request);
+    const afterBlock = await listSessions(request, BENCH);
     const agentTab = page.getByText(`${AGENT_NAME} 1`, { exact: true });
     const agentTabCount = await agentTab.count();
     const emptyState = await page
@@ -384,7 +308,7 @@ test(
     });
 
     await agentTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-    const { live, seen } = await waitForLiveSession(request);
+    const { live, seen } = await waitForLiveSession(request, BENCH, PLUGIN_ID);
     const tabShown = await agentTab.isVisible().catch(() => false);
     const panelGone = !(await panel.isVisible().catch(() => false));
     const settled = await readCompatibility(request);

@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { auditPageBothThemes, injectAxe } from "../e2e-flow/_support/axe-contrast.js";
 import { consentAgent, enablePlugin, waitForAvailableAgents } from "./_support/agent-env.js";
 import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-mode.js";
+import { readProbeState, type ProbeState } from "./_support/agent-settings.js";
 
 // E2E (#1306): the real-browser accessibility audit of the AI Agents screen in
 // every choice-probe state, APCC-TC-022. The jsdom suite
@@ -39,36 +40,13 @@ const SETTINGS_PATH = "/settings#ai-agents";
 /** The upper bound on one slow probe run, with room for the spawn itself. */
 const PROBE_SETTLE_TIMEOUT_MS = 10_000;
 
-type ProbeState = "loading" | "resolved" | "failed";
-
-/**
- * The probed field's state as the real agent inventory route reports it, or
- * `undefined` while the agent is unavailable: the host never warms an
- * unavailable agent's probes, so its field reads `loading` on every read and
- * that `loading` says nothing about a probe.
- */
-async function readProbeState(request: APIRequestContext): Promise<ProbeState | undefined> {
-  const res = await request.get("/api/agents");
-  expect(res.status(), "GET /api/agents").toBe(200);
-  const body = (await res.json()) as {
-    agents: {
-      id: string;
-      unavailable: unknown;
-      choiceProbes?: Record<string, { state: ProbeState }>;
-    }[];
-  };
-  const agent = body.agents.find((a) => a.id === PLUGIN_ID);
-  if (!agent || agent.unavailable !== null) return undefined;
-  return agent.choiceProbes?.[FIELD]?.state;
-}
-
 /**
  * Poll the inventory route until the probed field reports `state`. Every read
  * also warms the probe, which is what spawns the stub in the first place.
  */
 async function waitForProbeState(request: APIRequestContext, state: ProbeState): Promise<void> {
   await expect
-    .poll(() => readProbeState(request), {
+    .poll(() => readProbeState(request, PLUGIN_ID, FIELD), {
       message: `the ${FIELD} choice probe reports ${state}`,
       timeout: PROBE_SETTLE_TIMEOUT_MS,
     })
@@ -101,7 +79,7 @@ test.afterEach(async ({ request }) => {
   // AFTER the next reset cleared it, and hand the next test this test's state.
   // Waiting for the field to leave `loading` first closes that window.
   await expect
-    .poll(() => readProbeState(request), { timeout: PROBE_SETTLE_TIMEOUT_MS })
+    .poll(() => readProbeState(request, PLUGIN_ID, FIELD), { timeout: PROBE_SETTLE_TIMEOUT_MS })
     .not.toBe("loading");
   clearProbeMode();
 });

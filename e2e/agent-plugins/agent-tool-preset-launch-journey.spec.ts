@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
+import { clearCapturedArgv } from "./_support/argv-log.js";
 import {
   CLAUDE_AGENT_NAME,
   CLAUDE_PLUGIN_ID,
@@ -15,6 +15,15 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  describeSessions,
+  waitForLiveSession,
+  waitForCapturedArgv,
+  openTerminalTab,
+  openLaunchMenu,
+} from "./_support/agent-launch.js";
+import { openSettingsTab } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-024".
@@ -57,9 +66,9 @@ const observe = makeObserve("AP-TC-024");
 // the same route the Jigs screen uses, since no other agent-plugin spec seeds
 // an app-level jig.
 
-const SETTINGS_PATH = "/settings";
 const PROJECT_ID = "ap-tc-024-preset-launch";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The preset the case builds, named exactly as it scripts it. */
 const PRESET_NAME = "Deep work";
@@ -133,113 +142,8 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  label?: string;
-  agentPluginId?: string;
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions live in a
- * module-level map keyed by project + bench and are NOT cleared by
- * `/test/__reset`, so a session from an earlier run would shadow "a new session
- * tab is created" and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until an agent session for `pluginId` is live, or give up after 10s. */
-async function waitForLiveAgentSession(
-  request: APIRequestContext,
-  pluginId: string,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === pluginId && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return { seen };
-}
-
-/** Poll until the spawned child has written its argv, or give up after 10s. */
-async function waitForCapturedArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const argv = readCapturedArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map((session) => `${session.id}: status=${session.status}, agent=${session.agentPluginId}`)
-        .join("; ");
-}
-
-/** Open Settings and switch to the Jigs tab, which hosts the Agent tools list. */
-async function openJigsTab(page: Page): Promise<void> {
-  const res = await page.goto(SETTINGS_PATH);
-  expect(res?.status(), `GET ${SETTINGS_PATH}`).toBe(200);
-  const tab = page.getByRole("tab", { name: "Jigs" });
-  await expect(tab, "the Jigs settings tab renders").toBeVisible();
-  await tab.click();
-}
-
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
-/**
- * Open the split button's grouped launch menu. The tab bar and the empty state
- * each render one chevron, so with no sessions open there are two identical
- * triggers; the first is the one in the tab bar.
- */
-async function openLaunchMenu(page: Page): Promise<Locator> {
-  const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
-  await expect(trigger, "the Agent split button offers a launch menu").toBeVisible();
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  // A TOLERATED wait, not an assertion: a menu that never opens leaves the
-  // observations below to report the divergence through the FR-020 block rather
-  // than failing here as an unattributed Playwright timeout.
-  await menu.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  // The menu is data-INDEPENDENT: its sections render before `useAgentPresets`
-  // resolves, so waiting on the menu alone would let the preset row be read
-  // before the list arrives. Also tolerated, for the same reason.
-  await menu
-    .locator('[data-testid^="launch-preset-"]')
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .catch(() => {});
-  return menu;
-}
-
 test.beforeEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -287,7 +191,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   await deleteAppJig(request, JIG_ID);
@@ -298,7 +202,7 @@ test("AP-TC-024: save an app-level agent tool preset and launch it from the benc
   page,
   request,
 }) => {
-  await openJigsTab(page);
+  await openSettingsTab(page, "Jigs");
 
   // --- S001: the preset editor opens ----------------------------------------
   const newTool = page.getByRole("button", { name: "New agent tool" });
@@ -406,8 +310,8 @@ test("AP-TC-024: save an app-level agent tool preset and launch it from the benc
   const presetId = typeof saved?.id === "string" ? saved.id : "";
 
   // --- S004: launch it from the bench Terminal tab --------------------------
-  await openTerminalTab(page);
-  const menu = await openLaunchMenu(page);
+  await openTerminalTab(page, BENCH);
+  const menu = await openLaunchMenu(page, "presets");
 
   const agentToolsGroup = page.getByRole("group", { name: AGENT_TOOLS_SECTION });
   const presetItem =
@@ -448,7 +352,7 @@ test("AP-TC-024: save an app-level agent tool preset and launch it from the benc
   const createRequestBody =
     created === null ? null : (created.request().postDataJSON() as Record<string, unknown>);
 
-  const { live, seen } = await waitForLiveAgentSession(request, CLAUDE_PLUGIN_ID);
+  const { live, seen } = await waitForLiveSession(request, BENCH, CLAUDE_PLUGIN_ID);
   const argv = await waitForCapturedArgv();
   const captured = argv ?? [];
   // `--session-id <uuid>` is the descriptor's stable argv tail: everything

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 import {
   addSource,
@@ -9,6 +9,7 @@ import {
   readIntegrationState,
   save,
 } from "./_support/picker.js";
+import { registerProject } from "./_support/cut-list.js";
 
 // JSS-WU-010 (#437): the config-area end-to-end journey for team-default vs
 // personal source sets. This mirrors the single `e2e_flow` case in the
@@ -36,21 +37,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_PATH = path.resolve(__dirname, "..", "fixtures", "config-flow-project");
 const PROJECT_ID = "e2e-config-flow";
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register config-flow fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 test.beforeEach(async ({ request }) => {
   // __reset wipes the integrations dir, so the per-user override this spec
   // writes is cleaned before the next run; the committed roubo.yaml is never
   // mutated, so no fixture restore is needed.
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
 });
 
 test.afterEach(async ({ request }) => {

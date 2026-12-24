@@ -17,6 +17,10 @@ import {
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import type { TerminalSession } from "@roubo/shared";
+import { describeSessions, openTerminalTab } from "./_support/agent-launch.js";
+import { openSettingsTab } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-020".
@@ -83,6 +87,7 @@ const observe = makeObserve("AP-TC-020");
 
 const PROJECT_ID = "ap-tc-020-jig-binding";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The two custom jigs the case's preconditions name. */
 const REFACTOR_JIG_NAME = "Refactor pass";
@@ -144,45 +149,17 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  agentPluginId?: string;
-}
-
 /** The jig ids minted by beforeEach, read back from each 201 rather than slugged. */
 let refactorJigId = "";
 let triageJigId = "";
 
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions live in a
- * module-level map keyed by project + bench and are NOT cleared by
- * `/test/__reset`, so a session from an earlier run would shadow "the session"
- * each of S004 and S005 is about, and leave an idling stub behind (NFR-018).
- * Called between the four launches too, which is what lets each of them be read
- * as "exactly one agent session, running X".
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
 /** Poll until at least one live AGENT session exists, or give up after 15s. */
 async function waitForLiveAgentSessions(
   request: APIRequestContext,
-): Promise<{ live: TerminalSessionEntry[]; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
+): Promise<{ live: TerminalSession[]; seen: TerminalSession[] }> {
+  let seen: TerminalSession[] = [];
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    seen = await listSessions(request);
+    seen = await listSessions(request, BENCH);
     const live = seen.filter(
       (session) => session.agentPluginId !== undefined && session.status === "live",
     );
@@ -190,23 +167,6 @@ async function waitForLiveAgentSessions(
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return { live: [], seen };
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map((session) => `${session.id}: status=${session.status}, agent=${session.agentPluginId}`)
-        .join("; ");
-}
-
-/** Open Settings and switch to the Jigs tab, where both surfaces live. */
-async function openJigsTab(page: Page): Promise<void> {
-  const res = await page.goto("/settings");
-  expect(res?.status(), "GET /settings").toBe(200);
-  const tab = page.getByRole("tab", { name: "Jigs" });
-  await expect(tab, "the Jigs settings tab renders").toBeVisible();
-  await tab.click();
 }
 
 /**
@@ -257,22 +217,13 @@ async function readPersistedJig(
   return (await res.json()) as { agentPluginId?: string };
 }
 
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
 /**
  * Fire a jig-driven launch from the bench launch menu. Every wait here is
  * TOLERATED: a menu or a row that never appears leaves no session behind, which
  * the caller's observation reports with its expected-vs-actual and owning slice.
  */
 async function launchPresetFromMenu(page: Page, presetId: string): Promise<void> {
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
   // The tab bar and the empty state each render one chevron, so with no sessions
   // open there are two identical triggers; the first is the tab bar's.
   const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
@@ -307,7 +258,7 @@ test.beforeEach(async ({ request }) => {
   // other agent-plugin specs keep the tighter budget.
   test.setTimeout(180_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -390,7 +341,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // Hand the environment back the way it was found: no sessions, no presets, no
   // default agent and no custom jigs.
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   if (refactorJigId) await deleteAppJig(request, refactorJigId);
@@ -407,7 +358,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
   request,
 }) => {
   // --- S001: Claude Code becomes the default agent ---------------------------
-  await openJigsTab(page);
+  await openSettingsTab(page, "Jigs");
 
   const group = page.getByRole("radiogroup", { name: "Default agent" });
   const claudeTile = page.getByTestId(`default-agent-tile-${CLAUDE_PLUGIN_ID}`);
@@ -530,7 +481,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
 
   // --- S004: a 'Refactor pass' launch runs Codex CLI -------------------------
   // Leg one: the launch menu, where the CLIENT resolves the jig's binding.
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await launchPresetFromMenu(page, REFACTOR_PRESET_ID);
   let { live, seen } = await waitForLiveAgentSessions(request);
   observe(
@@ -542,7 +493,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
   );
 
   // Leg two: the same jig with no agent named, so the SERVER resolves it.
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   const refactorApi = await launchJigViaApi(request, refactorJigId);
   ({ live, seen } = await waitForLiveAgentSessions(request));
   observe(
@@ -556,7 +507,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
   );
 
   // --- S005: an 'Issue triage' launch falls back to the default agent --------
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await launchPresetFromMenu(page, TRIAGE_PRESET_ID);
   ({ live, seen } = await waitForLiveAgentSessions(request));
   observe(
@@ -567,7 +518,7 @@ test("AP-TC-020: a bound jig launches its agent and an unbound jig launches the 
     describeSessions(seen),
   );
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   const triageApi = await launchJigViaApi(request, triageJigId);
   ({ live, seen } = await waitForLiveAgentSessions(request));
   observe(

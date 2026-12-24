@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   loadAppShell,
   registerFixtureProject,
@@ -6,6 +6,7 @@ import {
   showTestBenchCasesView,
 } from "./_support/scenario.js";
 import { OWNING_SLICES, TC_006_PLAN, TESTBENCH_SPEC_SLUG } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList } from "./_support/testbench-page.js";
 
 // E2E (#484): the authoritative `e2e_flow` drift guard for the
 // "create a TestBench from a valid manual file path" journey (TC-006, US-012,
@@ -50,27 +51,6 @@ const SEEDED_CASE_COUNT = TC_006_PLAN.cases.length;
 // seeded `.specifications/<slug>/test-cases.json` from the project root.
 const MANUAL_PATH = `.specifications/${TESTBENCH_SPEC_SLUG}/test-cases.json`;
 
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body. This makes the precondition
-  // explicit and deterministic regardless of the persisted default.
-  const current = await request.get("/api/settings");
-  expect(current.status(), OWNING_SLICES.enable).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), `${OWNING_SLICES.enable}: PUT /api/settings testBench.enabled`).toBe(200);
-  const body = (await res.json()) as { testBench?: { enabled?: boolean } };
-  expect(body.testBench?.enabled, OWNING_SLICES.enable).toBe(true);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
@@ -79,7 +59,7 @@ test("TC-006: create a TestBench with a valid manual file path", async ({ page, 
   // ── Preconditions: feature enabled, project with a real spec on disk, on the
   // bench list view ──────────────────────────────────────────────────────────
   await test.step("Precondition: enable the TestBench feature (#456)", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, OWNING_SLICES.enable);
   });
 
   await test.step("Precondition: register a project carrying a spec on disk", async () => {

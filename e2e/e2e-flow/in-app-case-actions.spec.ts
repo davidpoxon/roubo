@@ -1,10 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   inspectBenchGit,
   loadAppShell,
   registerFixtureProject,
   resetWithScenario,
-  showTestBenchCasesView,
 } from "./_support/scenario.js";
 import {
   SATCA_TC058_CASE_FILE_PATH,
@@ -17,6 +16,11 @@ import {
   SATCA_TC058_SPEC_SLUG,
   SATCA_TC058_UNTOUCHED_CASE_IDS,
 } from "./_support/testbench-plan.js";
+import {
+  enableTestBench,
+  createSpecBoundBench,
+  openCasesReview,
+} from "./_support/testbench-page.js";
 
 // E2E (#1178): the integrated drift guard for the IN-APP ACTIONS journey
 // (SATCA-TC-058, SATCA-FR-019/FR-021, SATCA-NFR-001, SATCA-US-006/US-007). It
@@ -53,65 +57,6 @@ const SCENARIO = "default";
 const NOW = "2026-07-10T09:00:00.000Z";
 const PROJECT_ID = "satca-tc-058-in-app-actions";
 
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), `${SATCA_TC058_OWNING_SLICES.enable}: read settings`).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(
-    res.status(),
-    `${SATCA_TC058_OWNING_SLICES.enable}: PUT /api/settings testBench.enabled`,
-  ).toBe(200);
-}
-
-// Create a spec-bound TestBench through the real empty-slot create flow and
-// return its id, which the git tap addresses.
-async function createSpecBoundBench(page: Page, projectId: string): Promise<number> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-  await expect(page.getByText("Bench 1")).toBeVisible();
-
-  await page.getByText("Bench 1").locator("xpath=ancestor::button[1]").click();
-  await page.getByRole("button", { name: "Create a TestBench" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create a TestBench" });
-  await expect(
-    dialog,
-    `${SATCA_TC058_OWNING_SLICES.create}: spec-picker modal opens`,
-  ).toBeVisible();
-  await dialog.getByRole("radio", { name: new RegExp(`^${SATCA_TC058_SPEC_SLUG}`) }).click();
-  await dialog.getByRole("button", { name: "Create TestBench" }).click();
-  await expect(dialog, `${SATCA_TC058_OWNING_SLICES.create}: modal closes on Create`).toBeHidden();
-  await expect(
-    page,
-    `${SATCA_TC058_OWNING_SLICES.create}: navigates to the new bench's detail view`,
-  ).toHaveURL(new RegExp(`/projects/${projectId}/benches/\\d+$`));
-
-  const match = page.url().match(/\/benches\/(\d+)$/);
-  const benchId = match ? Number(match[1]) : Number.NaN;
-  expect(
-    Number.isInteger(benchId),
-    `${SATCA_TC058_OWNING_SLICES.create}: bench id resolvable from the URL`,
-  ).toBe(true);
-  return benchId;
-}
-
-// Open the bench's TestBench tab on the Cases review. The view toggle opens on
-// the verify-gate "Batches" surface by default (#842), and this journey acts on
-// the live case list, the case detail pane, and the archived section.
-async function openCasesReview(page: Page): Promise<void> {
-  await page
-    .getByRole("tablist")
-    .getByRole("tab", { name: /^TestBench/ })
-    .click();
-  await expect(page.getByRole("tabpanel")).toBeVisible();
-  await showTestBenchCasesView(page);
-}
-
 // The `+` / `-` lines of a unified diff, with the `+++` / `---` file headers
 // dropped. Hunk headers and context lines carry no change, so only these two
 // lists can express "the diff shows only the added lifecycle record".
@@ -138,7 +83,7 @@ test("SATCA-TC-058: retiring a case in the application produces a reviewable, un
   let baselineHeadSha = "";
 
   await test.step("Precondition: enable the TestBench feature", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, SATCA_TC058_OWNING_SLICES.enable);
   });
 
   await test.step("Precondition: register a project carrying a discoverable spec whose cases are all live", async () => {
@@ -158,7 +103,12 @@ test("SATCA-TC-058: retiring a case in the application produces a reviewable, un
   await loadAppShell(page);
 
   await test.step("Precondition: create a spec-bound TestBench and confirm all three cases are live", async () => {
-    benchId = await createSpecBoundBench(page, PROJECT_ID);
+    benchId = await createSpecBoundBench(
+      page,
+      PROJECT_ID,
+      SATCA_TC058_SPEC_SLUG,
+      SATCA_TC058_OWNING_SLICES.create,
+    );
     await openCasesReview(page);
     const panel = page.getByRole("tabpanel");
     for (const id of [SATCA_TC058_RETIRE_CASE_ID, ...SATCA_TC058_UNTOUCHED_CASE_IDS]) {

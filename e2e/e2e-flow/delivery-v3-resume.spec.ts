@@ -12,6 +12,8 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
+import { listSessions, liveSessions } from "./_support/benches.js";
+import type { TerminalSession } from "@roubo/shared";
 
 // The resume of a wound-down delivery of contract 3, in the BUILT app
 // (DCB-WU-012).
@@ -40,32 +42,6 @@ const RESUME = "DCB-WU-012 resume after a wind-down";
 const HOST = "DCB-WU-011 host session";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-interface SessionEntry {
-  id: string;
-  status?: string;
-}
-
-async function benchSessions(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<SessionEntry[]> {
-  const res = await request.get(`/api/projects/${projectId}/benches/${benchId}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as unknown;
-  return Array.isArray(body) ? (body as SessionEntry[]) : [];
-}
-
-async function liveSessions(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<SessionEntry[]> {
-  return (await benchSessions(request, projectId, benchId)).filter(
-    (session) => session.status === "live",
-  );
-}
 
 interface ViewControls {
   controls: Array<{ control_seq: number; kind: string }>;
@@ -101,7 +77,10 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
   test.afterEach(async ({ request }) => {
     // The stub idles: end its sessions so they do not outlive the run.
     if (benchId === undefined) return;
-    for (const session of await benchSessions(request, PROJECT_ID, benchId)) {
+    for (const session of await listSessions(request, {
+      projectId: PROJECT_ID,
+      benchId,
+    })) {
       await request.delete(
         `/api/projects/${PROJECT_ID}/benches/${benchId}/terminals/${session.id}`,
       );
@@ -153,11 +132,11 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
       };
 
       // The host session that the bench launched starts, then ends.
-      let first: SessionEntry[] = [];
+      let first: TerminalSession[] = [];
       await expect
         .poll(
           async () => {
-            first = await liveSessions(request, PROJECT_ID, body.id);
+            first = await liveSessions(request, { projectId: PROJECT_ID, benchId: body.id });
             return first.length;
           },
           { message: `${HOST}: the bench launches its host session`, timeout: 30_000 },
@@ -170,10 +149,14 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
         expect(ended.ok(), `${HOST}: the host session ends`).toBe(true);
       }
       await expect
-        .poll(async () => (await liveSessions(request, PROJECT_ID, body.id)).length, {
-          message: `${HOST}: no host session runs`,
-          timeout: 20_000,
-        })
+        .poll(
+          async () =>
+            (await liveSessions(request, { projectId: PROJECT_ID, benchId: body.id })).length,
+          {
+            message: `${HOST}: no host session runs`,
+            timeout: 20_000,
+          },
+        )
         .toBe(0);
       clearCapturedArgv();
 
@@ -224,10 +207,15 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
         })
         .toBe(prompt);
       await expect
-        .poll(async () => (await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).length, {
-          message: `${RESUME}: one host session runs on the bench`,
-          timeout: 20_000,
-        })
+        .poll(
+          async () =>
+            (await liveSessions(request, { projectId: PROJECT_ID, benchId: bench?.benchId ?? -1 }))
+              .length,
+          {
+            message: `${RESUME}: one host session runs on the bench`,
+            timeout: 20_000,
+          },
+        )
         .toBe(1);
       await expect(bar.getByTestId("needs-you-resume-state"), RESUME).toHaveAttribute(
         "data-control-status",
@@ -252,7 +240,9 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
         RESUME,
       ).toHaveAttribute("data-control-status", "applied");
       // The resume started one session, and the record started no other.
-      expect(await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).toHaveLength(1);
+      expect(
+        await liveSessions(request, { projectId: PROJECT_ID, benchId: bench?.benchId ?? -1 }),
+      ).toHaveLength(1);
       const view = await viewControls(request, bench as ScriptedBench);
       expect(view.history.filter((control) => control.kind === "resume")).toHaveLength(1);
     });

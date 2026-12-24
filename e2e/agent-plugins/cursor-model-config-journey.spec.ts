@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { clearCapturedCursorArgv, readCapturedCursorArgv } from "./_support/argv-log.js";
 import {
@@ -11,6 +11,9 @@ import {
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { waitForCaptured, openTerminalTab, allAgentsRow } from "./_support/agent-launch.js";
+import { readProbeState } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-011".
@@ -61,9 +64,9 @@ const observe = makeObserve("APCC-TC-011");
 
 const PROJECT_ID = "apcc-tc-011-cursor-model";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 const SETTINGS_PATH = "/settings#ai-agents";
 const FIELD = "model";
-const ALL_AGENTS_SECTION = "All agents";
 
 /** The command the `cursor-cli` overlay's launch descriptor names. */
 const CURSOR_COMMAND = "roubo-e2e-cursor-stub";
@@ -126,65 +129,6 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-type ProbeState = "loading" | "resolved" | "failed";
-
-interface AgentSnapshot {
-  id: string;
-  unavailable: { reason: string } | null;
-  choiceProbes?: Record<string, { state: ProbeState }>;
-}
-
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
-/** The overlay as the real agent inventory route reports it, if it is listed. */
-async function readAgent(request: APIRequestContext): Promise<AgentSnapshot | undefined> {
-  const res = await request.get("/api/agents");
-  if (res.status() !== 200) return undefined;
-  const body = (await res.json()) as { agents: AgentSnapshot[] };
-  return body.agents.find((a) => a.id === CURSOR_PLUGIN_ID);
-}
-
-/** The model field's probe state, or `undefined` while the agent is not available. */
-async function readProbeState(request: APIRequestContext): Promise<ProbeState | undefined> {
-  const agent = await readAgent(request);
-  if (!agent || agent.unavailable !== null) return undefined;
-  return agent.choiceProbes?.[FIELD]?.state;
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  if (res.status() !== 200) return [];
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are NOT
- * cleared by `/test/__reset`, so a session from an earlier run would leave an
- * idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until the spawned child has written its argv, or give up after 15s. */
-async function waitForCapturedCursorArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const argv = readCapturedCursorArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
 /**
  * Set the app-level jig behaviour. Auto-injection is switched off for the
  * launch, so no jig arrives as a trailing argv positional: S004 is about the
@@ -210,25 +154,6 @@ async function setJigAutoInject(request: APIRequestContext, autoInject: boolean)
     },
   });
   expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
-}
-
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
-/**
- * The "All agents" row for one agent, identified by its accessible name, which
- * AgentItem builds as `<agent name>: <effective params or blocker>`.
- */
-function allAgentsRow(page: Page, agentName: string): Locator {
-  return page
-    .getByRole("group", { name: ALL_AGENTS_SECTION })
-    .getByRole("menuitem", { name: new RegExp(`^${agentName}:`) });
 }
 
 /**
@@ -262,7 +187,7 @@ test.beforeEach(async ({ request }) => {
   // per-test default.
   test.setTimeout(120_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -300,11 +225,13 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   // A probe run still in flight would write its outcome into the probe cache
   // AFTER the next reset cleared it, and hand the next test this test's state.
   await expect
-    .poll(() => readProbeState(request), { timeout: PROBE_SETTLE_TIMEOUT_MS })
+    .poll(() => readProbeState(request, CURSOR_PLUGIN_ID, FIELD), {
+      timeout: PROBE_SETTLE_TIMEOUT_MS,
+    })
     .not.toBe("loading");
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
   await setJigAutoInject(request, true);
@@ -342,7 +269,7 @@ test(
       PROBE_SETTLE_TIMEOUT_MS,
     );
     const settledState = await field.getAttribute("data-probe-state").catch(() => null);
-    const apiState = await readProbeState(request);
+    const apiState = await readProbeState(request, CURSOR_PLUGIN_ID, FIELD);
 
     // React Aria's Select portals its ListBox to the document body, so the
     // options are read at page level once the trigger opens it.
@@ -405,11 +332,11 @@ test(
     );
 
     // --- S004: the assembled command (see the header on the launched argv) ---
-    await openTerminalTab(page);
+    await openTerminalTab(page, BENCH);
     clearCapturedCursorArgv();
     await launchCursorFromAllAgents(page);
-    const argv = await waitForCapturedCursorArgv();
-    const sessions = await listSessions(request);
+    const argv = await waitForCaptured(readCapturedCursorArgv);
+    const sessions = await listSessions(request, BENCH);
     const launched = sessions.find((session) => session.agentPluginId === CURSOR_PLUGIN_ID);
     const launchedDescription =
       argv === null

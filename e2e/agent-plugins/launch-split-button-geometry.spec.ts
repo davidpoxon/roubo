@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { CLAUDE_PLUGIN_ID, consentAgent, waitForAvailableAgents } from "./_support/agent-env.js";
+import { openTerminalTab } from "./_support/agent-launch.js";
 
 // E2E: the Terminal agent split-button renders as one control, not two
 // misaligned ones. The chevron segment holds only a 12px icon, while the
@@ -10,6 +11,7 @@ import { CLAUDE_PLUGIN_ID, consentAgent, waitForAvailableAgents } from "./_suppo
 
 const PROJECT_ID = "split-button-geometry";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
@@ -38,12 +40,6 @@ test.beforeEach(async ({ request }) => {
   expect(register.status(), "POST /test/__register-fixture-project").toBe(200);
 });
 
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  await page.getByRole("tab", { name: "Terminal" }).click();
-}
-
 async function expectSameRow(primary: Locator, chevron: Locator, where: string): Promise<void> {
   await expect(primary, `${where}: the primary segment renders`).toBeVisible();
   await expect(chevron, `${where}: the chevron segment renders`).toBeVisible();
@@ -55,7 +51,7 @@ async function expectSameRow(primary: Locator, chevron: Locator, where: string):
 }
 
 test("both Terminal split-buttons render their segments at one height", async ({ page }) => {
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
 
   const emptyState = page.getByText("No terminal sessions").locator("xpath=..");
   await expectSameRow(

@@ -7,9 +7,11 @@ import {
   consentAgent,
   enablePlugin,
   readBenchWorkspacePath,
-  readBenches,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import type { BenchNotification } from "@roubo/shared";
+import { describeNotifications, readNotifications } from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-046".
@@ -113,43 +115,19 @@ const OBSERVATIONS: Record<string, Record<string, string>> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  agentPluginId?: string;
-}
-
-interface NotificationEntry {
-  id: string;
-  type: string;
-  sourceSessionId?: string;
-  metadata?: Record<string, unknown>;
-}
-
-async function listSessions(
-  request: APIRequestContext,
-  benchId: number,
-): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${benchId}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
 /**
  * Drop every terminal session on both benches. Live PTY sessions are NOT
  * cleared by `/test/__reset`, so a session from an earlier run would shadow the
  * one under test and leave a heartbeating stub behind.
  */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
+/** One bench of the project. */
+const benchOf = (benchId: number) => ({ projectId: PROJECT_ID, benchId });
+
+const endAllSessions = async (request: APIRequestContext) => {
   for (const benchId of [FIRST_BENCH, SECOND_BENCH]) {
-    for (const session of await listSessions(request, benchId)) {
-      await request.delete(
-        `/api/projects/${PROJECT_ID}/benches/${benchId}/terminals/${session.id}`,
-      );
-    }
+    await destroyAllSessions(request, benchOf(benchId));
   }
-}
+};
 
 /** Launch a Cursor session on one bench; answers the route's status and session id. */
 async function launchCursor(
@@ -171,7 +149,7 @@ async function waitForLiveSession(
 ): Promise<string> {
   let seen = "no session";
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const session = (await listSessions(request, benchId)).find((s) => s.id === sessionId);
+    const session = (await listSessions(request, benchOf(benchId))).find((s) => s.id === sessionId);
     if (session !== undefined) {
       seen = `status=${session.status}, agent=${session.agentPluginId ?? "none"}`;
       if (session.status === "live" && session.agentPluginId === CURSOR_PLUGIN_ID) return seen;
@@ -179,26 +157,6 @@ async function waitForLiveSession(
     await new Promise((r) => setTimeout(r, 250));
   }
   return seen;
-}
-
-/** One bench's notifications, read through the route the bench screens use. */
-async function readNotifications(
-  request: APIRequestContext,
-  benchId: number,
-): Promise<NotificationEntry[]> {
-  const bench = (await readBenches(request, PROJECT_ID)).find((entry) => entry.id === benchId);
-  return (bench?.notifications ?? []) as NotificationEntry[];
-}
-
-function describeNotifications(notifications: NotificationEntry[]): string {
-  return notifications.length === 0
-    ? "no notifications on the bench"
-    : notifications
-        .map(
-          (n) =>
-            `${n.type} (session ${n.sourceSessionId ?? "none"}, metadata ${JSON.stringify(n.metadata ?? null)})`,
-        )
-        .join("; ");
 }
 
 /**
@@ -264,7 +222,7 @@ let workspaces: string[] = [];
 test.beforeEach(async ({ request }) => {
   test.setTimeout(90_000);
 
-  await destroyAllSessions(request);
+  await endAllSessions(request);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -308,7 +266,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await endAllSessions(request);
   for (const workspace of workspaces) {
     rmSync(join(workspace, FINISH_TURN_FILE), { force: true });
   }
@@ -372,19 +330,19 @@ test(
     // Whatever each bench already carries is the baseline its observation is
     // judged against, so only a notification raised after the turn counts.
     const firstBenchBefore = new Set(
-      (await readNotifications(request, FIRST_BENCH)).map((n) => n.id),
+      (await readNotifications(request, benchOf(FIRST_BENCH))).map((n) => n.id),
     );
     const secondBenchBefore = new Set(
-      (await readNotifications(request, SECOND_BENCH)).map((n) => n.id),
+      (await readNotifications(request, benchOf(SECOND_BENCH))).map((n) => n.id),
     );
     writeFileSync(join(firstWorkspace, FINISH_TURN_FILE), "finish\n", "utf-8");
 
     // The FIRST sighting is what tells the hook from the fallback: the fallback
     // would overwrite the hook notification's metadata once its window lapses.
-    let firstSighting: NotificationEntry | undefined;
-    let firstBenchSeen: NotificationEntry[] = [];
+    let firstSighting: BenchNotification | undefined;
+    let firstBenchSeen: BenchNotification[] = [];
     for (let attempt = 0; attempt < 150 && firstSighting === undefined; attempt += 1) {
-      firstBenchSeen = await readNotifications(request, FIRST_BENCH);
+      firstBenchSeen = await readNotifications(request, benchOf(FIRST_BENCH));
       firstSighting = firstBenchSeen.find(
         (n) =>
           n.type === "agent-waiting" &&
@@ -406,11 +364,11 @@ test(
     // notification of any type that was not there before the turn counts, and
     // so does any agent-waiting one or any from the first session even if it
     // was: createNotification reuses an entry's id for a repeat raise.
-    const secondBenchStray = new Map<string, NotificationEntry>();
-    let secondBenchSeen: NotificationEntry[] = [];
+    const secondBenchStray = new Map<string, BenchNotification>();
+    let secondBenchSeen: BenchNotification[] = [];
     const holdUntil = Date.now() + SECOND_BENCH_HOLD_MS;
     while (Date.now() < holdUntil) {
-      secondBenchSeen = await readNotifications(request, SECOND_BENCH);
+      secondBenchSeen = await readNotifications(request, benchOf(SECOND_BENCH));
       for (const n of secondBenchSeen) {
         if (
           !secondBenchBefore.has(n.id) ||

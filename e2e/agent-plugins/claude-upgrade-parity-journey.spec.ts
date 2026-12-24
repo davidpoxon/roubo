@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
+import { clearCapturedArgv } from "./_support/argv-log.js";
 import {
   CLAUDE_AGENT_NAME,
   CLAUDE_PLUGIN_ID,
@@ -18,6 +18,13 @@ import {
   waitForAvailableAgents,
   waitForBenchNotification,
 } from "./_support/agent-env.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  waitForLiveSession,
+  waitForCapturedArgv,
+  clickIfPresent,
+} from "./_support/agent-launch.js";
+import { openSettingsTab, selectChoice } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-102".
@@ -59,6 +66,7 @@ const observe = makeObserve("AP-TC-102");
 
 const PROJECT_ID = "ap-tc-102-upgrade-parity";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The residue that makes this install an upgrade: the two retired preferences. */
 const LEGACY_AGENT_SETTINGS = { autoMode: true, planMode: true };
@@ -132,103 +140,8 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  agentPluginId?: string;
-}
-
-/**
- * Pick one closed-choice control on the schema-driven form by its option label.
- *
- * `card` scopes the field: more than one installed agent declares a
- * `configSchema`, and `config-field-*` testids repeat across the cards for every
- * property name they share (`model` and `effort` are shared with the Codex
- * overlay), so a page-wide read matches two controls where it expects one. Keep
- * every `config-field-*` read below scoped the same way.
- */
-async function selectChoice(
-  page: Page,
-  card: Locator,
-  field: string,
-  optionLabel: string,
-): Promise<void> {
-  // React Aria's Select renders the trigger as a Button inside the testid'd root
-  // and portals its ListBox to the document BODY, so the option is located at
-  // page level rather than within the card.
-  await card.getByTestId(`config-field-${field}`).locator("button").click();
-  await page.getByRole("option", { name: optionLabel, exact: true }).click();
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are held
- * in a module-level map keyed by project + bench and are NOT cleared by
- * `/test/__reset`, so a session from an earlier run would shadow "a new session
- * opened" and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until the agent session is live, or give up after 10s. */
-async function waitForLiveAgentSession(
-  request: APIRequestContext,
-): Promise<TerminalSessionEntry | undefined> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const live = (await listSessions(request)).find(
-      (session) => session.agentPluginId === CLAUDE_PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return live;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return undefined;
-}
-
-/** Poll until the spawned child has written its argv, or give up after 10s. */
-async function waitForCapturedArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const argv = readCapturedArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
-/**
- * Click a target the journey has already TOLERATED a wait for.
- *
- * Playwright sets no action timeout here, so a bare `click()` on a locator that
- * never appeared blocks until the whole test times out, and a timeout reports
- * nothing: it loses the FR-020 attribution AND takes the per-spec teardown with
- * it, so the next spec inherits this one's seeded upgrade residue. The
- * observation that follows each of these clicks is the thing meant to report a
- * missing target, so a missing target is skipped and left to it.
- */
-async function clickIfPresent(locator: Locator): Promise<void> {
-  if ((await locator.count()) === 1) await locator.click();
-}
-
-/** Open Settings and select the AI Agents tab. */
-async function openAgentsScreen(page: Page): Promise<void> {
-  const res = await page.goto("/settings#ai-agents");
-  expect(res?.status(), "GET /settings").toBe(200);
-  const tab = page.getByRole("tab", { name: "AI Agents" });
-  await expect(tab, "the AI Agents settings tab renders").toBeVisible();
-  await tab.click();
-}
-
 test.beforeEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -280,7 +193,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   // Hand the environment back as a FRESH install. `settings.json` outlives
   // `/test/__reset`, so a residue left here would make every later spec's AI
   // Agents screen run as an upgrade (NFR-018).
@@ -303,7 +216,7 @@ test("AP-TC-102: an upgrading user sees no migration notice, configures the plug
   const workspacePath = await readBenchWorkspacePath(request, PROJECT_ID, BENCH_ID);
 
   // --- S001: the AI Agents screen shows no migration notice ------------------
-  await openAgentsScreen(page);
+  await openSettingsTab(page, "AI Agents");
   // Wait for the screen to settle before reading the count, so a zero read is
   // not taken before the screen has rendered at all.
   await page
@@ -405,7 +318,7 @@ test("AP-TC-102: an upgrading user sees no migration notice, configures the plug
   await launchButton.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   await clickIfPresent(launchButton);
 
-  const live = await waitForLiveAgentSession(request);
+  const { live } = await waitForLiveSession(request, BENCH, CLAUDE_PLUGIN_ID);
   const argv = await waitForCapturedArgv();
   const captured = argv ?? [];
   // `--session-id <uuid>` is the descriptor's stable argv tail; the host appends
@@ -430,7 +343,7 @@ test("AP-TC-102: an upgrading user sees no migration notice, configures the plug
   // deterministic rather than a race: `TerminalTabs` auto-dismisses the focused
   // tab's own notifications, and a launch focuses its own tab. The AI Agents
   // screen is where S006 goes next anyway.
-  await openAgentsScreen(page);
+  await openSettingsTab(page, "AI Agents");
   const hookStatus = await fireWaitingHook(request, sessionId);
   const waiting = await waitForBenchNotification(request, {
     projectId: PROJECT_ID,

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   clearAgentConfig,
@@ -8,6 +8,7 @@ import {
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
 import { clearProbeMode, setProbeMode } from "./_support/probe-mode.js";
+import { readProbeState, readAgent, type AgentSnapshot } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-002".
@@ -92,29 +93,6 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-type ProbeState = "loading" | "resolved" | "failed";
-
-interface AgentSnapshot {
-  id: string;
-  unavailable: { reason: string } | null;
-  choiceProbes?: Record<string, { state: ProbeState }>;
-}
-
-/** The overlay as the real agent inventory route reports it, if it is listed. */
-async function readAgent(request: APIRequestContext): Promise<AgentSnapshot | undefined> {
-  const res = await request.get("/api/agents");
-  if (res.status() !== 200) return undefined;
-  const body = (await res.json()) as { agents: AgentSnapshot[] };
-  return body.agents.find((a) => a.id === PLUGIN_ID);
-}
-
-/** The probed field's state, or `undefined` while the agent is not available. */
-async function readProbeState(request: APIRequestContext): Promise<ProbeState | undefined> {
-  const agent = await readAgent(request);
-  if (!agent || agent.unavailable !== null) return undefined;
-  return agent.choiceProbes?.[FIELD]?.state;
-}
-
 test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -124,7 +102,7 @@ test.afterEach(async ({ request }) => {
   // A slow run still in flight would write its outcome into the probe cache
   // AFTER the next reset cleared it, and hand the next test this test's state.
   await expect
-    .poll(() => readProbeState(request), { timeout: PROBE_SETTLE_TIMEOUT_MS })
+    .poll(() => readProbeState(request, PLUGIN_ID, FIELD), { timeout: PROBE_SETTLE_TIMEOUT_MS })
     .not.toBe("loading");
   // App-level agent defaults outlive /test/__reset, so drop the one S004 saved.
   await clearAgentConfig(request, PLUGIN_ID);
@@ -146,7 +124,7 @@ test(
     // through `observe` so the FR-020 block names S001 and its owning slices.
     let agent: AgentSnapshot | undefined;
     for (let attempt = 0; attempt < 40; attempt += 1) {
-      agent = await readAgent(request);
+      agent = await readAgent(request, PLUGIN_ID);
       if (agent?.unavailable === null) break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

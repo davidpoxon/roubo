@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
   scriptedLayer,
-  type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The changed ledger of the v3 Delivery tab, in the BUILT app (DCB-WU-030).
 //
@@ -75,14 +75,6 @@ function changedRecord(
     ledger: { pending, repairs },
     controls: { handled_seq: 0, refused: [] },
   });
-}
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
 }
 
 function ledgerItems(page: Page) {

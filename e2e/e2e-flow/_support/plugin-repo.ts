@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, type APIRequestContext } from "@playwright/test";
 import { WORKER_SERVER } from "../../worker-servers.js";
+import { freePort } from "./owned-server.js";
 
 // A community plugin repository for the install journeys (IP-TC-159,
 // IP-TC-160), and the git server that the app clones it from.
@@ -96,17 +97,6 @@ function git(cwd: string, args: string[]): void {
     ],
     { cwd, stdio: "pipe" },
   );
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(address.port));
-    });
-  });
 }
 
 async function accepts(port: number): Promise<boolean> {

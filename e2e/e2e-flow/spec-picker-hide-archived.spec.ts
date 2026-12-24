@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   loadAppShell,
   registerFixtureProject,
@@ -15,6 +15,7 @@ import {
   SATCA_SUPERSEDED_PLAN,
   SATCA_SUPERSEDED_SPEC_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList } from "./_support/testbench-page.js";
 
 // E2E (#1162): the integrated drift guard for the "spec picker hides archived
 // specs by default and reveals them on demand" journey
@@ -34,24 +35,6 @@ import {
 const SCENARIO = "default";
 const NOW = "2026-07-10T09:00:00.000Z";
 const PROJECT_ID = "satca-tc-035-archived-picker";
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), "precondition: read settings").toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), "precondition: PUT /api/settings testBench.enabled").toBe(200);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);

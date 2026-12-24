@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   CURSOR_AGENT_NAME,
@@ -9,6 +9,7 @@ import {
   readAgentConfig,
   setDefaultAgent,
   waitForAvailableAgents,
+  setJigSettings,
 } from "./_support/agent-env.js";
 import {
   CURSOR_ARGV_LOG_PATH,
@@ -16,6 +17,14 @@ import {
   readCapturedCursorArgv,
 } from "./_support/argv-log.js";
 import { clearCursorBuild } from "./_support/cursor-version.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  describeSessions,
+  waitForLiveSession,
+  waitForCaptured,
+  openTerminalTab,
+  ALL_AGENTS_SECTION,
+} from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-025".
@@ -70,8 +79,7 @@ const PLUGIN_ID = CURSOR_PLUGIN_ID;
 const AGENT_NAME = CURSOR_AGENT_NAME;
 const PROJECT_ID = "apcc-tc-025-cursor-launch";
 const BENCH_ID = 1;
-
-const ALL_AGENTS_SECTION = "All agents";
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The command the `cursor-cli` overlay's launch descriptor names. */
 const CURSOR_COMMAND = "roubo-e2e-cursor-stub";
@@ -137,69 +145,6 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  if (res.status() !== 200) return [];
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are NOT
- * cleared by `/test/__reset`, so a session from an earlier run would shadow the
- * one under test and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until a live Cursor session exists, or give up after 15s. */
-async function waitForLiveCursorSession(
-  request: APIRequestContext,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return { seen };
-}
-
-/** Poll until the spawned child has written its argv, or give up after 15s. */
-async function waitForCapturedCursorArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const argv = readCapturedCursorArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map(
-          (session) =>
-            `${session.id}: status=${session.status}, agent=${session.agentPluginId}, command=${session.command}`,
-        )
-        .join("; ");
-}
-
 /** The index of `first` immediately followed by `second` in `argv`, or -1. */
 function adjacentPairIndex(argv: string[], first: string, second: string): number {
   return argv.findIndex((token, index) => token === first && argv[index + 1] === second);
@@ -211,33 +156,6 @@ function runIndex(argv: string[], tokens: string[]): number {
     if (tokens.every((token, offset) => argv[start + offset] === token)) return start;
   }
   return -1;
-}
-
-/**
- * Set the app-level jig behaviour, preserving the pinned default agent. Called
- * BEFORE {@link setDefaultAgent}, whose own payload preserves whatever it reads
- * back, so the two writes compose rather than clobber.
- */
-async function setJigSettings(
-  request: APIRequestContext,
-  jigs: { autoInject: boolean; autoExecute: boolean },
-): Promise<void> {
-  const current = (await (await request.get("/api/settings")).json()) as {
-    theme?: string;
-    jigs?: { defaultAgentPluginId?: string };
-  };
-  const res = await request.put("/api/settings", {
-    data: {
-      theme: current.theme ?? "dark",
-      jigs: {
-        ...jigs,
-        ...(current.jigs?.defaultAgentPluginId != null && {
-          defaultAgentPluginId: current.jigs.defaultAgentPluginId,
-        }),
-      },
-    },
-  });
-  expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
 }
 
 /** Open the AI Agents settings screen and answer the Cursor card. */
@@ -290,15 +208,6 @@ async function saveDefaults(page: Page): Promise<void> {
     .catch(() => {});
 }
 
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
 /**
  * Launch Cursor from the split button's "All agents" section. Every wait is
  * TOLERATED: a menu or row that never appears leaves S005-O01 to report the
@@ -340,7 +249,7 @@ async function launchCursorFromAllAgents(page: Page): Promise<void> {
 test.beforeEach(async ({ request }) => {
   test.setTimeout(90_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -390,7 +299,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await clearAgentConfig(request, PLUGIN_ID);
   await setJigSettings(request, { autoInject: true, autoExecute: true });
   await setDefaultAgent(request, null);
@@ -482,12 +391,12 @@ test(
     // Performed before the S004 observations: the assembled command is the argv
     // the spawned child received, and it only exists once the child runs (see the
     // header).
-    await openTerminalTab(page);
+    await openTerminalTab(page, BENCH);
     // Unlink first so the argv read below can only be this launch's.
     clearCapturedCursorArgv();
     await launchCursorFromAllAgents(page);
-    const { live, seen } = await waitForLiveCursorSession(request);
-    const argv = await waitForCapturedCursorArgv();
+    const { live, seen } = await waitForLiveSession(request, BENCH, PLUGIN_ID);
+    const argv = await waitForCaptured(readCapturedCursorArgv);
     const captured = argv ?? [];
     const shown =
       argv === null

@@ -1,9 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import {
-  screenFixtureCases,
-  screenFixturePath,
-  screenFixtureRecord,
-} from "./_support/scripted-kernel.js";
+import { expect, test } from "@playwright/test";
+import { screenFixtureCases, screenFixtureRecord } from "./_support/scripted-kernel.js";
+import { openScreen } from "./_support/delivery-page.js";
 
 // Screens of the v3 Delivery tab from their fixture files, in the BUILT app
 // (DCB-WU-028). The server of the harness runs with ROUBO_E2E=1, so it has
@@ -15,15 +12,6 @@ import {
 const ENTRY = "DCB-WU-028 screen fixtures";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-async function openScreen(page: Page, screen: string): Promise<void> {
-  const res = await page.goto(screenFixturePath(screen));
-  expect(res?.status(), `${ENTRY}: the path of ${screen} loads`).toBe(200);
-  await expect(
-    page.getByRole("tab", { name: "Delivery" }),
-    `${ENTRY}: the Delivery tab is selected for ${screen}`,
-  ).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
-}
 
 test("the delivery screen shows the Delivery tab with the record of the delivery fixture (the demonstration)", async ({
   page,

@@ -1,7 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { registerProject, expectRefsVisible, expectRefsAbsent } from "./_support/cut-list.js";
 
 // #585: the integration-level drift guard for the US-003/US-004 journey "page
 // through the cut list and reset to page 1 on sort change". It spans the
@@ -53,15 +54,6 @@ const PAGE_1_REFS = ["#201", "#202"] as const;
 const PAGE_2_REFS = ["#203", "#204"] as const;
 const PAGE_3_REFS = ["#205", "#206"] as const;
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-pagination fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 // Title-descending page-1 cuts (#632). The scenario's six cuts sort by title:
 // Alpha (#201/#202), Bravo (#203/#204), Charlie (#206 "fit" < #205 "wax").
 // Descending reverses that, so page 1 at pageSize 2 is #205 then #206.
@@ -72,27 +64,12 @@ const prevButton = (page: Page) => page.getByRole("button", { name: "Previous pa
 const nextButton = (page: Page) => page.getByRole("button", { name: "Next page" });
 const sortButton = (page: Page) => page.getByRole("button", { name: "Sort cut list" });
 
-async function expectRefsVisible(page: Page, refs: readonly string[], step: string): Promise<void> {
-  for (const ref of refs) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-032, slice ${OWNING_SLICE}): expected cut ${ref} on this page`,
-    ).toBeVisible();
-  }
-}
-
-async function expectRefsAbsent(page: Page, refs: readonly string[], step: string): Promise<void> {
-  for (const ref of refs) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-032, slice ${OWNING_SLICE}): cut ${ref} should not be on this page`,
-    ).toHaveCount(0);
-  }
-}
+/** A step, with its case and its owner, as a failure names it. */
+const at = (step: string) => `${step} (TC-032, slice ${OWNING_SLICE})`;
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
 });
 
 test.afterEach(async ({ request }) => {
@@ -107,8 +84,8 @@ test("TC-032: page through the cut list and reset to page 1 on a sort change", a
   // cuts, the page indicator tracks "Page 1", Prev is disabled and Next enabled.
   // (The shipped pager has no total N, so we assert the shipped "Page 1"
   // tracking; test-cases.json S001-O01 was reconciled to match by #632.)
-  await expectRefsVisible(page, PAGE_1_REFS, "S001 page 1 content");
-  await expectRefsAbsent(page, PAGE_2_REFS, "S001 page 1 excludes page 2");
+  await expectRefsVisible(page, PAGE_1_REFS, at("S001 page 1 content"));
+  await expectRefsAbsent(page, PAGE_2_REFS, at("S001 page 1 excludes page 2"));
   await expect(
     indicator(page),
     `S001 (TC-032, slice ${OWNING_SLICE}): expected the page indicator to read "Page 1", got "${await indicator(page).textContent()}"`,
@@ -129,8 +106,8 @@ test("TC-032: page through the cut list and reset to page 1 on a sort change", a
     indicator(page),
     `S002 (TC-032, slice ${OWNING_SLICE}): after one Next the indicator must read "Page 2", got "${await indicator(page).textContent()}"`,
   ).toContainText("Page 2");
-  await expectRefsVisible(page, PAGE_2_REFS, "S002 page 2 content");
-  await expectRefsAbsent(page, PAGE_1_REFS, "S002 page 2 differs from page 1");
+  await expectRefsVisible(page, PAGE_2_REFS, at("S002 page 2 content"));
+  await expectRefsAbsent(page, PAGE_1_REFS, at("S002 page 2 differs from page 1"));
   await expect(
     prevButton(page),
     `S002 (TC-032, slice ${OWNING_SLICE}): Prev must be enabled on page 2`,
@@ -144,8 +121,8 @@ test("TC-032: page through the cut list and reset to page 1 on a sort change", a
     indicator(page),
     `S003 (TC-032, slice ${OWNING_SLICE}): after a second Next the indicator must read "Page 3", got "${await indicator(page).textContent()}"`,
   ).toContainText("Page 3");
-  await expectRefsVisible(page, PAGE_3_REFS, "S003 page 3 content");
-  await expectRefsAbsent(page, PAGE_2_REFS, "S003 page 3 differs from page 2");
+  await expectRefsVisible(page, PAGE_3_REFS, at("S003 page 3 content"));
+  await expectRefsAbsent(page, PAGE_2_REFS, at("S003 page 3 differs from page 2"));
   await expect(
     nextButton(page),
     `S003 (TC-032, slice ${OWNING_SLICE}): Next must be disabled on the last page (page 3)`,
@@ -156,8 +133,8 @@ test("TC-032: page through the cut list and reset to page 1 on a sort change", a
     indicator(page),
     `S003 (TC-032, slice ${OWNING_SLICE}): Prev from page 3 must return to "Page 2", got "${await indicator(page).textContent()}"`,
   ).toContainText("Page 2");
-  await expectRefsVisible(page, PAGE_2_REFS, "S003 Prev replays the retained page-2 cursor");
-  await expectRefsAbsent(page, PAGE_3_REFS, "S003 page 2 differs from page 3 after Prev");
+  await expectRefsVisible(page, PAGE_2_REFS, at("S003 Prev replays the retained page-2 cursor"));
+  await expectRefsAbsent(page, PAGE_3_REFS, at("S003 page 2 differs from page 3 after Prev"));
 
   // S004 (#632): change the sort field via the real sort picker. Advance to
   // page 3 first so the reset is observable as a jump back, then open the
@@ -187,10 +164,14 @@ test("TC-032: page through the cut list and reset to page 1 on a sort change", a
   // The items reordered by the new sort field: page 1 now shows the
   // title-descending cuts (#205/#206) and the original natural-order page-1
   // cuts (#201/#202) are gone.
-  await expectRefsVisible(page, SORT_DESC_PAGE_1_REFS, "S004 sort reorders page 1 by title desc");
+  await expectRefsVisible(
+    page,
+    SORT_DESC_PAGE_1_REFS,
+    at("S004 sort reorders page 1 by title desc"),
+  );
   await expectRefsAbsent(
     page,
     PAGE_1_REFS,
-    "S004 sort moved the natural-order page-1 cuts off page 1",
+    at("S004 sort moved the natural-order page-1 cuts off page 1"),
   );
 });

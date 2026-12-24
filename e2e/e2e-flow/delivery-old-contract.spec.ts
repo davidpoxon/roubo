@@ -9,6 +9,8 @@ import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/a
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { KERNEL_SPEC_SLUG } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
+import { listSessions, findSpecBench } from "./_support/benches.js";
+import type { Bench } from "@roubo/shared";
 
 // DCB-TC-115: a delivery with the old contract, as before the kernel choice
 // (DCB-WU-008), in the BUILT app. The operator sets up a Spec Bench in the
@@ -40,31 +42,6 @@ const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-interface SessionEntry {
-  id: string;
-}
-
-async function benchSessions(request: APIRequestContext, benchId: number): Promise<SessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${benchId}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as unknown;
-  return Array.isArray(body) ? (body as SessionEntry[]) : [];
-}
-
-interface SpecBenchRow {
-  id: number;
-  variant?: string;
-  workspacePath: string;
-  deliveryKernel?: string;
-}
-
-async function findSpecBench(request: APIRequestContext): Promise<SpecBenchRow | undefined> {
-  const list = await request.get(`/api/projects/${PROJECT_ID}/benches`);
-  if (list.status() !== 200) return undefined;
-  const benches = (await list.json()) as SpecBenchRow[];
-  return benches.find((b) => b.variant === "specbench");
-}
-
 let createdBenchId: number | undefined;
 
 test.beforeEach(async ({ request }) => {
@@ -82,7 +59,10 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // The stub idles: end its session so it does not outlive the run.
   if (createdBenchId === undefined) return;
-  for (const session of await benchSessions(request, createdBenchId)) {
+  for (const session of await listSessions(request, {
+    projectId: PROJECT_ID,
+    benchId: createdBenchId,
+  })) {
     await request.delete(
       `/api/projects/${PROJECT_ID}/benches/${createdBenchId}/terminals/${session.id}`,
     );
@@ -230,11 +210,11 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
     await dialog.getByRole("button", { name: "Confirm" }).click();
     await expect(dialog).toBeHidden({ timeout: 20_000 });
 
-    let bench: SpecBenchRow | undefined;
+    let bench: Bench | undefined;
     await expect
       .poll(
         async () => {
-          bench = await findSpecBench(request);
+          bench = await findSpecBench(request, PROJECT_ID);
           return bench !== undefined;
         },
         { message: `${SETUP}: the Spec Bench is created`, timeout: 20_000 },

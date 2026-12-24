@@ -1,14 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { DeliveryV3Decision, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
   screenFixturePath,
   scriptedLayer,
-  type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The controls of the operator over a whole delivery of contract 3, in the
 // BUILT app (DCB-WU-012).
@@ -122,14 +122,6 @@ function merged(): ScriptedStack[] {
       layers: ["WU-001", "WU-002", "WU-003"].map((unit) => scriptedLayer(unit, "merged")),
     },
   ];
-}
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
 }
 
 function postedControl(page: Page) {

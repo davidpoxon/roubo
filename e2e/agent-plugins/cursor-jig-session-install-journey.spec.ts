@@ -1,7 +1,12 @@
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { MarketplaceListing, PluginRecord } from "@roubo/shared";
+import { expect, test } from "@playwright/test";
+import type {
+  MarketplaceListing,
+  PluginRecord,
+  BenchNotification,
+  PluginPermissions,
+} from "@roubo/shared";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   clearCapturedCursorArgv,
@@ -18,13 +23,26 @@ import {
   enablePlugin,
   readAgentConfig,
   readBenchWorkspacePath,
-  readBenches,
   setAgentConfig,
   setAppAgentTools,
   setDefaultAgent,
   waitForAvailableAgents,
+  setJigSettings,
 } from "./_support/agent-env.js";
 import { clearCursorBuild } from "./_support/cursor-version.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  describeSessions,
+  waitForLiveSession,
+  waitForCaptured,
+  openLaunchMenu,
+  ALL_AGENTS_SECTION,
+  sessionTab,
+  clickIfPresent,
+  describeNotifications,
+  readNotifications,
+} from "./_support/agent-launch.js";
+import { selectSettingsTab, summarisePrivileges } from "./_support/agent-settings.js";
 
 // One FR-020 observer per case, so each divergence block names the case whose
 // step diverged.
@@ -95,15 +113,13 @@ const PROJECT_ID = "apcc-us-001-cursor-jig-session-journey";
 
 // `/test/__register-fixture-project` writes `seedBenches[i]` with `id: i + 1`.
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The command the `cursor-cli` overlay's launch descriptor names. */
 const AGENT_COMMAND = "roubo-e2e-cursor-stub";
 
 /** The tab label the server builds for the first session of this agent. */
 const AGENT_TAB_LABEL = `${CURSOR_AGENT_NAME} 1`;
-
-/** The launch menu section every installed, available agent is listed under. */
-const ALL_AGENTS_SECTION = "All agents";
 
 /** Mirrors FINISH_TURN_FILE in e2e/fixtures/bin/roubo-e2e-cursor-stub. */
 const FINISH_TURN_FILE = ".roubo-e2e-cursor-finish-turn";
@@ -237,123 +253,6 @@ const INSTALL_OBSERVATIONS: Record<string, Record<string, string>> = {
   S004: { "S004-O01": "A Cursor session starts." },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  label?: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
-interface NotificationEntry {
-  id: string;
-  type: string;
-  sourceSessionId?: string;
-  metadata?: Record<string, unknown>;
-}
-
-interface DeclaredPermissions {
-  network?: { hosts?: unknown[] };
-  credentials?: { slots?: unknown[] };
-  filesystem?: { paths?: unknown[] };
-  processes?: boolean;
-  ports?: boolean;
-  docker?: boolean;
-}
-
-/**
- * The declared privilege set as one comparable line, so the consent gate's
- * contents are asserted against one rendering of it.
- */
-function summarisePrivileges(permissions: DeclaredPermissions | undefined): string {
-  return [
-    `network.hosts=${JSON.stringify(permissions?.network?.hosts ?? [])}`,
-    `credentials.slots=${JSON.stringify(permissions?.credentials?.slots ?? [])}`,
-    `filesystem.paths=${JSON.stringify(permissions?.filesystem?.paths ?? [])}`,
-    `processes=${permissions?.processes === true}`,
-    `ports=${permissions?.ports === true}`,
-    `docker=${permissions?.docker === true}`,
-  ].join(", ");
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  if (res.status() !== 200) return [];
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are NOT
- * cleared by `/test/__reset`, so a session from an earlier run would shadow the
- * one under test and leave a heartbeating stub behind.
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until a live Cursor session is listed on the bench, or give up after ~10s. */
-async function waitForLiveCursorSession(
-  request: APIRequestContext,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === CURSOR_PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return { seen };
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map(
-          (session) =>
-            `${session.id}: status=${session.status}, agent=${session.agentPluginId ?? "none"}, command=${session.command ?? "none"}`,
-        )
-        .join("; ");
-}
-
-/** Poll until the spawned stub has written its argv, or give up after ~10s. */
-async function waitForCapturedArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const argv = readCapturedCursorArgv();
-    if (argv !== null) return argv;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return null;
-}
-
-/** Poll until the spawned stub has written its working directory, or give up after ~10s. */
-async function waitForCapturedCwd(): Promise<string | null> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const cwd = readCapturedCursorCwd();
-    if (cwd !== null) return cwd;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return null;
-}
-
-/** The bench's notifications, read through the route the bench screens use. */
-async function readNotifications(request: APIRequestContext): Promise<NotificationEntry[]> {
-  const bench = (await readBenches(request, PROJECT_ID)).find((entry) => entry.id === BENCH_ID);
-  return (bench?.notifications ?? []) as NotificationEntry[];
-}
-
-function describeNotifications(notifications: NotificationEntry[]): string {
-  return notifications.length === 0
-    ? "no notifications on the bench"
-    : notifications.map((n) => `${n.type} (session ${n.sourceSessionId ?? "none"})`).join("; ");
-}
-
 /** Resolve symlinks, so a tmpdir under /var and its /private/var target compare equal. */
 function realPath(path: string): string {
   try {
@@ -363,85 +262,13 @@ function realPath(path: string): string {
   }
 }
 
-/**
- * Set the app-level jig behaviour, preserving the pinned default agent. The
- * APCC-TC-025 guard turns auto-inject off and restores it afterwards; an
- * interrupted run of it must not leave this journey's jig un-injected.
- */
-async function setJigSettings(
-  request: APIRequestContext,
-  jigs: { autoInject: boolean; autoExecute: boolean },
-): Promise<void> {
-  const current = (await (await request.get("/api/settings")).json()) as {
-    theme?: string;
-    jigs?: { defaultAgentPluginId?: string };
-  };
-  const res = await request.put("/api/settings", {
-    data: {
-      theme: current.theme ?? "dark",
-      jigs: {
-        ...jigs,
-        ...(current.jigs?.defaultAgentPluginId != null && {
-          defaultAgentPluginId: current.jigs.defaultAgentPluginId,
-        }),
-      },
-    },
-  });
-  expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
-}
-
-/**
- * Click a target the journey has already TOLERATED a wait for. A bare `click()`
- * on a locator that never appeared blocks until the test times out, which loses
- * the FR-020 attribution; the observation that follows reports the missing
- * target instead.
- */
-async function clickIfPresent(locator: Locator): Promise<void> {
-  if ((await locator.count()) === 1) await locator.click();
-}
-
-/** One session tab, located by its short label (the tab bar's own text). */
-function sessionTab(page: Page, label: string): Locator {
-  // The label span's parent IS the tab: `..` walks to it without depending on
-  // any styling class, and the tab carries no test id of its own.
-  return page.getByText(label, { exact: true }).locator("..");
-}
-
-/**
- * Open the split button's grouped launch menu. With no sessions open the tab bar
- * and the empty state each render one chevron; the first is the one in the tab
- * bar. Every wait is TOLERATED, so a menu that never opens is reported by the
- * observation that reads it.
- */
-async function openLaunchMenu(page: Page): Promise<Locator> {
-  const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
-  await trigger.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  await clickIfPresent(trigger);
-  const menu = page.getByRole("menu");
-  // The menu's sections render before the agent inventory resolves, so wait on
-  // a row rather than on the menu alone.
-  await menu
-    .getByTestId("launch-agent-item")
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .catch(() => {});
-  return menu;
-}
-
-/** Select the AI Agents settings tab on an already-loaded settings page. */
-async function selectAgentsTab(page: Page): Promise<void> {
-  const tab = page.getByRole("tab", { name: "AI Agents" });
-  await expect(tab, "the AI Agents settings tab renders").toBeVisible();
-  await tab.click();
-}
-
 test.beforeEach(async ({ request }) => {
   // Every tolerated wait is time an observation may take before it reports a
   // divergence, and on a failing run they add up past the 30s default. A budget
   // that expired mid-step would replace the FR-020 block with a bare timeout.
   test.setTimeout(120_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -483,7 +310,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   const workspace = await readBenchWorkspacePath(request, PROJECT_ID, BENCH_ID).catch(() => null);
   if (workspace !== null) rmSync(join(workspace, FINISH_TURN_FILE), { force: true });
   await setAppAgentTools(request, []);
@@ -554,7 +381,7 @@ test(
 
     // --- S003: start the launch action ------------------------------------------
     await clickIfPresent(presetRow);
-    const { live, seen } = await waitForLiveCursorSession(request);
+    const { live, seen } = await waitForLiveSession(request, BENCH, CURSOR_PLUGIN_ID);
     const agentTab = sessionTab(page, AGENT_TAB_LABEL);
     await agentTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
     const agentTabCount = await agentTab.count();
@@ -567,7 +394,7 @@ test(
     );
     const sessionId = live?.id ?? "";
 
-    const argv = await waitForCapturedArgv();
+    const argv = await waitForCaptured(readCapturedCursorArgv);
     observeLaunch(
       LAUNCH_STEPS.S003,
       "S003-O02",
@@ -578,7 +405,7 @@ test(
 
     // No API surface reports a session's working directory, so the child's own
     // `process.cwd()` is the evidence, compared after resolving symlinks.
-    const cwd = await waitForCapturedCwd();
+    const cwd = await waitForCaptured(readCapturedCursorCwd);
     observeLaunch(
       LAUNCH_STEPS.S003,
       "S003-O03",
@@ -629,12 +456,12 @@ test(
     await page.goto("about:blank");
     // Whatever the bench already carries is the baseline, so only a notification
     // raised after the turn counts.
-    const before = new Set((await readNotifications(request)).map((n) => n.id));
+    const before = new Set((await readNotifications(request, BENCH)).map((n) => n.id));
     writeFileSync(join(workspace, FINISH_TURN_FILE), "finish\n", "utf-8");
-    let raised: NotificationEntry | undefined;
-    let notifications: NotificationEntry[] = [];
+    let raised: BenchNotification | undefined;
+    let notifications: BenchNotification[] = [];
     for (let attempt = 0; attempt < 150 && raised === undefined; attempt += 1) {
-      notifications = await readNotifications(request);
+      notifications = await readNotifications(request, BENCH);
       raised = notifications.find(
         (n) => n.type === "agent-waiting" && n.sourceSessionId === sessionId && !before.has(n.id),
       );
@@ -661,7 +488,7 @@ test(
     // AI Agents card carries the unavailable notice.
     const settingsRes = await page.goto("/settings#ai-agents");
     expect(settingsRes?.status(), "GET /settings").toBe(200);
-    await selectAgentsTab(page);
+    await selectSettingsTab(page, "AI Agents");
     const installed = page.getByRole("region", { name: "Installed agent plugins" });
     const unavailable = page.getByTestId(`agent-unavailable-${CURSOR_PLUGIN_ID}`);
     await unavailable.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
@@ -735,7 +562,7 @@ test(
     // --- S003: install it and grant the consent it asks for ---------------------
     const consentRes = await request.get(`/api/plugins/${CURSOR_PLUGIN_ID}/consent`);
     expect(consentRes.status(), `GET /api/plugins/${CURSOR_PLUGIN_ID}/consent`).toBe(200);
-    const consentBody = (await consentRes.json()) as { declared?: DeclaredPermissions };
+    const consentBody = (await consentRes.json()) as { declared?: PluginPermissions };
     const declaredPrivileges = summarisePrivileges(consentBody.declared);
     await consentAgent(request, CURSOR_PLUGIN_ID);
     // The harness's analogue of the install commit: enabling the force-disabled
@@ -753,7 +580,7 @@ test(
     // before the card can reflect them.
     const reloaded = await page.reload();
     expect(reloaded?.status(), "reload /settings").toBe(200);
-    await selectAgentsTab(page);
+    await selectSettingsTab(page, "AI Agents");
     const agentCard = installed.getByTestId(`agent-plugin-card-${CURSOR_PLUGIN_ID}`);
     await agentCard.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
     const agentCardCount = await agentCard.count();
@@ -810,8 +637,8 @@ test(
     const rowCount = await row.count();
     await clickIfPresent(row);
 
-    const { live, seen } = await waitForLiveCursorSession(request);
-    const argv = live === undefined ? null : await waitForCapturedArgv();
+    const { live, seen } = await waitForLiveSession(request, BENCH, CURSOR_PLUGIN_ID);
+    const argv = live === undefined ? null : await waitForCaptured(readCapturedCursorArgv);
     const captured = argv ?? [];
     const modeIndex = captured.findIndex(
       (token, index) => token === "--mode" && captured[index + 1] === INSTALL_MODE,

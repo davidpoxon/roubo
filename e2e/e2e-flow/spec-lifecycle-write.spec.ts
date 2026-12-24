@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   loadAppShell,
   readSpecManifest,
@@ -17,6 +17,7 @@ import {
   SATCA_WRITE_OWNING_SLICES,
   SATCA_WRITE_REASON,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList, defaultRow } from "./_support/testbench-page.js";
 
 // E2E (#1166): the integrated drift guard for the "archive or supersede a whole
 // spec from the picker, and reverse either" journey (SATCA-TC-047/048/049/050
@@ -40,24 +41,6 @@ import {
 const SCENARIO = "default";
 const NOW = "2026-07-10T09:00:00.000Z";
 const PROJECT_ID = "satca-tc-047-lifecycle-write";
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), "precondition: read settings").toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), "precondition: PUT /api/settings testBench.enabled").toBe(200);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
@@ -105,15 +88,6 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
   const supersedeDialog = page.getByRole("dialog", { name: "Supersede this specification" });
   const revealControl = dialog.getByRole("button", { name: /^Show archived/ });
   const archivedRegion = dialog.locator('[aria-label="Archived specs"]');
-  // A row in the picker's DEFAULT list, i.e. one that is not inside a disclosed
-  // group. The archived group (and the all-passed one) is a role="group" child of
-  // the selection group, so excluding those children is what distinguishes
-  // "listed by default" from "revealed behind a control": once the reveal is on,
-  // an archived row is still a visible radio, just not a default-list one.
-  const defaultRow = (slug: string) =>
-    dialog
-      .locator('[role="radiogroup"] > div:not([role="group"])')
-      .getByRole("radio", { name: new RegExp(`^${slug}`) });
   const archivedRow = (slug: string) =>
     archivedRegion.getByRole("radio", { name: new RegExp(`^${slug}`) });
   const actionsFor = (slug: string) => dialog.getByRole("button", { name: `Actions for ${slug}` });
@@ -122,9 +96,9 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
     await page.getByText("Bench 1").locator("xpath=ancestor::button[1]").click();
     await page.getByRole("button", { name: "Create a TestBench" }).click();
     await expect(dialog).toBeVisible();
-    await expect(defaultRow(SATCA_LIVE_SPEC_SLUG)).toBeVisible();
-    await expect(defaultRow(SATCA_RICH_SPEC_SLUG)).toBeVisible();
-    await expect(defaultRow(SATCA_SUPERSEDED_SPEC_SLUG)).toBeVisible();
+    await expect(defaultRow(dialog, SATCA_LIVE_SPEC_SLUG)).toBeVisible();
+    await expect(defaultRow(dialog, SATCA_RICH_SPEC_SLUG)).toBeVisible();
+    await expect(defaultRow(dialog, SATCA_SUPERSEDED_SPEC_SLUG)).toBeVisible();
     await expect(revealControl).toBeHidden();
   });
 
@@ -151,7 +125,7 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
 
     // The row leaves the default list and joins the archived group.
     await expect(
-      defaultRow(SATCA_LIVE_SPEC_SLUG),
+      defaultRow(dialog, SATCA_LIVE_SPEC_SLUG),
       `${SATCA_WRITE_OWNING_SLICES.archive}: the archived spec leaves the default list`,
     ).toBeHidden();
 
@@ -185,7 +159,7 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
 
     // S003-O01: the spec returns to the default picker list.
     await expect(
-      defaultRow(SATCA_LIVE_SPEC_SLUG),
+      defaultRow(dialog, SATCA_LIVE_SPEC_SLUG),
       `${SATCA_WRITE_OWNING_SLICES.reverse}: the restored spec is back in the default list`,
     ).toBeVisible();
 
@@ -212,7 +186,7 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
     await expect(archiveDialog).toBeVisible();
     await archiveDialog.getByLabel("Reason (optional)").fill(SATCA_WRITE_REASON);
     await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
-    await expect(defaultRow(SATCA_RICH_SPEC_SLUG)).toBeHidden();
+    await expect(defaultRow(dialog, SATCA_RICH_SPEC_SLUG)).toBeHidden();
 
     const after = await readSpecManifest(request, {
       projectId: PROJECT_ID,
@@ -270,7 +244,7 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
     await options.filter({ hasText: SATCA_LIVE_SPEC_SLUG }).click();
     await supersedeDialog.getByRole("button", { name: "Supersede", exact: true }).click();
 
-    await expect(defaultRow(SATCA_SUPERSEDED_SPEC_SLUG)).toBeHidden();
+    await expect(defaultRow(dialog, SATCA_SUPERSEDED_SPEC_SLUG)).toBeHidden();
     const superseded = await readSpecManifest(request, {
       projectId: PROJECT_ID,
       slug: SATCA_SUPERSEDED_SPEC_SLUG,
@@ -287,7 +261,7 @@ test("SATCA-TC-047/048/049/050: archiving and superseding a spec write the manif
 
     // S004-O01: the spec returns to the default list with no superseding pointer.
     await expect(
-      defaultRow(SATCA_SUPERSEDED_SPEC_SLUG),
+      defaultRow(dialog, SATCA_SUPERSEDED_SPEC_SLUG),
       `${SATCA_WRITE_OWNING_SLICES.reverse}: the restored spec is back in the default list`,
     ).toBeVisible();
     const restored = await readSpecManifest(request, {

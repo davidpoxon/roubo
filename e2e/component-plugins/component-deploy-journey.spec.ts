@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "./_support/step-runner.js";
+import { listPlugins } from "../e2e-flow/_support/scenario.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "CP-TC-028"; the per-observation observe() call sites below are unchanged.
@@ -75,19 +76,6 @@ const STEPS: Record<string, JourneyStep> = {
     owners: [SLICE.cleanup, SLICE.ledger, SLICE.dispatch],
   },
 };
-
-interface PluginListEntry {
-  id: string;
-  status: string;
-  manifest: { kind?: string } | null;
-}
-
-async function listPlugins(request: APIRequestContext): Promise<PluginListEntry[]> {
-  const res = await request.get("/api/plugins");
-  expect(res.status(), "GET /api/plugins").toBe(200);
-  const body = (await res.json()) as { plugins: PluginListEntry[] };
-  return body.plugins;
-}
 
 interface BenchWire {
   status?: string;
