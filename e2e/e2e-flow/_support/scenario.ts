@@ -126,7 +126,7 @@ export async function setCutListDiskCacheEnabled(
  * freshly resolved source so the spec can assert the degrade/reconnect at the
  * catalog-client boundary. `/test/__reset` restores reachable:true so the toggle
  * never leaks into a later spec (IP-NFR-018). Returns the resolved catalog source
- * ("network" | "cache" | "seed").
+ * ("network" | "cache").
  */
 export async function setMarketplaceReachable(
   request: APIRequestContext,

@@ -58,11 +58,8 @@
 // provenance is DRIVEN by the server-side fact this journey pins: the install record
 // grades unverified (unverified === true, sourceId !== first-party), which
 // recordProvenance() maps to the one amber Unverified treatment across list, card, and
-// drawer. Two harness realities force a distinct fixture id rather than the literal
-// `ghe`: in the e2e/integration harness `ghe` is a bundled plugin (already
-// installed) AND the first-party seed catalog serves a `ghe` entry, so a
-// workplace `ghe` entry would collide cross-source (the pick-a-source ambiguity path,
-// CPHMTP-TC-033/034, a DIFFERENT case) and read as already-installed. A distinct,
+// drawer. The fixture id is not the literal `ghe` of the case: in the e2e harness `ghe`
+// is a bundled plugin, so an entry of that id would read as installed. A distinct,
 // non-bundled, non-first-party id keeps the journey the clean browse -> filter ->
 // unverified -> install -> provenance path CPHMTP-TC-027 specifies.
 //

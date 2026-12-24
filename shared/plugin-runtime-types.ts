@@ -58,11 +58,11 @@ export interface PluginRecord {
   // ledger simply omits these, so no migration is needed.
   //
   // Absent FAILS CLOSED to unverified. Every install path now stamps a row: a
-  // first-party seed, a marketplace install, and the raw git / local paths all
-  // record one (#981), so the client grades trust by
-  // the ledger row rather than the plugin's self-asserted id. A record with no
-  // provenance fields (in practice one predating the ledger) therefore reads as
-  // unverified, never first-party (CPHMTP-NFR-001, #977).
+  // marketplace install and the raw git / local paths all record one (#981), so
+  // the client grades trust by the ledger row rather than the plugin's
+  // self-asserted id. A record with no provenance fields (in practice one
+  // predating the ledger) therefore reads as unverified, never first-party
+  // (CPHMTP-NFR-001, #977).
   //
   // Stamped when a record is rebuilt from disk, read from the provenance ledger
   // (~/.roubo/plugins-provenance.json) that the install commit wrote: the record

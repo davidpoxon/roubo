@@ -285,12 +285,11 @@ function annotate(
   const record = pluginManager.listInstalled().find((r) => r.id === entry.id);
   const installed = record !== undefined;
   const installedVersion = record?.manifest?.version ?? null;
-  // Bundled plugins (e.g. github-com) ship with Roubo and update with it; they
-  // cannot be updated in place. The catalog source for such an entry is the same
-  // bundled directory, so a stale catalog `version` field could otherwise read as
-  // a newer release and offer an Update action that always fails at
-  // previewUpdateFromGitUrl (#753). Suppress updateAvailable for bundled
-  // records here, where it is computed, so the card shows them as Installed.
+  // A bundled plugin cannot be updated in place: an Update action would always
+  // fail at previewUpdateFromGitUrl (#753). The app ships none (#993), so only a
+  // bundled-plugins directory that a developer or an e2e run sets gives one.
+  // Suppress updateAvailable for bundled records here, where it is computed, so
+  // the card shows them as Installed.
   const updateAvailable =
     installed &&
     record?.source !== "bundled" &&
