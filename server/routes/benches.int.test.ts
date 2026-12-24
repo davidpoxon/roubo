@@ -59,6 +59,15 @@ const runs = (id = "runner", lines = 1) => ({
 });
 
 const url = "/p1/benches/1";
+/** A container of the user, which a component can have. */
+const container = {
+  Id: "0123456789abcdef",
+  Names: ["/db-1"],
+  Image: "postgres:16",
+  State: "running",
+  Ports: [{ PrivatePort: 5432, PublicPort: 15432 }],
+};
+const assign = (body: object) => request(app).post(`${url}/assign-container`).send(body);
 let repoPath: string;
 let workspacePath: string;
 
@@ -593,12 +602,8 @@ describe("the components of a bench", () => {
     it.each(stops)(
       "leave no container when the user assigns another one, and the bench %s (#2043)",
       async (_, stop) => {
-        const Ports = [{ PrivatePort: 5432, PublicPort: 15432 }];
-        listContainers.mockResolvedValue([
-          { Id: "0123456789abcdef", Names: ["/db-1"], Image: "postgres:16", Ports },
-        ]);
-        const body = { containerId: "0123456789ab", component: "backend" };
-        await request(app).post(`${url}/assign-container`).send(body).expect(200);
+        listContainers.mockResolvedValue([container]);
+        await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
 
         await stop();
         expect(await containerIsLeft()).toBe(false);
@@ -845,15 +850,6 @@ describe("GET /:projectId/agent-presets", () => {
 });
 
 describe("the container of a component", () => {
-  const container = {
-    Id: "0123456789abcdef",
-    Names: ["/db-1"],
-    Image: "postgres:16",
-    State: "running",
-    Ports: [{ PrivatePort: 5432, PublicPort: 15432 }],
-  };
-  const assign = (body: object) => request(app).post(`${url}/assign-container`).send(body);
-
   beforeEach(() => {
     listContainers.mockResolvedValue([container]);
     addProject();

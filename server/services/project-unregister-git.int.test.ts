@@ -50,7 +50,10 @@ vi.mock("./sse.js", () => ({
   clearComponentStatusForBench: vi.fn(),
 }));
 
-vi.mock("./docker.js", () => ({ getComposeProjectName: vi.fn(() => "roubo-test-project") }));
+vi.mock("./docker.js", () => ({
+  getComposeProjectName: vi.fn(() => "roubo-test-project"),
+  isStartingContainers: vi.fn(() => false),
+}));
 vi.mock("./process-manager.js", () => ({ stopProcess: vi.fn() }));
 
 import { parseConfig } from "./config-parser.js";

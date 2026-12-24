@@ -1431,19 +1431,19 @@ async function stopBenchForUnregister(
   const down = async (step: () => Promise<void>) => {
     if (!(await attempt(`composeDown(${composeProject})`, step))) composeDownFailed = true;
   };
-  // A compose project the ledger lists can be up without a cached descriptor:
-  // assigning a container drops the descriptor and leaves the project up.
-  let recorded = false;
+  // A compose project can be up without a cached descriptor: assigning a
+  // container drops the descriptor and leaves the project up.
+  let canBeUp = false;
   if (dockerComposeFiles.size === 0) {
     await attempt("reading the ledger", () => {
-      recorded = isComposeProjectInLedger(projectId, benchId);
+      canBeUp = canComposeProjectBeUp(projectId, benchId);
     });
   }
   if (dockerComposeFiles.size > 0 && fs.existsSync(workspacePath)) {
     for (const composeFile of dockerComposeFiles) {
       await down(() => dockerService.composeDown(composeProject, composeFile, workspacePath));
     }
-  } else if (dockerComposeFiles.size > 0 || recorded) {
+  } else if (dockerComposeFiles.size > 0 || canBeUp) {
     // The compose file went with the workspace, or no descriptor names it, so
     // select the project by name.
     await down(() => dockerService.composeDownByProject(composeProject));
@@ -2335,9 +2335,9 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // docker-field (#663, NFR-006). A never-started bench has no descriptors, so
   // its teardown shows no docker-down step, matching prior behaviour for benches
   // that never brought a container up. Assigning a container drops the
-  // descriptor and leaves the compose project up, so the ledger counts too.
+  // descriptor and leaves the compose project up, so that counts too.
   const hasDockerComponents =
-    isComposeProjectInLedger(projectId, benchId) ||
+    canComposeProjectBeUp(projectId, benchId) ||
     componentNames.some(
       (name) =>
         componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
@@ -2654,11 +2654,15 @@ function ledgerProcessIds(projectId: string, benchId: number): string[] {
   return ledgerRowsOf(projectId, benchId).flatMap((entry) => entry.processIds);
 }
 
-/** Whether the ledger lists the compose project of a bench, so it can be up. */
-function isComposeProjectInLedger(projectId: string, benchId: number): boolean {
+/**
+ * Whether the compose project of a bench can have containers: the ledger lists it,
+ * or a command starts them now and the ledger gets the project after it (#2043).
+ */
+function canComposeProjectBeUp(projectId: string, benchId: number): boolean {
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
-  return ledgerRowsOf(projectId, benchId).some((entry) =>
-    entry.composeProjects.includes(composeProject),
+  return (
+    dockerService.isStartingContainers(composeProject) ||
+    ledgerRowsOf(projectId, benchId).some((entry) => entry.composeProjects.includes(composeProject))
   );
 }
 
@@ -3127,7 +3131,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
       }
     }
     // As in Clear: a project can be up with no descriptor that names it.
-    if (downedComposeFiles.size === 0 && isComposeProjectInLedger(projectId, benchId)) {
+    if (downedComposeFiles.size === 0 && canComposeProjectBeUp(projectId, benchId)) {
       await dockerService.composeDownByProject(projectName).catch(() => {});
     }
 

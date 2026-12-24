@@ -252,9 +252,6 @@ async function runDocker(
   const capturedOutput: string[] = [];
 
   startPhase(ctx, phases, "Starting container");
-  // Record before the command (AC5): it can pull an image for minutes, and a
-  // teardown or the orphan sweep must take down what it started by then (#2043).
-  led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
   const up = await docker.composeUp({
     composeFile: descriptor.composeFile,
     service: descriptor.service,
@@ -269,6 +266,9 @@ async function runDocker(
   if (!up.success) {
     throw new Error(up.error ?? "composeUp failed");
   }
+  // Record the compose project as soon as it is up (AC5), so the orphan sweep
+  // can reap it even if a later phase throws.
+  led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
 
   startPhase(ctx, phases, "Waiting for healthy");
   const healthy = await docker.waitForHealthy(projectName, descriptor.service);

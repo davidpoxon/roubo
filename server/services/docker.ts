@@ -45,6 +45,11 @@ async function runStartingCommand(
   }
 }
 
+/** Whether a command that starts containers in the project runs now. */
+export function isStartingContainers(projectName: string): boolean {
+  return startingCommands.has(projectName);
+}
+
 /**
  * Ends what still starts containers in the project. A `down` does this first: an
  * `up` that pulls an image would start its container after the `down` (#2043).
