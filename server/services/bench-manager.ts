@@ -432,9 +432,55 @@ export function initialize() {
   }
 }
 
+/**
+ * The state of the container of each component that has one, by
+ * `descriptorKindKey`. The compose containers of all benches take one call to
+ * Docker. The descriptor that the engine pushed (the plugin's output) tells core
+ * which host resource backs each component; core reads no config docker-field
+ * (#663, NFR-006) and never polls the plugin over IPC (NFR-002).
+ */
+async function readContainerStatuses(
+  list: Iterable<Bench>,
+): Promise<Map<string, ContainerStatusResult>> {
+  const statuses = new Map<string, ContainerStatusResult>();
+  const composeQueries = new Map<string, { projectName: string; service: string }>();
+  for (const bench of list) {
+    for (const name of Object.keys(configOfBench(bench)?.components ?? {})) {
+      const key = descriptorKindKey(bench.projectId, bench.id, name);
+      // An imperative plugin has no ProvisionDescriptor to resolve (there is no
+      // translate), so skip the resolve entirely rather than round-trip a
+      // translate that would only fail with MethodNotFound (#887).
+      const binding = resolveBenchBinding(bench.projectId, bench.id, name);
+      if (!isNotBound(binding) && getComponentMode(binding.pluginId) === "imperative") continue;
+      const descriptor = await getOrResolveDescriptor(bench.projectId, bench.id, name);
+      if (descriptor && descriptor.kind !== "docker") continue;
+      const assigned = bench.assignedContainers?.[name];
+      if (assigned) {
+        // The user owns this container, so no compose project of the bench has
+        // it (#2041).
+        const status = await dockerService.getContainerStatusById(assigned.containerId);
+        statuses.set(key, { status, id: assigned.containerId });
+      } else if (descriptor) {
+        composeQueries.set(key, {
+          projectName: dockerService.getComposeProjectName(bench.projectId, bench.id),
+          service: descriptor.service,
+        });
+      }
+    }
+  }
+  if (composeQueries.size > 0) {
+    const found = await dockerService.getContainerStatuses([...composeQueries.values()]);
+    for (const [key, { projectName, service }] of composeQueries) {
+      statuses.set(
+        key,
+        found.get(`${projectName}/${service}`) ?? { status: "not_found", id: null },
+      );
+    }
+  }
+  return statuses;
+}
+
 export async function reconcile() {
-  // Collect docker queries across all benches for a single batched API call
-  const dockerQueries: Array<{ projectName: string; service: string }> = [];
   const validBenches: Bench[] = [];
   const workspaceCache = new Map<string, string>();
 
@@ -480,21 +526,9 @@ export async function reconcile() {
     }
 
     validBenches.push(bench);
-    for (const name of Object.keys(benchConfig(bench, project.config).components)) {
-      const descriptor = await getOrResolveDescriptor(bench.projectId, bench.id, name);
-      if (descriptor?.kind === "docker") {
-        dockerQueries.push({
-          projectName: dockerService.getComposeProjectName(bench.projectId, bench.id),
-          service: descriptor.service,
-        });
-      }
-    }
   }
 
-  const containerStatuses =
-    dockerQueries.length > 0
-      ? await dockerService.getContainerStatuses(dockerQueries)
-      : new Map<string, ContainerStatusResult>();
+  const containerStatuses = await readContainerStatuses(validBenches);
 
   for (const bench of validBenches) {
     const project = projectRegistry.getProject(bench.projectId);
@@ -504,26 +538,19 @@ export async function reconcile() {
     // plugin over IPC (NFR-002). The cached descriptor tells core which host
     // resource backs each component, with no config docker-field read.
     for (const name of Object.keys(benchConfig(bench, project.config).components)) {
-      const descriptor = componentDescriptors.get(
-        descriptorKindKey(bench.projectId, bench.id, name),
-      );
+      const container = containerStatuses.get(descriptorKindKey(bench.projectId, bench.id, name));
       const binding = resolveBenchBinding(bench.projectId, bench.id, name);
       const pluginId = isNotBound(binding) ? undefined : binding.pluginId;
-      if (descriptor?.kind === "docker") {
-        const projectName = dockerService.getComposeProjectName(bench.projectId, bench.id);
-        const entry = containerStatuses.get(`${projectName}/${descriptor.service}`);
-        const containerStatus = entry?.status ?? "not_found";
+      if (container) {
         const newStatus =
-          containerStatus === "running"
-            ? "running"
-            : containerStatus === "starting"
-              ? "starting"
-              : ("stopped" as const);
+          container.status === "running" || container.status === "starting"
+            ? container.status
+            : "stopped";
         // Populate the container id while the container runs, and clear it
         // otherwise, so a crash-recovery reconcile surfaces the live id (and
         // drops a stale one) the same way the sibling process branch tracks the
         // pid (#892).
-        const containerId = newStatus === "running" ? (entry?.id ?? undefined) : undefined;
+        const containerId = newStatus === "running" ? (container.id ?? undefined) : undefined;
         if (bench.components[name]) {
           bench.components[name].status = newStatus;
           bench.components[name].containerId = containerId;
@@ -3915,6 +3942,14 @@ function benchHasLiveComponentOnPlugin(
 }
 
 /**
+ * The components that Stop left beside an assigned container: the user owns that
+ * container, so Stop does not touch it. Every other component with a container has
+ * the status of the container (#2041). A start puts a new entry in
+ * bench.components, so the component follows its container again.
+ */
+const stoppedBesideContainer = new WeakSet<ComponentStatus>();
+
+/**
  * Write the stopped state to a component entry. A hook or a process that is
  * stopping can push a status, and a push REPLACES bench.components[name], so a
  * caller passes the entry that is live after the teardown (#1922).
@@ -3988,7 +4023,9 @@ export async function stopComponent(
   // before this refactor's id scheme is cleaned up.
   await processManager.stopProcess(processId(projectId, benchId, componentName));
   // As above, a reported `url` survives the stop (#1206).
-  markComponentStopped(bench.components[componentName] ?? componentStatus);
+  const stopped = bench.components[componentName] ?? componentStatus;
+  markComponentStopped(stopped);
+  if (bench.assignedContainers?.[componentName]) stoppedBesideContainer.add(stopped);
 
   // Drop this component's own resource-ownership rows so a normal stop leaves no
   // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
@@ -4700,34 +4737,7 @@ function registerBrokerContextForBench(
 }
 
 export async function refreshComponentStatuses() {
-  // Collect all docker queries to batch into a single listContainers call. The
-  // descriptor the engine pushed (the plugin's output) tells core which host
-  // resource backs each component; core reads no config docker-field (#663,
-  // NFR-006) and never polls the plugin over IPC (NFR-002).
-  const dockerQueries: Array<{ projectName: string; service: string }> = [];
-  for (const bench of benches.values()) {
-    const project = projectRegistry.getProject(bench.projectId);
-    if (!project?.config) continue;
-    for (const name of Object.keys(benchConfig(bench, project.config).components)) {
-      // An imperative plugin has no ProvisionDescriptor to resolve (there is no
-      // translate), so skip the resolve entirely rather than round-trip a
-      // translate that would only fail with MethodNotFound (#887).
-      const binding = resolveBenchBinding(bench.projectId, bench.id, name);
-      if (!isNotBound(binding) && getComponentMode(binding.pluginId) === "imperative") continue;
-      const descriptor = await getOrResolveDescriptor(bench.projectId, bench.id, name);
-      if (descriptor?.kind === "docker" && bench.components[name]) {
-        dockerQueries.push({
-          projectName: dockerService.getComposeProjectName(bench.projectId, bench.id),
-          service: descriptor.service,
-        });
-      }
-    }
-  }
-
-  const containerStatuses =
-    dockerQueries.length > 0
-      ? await dockerService.getContainerStatuses(dockerQueries)
-      : new Map<string, ContainerStatusResult>();
+  const containerStatuses = await readContainerStatuses(benches.values());
 
   for (const bench of benches.values()) {
     const project = projectRegistry.getProject(bench.projectId);
@@ -4751,21 +4761,21 @@ export async function refreshComponentStatuses() {
         descriptorKindKey(bench.projectId, bench.id, name),
       );
       const pluginId = benchPluginId(bench.projectId, bench.id, name);
+      const container = containerStatuses.get(descriptorKindKey(bench.projectId, bench.id, name));
 
-      if (descriptor?.kind === "docker") {
-        const projectName = dockerService.getComposeProjectName(bench.projectId, bench.id);
-        const entry = containerStatuses.get(`${projectName}/${descriptor.service}`);
-        const containerStatus = entry?.status ?? "not_found";
+      if (container) {
+        if (stoppedBesideContainer.has(componentStatus)) continue;
         // Track the container id alongside the live status so the reported
         // ComponentStatus carries the id while the container runs, and drops it
         // when the container goes unhealthy or stops out of band
         // (#892).
-        if (containerStatus === "running") {
+        if (container.status === "running") {
           componentStatus.status = "running";
-          componentStatus.containerId = entry?.id ?? undefined;
-        } else if (containerStatus === "starting") {
+          componentStatus.containerId = container.id ?? undefined;
+          componentStatus.error = undefined;
+        } else if (container.status === "starting") {
           componentStatus.status = "starting";
-        } else if (containerStatus === "unhealthy") {
+        } else if (container.status === "unhealthy") {
           componentStatus.status = "stopped";
           componentStatus.containerId = undefined;
           componentStatus.error = "Container health check failed";
@@ -4780,9 +4790,7 @@ export async function refreshComponentStatuses() {
         // has no answer.
         if (isNotBound(resolveBenchBinding(bench.projectId, bench.id, name))) continue;
         await refreshImperativeComponentStatus(bench, name, pluginId, componentStatus, config);
-      } else if (pluginId && (descriptor || !bench.assignedContainers?.[name])) {
-        // With no descriptor, a component with an assigned container runs there
-        // and not in a process.
+      } else if (pluginId && descriptor?.kind !== "docker") {
         const procStatus = processManager.getProcessStatus(
           componentProcessId(pluginId, bench, name),
         );
@@ -4929,6 +4937,7 @@ export async function assignContainer(
   // Update component status to reflect external container
   if (bench.components[componentName]) {
     bench.components[componentName].status = container.status === "running" ? "running" : "stopped";
+    stoppedBesideContainer.delete(bench.components[componentName]);
   }
 
   stateService.updateBench(stateService.toPersistedBench(bench));
@@ -4974,6 +4983,7 @@ export async function unassignContainer(
   if (bench.components[componentName]) {
     bench.components[componentName].status = "stopped";
     bench.components[componentName].containerId = undefined;
+    stoppedBesideContainer.delete(bench.components[componentName]);
   }
 
   stateService.updateBench(stateService.toPersistedBench(bench));
