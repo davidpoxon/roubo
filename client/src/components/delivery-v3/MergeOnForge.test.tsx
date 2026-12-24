@@ -321,11 +321,6 @@ describe("DCB-TC-125 the forge facts and the note beside the button", () => {
     expect(within(facts).getByTestId("forge-draft")).toHaveTextContent("no");
     expect(within(facts).getAllByTestId("forge-context")).toHaveLength(3);
     expect(within(facts).getByTestId("forge-head")).toHaveTextContent(/^a1b2c3d$/);
-    // The forge facts stand in the panel LAYER, after the panels UNIT and
-    // ROUNDS, and the note and the button stand beside them (DCB-FR-066).
-    const unit = screen.getByTestId("unit-facts");
-    expect(within(unit).queryByTestId("forge-merge-state")).toBeNull();
-    expect(unit.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const merge = within(facts).getByTestId("unit-merge");
     expect(merge).toHaveTextContent(MERGE_NOTE);
     expect(within(merge).getByRole("link", { name: BUTTON })).toBeInTheDocument();

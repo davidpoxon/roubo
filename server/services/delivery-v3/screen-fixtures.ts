@@ -3,8 +3,8 @@
 // path /projects/demo/benches/fixture?delivery-state=<screen> of the client
 // then opens the Delivery tab with the fixture file
 // shared/delivery-v3/fixtures/screens/<screen>.json (see
-// @roubo/shared/delivery-v3/screen-fixture), and the visual check of each
-// prototype screen reaches the built screen through it.
+// @roubo/shared/delivery-v3/screen-fixture), so a browser test or a developer
+// opens a screen with no delivery behind it.
 //
 // The registration is held here, in memory, and nowhere else: the project
 // registry, projects.json and state.json never hold the project `demo`, so the

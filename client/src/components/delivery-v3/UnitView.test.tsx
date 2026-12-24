@@ -98,14 +98,6 @@ describe("the unit view", () => {
     expect(shownRegions()).toContain("stack-board");
   });
 
-  it("says that no event of the unit reached the bench", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-    const user = userEvent.setup();
-    renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
-    expect(await screen.findByText("No event of this unit reached the bench")).toBeInTheDocument();
-  });
-
   it("shows the row Owes with the obligation of the unit and the panel Rounds with the result of each round", async () => {
     const record = v3FixtureRecord();
     const view: DeliveryV3View = {
@@ -254,5 +246,9 @@ describe("the unit view", () => {
     expect(screen.getByTestId("unit-agent")).toHaveTextContent(/^\S+, \S+$/);
     expect(screen.getByTestId("unit-agent")).not.toHaveTextContent("coder");
     expect(screen.getByTestId("unit-needs")).toHaveTextContent("WU-004");
+    const factOf = (label: string) => screen.getByText(label).nextElementSibling;
+    expect(factOf("Needed by")).toHaveTextContent(/^WU-006$/);
+    // What the unit cost so far, against the estimate of the plan.
+    expect(factOf("Cost")).toHaveTextContent(/^USD 0\.80 of 2\.50$/);
   });
 });

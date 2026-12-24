@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     // Listen on the IPv4 loopback, as the API server does. With no host, Vite
     // binds `localhost`, which Node resolves to ::1 first on macOS, so a client
-    // that dials 127.0.0.1 (the render of the visual check) never connects.
+    // that dials 127.0.0.1 never connects.
     // A browser that opens `localhost` still falls back to 127.0.0.1.
     host: "127.0.0.1",
     port,
