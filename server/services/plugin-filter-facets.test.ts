@@ -8,7 +8,7 @@ import {
   getPluginFilterFacets,
 } from "./plugin-filter-facets.js";
 import * as pluginManager from "./plugin-manager.js";
-import { methodNotFound } from "../test/plugins.js";
+import { methodNotFound } from "../../shared/test/plugins.js";
 
 const PLUGIN_ID = "github-com";
 

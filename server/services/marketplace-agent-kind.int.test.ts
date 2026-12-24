@@ -124,7 +124,7 @@ import {
   releaseEntry,
   serveCatalogs,
 } from "../test/marketplace-install.js";
-import { makePluginRecord, makeAgentManifest } from "../test/plugins.js";
+import { makePluginRecord, makeAgentManifest } from "../../shared/test/plugins.js";
 
 const installedAgentRecord = () =>
   makePluginRecord({

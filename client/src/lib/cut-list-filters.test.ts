@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import type { NormalizedIssue } from "@roubo/shared";
 import {
   applyFilters,
   activeFilterCount,
@@ -8,26 +7,7 @@ import {
   isFiltersEmpty,
   setFacetSelection,
 } from "./cut-list-filters";
-
-function makeIssue(externalId: string, overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: null,
-    currentState: "Open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-    ...overrides,
-  };
-}
+import { makeIssue } from "../../../shared/test/issues";
 
 describe("createEmptyFilters", () => {
   it("returns an empty, fresh state", () => {
@@ -86,10 +66,20 @@ describe("setFacetSelection / getFacetSelection", () => {
 
 describe("applyFilters", () => {
   const issues = [
-    makeIssue("1", { issueType: "Bug", labels: ["frontend", "api"], currentState: "Open" }),
-    makeIssue("2", { issueType: "Feature", labels: ["backend"], currentState: "In progress" }),
-    makeIssue("3", { issueType: "Bug", labels: ["frontend"], currentState: "Closed" }),
-    makeIssue("4", { labels: [], currentState: "Done" }),
+    makeIssue({
+      externalId: "1",
+      issueType: "Bug",
+      labels: ["frontend", "api"],
+      currentState: "Open",
+    }),
+    makeIssue({
+      externalId: "2",
+      issueType: "Feature",
+      labels: ["backend"],
+      currentState: "In progress",
+    }),
+    makeIssue({ externalId: "3", issueType: "Bug", labels: ["frontend"], currentState: "Closed" }),
+    makeIssue({ externalId: "4", labels: [], currentState: "Done" }),
   ];
 
   it("returns all issues when filters are empty and no exclusions apply", () => {
@@ -98,10 +88,10 @@ describe("applyFilters", () => {
 
   it("matches a facet selection against issue.facetValues when present (IP-TC-127)", () => {
     const withMilestone = [
-      makeIssue("10", { facetValues: { milestone: "v1.0" } }),
-      makeIssue("11", { facetValues: { milestone: "v2.0" } }),
-      makeIssue("12", { facetValues: { milestone: ["v1.0", "v2.0"] } }),
-      makeIssue("13"),
+      makeIssue({ externalId: "10", facetValues: { milestone: "v1.0" } }),
+      makeIssue({ externalId: "11", facetValues: { milestone: "v2.0" } }),
+      makeIssue({ externalId: "12", facetValues: { milestone: ["v1.0", "v2.0"] } }),
+      makeIssue({ externalId: "13" }),
     ];
     const filters = setFacetSelection(createEmptyFilters(), "milestone", new Set(["v1.0"]));
     const out = applyFilters(withMilestone, filters);
@@ -125,8 +115,8 @@ describe("applyFilters", () => {
   it("search filters by title and externalId", () => {
     const out = applyFilters(
       [
-        makeIssue("10", { title: "Add dark mode support" }),
-        makeIssue("123", { title: "Fix login bug" }),
+        makeIssue({ externalId: "10", title: "Add dark mode support" }),
+        makeIssue({ externalId: "123", title: "Fix login bug" }),
       ],
       { ...createEmptyFilters(), search: "LOGIN" },
     );

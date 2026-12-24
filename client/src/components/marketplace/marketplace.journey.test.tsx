@@ -59,7 +59,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
 import Marketplace from "./Marketplace";
 
@@ -96,6 +95,8 @@ import {
   cancelInstallPlugin,
   grantPluginConsent,
 } from "../../lib/api";
+import { FIRST_PARTY_STATUS, listing } from "../../test/marketplace";
+import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
 
 const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
 const mockedInstall = vi.mocked(installFromMarketplace);
@@ -114,31 +115,8 @@ const PLUGIN_NAME = "Redis";
 
 // ── Fixtures ──
 
-function redisListing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: PLUGIN_ID,
-    name: PLUGIN_NAME,
-    kind: "component",
-    version: "1.3.0",
-    summary: "A Redis cache component.",
-    source: { type: "git", url: "https://example.com/redis.git" },
-    provenance: "roubo/plugins@redis",
-    integrity: "sha256-redis",
-    verified: true,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    ...over,
-  };
-}
-
 const OTHER_LISTINGS: MarketplaceListing[] = [
-  redisListing({
+  listing({
     id: "github-com",
     name: "GitHub.com",
     kind: "integration",
@@ -147,7 +125,7 @@ const OTHER_LISTINGS: MarketplaceListing[] = [
     installed: true,
     installedVersion: "0.2.0",
   }),
-  redisListing({
+  listing({
     id: "worker-queue",
     name: "Worker Queue",
     kind: "component",
@@ -242,29 +220,9 @@ const TC101_SEQUENCE = [
   TC101_STEPS.confirmUpdate,
 ];
 
-// ── FR-020 failure-output wrapper ──
-//
-// Each CP-TC-101 step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a failure
-// is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `CP-TC-101 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
-  redisState = redisListing();
+  redisState = listing();
   mockedFetch.mockImplementation((params) =>
     Promise.resolve({
       curated: true,
@@ -275,16 +233,7 @@ beforeEach(() => {
       fetchedAt: "2026-06-28T00:00:00.000Z",
       // First-party only: this journey registers no third-party source, so the
       // fan-out is a single healthy source and no filter chips render (#962).
-      sources: [
-        {
-          id: FIRST_PARTY_SOURCE_ID,
-          url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-          label: "Roubo first-party",
-          source: "network",
-          fetchedAt: "2026-06-28T00:00:00.000Z",
-          unavailable: false,
-        },
-      ],
+      sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: "2026-06-28T00:00:00.000Z" }],
     }),
   );
   mockedInstall.mockResolvedValue(installPreview("1.3.0"));
@@ -303,15 +252,7 @@ beforeEach(() => {
 describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integrity-verified), and updates", () => {
   it("runs the full journey end to end and matches CP-TC-101", async () => {
     const executed: string[] = [];
-    const track = async <T,>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(stepsOf("CP-TC-101", OWNING_SLICES), executed);
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = userEvent.setup();
@@ -432,7 +373,7 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
       async () => {
         // The confirm-mutation onSuccess invalidates the marketplace query; the
         // refetch must observe the plugin as installed so the card re-annotates.
-        redisState = redisListing({ installed: true, installedVersion: "1.3.0" });
+        redisState = listing({ installed: true, installedVersion: "1.3.0" });
 
         await user.click(getByTestId("marketplace-consent-confirm"));
 
@@ -470,7 +411,7 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
       TC101_STEPS.publishUpdate,
       "after the registry publishes v1.4.0 and the catalog reloads, the card shows marketplace-card-update with strikethrough v1.3.0 and v1.4.0",
       async () => {
-        redisState = redisListing({
+        redisState = listing({
           installed: true,
           installedVersion: "1.3.0",
           version: "1.4.0",
@@ -526,7 +467,7 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
       "ticking ack + confirm closes the dialog, adds no client update toast, the card shows v1.4.0 + Installed, and no integrity/signature error is shown",
       async () => {
         // After confirming the update, the reloaded catalog shows v1.4.0 installed.
-        redisState = redisListing({ installed: true, installedVersion: "1.4.0", version: "1.4.0" });
+        redisState = listing({ installed: true, installedVersion: "1.4.0", version: "1.4.0" });
 
         await user.click(within(getByTestId("marketplace-consent-ack")).getByRole("checkbox"));
         await waitFor(() => {

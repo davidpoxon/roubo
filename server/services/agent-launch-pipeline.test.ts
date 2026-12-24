@@ -60,7 +60,7 @@ import { AgentDescriptorError } from "./agent-launch-executor.js";
 import {
   makeAgentManifest as makeManifest,
   makeAgentRecord as makeRecord,
-} from "../test/plugins.js";
+} from "../../shared/test/plugins.js";
 
 const fakeConnection = {} as JsonRpcConnection;
 

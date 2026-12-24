@@ -12,7 +12,7 @@ import {
   resolveAllowedExecutables,
 } from "./plugin-spawn.js";
 import { thrownBy } from "../test/thrown.js";
-import { makeManifest, makePermissions } from "../test/plugins.js";
+import { makeManifest, makePermissions } from "../../shared/test/plugins.js";
 import { makePluginLog } from "../test/output.js";
 
 describe("plugin-spawn", () => {

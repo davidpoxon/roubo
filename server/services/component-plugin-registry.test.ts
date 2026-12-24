@@ -27,7 +27,7 @@ const consentMocks = vi.hoisted(() => ({
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 import { resolveBinding, isNotBound } from "./component-plugin-registry.js";
-import { makeManifest, makePluginRecord } from "../test/plugins.js";
+import { makeManifest, makePluginRecord } from "../../shared/test/plugins.js";
 
 // The record of an installed component plugin that is healthy.
 const makeRecord = (overrides: Partial<PluginRecord> = {}) =>

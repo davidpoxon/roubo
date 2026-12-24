@@ -3,12 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type {
-  InstallPreview,
-  MissingPluginResolution,
-  PluginManifest,
-  PluginRecord,
-} from "@roubo/shared";
+import type { InstallPreview, MissingPluginResolution } from "@roubo/shared";
 import { ApiError } from "../lib/api";
 import ToastProvider from "./ToastProvider";
 
@@ -29,17 +24,16 @@ vi.mock("react-router", async (importOriginal) => ({
 }));
 
 import MissingPluginDialog from "./MissingPluginDialog";
-import {
-  useInstallPluginPreview,
-  useInstallPluginConfirm,
-  useInstallPluginCancel,
-} from "../hooks/usePlugins";
 import { useMarketplaceInstallPreview } from "../hooks/useMarketplace";
 import { pasteInto } from "../test/paste";
+import { makeInstallPreview, makeManifest, makePluginRecord } from "../../../shared/test/plugins";
+import {
+  type Action,
+  idleAction,
+  type InstallActions,
+  mockInstallActions,
+} from "../test/plugin-install";
 
-const mockPreview = vi.mocked(useInstallPluginPreview);
-const mockConfirm = vi.mocked(useInstallPluginConfirm);
-const mockCancel = vi.mocked(useInstallPluginCancel);
 const mockMarketplacePreview = vi.mocked(useMarketplaceInstallPreview);
 
 const ACME_ID = "marketplace-acme-example-1a2b3c4d";
@@ -66,93 +60,18 @@ function ambiguous(): MissingPluginResolution {
   };
 }
 
-function fixtureManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "jira-self-hosted",
-    name: "Jira (self-hosted)",
-    version: "0.1.0",
-    description: "Test fixture",
-    kind: "integration",
-    roubo: "^1.0.0",
-    entry: "./index.js",
-    permissions: {
-      network: { hosts: [] },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes: false,
-    },
-    ...overrides,
-  } as PluginManifest;
-}
+const JIRA = makeManifest({ id: "jira-self-hosted", name: "Jira (self-hosted)" });
 
-function fixturePreview(overrides: Partial<InstallPreview> = {}): InstallPreview {
-  return {
-    stagingToken: "11111111-1111-1111-1111-111111111111",
-    manifest: fixtureManifest(),
-    source: { type: "git", url: "git@github.com:acme/roubo-jira-plugin.git" },
-    ...overrides,
-  };
-}
-
-function fixturePluginRecord(): PluginRecord {
-  return {
-    id: "jira-self-hosted",
-    manifest: fixtureManifest(),
-    manifestPath: "/p/jira/roubo-plugin.yaml",
-    pluginDir: "/p/jira",
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 4242,
-  };
-}
-
-function setupMutations(opts?: {
-  previewMutate?: (
-    body: { source: "git" | "local"; value: string },
-    callbacks: { onSuccess?: (data: InstallPreview) => void; onError?: (err: unknown) => void },
-  ) => void;
-  confirmMutate?: (
-    token: string,
-    callbacks: {
-      onSuccess?: (data: { plugin: PluginRecord }) => void;
-      onError?: (err: unknown) => void;
-    },
-  ) => void;
-  cancelMutate?: (token: string) => void;
-  // The marketplace-source install path (#978): takes { id, sourceId }
-  // rather than a Git URL / local path.
-  marketplacePreviewMutate?: (
-    vars: { id: string; sourceId?: string },
-    callbacks: { onSuccess?: (data: InstallPreview) => void; onError?: (err: unknown) => void },
-  ) => void;
-}) {
-  const previewMutate = vi.fn().mockImplementation(opts?.previewMutate ?? (() => {}));
-  const confirmMutate = vi.fn().mockImplementation(opts?.confirmMutate ?? (() => {}));
-  const cancelMutate = vi.fn().mockImplementation(opts?.cancelMutate ?? (() => {}));
-  const marketplacePreviewMutate = vi
-    .fn()
-    .mockImplementation(opts?.marketplacePreviewMutate ?? (() => {}));
-
-  mockPreview.mockReturnValue({
-    mutate: previewMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginPreview>);
-  mockConfirm.mockReturnValue({
-    mutate: confirmMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginConfirm>);
-  mockCancel.mockReturnValue({
-    mutate: cancelMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginCancel>);
-  mockMarketplacePreview.mockReturnValue({
-    mutate: marketplacePreviewMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useMarketplaceInstallPreview>);
-
-  return { previewMutate, confirmMutate, cancelMutate, marketplacePreviewMutate };
+/** The install actions, and the install from a marketplace source (#978). */
+function setupMutations({
+  marketplacePreviewMutate,
+  ...actions
+}: InstallActions & {
+  marketplacePreviewMutate?: Action<{ id: string; sourceId?: string }, InstallPreview>;
+} = {}) {
+  const marketplacePreview = vi.fn(marketplacePreviewMutate);
+  mockMarketplacePreview.mockReturnValue(idleAction(marketplacePreview));
+  return { ...mockInstallActions(actions), marketplacePreviewMutate: marketplacePreview };
 }
 
 function renderDialog(props: Partial<React.ComponentProps<typeof MissingPluginDialog>> = {}) {
@@ -213,7 +132,7 @@ describe("MissingPluginDialog", () => {
       const user = userEvent.setup();
       const { previewMutate } = setupMutations({
         previewMutate: (_body, callbacks) => {
-          callbacks.onSuccess?.(fixturePreview());
+          callbacks.onSuccess?.(makeInstallPreview({ manifest: JIRA }));
         },
       });
       renderDialog({ pluginSource: "git@github.com:acme/roubo-jira-plugin.git" });
@@ -234,7 +153,10 @@ describe("MissingPluginDialog", () => {
       const { previewMutate } = setupMutations({
         previewMutate: (_body, callbacks) => {
           callbacks.onSuccess?.(
-            fixturePreview({ source: { type: "local", path: "/Users/x/dev/plugin" } }),
+            makeInstallPreview({
+              manifest: JIRA,
+              source: { type: "local", path: "/Users/x/dev/plugin" },
+            }),
           );
         },
       });
@@ -254,10 +176,10 @@ describe("MissingPluginDialog", () => {
       const user = userEvent.setup();
       const { confirmMutate } = setupMutations({
         previewMutate: (_body, callbacks) => {
-          callbacks.onSuccess?.(fixturePreview());
+          callbacks.onSuccess?.(makeInstallPreview({ manifest: JIRA }));
         },
         confirmMutate: (_token, callbacks) => {
-          callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
+          callbacks.onSuccess?.({ plugin: makePluginRecord({ id: JIRA.id, manifest: JIRA }) });
         },
       });
       const { onClose } = renderDialog({
@@ -326,7 +248,7 @@ describe("MissingPluginDialog", () => {
       const user = userEvent.setup();
       const { previewMutate } = setupMutations({
         previewMutate: (_body, callbacks) => {
-          callbacks.onSuccess?.(fixturePreview());
+          callbacks.onSuccess?.(makeInstallPreview({ manifest: JIRA }));
         },
       });
       renderDialog({ pluginSource: undefined });
@@ -419,8 +341,10 @@ describe("MissingPluginDialog", () => {
     it("fires onInstalled after the install is committed, so bench start resumes", async () => {
       const user = userEvent.setup();
       setupMutations({
-        marketplacePreviewMutate: (_vars, cb) => cb.onSuccess?.(fixturePreview()),
-        confirmMutate: (_token, cb) => cb.onSuccess?.({ plugin: fixturePluginRecord() }),
+        marketplacePreviewMutate: (_vars, cb) =>
+          cb.onSuccess?.(makeInstallPreview({ manifest: JIRA })),
+        confirmMutate: (_token, cb) =>
+          cb.onSuccess?.({ plugin: makePluginRecord({ id: JIRA.id, manifest: JIRA }) }),
       });
       const { onInstalled } = renderDialog({
         resolution: singleSource(),

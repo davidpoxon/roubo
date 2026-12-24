@@ -53,13 +53,6 @@ const ARCHIVED_NEEDS_ATTENTION = 15;
 const ARCHIVED_ALL_PASSED = 4;
 const ARCHIVED_ARCHIVED = 6;
 
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
-
 // Build a verification payload with sensible defaults; each fixture states only
 // the fields it needs (mirrors SpecPickerModal.test.tsx).
 function verification(
@@ -237,6 +230,7 @@ vi.mock("../../hooks/useTestbenchSpecs", async (importOriginal) => {
 });
 
 import SpecPickerModal from "./SpecPickerModal";
+import { p95 } from "../../../../shared/test/stats";
 
 function specsQuery(over: Partial<ReturnType<typeof mockUseTestbenchSpecs>> = {}) {
   return {

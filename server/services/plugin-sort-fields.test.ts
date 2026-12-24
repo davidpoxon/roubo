@@ -4,7 +4,7 @@ vi.mock("./plugin-manager.js", () => ({ invoke: vi.fn() }));
 
 import { getPluginSortFields } from "./plugin-sort-fields.js";
 import * as pluginManager from "./plugin-manager.js";
-import { methodNotFound } from "../test/plugins.js";
+import { methodNotFound } from "../../shared/test/plugins.js";
 
 const PLUGIN_ID = "github-com";
 

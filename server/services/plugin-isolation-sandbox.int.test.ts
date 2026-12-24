@@ -20,7 +20,7 @@ import {
   EGRESS_RERESOLVE_INTERVAL_SECONDS,
   type IsolationProbes,
 } from "./plugin-isolation-sandbox.js";
-import { makeManifest, makePermissions } from "../test/plugins.js";
+import { makeManifest, makePermissions } from "../../shared/test/plugins.js";
 import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
 
 let pullMock = pullsAtOnce;

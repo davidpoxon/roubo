@@ -12,7 +12,7 @@
 // the already-shipped, real seams of the slices it spans (#966 the cross-source
 // collision + pick-a-source refusal, #977 the single shared trust treatment),
 // rather than re-testing any single slice. A failing step is localised back to the
-// owning slice(s) via OWNERS below (CPHMTP-FR-020 / AC-7): each step() reports the
+// owning slice(s) via OWNERS below (CPHMTP-FR-020 / AC-7): each step reports the
 // diverging label, the expected-vs-actual, and the owning slice(s) from the
 // issue's "Blocked by" set.
 //
@@ -40,13 +40,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type {
-  InstallPreview,
-  MarketplaceListing,
-  MarketplaceSourceStatus,
-  PluginManifest,
-} from "@roubo/shared";
-import { ApiError } from "../../lib/api";
+import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
 import Marketplace from "./Marketplace";
 
 // Mock ONLY the api boundary in ../../lib/api; everything else (the real
@@ -80,6 +74,15 @@ import {
   cancelInstallPlugin,
   grantPluginConsent,
 } from "../../lib/api";
+import {
+  ACME_LABEL,
+  ACME_SOURCE_ID,
+  ACME_STATUS,
+  FIRST_PARTY_STATUS,
+  ambiguousSourceError,
+  listing,
+} from "../../test/marketplace";
+import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
 
 const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
 const mockedInstall = vi.mocked(installFromMarketplace);
@@ -92,53 +95,10 @@ const mockedGrantConsent = vi.mocked(grantPluginConsent);
 // cannot attribute a divergence to a single slice.
 const PROCESS_ID = "process";
 const ACME_WIDGET_ID = "acme-widget";
-const ACME_SOURCE_ID = "marketplace-acme-example-1a2b3c4d";
-const ACME_LABEL = "ACME workplace";
 const FETCHED_AT = "2026-07-02T00:00:00.000Z";
 const PROCESS_STAGING_TOKEN = "staging-process";
 
 // ── Fixtures ──
-
-function listing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: "redis",
-    name: "Redis",
-    kind: "component",
-    version: "1.3.0",
-    summary: "A Redis cache component.",
-    source: { type: "git", url: "https://example.com/redis.git" },
-    provenance: "roubo/plugins@redis",
-    integrity: "sha256-redis",
-    verified: true,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    ...over,
-  };
-}
-
-const FIRST_PARTY_STATUS: MarketplaceSourceStatus = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  label: "Roubo first-party",
-  source: "network",
-  fetchedAt: null,
-  unavailable: false,
-};
-
-const ACME_STATUS: MarketplaceSourceStatus = {
-  id: ACME_SOURCE_ID,
-  url: "https://marketplace.acme.example/catalog.json",
-  label: ACME_LABEL,
-  source: "network",
-  fetchedAt: FETCHED_AT,
-  unavailable: false,
-};
 
 const SOURCES = [FIRST_PARTY_STATUS, ACME_STATUS];
 
@@ -217,18 +177,6 @@ function processPreview(): InstallPreview {
   };
 }
 
-// An ApiError shaped exactly like the server's 409 ambiguous-source body
-// (CPHMTP-FR-005): install/update of a colliding id with no source named is
-// refused, and the refusal carries `sourceIds` on `details` so the banner can
-// offer one explicit install-from choice per source.
-function ambiguousError(): ApiError {
-  return new ApiError('Plugin "process" is served by 2 sources.', 409, "ambiguous-source", {
-    error: 'Plugin "process" is served by 2 sources.',
-    code: "ambiguous-source",
-    sourceIds: COLLISION_SOURCES,
-  });
-}
-
 // ── Mutable catalog state, so the confirm-mutation's real cache invalidation can
 // re-fetch the post-install shape (the ACME 'process' entry flipped to installed).
 let catalogListings: MarketplaceListing[];
@@ -278,31 +226,6 @@ const OWNERS = {
     "cross-source id-collision detection and ambiguity error, unverified and orphaned badges plus provenance across surfaces",
 } as const;
 
-// ── AC-7 failure-output wrapper ──
-//
-// Each CPHMTP-TC-047 step runs inside step(): on divergence it reports the
-// diverging step label, the expected-vs-actual, and the owning slice(s), so a
-// failure is attributable to a slice rather than the whole journey.
-async function step<T>(
-  label: string,
-  expectation: string,
-  owners: string,
-  body: () => T | Promise<T>,
-): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `CPHMTP-TC-047 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${owners}`,
-      { cause },
-    );
-  }
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   catalogListings = browseCatalog();
@@ -318,7 +241,8 @@ beforeEach(() => {
   // A colliding install with NO source named is refused; an explicit source (ACME)
   // proceeds to a staged preview.
   mockedInstall.mockImplementation((id: string, sourceId?: string) => {
-    if (id === PROCESS_ID && sourceId === undefined) return Promise.reject(ambiguousError());
+    if (id === PROCESS_ID && sourceId === undefined)
+      return Promise.reject(ambiguousSourceError(COLLISION_SOURCES));
     return Promise.resolve(processPreview());
   });
   mockedUpdate.mockResolvedValue(processPreview());
@@ -336,16 +260,7 @@ beforeEach(() => {
 describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)", () => {
   it("runs the full journey end to end and matches CPHMTP-TC-047", async () => {
     const executed: string[] = [];
-    const track = async <T,>(
-      label: string,
-      expectation: string,
-      owners: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, owners, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(stepsOf("CPHMTP-TC-047", OWNERS.chooseInstall), executed);
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = userEvent.setup();
@@ -395,7 +310,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     await track(
       TC047_STEPS.browse,
       "the grid shows verified first-party cards and unverified third-party cards, with the treatments never crossing sources",
-      OWNERS.browse,
       async () => {
         await findByTestId("marketplace-grid");
         const all = cards();
@@ -423,6 +337,7 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
           expect(trust.textContent).not.toMatch(/first-party/);
         }
       },
+      OWNERS.browse,
     );
 
     // S002: a third-party plugin's card AND its detail drawer both carry the
@@ -430,7 +345,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     await track(
       TC047_STEPS.drawer,
       "the ACME Widget card and drawer both show the Unverified badge with no dismiss control",
-      OWNERS.drawer,
       async () => {
         const card = cardFor(ACME_WIDGET_ID);
         const cardBadge = within(card).getByTestId("provenance-badge");
@@ -454,6 +368,7 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
         await user.click(within(drawer).getByTestId("marketplace-drawer-close"));
         await waitFor(() => expect(queryByTestId("marketplace-drawer")).not.toBeInTheDocument());
       },
+      OWNERS.drawer,
     );
 
     // S003: the 'process' id is served by two sources, so BOTH cards render and
@@ -463,7 +378,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     await track(
       TC047_STEPS.collision,
       "both 'process' cards show a data-source-count=2 collision pill and together carry the first-party and ACME provenance chips",
-      OWNERS.collision,
       async () => {
         const processCards = cardsFor(PROCESS_ID);
         expect(processCards.length).toBe(2);
@@ -476,6 +390,7 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
         const provenanceSourceIds = processCards.map(sourceIdOfCard).sort();
         expect(provenanceSourceIds).toEqual([...COLLISION_SOURCES].sort());
       },
+      OWNERS.collision,
     );
 
     // S004: pressing Install on a colliding card sends NO source (the card must not
@@ -485,7 +400,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     await track(
       TC047_STEPS.blocked,
       "the install is refused with sourceId undefined and the ambiguous-source banner blocks, offering one explicit choice per source",
-      OWNERS.blocked,
       async () => {
         await user.click(within(acmeProcessCard()).getByTestId("marketplace-card-install"));
 
@@ -503,6 +417,7 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
           [...COLLISION_SOURCES].sort(),
         );
       },
+      OWNERS.blocked,
     );
 
     // S005: choosing 'Install from ACME workplace' re-issues the install NAMING the
@@ -513,7 +428,6 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
     await track(
       TC047_STEPS.chooseInstall,
       "the ACME choice installs 'process' from the unsigned source, Unverified, recording the ACME provenance on the install record",
-      OWNERS.chooseInstall,
       async () => {
         const banner = getByTestId("marketplace-ambiguous-source");
         const acmeChoice = within(banner)
@@ -582,6 +496,7 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
           within(installedCard).getByTestId("provenance-source").getAttribute("data-source-id"),
         ).toBe(ACME_SOURCE_ID);
       },
+      OWNERS.chooseInstall,
     );
 
     // Terminal drift guard (AC-6): the integrated run matches CPHMTP-TC-047's step

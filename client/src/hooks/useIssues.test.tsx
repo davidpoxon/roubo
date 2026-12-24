@@ -3,32 +3,14 @@ import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useIssues } from "./useIssues";
 import * as api from "../lib/api";
-import type { NormalizedIssue, PaginatedIssues } from "@roubo/shared";
+import type { PaginatedIssues } from "@roubo/shared";
+import { makeIssue } from "../../../shared/test/issues";
 
 vi.mock("../lib/api", () => ({
   fetchIssuesPage: vi.fn(),
 }));
 
 const mockedFetch = vi.mocked(api.fetchIssuesPage);
-
-function makeIssue(externalId: string): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-  };
-}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -37,7 +19,7 @@ beforeEach(() => {
 describe("useIssues", () => {
   it("returns the single page's items and exposes its nextCursor (TC-022)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1"), makeIssue("2")],
+      items: [makeIssue({ externalId: "1" }), makeIssue({ externalId: "2" })],
       nextCursor: "c1",
     } as PaginatedIssues);
 
@@ -49,7 +31,7 @@ describe("useIssues", () => {
 
   it("reports nextCursor null on the last page (Next disabled, TC-025)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("9")],
+      items: [makeIssue({ externalId: "9" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -60,7 +42,7 @@ describe("useIssues", () => {
 
   it("passes the supplied cursor into the query function and keys on it (TC-024)", async () => {
     mockedFetch.mockResolvedValue({
-      items: [makeIssue("3")],
+      items: [makeIssue({ externalId: "3" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -111,7 +93,7 @@ describe("useIssues", () => {
 
   it("exposes stalled when the returned page reports it", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
       stalled: true,
     } as PaginatedIssues);
@@ -123,7 +105,7 @@ describe("useIssues", () => {
 
   it("exposes stale and snapshotCapturedAt from the page (IP-FR-014)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
       stale: true,
       snapshotCapturedAt: "2024-02-02T03:04:05Z",
@@ -137,7 +119,7 @@ describe("useIssues", () => {
 
   it("surfaces cacheStatus from the page for the warm (revalidating) serve (CLI-FR-002)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
       cacheStatus: "revalidating",
       snapshotCapturedAt: "2026-06-01T12:00:00Z",
@@ -150,7 +132,7 @@ describe("useIssues", () => {
 
   it("defaults cacheStatus to null when the page reports none", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -161,7 +143,7 @@ describe("useIssues", () => {
 
   it("reports the page's excludedCount, treating absence as zero (#436)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: "c1",
       excludedCount: 2,
     } as PaginatedIssues);
@@ -173,7 +155,7 @@ describe("useIssues", () => {
 
   it("defaults excludedCount to zero when the page reports none (#436)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -184,7 +166,7 @@ describe("useIssues", () => {
 
   it("surfaces dataUpdatedAt once the first fetch succeeds (CLI-TC-016)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -199,7 +181,7 @@ describe("useIssues", () => {
 
   it("exposes isRefetching, false in the idle settled state (CLI-TC-015)", async () => {
     mockedFetch.mockResolvedValue({
-      items: [makeIssue("1")],
+      items: [makeIssue({ externalId: "1" })],
       nextCursor: null,
     } as PaginatedIssues);
 
@@ -210,7 +192,7 @@ describe("useIssues", () => {
 
   it("keeps the previous page's items on a cursor change instead of flashing the skeleton (placeholderData, CLI-NFR-002)", async () => {
     mockedFetch.mockResolvedValueOnce({
-      items: [makeIssue("page1")],
+      items: [makeIssue({ externalId: "page1" })],
       nextCursor: "c1",
     } as PaginatedIssues);
     // The next page resolves only after we assert, so the placeholder window is
@@ -234,7 +216,10 @@ describe("useIssues", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.issues.map((i) => i.externalId)).toEqual(["page1"]);
 
-    resolveSecond({ items: [makeIssue("page2")], nextCursor: null } as PaginatedIssues);
+    resolveSecond({
+      items: [makeIssue({ externalId: "page2" })],
+      nextCursor: null,
+    } as PaginatedIssues);
     await waitFor(() => expect(result.current.issues.map((i) => i.externalId)).toEqual(["page2"]));
   });
 
@@ -268,7 +253,7 @@ describe("useIssues", () => {
 
     it("refresh() triggers exactly one force fetch (refresh=true), then reverts to false", async () => {
       mockedFetch.mockResolvedValue({
-        items: [makeIssue("1")],
+        items: [makeIssue({ externalId: "1" })],
         nextCursor: null,
       } as PaginatedIssues);
 

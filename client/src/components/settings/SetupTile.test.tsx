@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { RouboConfig } from "@roubo/shared";
 import SetupTile from "./SetupTile";
 
 const mockNavigate = vi.fn();
@@ -16,6 +16,7 @@ vi.mock("../../hooks/useProjects", () => ({
 }));
 
 import { useProjects } from "../../hooks/useProjects";
+import { makeProject } from "../../test/projects";
 
 function makeConfig(overrides: Partial<RouboConfig> = {}): RouboConfig {
   return {
@@ -38,21 +39,10 @@ function makeConfig(overrides: Partial<RouboConfig> = {}): RouboConfig {
   };
 }
 
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "proj-1",
-    repoPath: "/repos/test-app",
-    configValid: true,
-    config: makeConfig(),
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
-
 describe("SetupTile", () => {
   beforeEach(() => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject()],
+      data: [makeProject({ config: makeConfig() })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     mockNavigate.mockReset();
@@ -125,7 +115,7 @@ describe("SetupTile", () => {
 
   it("shows alert when configValid is false even if config exists", () => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject({ configValid: false })],
+      data: [makeProject({ config: makeConfig(), configValid: false })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     render(<SetupTile projectId="proj-1" />);

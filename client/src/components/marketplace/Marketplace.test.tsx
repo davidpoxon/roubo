@@ -17,7 +17,6 @@ import { ApiError } from "../../lib/api";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import MarketplaceConsentModal from "./MarketplaceConsentModal";
-import type { PluginProvenance } from "./plugin-provenance";
 
 vi.mock("../../hooks/useMarketplace");
 vi.mock("../../hooks/useToast", () => ({
@@ -39,35 +38,20 @@ import {
   useMarketplaceInstallCancel as _useCancel,
 } from "../../hooks/useMarketplace";
 import Marketplace from "./Marketplace";
+import {
+  ACME_SOURCE_ID,
+  ACME_STATUS,
+  FIRST_PARTY_STATUS,
+  ambiguousSourceError,
+  listing,
+  provenance,
+} from "../../test/marketplace";
 
 const mockedCatalog = vi.mocked(_useCatalog);
 const mockedInstallPreview = vi.mocked(_useInstallPreview);
 const mockedUpdatePreview = vi.mocked(_useUpdatePreview);
 const mockedConfirm = vi.mocked(_useConfirm);
 const mockedCancel = vi.mocked(_useCancel);
-
-function listing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: "redis",
-    name: "Redis",
-    kind: "component",
-    version: "1.3.0",
-    summary: "A Redis cache component.",
-    source: { type: "git", url: "https://example.com/r.git" },
-    provenance: "roubo/plugins@redis",
-    integrity: "sha256-redis",
-    verified: true,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    ...over,
-  };
-}
 
 const CATALOG: MarketplaceListing[] = [
   listing(),
@@ -100,32 +84,6 @@ function mutationStub<T>(extra: Record<string, unknown> = {}) {
     isPending: false,
     ...extra,
   } as unknown as T;
-}
-
-// The always-present built-in source's status row (#962). The fan-out
-// reports it first and it is never unavailable, so a first-party-only catalog
-// renders no source filter chips (there is nothing to choose between).
-const FIRST_PARTY_STATUS: MarketplaceSourceStatus = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  label: "Roubo first-party",
-  source: "network",
-  fetchedAt: null,
-  unavailable: false,
-};
-
-const ACME_SOURCE_ID = "marketplace-acme-example-1a2b3c4d";
-
-function sourceStatus(over: Partial<MarketplaceSourceStatus> = {}): MarketplaceSourceStatus {
-  return {
-    id: ACME_SOURCE_ID,
-    url: "https://marketplace.acme.example/catalog.json",
-    label: "ACME workplace",
-    source: "network",
-    fetchedAt: "2026-07-02T00:00:00.000Z",
-    unavailable: false,
-    ...over,
-  };
 }
 
 function setCatalog(
@@ -739,7 +697,7 @@ describe("Marketplace multi-source browse (#962)", () => {
   ];
 
   function setMerged(over: Partial<MarketplaceSourceStatus> = {}) {
-    setCatalog(MERGED, "network", null, [FIRST_PARTY_STATUS, sourceStatus(over)]);
+    setCatalog(MERGED, "network", null, [FIRST_PARTY_STATUS, { ...ACME_STATUS, ...over }]);
   }
 
   function cardFor(id: string): HTMLElement {
@@ -894,13 +852,8 @@ describe("Marketplace multi-source browse (#962)", () => {
   it("names every unavailable source when more than one is down", () => {
     setCatalog(MERGED, "network", null, [
       FIRST_PARTY_STATUS,
-      sourceStatus({ unavailable: true, fetchedAt: null }),
-      sourceStatus({
-        id: "other",
-        label: "other.example",
-        unavailable: true,
-        fetchedAt: null,
-      }),
+      { ...ACME_STATUS, unavailable: true, fetchedAt: null },
+      { ...ACME_STATUS, id: "other", label: "other.example", unavailable: true, fetchedAt: null },
     ]);
     render(<Marketplace />);
     const notice = screen.getByTestId("marketplace-sources-unavailable");
@@ -1187,7 +1140,7 @@ describe("Marketplace 4-step install progress (CPHM-TC-017 / -018 / -019)", () =
 // install-from choice per source. No source is ever pre-selected for the consumer.
 describe("cross-source id collision (#966)", () => {
   const BOTH = [FIRST_PARTY_SOURCE_ID, ACME_SOURCE_ID];
-  const SOURCES = [FIRST_PARTY_STATUS, sourceStatus()];
+  const SOURCES = [FIRST_PARTY_STATUS, ACME_STATUS];
 
   /** The same id served by first-party and by ACME: two cards, both marked. */
   function collidingCatalog(): MarketplaceListing[] {
@@ -1201,15 +1154,6 @@ describe("cross-source id collision (#966)", () => {
         collision: { sourceIds: BOTH },
       }),
     ];
-  }
-
-  /** An ApiError shaped like the server's 409 ambiguous-source body. */
-  function ambiguousError(): ApiError {
-    return new ApiError('Plugin "process" is served by 2 sources.', 409, "ambiguous-source", {
-      error: 'Plugin "process" is served by 2 sources.',
-      code: "ambiguous-source",
-      sourceIds: BOTH,
-    });
   }
 
   // CPHMTP-TC-033 S001: the collision pill names how many sources serve the id,
@@ -1241,7 +1185,7 @@ describe("cross-source id collision (#966)", () => {
   // banner names both sources and offers an explicit choice for each.
   it("shows the pick-a-source banner with per-source choices when install is refused", async () => {
     const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => {
-      opts.onError(ambiguousError());
+      opts.onError(ambiguousSourceError(BOTH));
     });
     mockedInstallPreview.mockReturnValue(mutationStub({ mutate }));
     setCatalog(collidingCatalog(), "network", null, SOURCES);
@@ -1262,7 +1206,7 @@ describe("cross-source id collision (#966)", () => {
   // the collision by "whichever card was clicked", i.e. precedence.
   it("sends no sourceId when the card's Install is pressed", async () => {
     const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => {
-      opts.onError(ambiguousError());
+      opts.onError(ambiguousSourceError(BOTH));
     });
     mockedInstallPreview.mockReturnValue(mutationStub({ mutate }));
     setCatalog(collidingCatalog(), "network", null, SOURCES);
@@ -1276,7 +1220,7 @@ describe("cross-source id collision (#966)", () => {
   it("re-issues the install with the chosen source id", async () => {
     const mutate = vi.fn((vars: { sourceId?: string }, opts: { onError: (e: unknown) => void }) => {
       // Only the un-scoped first attempt is ambiguous; the explicit retry proceeds.
-      if (vars.sourceId === undefined) opts.onError(ambiguousError());
+      if (vars.sourceId === undefined) opts.onError(ambiguousSourceError(BOTH));
     });
     mockedInstallPreview.mockReturnValue(mutationStub({ mutate }));
     setCatalog(collidingCatalog(), "network", null, SOURCES);
@@ -1299,7 +1243,7 @@ describe("cross-source id collision (#966)", () => {
   // CPHMTP-TC-035: the same banner at the update path, worded for an update.
   it("shows update-from choices when an update is refused as ambiguous", async () => {
     const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => {
-      opts.onError(ambiguousError());
+      opts.onError(ambiguousSourceError(BOTH));
     });
     mockedUpdatePreview.mockReturnValue(mutationStub({ mutate }));
     setCatalog(
@@ -1361,7 +1305,7 @@ describe("Marketplace unverified badge and provenance (#977)", () => {
     sourceId: ACME_SOURCE_ID,
   });
 
-  const SOURCES = [FIRST_PARTY_STATUS, sourceStatus()];
+  const SOURCES = [FIRST_PARTY_STATUS, ACME_STATUS];
 
   function cardFor(id: string): HTMLElement {
     const card = screen
@@ -1639,25 +1583,6 @@ describe("Marketplace: accessibility", () => {
     } as unknown as InstallPreview;
   }
 
-  const ACME_STATUS = {
-    id: ACME_SOURCE_ID,
-    url: "https://marketplace.acme.example/catalog.json",
-    label: "ACME workplace",
-    source: "network",
-    fetchedAt: "2026-07-02T00:00:00.000Z",
-    unavailable: false,
-  };
-
-  // The consent modal is handed the entry's provenance by its container (issue
-  // #977). These scans cover the first-party install; the unverified badge's own
-  // a11y is covered by the multi-source scans below, which list a third-party entry.
-  const A11Y_PROVENANCE: PluginProvenance = {
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    sourceLabel: "Roubo first-party",
-    curated: true,
-    orphaned: false,
-  };
-
   function setCatalogData(
     source: "network" | "cache",
     fetchedAt: string | null,
@@ -1757,7 +1682,7 @@ describe("Marketplace: accessibility", () => {
       const { baseElement } = render(
         <MarketplaceConsentModal
           preview={preview()}
-          provenance={A11Y_PROVENANCE}
+          provenance={provenance()}
           mode="install"
           error={null}
           isPending={false}
@@ -1774,7 +1699,7 @@ describe("Marketplace: accessibility", () => {
       const { getByRole, getByTestId } = render(
         <MarketplaceConsentModal
           preview={preview()}
-          provenance={A11Y_PROVENANCE}
+          provenance={provenance()}
           mode="install"
           error={null}
           isPending={false}

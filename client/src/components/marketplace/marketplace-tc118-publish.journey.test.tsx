@@ -45,13 +45,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type {
-  InstallPreview,
-  MarketplaceListing,
-  MarketplaceSourceStatus,
-  PluginManifest,
-} from "@roubo/shared";
+import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
 import Marketplace from "./Marketplace";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -80,6 +74,7 @@ import {
   cancelInstallPlugin,
   grantPluginConsent,
 } from "../../lib/api";
+import { FIRST_PARTY_STATUS, listing } from "../../test/marketplace";
 
 const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
 const mockedInstall = vi.mocked(installFromMarketplace);
@@ -103,15 +98,6 @@ const TESTED_CEILING = "2.1.7";
 const STAGING_TOKEN = "staging-acme-agent";
 const FETCHED_AT = "2026-08-03T00:00:00.000Z";
 
-const FIRST_PARTY_STATUS: MarketplaceSourceStatus = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  label: "Roubo first-party",
-  source: "network",
-  fetchedAt: FETCHED_AT,
-  unavailable: false,
-};
-
 /**
  * The newly published agent listing as the server projects it. `verified: false`
  * because a third-party submission is not first-party curated, so it wears the
@@ -120,7 +106,7 @@ const FIRST_PARTY_STATUS: MarketplaceSourceStatus = {
  * exercise (the server projects a real window for a release entry, see above).
  */
 function agentListing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
+  return listing({
     id: PLUGIN_ID,
     name: PLUGIN_NAME,
     kind: "agent",
@@ -130,33 +116,8 @@ function agentListing(over: Partial<MarketplaceListing> = {}): MarketplaceListin
     provenance: "github.com/acme/roubo-acme-agent",
     integrity: "sha256-acme",
     verified: false,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: FIRST_PARTY_SOURCE_ID,
     ...over,
-  };
-}
-
-/** A component listing that must NOT survive the Agent kind filter. */
-function componentListing(): MarketplaceListing {
-  return {
-    ...agentListing(),
-    id: "redis",
-    name: "Redis",
-    kind: "component",
-    version: "1.3.0",
-    summary: "A Redis cache component.",
-    source: { type: "git", url: "https://example.com/redis.git" },
-    provenance: "roubo/plugins@redis",
-    integrity: "sha256-redis",
-    verified: true,
-    agentCompatibility: null,
-  };
+  });
 }
 
 /** The staged manifest the install preview carries, as read off the published artifact. */
@@ -208,7 +169,7 @@ function renderMarketplace() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  setCatalog([componentListing(), agentListing()]);
+  setCatalog([listing(), agentListing()]);
   // The kind filter is applied SERVER-side (the catalog query carries `kind`), so
   // the mocked boundary honours it rather than letting the grid appear to filter.
   mockedFetch.mockImplementation((params?: { q?: string; kind?: string }) =>
@@ -217,7 +178,7 @@ beforeEach(() => {
       listings: catalogListings.filter((l) => params?.kind === undefined || l.kind === params.kind),
       source: "network",
       fetchedAt: FETCHED_AT,
-      sources: [FIRST_PARTY_STATUS],
+      sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: FETCHED_AT }],
     }),
   );
   mockedInstall.mockResolvedValue(agentPreview());

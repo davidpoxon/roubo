@@ -1,31 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type { MarketplaceListing } from "@roubo/shared";
 import MarketplaceDrawer from "./MarketplaceDrawer";
-
-function listing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: "redis",
-    name: "Redis",
-    kind: "component",
-    version: "1.3.0",
-    summary: "A Redis cache component.",
-    source: { type: "git", url: "https://example.com/r.git" },
-    provenance: "roubo/plugins@redis",
-    integrity: "sha256-redis",
-    verified: true,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    ...over,
-  };
-}
+import { listing } from "../../test/marketplace";
 
 describe("MarketplaceDrawer", () => {
   it("renders the entry detail in a dialog", () => {

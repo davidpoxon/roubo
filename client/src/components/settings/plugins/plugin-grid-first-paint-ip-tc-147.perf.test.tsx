@@ -28,6 +28,7 @@ import type { PluginRecord, PluginStatus } from "@roubo/shared";
 import PluginCard from "./PluginCard";
 import ToastProvider from "../../ToastProvider";
 import { renderWithProviders } from "../../../test/renderWithProviders";
+import { p95 } from "../../../../../shared/test/stats";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const RENDERS = 50;
@@ -36,13 +37,6 @@ const RENDERS = 50;
 const WARMUP_ITERATIONS = 10;
 const GRID_SIZE = 5;
 const P95_BUDGET_MS = 100;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
 
 function record(i: number, status: PluginStatus = "disabled"): PluginRecord {
   const id = `plugin-${i}`;

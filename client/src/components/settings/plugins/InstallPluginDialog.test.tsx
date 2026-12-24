@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Button, DialogTrigger } from "react-aria-components";
-import type { InstallPreview, PluginManifest, PluginRecord } from "@roubo/shared";
 import { ApiError } from "../../../lib/api";
 import ToastProvider from "../../ToastProvider";
 import InputChangeNotices from "../../InputChangeNotices";
@@ -15,94 +14,27 @@ vi.mock("../../../hooks/usePlugins", () => ({
 }));
 
 import InstallPluginDialog from "./InstallPluginDialog";
-import {
-  useInstallPluginPreview,
-  useInstallPluginConfirm,
-  useInstallPluginCancel,
-} from "../../../hooks/usePlugins";
 import { pasteInto } from "../../../test/paste";
+import {
+  makeInstallPreview,
+  makeManifest,
+  makePermissions,
+  makePluginRecord,
+} from "../../../../../shared/test/plugins";
+import { mockInstallActions } from "../../../test/plugin-install";
 
-const mockPreview = vi.mocked(useInstallPluginPreview);
-const mockConfirm = vi.mocked(useInstallPluginConfirm);
-const mockCancel = vi.mocked(useInstallPluginCancel);
-
-function setupMutations(opts?: {
-  previewMutate?: (
-    body: { source: "git" | "local"; value: string },
-    callbacks: { onSuccess?: (data: InstallPreview) => void; onError?: (err: unknown) => void },
-  ) => void;
-  confirmMutate?: (
-    token: string,
-    callbacks: {
-      onSuccess?: (data: { plugin: PluginRecord }) => void;
-      onError?: (err: unknown) => void;
+const ECHO = makeManifest({
+  id: "echo",
+  name: "Echo",
+  version: "1.2.3",
+  permissions: makePermissions({
+    network: { hosts: ["api.example.com/*"] },
+    credentials: {
+      slots: [{ slot: "token", scope: "read", description: "API token used to query issues" }],
     },
-  ) => void;
-  cancelMutate?: (token: string) => void;
-}) {
-  const previewMutate = vi.fn().mockImplementation(opts?.previewMutate ?? (() => {}));
-  const confirmMutate = vi.fn().mockImplementation(opts?.confirmMutate ?? (() => {}));
-  const cancelMutate = vi.fn().mockImplementation(opts?.cancelMutate ?? (() => {}));
-
-  mockPreview.mockReturnValue({
-    mutate: previewMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginPreview>);
-  mockConfirm.mockReturnValue({
-    mutate: confirmMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginConfirm>);
-  mockCancel.mockReturnValue({
-    mutate: cancelMutate,
-    isPending: false,
-  } as unknown as ReturnType<typeof useInstallPluginCancel>);
-
-  return { previewMutate, confirmMutate, cancelMutate };
-}
-
-function fixtureManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "echo",
-    name: "Echo",
-    version: "1.2.3",
-    description: "Test fixture",
-    kind: "integration",
-    roubo: "^1.0.0",
-    entry: "./index.js",
-    permissions: {
-      network: { hosts: ["api.example.com/*"] },
-      credentials: {
-        slots: [{ slot: "token", scope: "read", description: "API token used to query issues" }],
-      },
-      filesystem: { paths: ["~/.config/echo"] },
-      processes: false,
-    },
-    ...overrides,
-  } as PluginManifest;
-}
-
-function fixturePreview(overrides: Partial<InstallPreview> = {}): InstallPreview {
-  return {
-    stagingToken: "11111111-1111-1111-1111-111111111111",
-    manifest: fixtureManifest(),
-    source: { type: "git", url: "https://github.com/example/echo.git" },
-    ...overrides,
-  };
-}
-
-function fixturePluginRecord(): PluginRecord {
-  return {
-    id: "echo",
-    manifest: fixtureManifest(),
-    manifestPath: "/p/echo/roubo-plugin.yaml",
-    pluginDir: "/p/echo",
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 1234,
-  };
-}
+    filesystem: { paths: ["~/.config/echo"] },
+  }),
+});
 
 function renderDialog(onClose = vi.fn()) {
   return render(
@@ -126,7 +58,7 @@ beforeEach(() => {
 
 describe("source step", () => {
   it("renders the Git URL tab selected by default with the install button visible", () => {
-    setupMutations();
+    mockInstallActions();
     renderDialog();
     expect(screen.getByRole("dialog", { name: /install plugin/i })).toBeInTheDocument();
     expect(screen.getByTestId("install-plugin-git-url")).toBeInTheDocument();
@@ -136,14 +68,14 @@ describe("source step", () => {
   // #985 / #902: React Aria omits aria-modal and strips the prop, so the
   // shared stampAriaModal ref is what makes the modality explicit to AT.
   it("stamps aria-modal on the dialog", () => {
-    setupMutations();
+    mockInstallActions();
     renderDialog();
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
   });
 
   it("validates that the Git URL field is not empty", async () => {
     const user = userEvent.setup();
-    const { previewMutate } = setupMutations();
+    const { previewMutate } = mockInstallActions();
     renderDialog();
 
     await user.click(screen.getByTestId("install-plugin-submit"));
@@ -153,7 +85,7 @@ describe("source step", () => {
 
   it("switches to the local tab and validates the path field", async () => {
     const user = userEvent.setup();
-    const { previewMutate } = setupMutations();
+    const { previewMutate } = mockInstallActions();
     renderDialog();
 
     await user.click(screen.getByRole("tab", { name: /local directory/i }));
@@ -168,9 +100,9 @@ describe("source step", () => {
 
   it("calls previewInstallPlugin with source=git on submit (IP-TC-007)", async () => {
     const user = userEvent.setup();
-    const { previewMutate } = setupMutations({
+    const { previewMutate } = mockInstallActions({
       previewMutate: (body, callbacks) => {
-        callbacks.onSuccess?.(fixturePreview());
+        callbacks.onSuccess?.(makeInstallPreview({ manifest: ECHO }));
       },
     });
     renderDialog();
@@ -193,10 +125,10 @@ describe("source step", () => {
 
   it("calls previewInstallPlugin with source=local from the local tab (IP-TC-019)", async () => {
     const user = userEvent.setup();
-    const { previewMutate } = setupMutations({
+    const { previewMutate } = mockInstallActions({
       previewMutate: (_body, callbacks) => {
         callbacks.onSuccess?.(
-          fixturePreview({ source: { type: "local", path: "/tmp/my-plugin" } }),
+          makeInstallPreview({ manifest: ECHO, source: { type: "local", path: "/tmp/my-plugin" } }),
         );
       },
     });
@@ -220,7 +152,7 @@ describe("source step", () => {
       400,
       "clone-failed",
     );
-    setupMutations({
+    mockInstallActions({
       previewMutate: (_body, callbacks) => {
         callbacks.onError?.(apiError);
       },
@@ -247,7 +179,7 @@ describe("source step", () => {
       400,
       "missing-manifest",
     );
-    setupMutations({
+    mockInstallActions({
       previewMutate: (_body, callbacks) => {
         callbacks.onError?.(apiError);
       },
@@ -267,9 +199,9 @@ describe("source step", () => {
 describe("permissions step", () => {
   function arrangePermissionsStep() {
     const onClose = vi.fn();
-    const handles = setupMutations({
+    const handles = mockInstallActions({
       previewMutate: (_body, callbacks) => {
-        callbacks.onSuccess?.(fixturePreview());
+        callbacks.onSuccess?.(makeInstallPreview({ manifest: ECHO }));
       },
     });
     renderDialog(onClose);
@@ -312,9 +244,9 @@ describe("permissions step", () => {
 
   it("HR-TC-022 a confirmed install shows one notice: the server's, and no client success toast", async () => {
     const user = userEvent.setup();
-    setupMutations({
+    mockInstallActions({
       previewMutate: (_body, callbacks) => {
-        callbacks.onSuccess?.(fixturePreview());
+        callbacks.onSuccess?.(makeInstallPreview({ manifest: ECHO }));
       },
       confirmMutate: (_token, callbacks) => {
         // The server broadcasts the install's one input-changed notice over the
@@ -326,7 +258,7 @@ describe("permissions step", () => {
           pluginId: "echo",
           summary: "Plugin echo installed.",
         });
-        callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
+        callbacks.onSuccess?.({ plugin: makePluginRecord({ manifest: ECHO }) });
       },
     });
     render(
@@ -359,24 +291,14 @@ describe("permissions step", () => {
   it("calls confirm on Install and enable and closes the dialog (IP-TC-007)", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    const previewMutate = vi.fn().mockImplementation((_body, callbacks) => {
-      callbacks.onSuccess?.(fixturePreview());
+    const { confirmMutate } = mockInstallActions({
+      previewMutate: (_body, callbacks) => {
+        callbacks.onSuccess?.(makeInstallPreview({ manifest: ECHO }));
+      },
+      confirmMutate: (_token, callbacks) => {
+        callbacks.onSuccess?.({ plugin: makePluginRecord({ manifest: ECHO }) });
+      },
     });
-    const confirmMutate = vi.fn().mockImplementation((_token, callbacks) => {
-      callbacks.onSuccess?.({ plugin: fixturePluginRecord() });
-    });
-    mockPreview.mockReturnValue({
-      mutate: previewMutate,
-      isPending: false,
-    } as unknown as ReturnType<typeof useInstallPluginPreview>);
-    mockConfirm.mockReturnValue({
-      mutate: confirmMutate,
-      isPending: false,
-    } as unknown as ReturnType<typeof useInstallPluginConfirm>);
-    mockCancel.mockReturnValue({
-      mutate: vi.fn(),
-      isPending: false,
-    } as unknown as ReturnType<typeof useInstallPluginCancel>);
 
     render(
       <ToastProvider>

@@ -42,6 +42,7 @@ vi.mock("./EmbeddedGuidedSetup", () => ({
 }));
 
 import { useCheckConfig, useRegisterProject } from "../hooks/useProjects";
+import { makeProject } from "../test/projects";
 
 const mockedUseCheckConfig = vi.mocked(useCheckConfig);
 const mockedUseRegisterProject = vi.mocked(useRegisterProject);
@@ -55,16 +56,6 @@ const noopMutation = {
   error: null,
   reset: vi.fn(),
 };
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "my-app",
-    repoPath: "/repos/my-app",
-    configValid: true,
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
 
 function renderModal(isOpen = true, onClose = vi.fn()) {
   const client = new QueryClient({

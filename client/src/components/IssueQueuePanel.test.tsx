@@ -89,6 +89,7 @@ import { useIssues } from "../hooks/useIssues";
 import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { usePlugins, useOpportunisticRecheckOnMount } from "../hooks/usePlugins";
 import { usePrefetchFacetOptions, useSortFields } from "../hooks/useCutListFacets";
+import { makeIssue } from "../../../shared/test/issues";
 const mockedUseIssues = vi.mocked(useIssues);
 const mockedUseSortFields = vi.mocked(useSortFields);
 const mockedUseProjectIntegration = vi.mocked(useProjectIntegration);
@@ -132,26 +133,6 @@ function integrationWithPlugin(pluginName = "GitHub.com") {
   } as unknown as ReturnType<typeof useProjectIntegration>;
 }
 
-function makeIssue(externalId: string, overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-    ...overrides,
-  };
-}
-
 const config: RouboConfig = {
   project: {
     name: "app",
@@ -193,7 +174,9 @@ describe("IssueQueuePanel", () => {
   });
 
   it("renders all issues when none are assigned or pending", () => {
-    mockedUseIssues.mockReturnValue(defaultResult({ issues: [makeIssue("1"), makeIssue("2")] }));
+    mockedUseIssues.mockReturnValue(
+      defaultResult({ issues: [makeIssue({ externalId: "1" }), makeIssue({ externalId: "2" })] }),
+    );
     renderWithProviders(
       <IssueQueuePanel projectId="proj-1" benches={noBenches} projectConfig={config} />,
     );
@@ -201,7 +184,9 @@ describe("IssueQueuePanel", () => {
   });
 
   it("excludes issues already assigned to a bench (by externalId)", () => {
-    mockedUseIssues.mockReturnValue(defaultResult({ issues: [makeIssue("1"), makeIssue("2")] }));
+    mockedUseIssues.mockReturnValue(
+      defaultResult({ issues: [makeIssue({ externalId: "1" }), makeIssue({ externalId: "2" })] }),
+    );
     const benches: Bench[] = [
       {
         id: 1,
@@ -223,7 +208,9 @@ describe("IssueQueuePanel", () => {
   });
 
   it("excludes issues whose externalId is in pendingIssueExternalIds", () => {
-    mockedUseIssues.mockReturnValue(defaultResult({ issues: [makeIssue("1"), makeIssue("2")] }));
+    mockedUseIssues.mockReturnValue(
+      defaultResult({ issues: [makeIssue({ externalId: "1" }), makeIssue({ externalId: "2" })] }),
+    );
     renderWithProviders(
       <IssueQueuePanel
         projectId="proj-1"
@@ -333,7 +320,7 @@ describe("IssueQueuePanel", () => {
     it("reads 'warm' when the server served the persisted snapshot (cacheStatus revalidating, not refetching)", () => {
       mockedUseIssues.mockReturnValue(
         defaultResult({
-          issues: [makeIssue("1")],
+          issues: [makeIssue({ externalId: "1" })],
           cacheStatus: "revalidating",
           isRefetching: false,
         }),
@@ -349,7 +336,7 @@ describe("IssueQueuePanel", () => {
     it("transitions to 'revalidating' while a background refetch is in flight", () => {
       mockedUseIssues.mockReturnValue(
         defaultResult({
-          issues: [makeIssue("1")],
+          issues: [makeIssue({ externalId: "1" })],
           cacheStatus: "revalidating",
           isRefetching: true,
         }),
@@ -365,7 +352,11 @@ describe("IssueQueuePanel", () => {
 
     it("reads 'stale' when the IP-FR-014 stale serve is active, overriding the cache status (CLI-TC-009/014)", () => {
       mockedUseIssues.mockReturnValue(
-        defaultResult({ issues: [makeIssue("1")], stale: true, cacheStatus: "revalidating" }),
+        defaultResult({
+          issues: [makeIssue({ externalId: "1" })],
+          stale: true,
+          cacheStatus: "revalidating",
+        }),
       );
       renderWithProviders(
         <MemoryRouter>
@@ -377,7 +368,11 @@ describe("IssueQueuePanel", () => {
 
     it("renders no badge on a fresh live load (cacheStatus miss, not refetching)", () => {
       mockedUseIssues.mockReturnValue(
-        defaultResult({ issues: [makeIssue("1")], cacheStatus: "miss", isRefetching: false }),
+        defaultResult({
+          issues: [makeIssue({ externalId: "1" })],
+          cacheStatus: "miss",
+          isRefetching: false,
+        }),
       );
       renderWithProviders(
         <IssueQueuePanel projectId="proj-1" benches={noBenches} projectConfig={config} />,
@@ -392,7 +387,7 @@ describe("IssueQueuePanel", () => {
       // not disappear after the refresh (CLI-TC-001/TC-017 S004-O03).
       mockedUseIssues.mockReturnValue(
         defaultResult({
-          issues: [makeIssue("1")],
+          issues: [makeIssue({ externalId: "1" })],
           cacheStatus: "revalidating",
           isRefetching: false,
         }),
@@ -405,7 +400,7 @@ describe("IssueQueuePanel", () => {
       // Force-refresh in flight: badge reads "revalidating".
       mockedUseIssues.mockReturnValue(
         defaultResult({
-          issues: [makeIssue("1")],
+          issues: [makeIssue({ externalId: "1" })],
           cacheStatus: "revalidating",
           isRefetching: true,
         }),
@@ -420,7 +415,7 @@ describe("IssueQueuePanel", () => {
       // unmount.
       mockedUseIssues.mockReturnValue(
         defaultResult({
-          issues: [makeIssue("1")],
+          issues: [makeIssue({ externalId: "1" })],
           cacheStatus: "miss",
           isRefetching: false,
         }),
@@ -442,7 +437,10 @@ describe("IssueQueuePanel", () => {
   it("filtering by type narrows the rendered cards", async () => {
     mockedUseIssues.mockReturnValue(
       defaultResult({
-        issues: [makeIssue("1", { issueType: "Bug" }), makeIssue("2", { issueType: "Feature" })],
+        issues: [
+          makeIssue({ externalId: "1", issueType: "Bug" }),
+          makeIssue({ externalId: "2", issueType: "Feature" }),
+        ],
       }),
     );
     renderWithProviders(
@@ -483,7 +481,10 @@ describe("IssueQueuePanel", () => {
   it("renders collapsible section headers when grouping by type", async () => {
     mockedUseIssues.mockReturnValue(
       defaultResult({
-        issues: [makeIssue("1", { issueType: "Alpha" }), makeIssue("2", { issueType: "Beta" })],
+        issues: [
+          makeIssue({ externalId: "1", issueType: "Alpha" }),
+          makeIssue({ externalId: "2", issueType: "Beta" }),
+        ],
       }),
     );
     renderWithProviders(
@@ -511,7 +512,7 @@ describe("IssueQueuePanel", () => {
 
   it("initializes grouping from initialGrouping prop", () => {
     mockedUseIssues.mockReturnValue(
-      defaultResult({ issues: [makeIssue("1", { issueType: "Alpha" })] }),
+      defaultResult({ issues: [makeIssue({ externalId: "1", issueType: "Alpha" })] }),
     );
     renderWithProviders(
       <IssueQueuePanel
@@ -536,8 +537,8 @@ describe("IssueQueuePanel", () => {
     mockedUseIssues.mockReturnValue(
       defaultResult({
         issues: [
-          makeIssue("1", { facetValues: { milestone: "v1.0" } }),
-          makeIssue("2", { facetValues: { milestone: "v2.0" } }),
+          makeIssue({ externalId: "1", facetValues: { milestone: "v1.0" } }),
+          makeIssue({ externalId: "2", facetValues: { milestone: "v2.0" } }),
         ],
       }),
     );
@@ -667,9 +668,9 @@ describe("IssueQueuePanel", () => {
     }
 
     const threePages: Record<string, Page> = {
-      page1: { items: [makeIssue("a1")], nextCursor: "c1" },
-      c1: { items: [makeIssue("b1")], nextCursor: "c2" },
-      c2: { items: [makeIssue("c1card")], nextCursor: null },
+      page1: { items: [makeIssue({ externalId: "a1" })], nextCursor: "c1" },
+      c1: { items: [makeIssue({ externalId: "b1" })], nextCursor: "c2" },
+      c2: { items: [makeIssue({ externalId: "c1card" })], nextCursor: null },
     };
 
     it("Next advances to page 2 and the indicator updates (TC-022)", async () => {
@@ -734,11 +735,11 @@ describe("IssueQueuePanel", () => {
         (_projectId, _filters, _pageSize, cursor) =>
           defaultResult(
             cursor
-              ? { issues: [makeIssue("b1", { issueType: "Bug" })], nextCursor: "c2" }
+              ? { issues: [makeIssue({ externalId: "b1", issueType: "Bug" })], nextCursor: "c2" }
               : {
                   issues: [
-                    makeIssue("a1", { issueType: "Bug" }),
-                    makeIssue("a2", { issueType: "Feature" }),
+                    makeIssue({ externalId: "a1", issueType: "Bug" }),
+                    makeIssue({ externalId: "a2", issueType: "Feature" }),
                   ],
                   nextCursor: "c1",
                 },
@@ -804,7 +805,13 @@ describe("IssueQueuePanel", () => {
 
     it("the page indicator shows the current page's item count", () => {
       mockedUseIssues.mockReturnValue(
-        defaultResult({ issues: [makeIssue("1"), makeIssue("2"), makeIssue("3")] }),
+        defaultResult({
+          issues: [
+            makeIssue({ externalId: "1" }),
+            makeIssue({ externalId: "2" }),
+            makeIssue({ externalId: "3" }),
+          ],
+        }),
       );
       renderWithProviders(
         <IssueQueuePanel projectId="proj-1" benches={noBenches} projectConfig={config} />,
@@ -818,7 +825,10 @@ describe("IssueQueuePanel", () => {
       // remain so Next can reach the following page (it must not be tied to the
       // filtered count, which would strand the user on a non-last page).
       mockedUseIssues.mockReturnValue(
-        defaultResult({ issues: [makeIssue("a1", { issueType: "Feature" })], nextCursor: "c1" }),
+        defaultResult({
+          issues: [makeIssue({ externalId: "a1", issueType: "Feature" })],
+          nextCursor: "c1",
+        }),
       );
       renderWithProviders(
         <IssueQueuePanel projectId="proj-1" benches={noBenches} projectConfig={config} />,
@@ -887,9 +897,9 @@ describe("IssueQueuePanel", () => {
         data: [{ id: "created", label: "Created", defaultDir: "desc" }],
       } as unknown as ReturnType<typeof useSortFields>);
       const threePages: Record<string, Page> = {
-        page1: { items: [makeIssue("a1")], nextCursor: "c1" },
-        c1: { items: [makeIssue("b1")], nextCursor: "c2" },
-        c2: { items: [makeIssue("c1card")], nextCursor: null },
+        page1: { items: [makeIssue({ externalId: "a1" })], nextCursor: "c1" },
+        c1: { items: [makeIssue({ externalId: "b1" })], nextCursor: "c2" },
+        c2: { items: [makeIssue({ externalId: "c1card" })], nextCursor: null },
       };
       // The 5th positional arg is the sort selection the panel passes to useIssues.
       const sortSeen: Array<{ sortBy?: string; sortDir?: "asc" | "desc" }> = [];
@@ -1113,10 +1123,10 @@ describe("IssueQueuePanel", () => {
       mockedUseIssues.mockReturnValue(
         defaultResult({
           issues: [
-            makeIssue("b1", { blockedBy: ["x"] }),
-            makeIssue("u1", { blockedBy: [] }),
-            makeIssue("b2", { blockedBy: ["y"] }),
-            makeIssue("u2", { blockedBy: [] }),
+            makeIssue({ externalId: "b1", blockedBy: ["x"] }),
+            makeIssue({ externalId: "u1", blockedBy: [] }),
+            makeIssue({ externalId: "b2", blockedBy: ["y"] }),
+            makeIssue({ externalId: "u2", blockedBy: [] }),
           ],
         }),
       );
@@ -1133,8 +1143,8 @@ describe("IssueQueuePanel", () => {
       mockedUseIssues.mockReturnValue(
         defaultResult({
           issues: [
-            makeIssue("bug-blocked", { issueType: "Bug", blockedBy: ["x"] }),
-            makeIssue("bug-free", { issueType: "Bug", blockedBy: [] }),
+            makeIssue({ externalId: "bug-blocked", issueType: "Bug", blockedBy: ["x"] }),
+            makeIssue({ externalId: "bug-free", issueType: "Bug", blockedBy: [] }),
           ],
         }),
       );

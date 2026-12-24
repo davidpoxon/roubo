@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import MarketplaceSourceRemoveDialog from "./MarketplaceSourceRemoveDialog";
+import { modalBackdrop } from "../../test/regions";
 
 const SOURCE_NAME = "marketplace.acme.example";
 const SOURCE_URL = "https://marketplace.acme.example/catalog.json";
@@ -26,6 +27,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const cancelButton = () => screen.getByTestId("marketplace-source-remove-cancel");
+const confirmButton = () => screen.getByTestId("marketplace-source-remove-confirm");
+
 function renderDialog(over: Partial<Parameters<typeof MarketplaceSourceRemoveDialog>[0]> = {}) {
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
@@ -41,21 +45,6 @@ function renderDialog(over: Partial<Parameters<typeof MarketplaceSourceRemoveDia
     />,
   );
   return { onConfirm, onCancel, ...result };
-}
-
-function cancelButton() {
-  return screen.getByTestId("marketplace-source-remove-cancel");
-}
-
-function confirmButton() {
-  return screen.getByTestId("marketplace-source-remove-confirm");
-}
-
-// The ModalOverlay backdrop: the portalled outermost element, on baseElement.
-function backdrop(baseElement: HTMLElement) {
-  const el = baseElement.querySelector("[data-rac][class*='fixed inset-0']");
-  if (!el) throw new Error("modal backdrop not found");
-  return el as HTMLElement;
 }
 
 // CPHMTP-TC-011 S002-O01: the dialog is titled Remove "<source>"? and shows the URL.
@@ -154,7 +143,7 @@ describe("MarketplaceSourceRemoveDialog: declining (CPHMTP-TC-021)", () => {
   it("cancels on a backdrop press without confirming", async () => {
     const user = userEvent.setup();
     const { onCancel, onConfirm, baseElement } = renderDialog();
-    await user.click(backdrop(baseElement));
+    await user.click(modalBackdrop(baseElement));
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(onConfirm).not.toHaveBeenCalled();
   });

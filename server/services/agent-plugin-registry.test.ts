@@ -28,7 +28,7 @@ import {
 import {
   makeAgentManifest as makeManifest,
   makeAgentRecord as makeRecord,
-} from "../test/plugins.js";
+} from "../../shared/test/plugins.js";
 
 const fakeConnection = {} as JsonRpcConnection;
 

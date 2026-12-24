@@ -6,46 +6,9 @@
 
 import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type { MarketplaceListing } from "@roubo/shared";
 import ProvenanceBadge from "./ProvenanceBadge";
-import { FIRST_PARTY_LABEL, listingProvenance, type PluginProvenance } from "./plugin-provenance";
-
-const ACME_SOURCE_ID = "marketplace-acme-example-1a2b3c4d";
-const ACME_LABEL = "ACME workplace";
-
-function provenance(over: Partial<PluginProvenance> = {}): PluginProvenance {
-  return {
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    sourceLabel: FIRST_PARTY_LABEL,
-    curated: true,
-    orphaned: false,
-    ...over,
-  };
-}
-
-function listing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: "ghe",
-    name: "GitHub Enterprise",
-    kind: "integration",
-    version: "1.0.0",
-    summary: "Connect a self-hosted GitHub Enterprise instance.",
-    source: { type: "git", url: "https://example.com/ghe.git" },
-    provenance: "acme/plugins@ghe",
-    integrity: "sha256-ghe",
-    verified: false,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: ACME_SOURCE_ID,
-    ...over,
-  };
-}
+import { listingProvenance } from "./plugin-provenance";
+import { ACME_SOURCE_ID, ACME_LABEL, acmeListing, provenance } from "../../test/marketplace";
 
 describe("ProvenanceBadge rendering (CPHMTP-TC-030 / CPHMTP-TC-056)", () => {
   it("renders the Unverified pill and the source provenance for a third-party plugin", () => {
@@ -84,7 +47,7 @@ describe("ProvenanceBadge rendering (CPHMTP-TC-030 / CPHMTP-TC-056)", () => {
   // CPHMTP-TC-072 S001-O02 at the render layer: the injected claim reaches the
   // component and still cannot buy the green treatment.
   it("renders Unverified for a hostile listing that injects verified: true", () => {
-    const hostile = listing({ verified: true, sourceId: ACME_SOURCE_ID });
+    const hostile = acmeListing({ verified: true, sourceId: ACME_SOURCE_ID });
     render(<ProvenanceBadge provenance={listingProvenance(hostile, ACME_LABEL)} />);
     const trust = screen.getByTestId("provenance-trust");
     expect(trust).toHaveTextContent("Unverified");

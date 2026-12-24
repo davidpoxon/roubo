@@ -22,8 +22,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type { MarketplaceSourceSummary, PluginRecord } from "@roubo/shared";
+import type { PluginRecord } from "@roubo/shared";
 import { ApiError } from "../../../lib/api";
 import { expectNoAxeFindings } from "../../../test/axe";
 
@@ -32,35 +31,23 @@ vi.mock("../../../hooks/useMarketplace");
 vi.mock("../../../hooks/usePlugins");
 vi.mock("../../../hooks/useToast");
 
-import {
-  useMarketplaceSources as _useSources,
-  useRemoveMarketplaceSource as _useRemove,
-} from "../../../hooks/useMarketplaceSources";
+import { useRemoveMarketplaceSource as _useRemove } from "../../../hooks/useMarketplaceSources";
 import { useRegisterMarketplaceSource as _useRegister } from "../../../hooks/useMarketplace";
 import { usePlugins as _usePlugins } from "../../../hooks/usePlugins";
 import { useToast as _useToast } from "../../../hooks/useToast";
 import MarketplacesTabPanel from "./MarketplacesTabPanel";
 import { pasteInto } from "../../../test/paste";
+import {
+  ACME_SUMMARY as ACME,
+  FIRST_PARTY_SUMMARY as FIRST_PARTY,
+} from "../../../test/marketplace";
+import { setSources } from "../../../test/marketplace-sources";
+import { modalBackdrop } from "../../../test/regions";
 
-const mockedSources = vi.mocked(_useSources);
 const mockedRemove = vi.mocked(_useRemove);
 const mockedRegister = vi.mocked(_useRegister);
 const mockedPlugins = vi.mocked(_usePlugins);
 const mockedToast = vi.mocked(_useToast);
-
-const FIRST_PARTY: MarketplaceSourceSummary = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  hasCredential: false,
-  registeredAt: "1970-01-01T00:00:00.000Z",
-};
-
-const ACME: MarketplaceSourceSummary = {
-  id: "marketplace-acme-example-1a2b3c4d",
-  url: "https://marketplace.acme.example/catalog.json",
-  hasCredential: true,
-  registeredAt: "2026-07-15T09:30:00.000Z",
-};
 
 const removeMutateAsync = vi.fn();
 // register.mutate(vars, { onSuccess, onError }): the default implementation
@@ -79,19 +66,13 @@ const addToast = vi.fn();
 // assumed (every data hook is mocked, so a real request would be a defect).
 let fetchSpy: ReturnType<typeof vi.fn>;
 
+const ackCheckbox = () => screen.getByRole("checkbox", { name: /^I understand this marketplace/ });
+
 function setRegister(isPending = false) {
   mockedRegister.mockReturnValue({
     mutate: registerMutate,
     isPending,
   } as unknown as ReturnType<typeof _useRegister>);
-}
-
-function setSources(sources: MarketplaceSourceSummary[]) {
-  mockedSources.mockReturnValue({
-    data: { sources },
-    isLoading: false,
-    error: null,
-  } as unknown as ReturnType<typeof _useSources>);
 }
 
 function setPlugins(sourceIds: (string | undefined)[]) {
@@ -137,18 +118,6 @@ function openRemoveDialog() {
 }
 
 const CANDIDATE_URL = "https://marketplace.acme.example/catalog.json";
-
-function ackCheckbox() {
-  return within(screen.getByTestId("marketplace-source-consent-ack")).getByRole("checkbox");
-}
-
-// The ModalOverlay backdrop: the dialog's portalled outermost element, so it sits
-// on baseElement rather than the render container.
-function backdrop(baseElement: HTMLElement) {
-  const el = baseElement.querySelector("[data-rac][class*='fixed inset-0']");
-  if (!el) throw new Error("modal backdrop not found");
-  return el as HTMLElement;
-}
 
 // CPHMTP-FR-002 / CPHMTP-US-001 (#983): the Add control mounts the shared
 // consent dialog with an empty URL field the user types into.
@@ -237,7 +206,7 @@ describe("MarketplacesTabPanel: declining the add dialog (CPHMTP-NFR-003)", () =
     const { baseElement } = render(<MarketplacesTabPanel />);
     await openAdd(user);
 
-    await user.click(backdrop(baseElement));
+    await user.click(modalBackdrop(baseElement));
 
     await waitFor(() =>
       expect(screen.queryByTestId("marketplace-source-consent-modal")).not.toBeInTheDocument(),

@@ -54,6 +54,10 @@ import {
 } from "../../../hooks/usePlugins";
 import { useGlobalPluginIntegration as _useGlobalIntegration } from "../../../hooks/useGlobalPluginIntegration";
 import PluginCard from "./PluginCard";
+import {
+  makeGithubManifest as manifest,
+  makeGithubRecord as record,
+} from "../../../../../shared/test/plugins";
 
 const mockedEnable = vi.mocked(_useEnable);
 const mockedDisable = vi.mocked(_useDisable);
@@ -64,40 +68,6 @@ const mockedGlobalIntegration = vi.mocked(_useGlobalIntegration);
 const mockedConnectionStatus = vi.mocked(_useConnectionStatus);
 const mockedConsentStatus = vi.mocked(_useConsentStatus);
 const mockedGrantConsent = vi.mocked(_useGrantConsent);
-
-function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "github-com",
-    name: "GitHub.com",
-    version: "1.2.3",
-    description: "Pulls issues from GitHub.com",
-    kind: "integration",
-    roubo: "^1.0.0",
-    entry: "dist/index.js",
-    permissions: {
-      network: { hosts: ["api.github.com"] },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes: false,
-    },
-    ...over,
-  };
-}
-
-function record(over: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "github-com",
-    manifest: manifest(),
-    manifestPath: "/p/github-com/roubo-plugin.yaml",
-    pluginDir: "/p/github-com",
-    source: "bundled",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 1234,
-    ...over,
-  };
-}
 
 function integrationState(effective: IntegrationConfig = {}): GlobalPluginIntegrationState {
   return {

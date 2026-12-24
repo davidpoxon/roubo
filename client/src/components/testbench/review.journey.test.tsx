@@ -30,6 +30,7 @@ import { NotesRail } from "./NotesRail";
 
 vi.mock("../../hooks/useTestbenchNotes");
 import { useAppendNote } from "../../hooks/useTestbenchNotes";
+import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
 
 const mockUseAppendNote = vi.mocked(useAppendNote);
 
@@ -174,44 +175,20 @@ function buildNote(caseResult: CaseResult, id: string, text: string, timestamp: 
   return { id, text, author: { ...AUTHOR }, timestamp, statusAtWrite };
 }
 
-// ── FR-020 failure-output wrapper ──
-//
-// Each TC-020 step runs inside step(): on divergence it reports the diverging
-// e2e_flow step label, the expected-vs-actual, and the owning slice(s), so
-// a failure is attributable to a slice rather than the whole journey.
-function step<T>(label: string, expectation: string, body: () => T): T {
-  try {
-    return body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `TC-020 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
-}
-
 describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note -> progress", () => {
-  it("runs the full review journey end to end and matches TC-020", () => {
+  it("runs the full review journey end to end and matches TC-020", async () => {
     // Record each step as it completes, so the terminal assertion can guard the
     // executed sequence against the canonical TC-020 order (AC6), not merely the
     // final state.
     const executed: string[] = [];
-    const track = <T,>(label: string, expectation: string, body: () => T): T => {
-      const result = step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(stepsOf("TC-020", OWNING_SLICES), executed);
 
     const cases = makeCases();
     let results = emptyResults();
 
     // Step 1 (AC1): select case A. Its effective status is not_started, and the
     // overall rollup shows every case open (all not_started).
-    track(
+    await track(
       TC020_STEPS.selectCaseA,
       "Case A shows not_started and the progress bar shows all cases open",
       () => {
@@ -226,7 +203,7 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
 
     // Step 2: mark case A's first observation pass. The mark carries a timestamp
     // and the case derives to in_progress (one of two observations marked).
-    results = track(
+    results = await track(
       TC020_STEPS.markA1Pass,
       "The pass mark is timestamped and case A derives to in_progress",
       () => {
@@ -242,7 +219,7 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
 
     // Step 3 (AC2): mark case A's second observation pass. With both observations
     // marked pass the case derives to passed; the rollup shows one passed case.
-    results = track(
+    results = await track(
       TC020_STEPS.markA2Pass,
       "Case A derives to passed and progress shows one passed case",
       () => {
@@ -264,7 +241,7 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
     // Step 4 (AC3): select case B and mark its only observation fail. The mark is
     // timestamped, the case derives to failed, and the rollup now shows one
     // passed and one failed.
-    results = track(
+    results = await track(
       TC020_STEPS.markBFail,
       "Case B derives to failed and progress shows one passed and one failed",
       () => {
@@ -285,7 +262,7 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
     // carries author + timestamp + statusAtWrite. The append is structurally
     // append-only (a new array, no in-place mutation), and rendering NotesRail
     // confirms for real that no edit or delete control is present.
-    results = track(
+    results = await track(
       TC020_STEPS.appendNoteB,
       "The note appends stamped with author, timestamp, and status-at-write (failed), with no edit/delete controls",
       () => {
@@ -331,7 +308,7 @@ describe("TestBench review-UI E2E (TC-020): open plan -> mark -> status -> note 
     // case was removed from the plan) and confirm it is excluded from every
     // count: the overall is 1 passed / 1 failed / 0 open, per-level counts are
     // correct, and the orphan never contributes.
-    track(
+    await track(
       TC020_STEPS.overallRollup,
       "Overall rollup is 1 passed, 1 failed, 0 open; per-level counts correct; orphan excluded",
       () => {

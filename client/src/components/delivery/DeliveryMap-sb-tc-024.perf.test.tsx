@@ -33,6 +33,7 @@ import {
 } from "../../test/delivery-fixtures";
 import DeliveryMap from "./DeliveryMap";
 import { clearDeliveryGraphCache } from "./delivery-map-model";
+import { percentile } from "../../../../shared/test/stats";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const UNIT_COUNT = FIFTY_UNIT_STACKS * FIFTY_UNIT_LAYERS;
@@ -41,12 +42,6 @@ const WARMUP_ITERATIONS = 5;
 const EVENT_COUNT = 100;
 const BUDGET_MS = 500;
 const STATUSES = ["running", "done", "jammed", "pending"];
-
-function percentile(values: number[], fraction: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1));
-  return sorted[index] ?? 0;
-}
 
 /** The unit nodes. `hidden` skips the slow check that each button is visible. */
 function paintedNodes(): number {

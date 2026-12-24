@@ -13,7 +13,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceSourceSummary, RegisteredProject } from "@roubo/shared";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
@@ -30,33 +29,20 @@ import { useMarketplaceSources as _useSources } from "../../hooks/useMarketplace
 import { useRegisterMarketplaceSource as _useRegister } from "../../hooks/useMarketplace";
 import { DeclinedSourceOffersProvider } from "../DeclinedSourceOffersProvider";
 import ProjectDeclaredSourceOffer from "./ProjectDeclaredSourceOffer";
+import { FIRST_PARTY_SUMMARY } from "../../test/marketplace";
+import { setSources } from "../../test/marketplace-sources";
 
 const mockedSources = vi.mocked(_useSources);
 const mockedRegister = vi.mocked(_useRegister);
 
 const DECLARED_URL = "https://marketplace.acme.example/catalog.json";
 const REGISTERED_URL = "https://plugins.other.example/catalog.json";
-const FIRST_PARTY_URL = "https://davidpoxon.github.io/roubo-plugins/catalog.json";
 
 let registerMutate: ReturnType<typeof vi.fn>;
 let fetchSpy: ReturnType<typeof vi.fn>;
 
 function summary(url: string, id = `src-${url}`): MarketplaceSourceSummary {
   return { id, url, hasCredential: false, registeredAt: "2026-01-01T00:00:00.000Z" };
-}
-
-const FIRST_PARTY_SUMMARY: MarketplaceSourceSummary = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: FIRST_PARTY_URL,
-  hasCredential: false,
-  registeredAt: "1970-01-01T00:00:00.000Z",
-};
-
-function setSources(sources: MarketplaceSourceSummary[]) {
-  mockedSources.mockReturnValue({
-    data: { sources },
-    isSuccess: true,
-  } as unknown as ReturnType<typeof _useSources>);
 }
 
 function makeProject(

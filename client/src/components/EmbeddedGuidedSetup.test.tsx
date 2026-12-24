@@ -35,6 +35,7 @@ vi.mock("./setup/SetupGuided", () => ({
 import { useRegisterProject } from "../hooks/useProjects";
 import { useScanRepo, useValidateConfig, useSaveConfig, useEnvKeys } from "../hooks/useSetup";
 import { ApiError } from "../lib/api";
+import { makeProject } from "../test/projects";
 
 const mockUseRegisterProject = vi.mocked(useRegisterProject);
 const mockUseScanRepo = vi.mocked(useScanRepo);
@@ -75,16 +76,6 @@ function makeScan(
       suggestedTools: [],
     },
     existingConfig: null,
-  };
-}
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "test-project",
-    repoPath: "/repos/test",
-    configValid: true,
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
   };
 }
 

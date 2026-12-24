@@ -6,6 +6,7 @@ import type { Bench, NormalizedIssue } from "@roubo/shared";
 
 vi.mock("../hooks/useIssues");
 import { useIssues } from "../hooks/useIssues";
+import { makeIssue } from "../../../shared/test/issues";
 
 const mockUseIssues = vi.mocked(useIssues);
 
@@ -24,26 +25,6 @@ function defaultResult(overrides: Partial<ReturnType<typeof useIssues>> = {}) {
     dataUpdatedAt: 0,
     cacheStatus: null,
     refresh: vi.fn(),
-    ...overrides,
-  };
-}
-
-function makeIssue(externalId: string, overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
     ...overrides,
   };
 }
@@ -94,7 +75,10 @@ describe("IssuePickerModal", () => {
   });
 
   it("renders an issue list backed by useIssues", () => {
-    const issues = [makeIssue("1", { title: "Fix bug" }), makeIssue("2", { title: "Add feature" })];
+    const issues = [
+      makeIssue({ externalId: "1", title: "Fix bug" }),
+      makeIssue({ externalId: "2", title: "Add feature" }),
+    ];
     mockUseIssues.mockReturnValue(defaultResult({ issues }));
     render(
       <IssuePickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} projectId="p1" benches={[]} />,
@@ -106,7 +90,7 @@ describe("IssuePickerModal", () => {
   it("calls onSelect with the externalId when a github-style row is clicked", async () => {
     const onSelect = vi.fn();
     mockUseIssues.mockReturnValue(
-      defaultResult({ issues: [makeIssue("org/repo#5", { title: "My issue" })] }),
+      defaultResult({ issues: [makeIssue({ externalId: "org/repo#5", title: "My issue" })] }),
     );
     render(
       <IssuePickerModal isOpen onClose={vi.fn()} onSelect={onSelect} projectId="p1" benches={[]} />,
@@ -120,7 +104,11 @@ describe("IssuePickerModal", () => {
     mockUseIssues.mockReturnValue(
       defaultResult({
         issues: [
-          makeIssue("PLNRPTGOOG-3782", { title: "Jira issue", integrationId: "jira-self-hosted" }),
+          makeIssue({
+            externalId: "PLNRPTGOOG-3782",
+            title: "Jira issue",
+            integrationId: "jira-self-hosted",
+          }),
         ],
       }),
     );
@@ -133,8 +121,8 @@ describe("IssuePickerModal", () => {
 
   it("filters out issues already assigned to benches (by externalId)", () => {
     const issues = [
-      makeIssue("1", { title: "Assigned issue" }),
-      makeIssue("2", { title: "Free issue" }),
+      makeIssue({ externalId: "1", title: "Assigned issue" }),
+      makeIssue({ externalId: "2", title: "Free issue" }),
     ];
     const bench: Bench = {
       id: 1,
@@ -170,7 +158,8 @@ describe("IssuePickerModal", () => {
   });
 
   it("renders issueType and currentState when present", () => {
-    const issue = makeIssue("10", {
+    const issue = makeIssue({
+      externalId: "10",
       title: "Issue with metadata",
       issueType: "Feature",
       currentState: "in-progress",
@@ -187,7 +176,9 @@ describe("IssuePickerModal", () => {
   // would not exist for a screen reader.
   it("opens an issue in the browser from a link beside the button of its row", async () => {
     const onSelect = vi.fn();
-    mockUseIssues.mockReturnValue(defaultResult({ issues: [makeIssue("42"), makeIssue("43")] }));
+    mockUseIssues.mockReturnValue(
+      defaultResult({ issues: [makeIssue({ externalId: "42" }), makeIssue({ externalId: "43" })] }),
+    );
     render(
       <IssuePickerModal isOpen onClose={vi.fn()} onSelect={onSelect} projectId="p1" benches={[]} />,
     );
@@ -199,7 +190,7 @@ describe("IssuePickerModal", () => {
   });
 
   it("shows the blocked banner when blockedBy is non-empty", () => {
-    const issue = makeIssue("7", { title: "Blocked issue", blockedBy: ["org/repo#3"] });
+    const issue = makeIssue({ externalId: "7", title: "Blocked issue", blockedBy: ["org/repo#3"] });
     mockUseIssues.mockReturnValue(defaultResult({ issues: [issue] }));
     render(
       <IssuePickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} projectId="p1" benches={[]} />,
@@ -212,7 +203,8 @@ describe("IssuePickerModal", () => {
 
   it("calls onSelect when a blocked issue row is clicked (soft-block, TC-034)", async () => {
     const onSelect = vi.fn();
-    const issue = makeIssue("200", {
+    const issue = makeIssue({
+      externalId: "200",
       title: "Add billing dashboard",
       blockedBy: ["org/repo#100"],
     });
@@ -226,7 +218,8 @@ describe("IssuePickerModal", () => {
   });
 
   it("renders the security-category chip inline-left of the title for alert issues (IP-WU-033)", () => {
-    const issue = makeIssue("org/repo#code-scanning-7", {
+    const issue = makeIssue({
+      externalId: "org/repo#code-scanning-7",
       title: "SQL injection in handler",
       issueType: "security-code-scanning",
     });
@@ -242,7 +235,7 @@ describe("IssuePickerModal", () => {
   });
 
   it("does not render a security-category chip for regular issueTypes (IP-WU-033)", () => {
-    const issue = makeIssue("11", { title: "Plain bug", issueType: "bug" });
+    const issue = makeIssue({ externalId: "11", title: "Plain bug", issueType: "bug" });
     mockUseIssues.mockReturnValue(defaultResult({ issues: [issue] }));
     render(
       <IssuePickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} projectId="p1" benches={[]} />,
@@ -296,8 +289,8 @@ describe("IssuePickerModal", () => {
     }
 
     const twoPages: Record<string, Page> = {
-      page1: { items: [makeIssue("a1", { title: "Alpha" })], nextCursor: "c1" },
-      c1: { items: [makeIssue("b1", { title: "Bravo" })], nextCursor: null },
+      page1: { items: [makeIssue({ externalId: "a1", title: "Alpha" })], nextCursor: "c1" },
+      c1: { items: [makeIssue({ externalId: "b1", title: "Bravo" })], nextCursor: null },
     };
 
     it("Next advances; Prev disabled on page 1, Next disabled on the last page", async () => {
@@ -365,7 +358,10 @@ describe("IssuePickerModal", () => {
       // but nextCursor stays non-null: the pager must remain so Next can reach
       // the following page rather than stranding the user on a non-last page.
       mockUseIssues.mockReturnValue(
-        defaultResult({ issues: [makeIssue("1", { title: "Assigned" })], nextCursor: "c1" }),
+        defaultResult({
+          issues: [makeIssue({ externalId: "1", title: "Assigned" })],
+          nextCursor: "c1",
+        }),
       );
       const bench: Bench = {
         id: 1,

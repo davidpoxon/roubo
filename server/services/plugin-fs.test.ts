@@ -11,7 +11,7 @@ import {
   resolveRealPath,
 } from "./plugin-fs.js";
 import { thrownBy } from "../test/thrown.js";
-import { makeManifest, makePermissions, makePluginRecord } from "../test/plugins.js";
+import { makeManifest, makePermissions, makePluginRecord } from "../../shared/test/plugins.js";
 import { makePluginLog } from "../test/output.js";
 
 const makeRecord = (pluginDir: string, paths: string[] = []) =>

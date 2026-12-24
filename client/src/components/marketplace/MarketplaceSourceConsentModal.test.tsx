@@ -12,6 +12,7 @@ import MarketplaceSourceConsentModal from "./MarketplaceSourceConsentModal";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { pasteInto } from "../../test/paste";
+import { modalBackdrop } from "../../test/regions";
 
 const CANDIDATE_URL = "https://marketplace.acme.example/catalog.json?ref=main";
 
@@ -29,6 +30,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const ackCheckbox = () => screen.getByRole("checkbox", { name: /^I understand this marketplace/ });
+const allowHttpCheckbox = () => screen.getByRole("checkbox", { name: /^Allow plain http/ });
+const confirmButton = () => screen.getByTestId("marketplace-source-consent-confirm");
+
 function renderModal(over: Partial<Parameters<typeof MarketplaceSourceConsentModal>[0]> = {}) {
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
@@ -43,26 +48,6 @@ function renderModal(over: Partial<Parameters<typeof MarketplaceSourceConsentMod
     />,
   );
   return { onConfirm, onCancel, ...result };
-}
-
-function ackCheckbox() {
-  return within(screen.getByTestId("marketplace-source-consent-ack")).getByRole("checkbox");
-}
-
-function allowHttpCheckbox() {
-  return within(screen.getByTestId("marketplace-source-consent-allow-http")).getByRole("checkbox");
-}
-
-function confirmButton() {
-  return screen.getByTestId("marketplace-source-consent-confirm");
-}
-
-// The ModalOverlay backdrop: the dialog's portalled outermost element, so it sits
-// on baseElement rather than the render container.
-function backdrop(baseElement: HTMLElement) {
-  const el = baseElement.querySelector("[data-rac][class*='fixed inset-0']");
-  if (!el) throw new Error("modal backdrop not found");
-  return el as HTMLElement;
 }
 
 // CPHMTP-TC-005: the consumer sees the exact string that will be fetched, plus
@@ -300,7 +285,7 @@ describe("MarketplaceSourceConsentModal: declining (CPHMTP-TC-019)", () => {
   it("cancels on a backdrop press, registering and fetching nothing", async () => {
     const user = userEvent.setup();
     const { onCancel, onConfirm, baseElement } = renderModal();
-    await user.click(backdrop(baseElement));
+    await user.click(modalBackdrop(baseElement));
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -309,7 +294,7 @@ describe("MarketplaceSourceConsentModal: declining (CPHMTP-TC-019)", () => {
   it("does not cancel on a backdrop press while a registration is in flight", async () => {
     const user = userEvent.setup();
     const { onCancel, baseElement } = renderModal({ isPending: true });
-    await user.click(backdrop(baseElement));
+    await user.click(modalBackdrop(baseElement));
     expect(onCancel).not.toHaveBeenCalled();
   });
 });
