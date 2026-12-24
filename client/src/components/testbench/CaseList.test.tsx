@@ -19,22 +19,12 @@ let rafSpy: ReturnType<typeof vi.spyOn> | undefined;
 
 beforeEach(() => {
   // The scroll container reports the viewport height; the windowing hook reads
-  // clientHeight (then offsetHeight) to size its window.
+  // clientHeight to size its window.
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
     configurable: true,
     get() {
       return this.getAttribute("role") === "group" ? VIEWPORT : 36;
     },
-  });
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get() {
-      return this.getAttribute("role") === "group" ? VIEWPORT : 36;
-    },
-  });
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
-    configurable: true,
-    get: () => 600,
   });
   // jsdom's scrollTop is a no-op; back it with a real store so the
   // scroll-into-view path is observable.

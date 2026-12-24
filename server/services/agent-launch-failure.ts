@@ -44,7 +44,6 @@ export interface PtyExitSignals {
   timeToExitMs: number;
   /** Bytes captured from the merged PTY stream. */
   outputBytes: number;
-  windowMs?: number;
 }
 
 /**
@@ -88,10 +87,9 @@ export function decodeExitSignal(exit: { exitCode: number; signal?: number }): s
  * `unexpected-exit`, however late it came.
  */
 export function classifyPtyExit(signals: PtyExitSignals): PtyExitClass {
-  const windowMs = signals.windowMs ?? EARLY_EXIT_WINDOW_MS;
   const signal = decodeExitSignal(signals);
   if (signal !== undefined && GRACEFUL_SIGNALS.has(signal)) return "session-ended";
-  if (signals.timeToExitMs > windowMs) {
+  if (signals.timeToExitMs > EARLY_EXIT_WINDOW_MS) {
     return signals.exitCode === 0 && signal === undefined ? "session-ended" : "unexpected-exit";
   }
   // A signal kill leaves no output to judge by, so it cannot fall through to the
@@ -315,7 +313,6 @@ export function classifyLaunchExit(
     signal?: number;
     timeToExitMs: number;
     output: string;
-    windowMs?: number;
   },
 ): AgentLaunchFailure | undefined {
   const cls = classifyPtyExit({
@@ -323,7 +320,6 @@ export function classifyLaunchExit(
     ...(exit.signal !== undefined && { signal: exit.signal }),
     timeToExitMs: exit.timeToExitMs,
     outputBytes: Buffer.byteLength(exit.output, "utf8"),
-    ...(exit.windowMs !== undefined && { windowMs: exit.windowMs }),
   });
   if (cls === "launch-failure") return earlyExitFailure(ctx, exit);
   if (cls === "missing-binary") {
@@ -349,7 +345,6 @@ export function classifySessionExit(
     signal?: number;
     timeToExitMs: number;
     endedAt: string;
-    windowMs?: number;
   },
 ): SessionUnexpectedExit | undefined {
   const cls = classifyPtyExit({
@@ -358,7 +353,6 @@ export function classifySessionExit(
     timeToExitMs: exit.timeToExitMs,
     // Output only separates the in-window classes; this one is decided by timing.
     outputBytes: 0,
-    ...(exit.windowMs !== undefined && { windowMs: exit.windowMs }),
   });
   if (cls !== "unexpected-exit") return undefined;
   const signal = decodeExitSignal(exit);
@@ -368,7 +362,7 @@ export function classifySessionExit(
     signal: signal ?? null,
     timeToExitMs: exit.timeToExitMs,
     endedAt: exit.endedAt,
-    ...(ctx.agentPluginId !== undefined && { agentPluginId: ctx.agentPluginId }),
+    agentPluginId: ctx.agentPluginId,
   };
 }
 

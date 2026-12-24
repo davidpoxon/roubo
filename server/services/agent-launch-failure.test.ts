@@ -10,6 +10,7 @@ import {
   hostInstallBrokenFailure,
   missingBinaryFailure,
   stripAnsi,
+  workspaceUnavailableFailure,
   type AgentLaunchContextInfo,
 } from "./agent-launch-failure.js";
 
@@ -65,12 +66,6 @@ describe("classifyPtyExit (launch-failure spike AC2)", () => {
     expect(classifyPtyExit({ exitCode: 0, timeToExitMs: 9000, outputBytes: 500 })).toBe(
       "session-ended",
     );
-  });
-
-  it("honours a caller-supplied window", () => {
-    expect(
-      classifyPtyExit({ exitCode: 1, timeToExitMs: 3000, outputBytes: 10, windowMs: 1000 }),
-    ).toBe("unexpected-exit");
   });
 
   describe("an exit well after launch", () => {
@@ -176,6 +171,7 @@ describe("classifySessionExit", () => {
   it("records a plain nonzero exit with no signal", () => {
     const record = classifySessionExit(CTX, {
       exitCode: 3,
+      signal: 0, // what node-pty reports for a child that no signal ended
       timeToExitMs: LATE,
       endedAt: ENDED_AT,
     });
@@ -203,9 +199,13 @@ describe("stripAnsi / captureOutput", () => {
     expect(stripAnsi("]0;titleafter")).toBe("after");
   });
 
+  it("removes two-character escapes", () => {
+    expect(stripAnsi("\u001bMafter")).toBe("after");
+  });
+
   it("normalises CRLF and trims", () => {
-    expect(captureOutput("\r\n  error: unexpected argument '--yolo-mode' found  \r\n")).toBe(
-      "error: unexpected argument '--yolo-mode' found",
+    expect(captureOutput("\r\n  error: bad argument\r\nusage: codex\rtry --help  \r\n")).toBe(
+      "error: bad argument\nusage: codex\ntry --help",
     );
   });
 
@@ -224,12 +224,17 @@ describe("classifyLaunchExit", () => {
   it("surfaces the captured stderr as the error body (AP-TC-075, AP-TC-077)", () => {
     const failure = classifyLaunchExit(CTX, {
       exitCode: 2,
+      signal: 0,
       timeToExitMs: 400,
       output: "[31merror: unexpected argument '--yolo-mode' found[0m",
     });
     expect(failure?.class).toBe("launch-failure");
     expect(failure?.capturedOutput).toBe("error: unexpected argument '--yolo-mode' found");
     expect(failure?.message).toContain("0.4s");
+    expect(failure?.exitCode).toBe(2);
+    expect(failure?.guidance).toBe(
+      "Check the agent's arguments in its plugin settings, or update the plugin.",
+    );
     expect(failure?.actions).toEqual(["open-plugin-settings", "retry"]);
   });
 
@@ -309,6 +314,15 @@ describe("failure wording", () => {
     const failure = hostInstallBrokenFailure(CTX, "posix_spawnp failed.");
     expect(failure.class).toBe("host-install-broken");
     expect(failure.message).toContain("Roubo");
+    expect(failure.actions).toEqual(["retry"]);
+  });
+
+  it("tells the user to wait for a workspace that does not exist yet, and to retry", () => {
+    const failure = workspaceUnavailableFailure(CTX, "/work/bench-1");
+    expect(failure.message).toBe(
+      "Claude Code could not start: the bench's workspace does not exist yet.",
+    );
+    expect(failure.guidance).toContain("Wait for the bench to finish preparing, then try again.");
     expect(failure.actions).toEqual(["retry"]);
   });
 

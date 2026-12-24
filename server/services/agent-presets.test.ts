@@ -157,6 +157,7 @@ describe("built-in presets", () => {
     setDefaultAgent(undefined);
     const builtin = listAgentPresets()[0];
     expect(builtin.unresolved?.reason).toBe("no-default-agent");
+    expect(builtin.unresolved?.message).toContain("Choose one under Settings, Jigs.");
     expect(builtin.agentPluginId).toBeUndefined();
   });
 
@@ -337,8 +338,9 @@ describe("preset resolution", () => {
         { defaultAgentPluginId: "posture-agent" },
       );
       expect(resolved.unresolved?.reason).toBe("invalid-params");
-      expect(resolved.unresolved?.message).toContain("Plan");
-      expect(resolved.unresolved?.message).toContain("mode");
+      expect(resolved.unresolved?.message).toBe(
+        `Agent tool "Plan" has invalid parameters for Posture Agent (mode: Unexpected property 'mode').`,
+      );
       expect(resolved.params).toEqual({ mode: "plan" });
       // The advisory notice belongs to the degrade path only: this preset was
       // rejected outright, not degraded (#1080).
@@ -353,6 +355,20 @@ describe("preset resolution", () => {
       );
       expect(resolved.unresolved?.reason).toBe("invalid-params");
       expect(resolved.degraded).toBeUndefined();
+    });
+  });
+
+  // A rule over the whole config names no key, so a built-in has nothing to drop.
+  it("says so when a built-in breaks a rule over the whole config", () => {
+    installAgents([
+      makeManifest({ configSchema: { ...MODE_SCHEMA, not: { required: ["mode"] } } }),
+    ]);
+    setDefaultAgent("claude-code");
+    const plan = listAgentPresets().find((p) => p.name === "Agent (Plan)");
+    expect(plan?.unresolved).toEqual({
+      reason: "invalid-params",
+      message:
+        'Agent tool "Agent (Plan)" has invalid parameters for Claude Code (config: must NOT be valid).',
     });
   });
 
@@ -417,12 +433,21 @@ describe("preset resolution", () => {
 
     it("degrades rather than disabling a default-bound app preset", () => {
       const resolved = resolveAgentPreset(
-        { id: "at-1", name: "Deep work", agent: "default", params: { mode: "plan" } },
+        {
+          id: "at-1",
+          name: "Deep work",
+          agent: "default",
+          params: { model: "opus", mode: "plan" },
+        },
         "app",
         { defaultAgentPluginId: "posture-agent" },
       );
       expect(resolved.unresolved).toBeUndefined();
-      expect(resolved.degraded?.droppedParams).toEqual(["mode"]);
+      expect(resolved.degraded).toEqual({
+        droppedParams: ["mode", "model"],
+        message:
+          'Agent tool "Deep work" drops mode, model, which Posture Agent does not accept, so it launches as a plain agent.',
+      });
     });
 
     // Keeps the params the agent DOES accept, so the advisory says the dropped
@@ -443,6 +468,26 @@ describe("preset resolution", () => {
       expect(resolved.params).toEqual({ posture: "write" });
       expect(resolved.degraded?.message).toContain("does not apply");
       expect(resolved.degraded?.message).not.toContain("plain agent");
+    });
+
+    it("names a key one time when the schema also refuses its value", () => {
+      installAgents([
+        makeManifest({
+          ...OPEN_POSTURE_ONLY,
+          configSchema: {
+            ...OPEN_POSTURE_ONLY.configSchema,
+            unevaluatedProperties: { type: "number" },
+          },
+        }),
+      ]);
+      const resolved = resolveAgentPreset(
+        { id: "at-1", name: "Deep work", agent: "posture-agent", params: { mode: "plan" } },
+        "app",
+        { defaultAgentPluginId: "posture-agent" },
+      );
+      expect(resolved.unresolved?.message).toBe(
+        'Agent tool "Deep work" has invalid parameters for Posture Agent (mode: must be number).',
+      );
     });
 
     // The widening is binding-scoped. A preset pinned to a named agent had both
@@ -563,7 +608,12 @@ describe("listAgentPresets", () => {
       config: {
         tools: [
           { type: "shell", name: "Editor", icon: "code", command: "code ." },
-          { type: "agent", name: "Repo triage", agent: "default", params: { mode: "auto" } },
+          {
+            type: "agent",
+            name: "Repo triage",
+            params: { mode: "auto" },
+            jig: "triage",
+          },
         ],
       },
     } as unknown as RegisteredProject);
@@ -578,8 +628,25 @@ describe("listAgentPresets", () => {
     ]);
     // The app preset stays pinned to Codex; the project preset follows the default.
     expect(presets[3].agentPluginId).toBe("codex-cli");
-    expect(presets[4].agentPluginId).toBe("claude-code");
-    expect(presets[4].id).toBe("project:Repo triage");
+    expect(presets[4]).toMatchObject({
+      id: "project:Repo triage",
+      icon: "bot",
+      agentPluginId: "claude-code",
+      params: { mode: "auto" },
+      jig: "triage",
+    });
+  });
+
+  it("lists the other presets for a project whose roubo.yaml is not valid", () => {
+    setDefaultAgent("claude-code");
+    projectRegistryMocks.getProject.mockReturnValue({
+      configValid: false,
+    } as unknown as RegisteredProject);
+    expect(listAgentPresets("proj-1").map((p) => p.source)).toEqual([
+      "builtin",
+      "builtin",
+      "builtin",
+    ]);
   });
 
   it("omits non-agent tools from the project layer", () => {

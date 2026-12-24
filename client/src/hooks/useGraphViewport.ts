@@ -102,9 +102,9 @@ export function useGraphViewport(
       resized.current?.(next);
     };
     sync();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : undefined;
-    observer?.observe(element);
-    return () => observer?.disconnect();
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [ref]);
 
   const apply = useCallback((next: GraphView) => {

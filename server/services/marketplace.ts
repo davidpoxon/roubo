@@ -280,7 +280,7 @@ function annotate(
    * UNFILTERED merge. One element (this source alone) is the common case and is
    * not a collision; two or more stamps `collision` (CPHMTP-FR-005, #966).
    */
-  servingSourceIds: string[] = [sourceId],
+  servingSourceIds: string[],
 ): MarketplaceListing {
   const record = pluginManager.listInstalled().find((r) => r.id === entry.id);
   const installed = record !== undefined;

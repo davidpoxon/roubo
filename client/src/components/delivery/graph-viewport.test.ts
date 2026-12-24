@@ -8,6 +8,7 @@ import {
   fitView,
   initialView,
   revealBox,
+  sameView,
   zoomAt,
   type GraphBounds,
   type GraphView,
@@ -27,8 +28,12 @@ describe("graph viewport", () => {
     expect(toScreen(view, { x: 0, y: 100 })).toEqual({ x: 400, y: 300 });
   });
 
-  it("fits a large graph by its tighter axis, and never below the least zoom", () => {
+  it("fits a large graph by its tighter axis, centred, and never below the least zoom", () => {
     expect(fitView({ x: 0, y: 0, width: 1536, height: 100 }, viewport).k).toBeCloseTo(0.5);
+    const tall = fitView({ x: 100, y: -50, width: 200, height: 1136 }, viewport);
+    expect(tall.k).toBeCloseTo(0.5);
+    expect(toScreen(tall, { x: 200, y: 518 }).x).toBeCloseTo(400);
+    expect(toScreen(tall, { x: 200, y: 518 }).y).toBeCloseTo(300);
     expect(fitView({ x: 0, y: 0, width: 100_000, height: 100 }, viewport).k).toBe(MIN_ZOOM);
   });
 
@@ -43,10 +48,10 @@ describe("graph viewport", () => {
   });
 
   it("zooms about a point, which stays where it is, within the zoom range", () => {
-    const view = { k: 1, x: 10, y: 20 };
+    const view = { k: 0.5, x: 10, y: 20 };
     const point = { x: 300, y: 200 };
     const zoomed = zoomAt(view, 1.5, point);
-    expect(zoomed.k).toBe(1.5);
+    expect(zoomed.k).toBe(0.75);
     const graphPoint = { x: (point.x - view.x) / view.k, y: (point.y - view.y) / view.k };
     expect(toScreen(zoomed, graphPoint).x).toBeCloseTo(300);
     expect(toScreen(zoomed, graphPoint).y).toBeCloseTo(200);
@@ -55,10 +60,14 @@ describe("graph viewport", () => {
   });
 
   it("keeps some of the graph in view however far a drag pans", () => {
-    const bounds: GraphBounds = { x: 0, y: 0, width: 1000, height: 1000 };
-    const away = clampPan({ k: 1, x: 5000, y: -5000 }, bounds, viewport);
-    expect(away.x).toBeLessThanOrEqual(viewport.width - 64);
-    expect(away.y + 1000).toBeGreaterThanOrEqual(64);
+    // On the screen the graph is 500 by 50, so a pan leaves 64 px of its width
+    // and half of its height.
+    const bounds: GraphBounds = { x: 100, y: 100, width: 1000, height: 100 };
+    const pannedTo = (offset: number) =>
+      toScreen(clampPan({ k: 0.5, x: offset, y: offset }, bounds, viewport), bounds);
+    expect(pannedTo(700)).toEqual({ x: 800 - 64, y: 600 - 25 });
+    expect(pannedTo(-5000)).toEqual({ x: 64 - 500, y: 25 - 50 });
+    expect(pannedTo(200)).toEqual({ x: 250, y: 250 });
   });
 
   it("scrolls by the wheel only where the graph is larger than the viewport, up to its edge", () => {
@@ -70,6 +79,21 @@ describe("graph viewport", () => {
     // Right: up to the graph's right edge, plus the padding.
     const far = clampScroll({ ...at, x: -10_000 }, at, wide, viewport);
     expect(far.x + 2000).toBe(viewport.width - 16);
+    // A drag moved the graph down. It still fits, so the wheel leaves it there.
+    const dragged = { ...at, y: 500 };
+    expect(clampScroll({ ...dragged, y: 450 }, dragged, wide, viewport).y).toBe(500);
+  });
+
+  it("scrolls up to both edges of the graph at any zoom", () => {
+    const scrolled = (bounds: GraphBounds, x: number) =>
+      clampScroll({ k: 0.5, x, y: 0 }, { k: 0.5, x: 10, y: 0 }, bounds, viewport).x;
+    const far: GraphBounds = { x: -40, y: 0, width: 4000, height: 200 };
+    expect(scrolled(far, 10_000) - 20).toBe(16);
+    expect(scrolled(far, -10_000) + 1980).toBe(800 - 16);
+    // 780 px wide on the screen: it fits, but not with its padding.
+    const close: GraphBounds = { x: 0, y: 0, width: 1560, height: 200 };
+    expect(scrolled(close, 10_000)).toBe(16);
+    expect(scrolled(close, -10_000)).toBe(4);
   });
 
   it("does not pull back a view a drag left past the graph's edge", () => {
@@ -86,5 +110,22 @@ describe("graph viewport", () => {
     expect(right).toEqual({ k: 1, x: -(1000 - (800 - 24)), y: 0 });
     const above = revealBox(view, { x: 100, y: -200, width: 50, height: 50 }, viewport);
     expect(above).toEqual({ k: 1, x: 0, y: 224 });
+    // In view, but inside the margin of the right edge.
+    const close = revealBox(view, { x: 700, y: 100, width: 90, height: 50 }, viewport);
+    expect(close).toEqual({ k: 1, x: -14, y: 0 });
+    const half = { k: 0.5, x: 0, y: 0 };
+    const zoomed = revealBox(half, { x: 1800, y: 100, width: 200, height: 50 }, viewport);
+    expect(zoomed).toEqual({ k: 0.5, x: -(1000 - (800 - 24)), y: 0 });
+  });
+
+  it("reveals the top left of a box that is larger than the viewport", () => {
+    const box = { x: 300, y: 200, width: 2000, height: 1000 };
+    const revealed = revealBox({ k: 1, x: 0, y: 0 }, box, viewport);
+    expect(toScreen(revealed, box)).toEqual({ x: 24, y: 24 });
+  });
+
+  it("does not take a change of zoom alone for the same view", () => {
+    expect(sameView({ k: 1, x: 5, y: 5 }, { k: 1, x: 5.2, y: 5.2 })).toBe(true);
+    expect(sameView({ k: 1, x: 5, y: 5 }, { k: 1.25, x: 5, y: 5 })).toBe(false);
   });
 });

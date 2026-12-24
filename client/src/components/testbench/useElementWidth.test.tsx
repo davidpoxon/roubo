@@ -4,24 +4,9 @@
 
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { useRef } from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import { useResizes } from "../../test/resize-observer";
 import { useElementWidth } from "./useElementWidth";
-
-// Capture ResizeObserver instances so a test can drive a resize callback.
-const observers: Array<{ cb: ResizeObserverCallback; el?: Element }> = [];
-
-class TestResizeObserver {
-  cb: ResizeObserverCallback;
-  constructor(cb: ResizeObserverCallback) {
-    this.cb = cb;
-    observers.push(this);
-  }
-  observe(el: Element) {
-    (observers.find((o) => o.cb === this.cb) as { el?: Element }).el = el;
-  }
-  unobserve() {}
-  disconnect() {}
-}
 
 function Probe() {
   const ref = useRef<HTMLDivElement>(null);
@@ -34,11 +19,12 @@ function Probe() {
 }
 
 afterEach(() => {
-  observers.length = 0;
   vi.restoreAllMocks();
 });
 
 describe("useElementWidth", () => {
+  const resize = useResizes();
+
   it("reads the element width on mount", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(512);
     render(<Probe />);
@@ -47,19 +33,11 @@ describe("useElementWidth", () => {
 
   it("re-reads the width when the observer fires", () => {
     const spy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
-    const OriginalRO = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = TestResizeObserver as unknown as typeof ResizeObserver;
-    try {
-      render(<Probe />);
-      expect(screen.getByTestId("probe")).toHaveTextContent("300");
+    render(<Probe />);
+    expect(screen.getByTestId("probe")).toHaveTextContent("300");
 
-      spy.mockReturnValue(700);
-      act(() => {
-        observers[0].cb([], observers[0] as unknown as ResizeObserver);
-      });
-      expect(screen.getByTestId("probe")).toHaveTextContent("700");
-    } finally {
-      globalThis.ResizeObserver = OriginalRO;
-    }
+    spy.mockReturnValue(700);
+    resize();
+    expect(screen.getByTestId("probe")).toHaveTextContent("700");
   });
 });
