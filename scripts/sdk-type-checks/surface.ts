@@ -8,7 +8,7 @@
 //
 // Remove a name here only with a version of the SDK that breaks the plugins that
 // import it, and add a new export here.
-export {
+import {
   SUPPORTED_AGENT_CONTRACT_VERSION,
   SUPPORTED_CONTRACT_VERSION,
   componentHost,
@@ -17,6 +17,18 @@ export {
   definePlugin,
   host,
 } from "../../plugin-sdk/src/index.js";
+
+// The use of each value is an error when the barrel exports only its type.
+export const values = [
+  SUPPORTED_AGENT_CONTRACT_VERSION,
+  SUPPORTED_CONTRACT_VERSION,
+  componentHost,
+  defineAgentPlugin,
+  defineComponentPlugin,
+  definePlugin,
+  host,
+];
+
 export type {
   AgentCapabilities,
   AgentContract,
