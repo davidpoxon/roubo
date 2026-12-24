@@ -1,23 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { ImportPermissionsModal } from "./ImportPermissionsModal";
 import { useProjects } from "../../hooks/useProjects";
-import * as api from "../../lib/api";
 import type { PermissionRule, RuleType } from "./permissionTypes";
 import type { ProjectPermissions } from "@roubo/shared";
+import { refusal, server } from "../../test/fake-server";
 
 vi.mock("../../hooks/useProjects", () => ({
   useProjects: vi.fn(),
 }));
 
-vi.mock("../../lib/api", () => ({
-  fetchProjectPermissions: vi.fn(),
-}));
-
 const mockedUseProjects = vi.mocked(useProjects);
-const mockedFetchProjectPermissions = vi.mocked(api.fetchProjectPermissions);
 
 const PROJECT_A = {
   id: "proj-a",
@@ -94,7 +89,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("fetches permissions and shows new rules after selecting a project", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -105,7 +100,9 @@ describe("ImportPermissionsModal", () => {
     await selectSourceProject(user, "project-b");
 
     await waitFor(() => {
-      expect(mockedFetchProjectPermissions).toHaveBeenCalledWith(PROJECT_B.id);
+      expect(server.requests("GET /projects/:projectId/permissions")).toEqual([
+        { path: "/projects/proj-b/permissions" },
+      ]);
     });
     await waitFor(() => {
       expect(screen.getByText("Bash(npm test:*)")).toBeInTheDocument();
@@ -113,7 +110,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("excludes rules already present in currentPermissions by same type+pattern", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)", "Read(**/*.ts)"],
       deny: [],
       ask: [],
@@ -135,7 +132,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("does NOT exclude a rule that exists under a different type", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(*)"],
       deny: [],
       ask: [],
@@ -153,7 +150,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("shows 'All rules from this project are already present' when there are no new rules", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -173,7 +170,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("Import button is disabled when nothing is selected", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -191,7 +188,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("selecting a rule enables the Import button with count", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -211,7 +208,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("Import button calls onImport with only the selected rules", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)", "Read(**/*.ts)"],
       deny: [],
       ask: [],
@@ -235,7 +232,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("Select all toggles all checkboxes on", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)", "Read(**/*.ts)"],
       deny: [],
       ask: [],
@@ -256,7 +253,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("Deselect all clears all selections", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)", "Read(**/*.ts)"],
       deny: [],
       ask: [],
@@ -287,7 +284,7 @@ describe("ImportPermissionsModal", () => {
       data: [PROJECT_A, PROJECT_B, PROJECT_C],
     } as unknown as ReturnType<typeof useProjects>);
 
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -316,7 +313,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("shows 'New rules (N)' header with count when there are importable rules", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)", "Read(**/*.ts)"],
       deny: [],
       ask: [],
@@ -332,7 +329,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("shows 'Preview (N)' header counting current rules when nothing is selected", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
@@ -351,7 +348,10 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("shows error message when fetching source permissions fails", async () => {
-    mockedFetchProjectPermissions.mockRejectedValue(new Error("Network error"));
+    server.answer(
+      "GET /projects/:projectId/permissions",
+      refusal(404, { error: "Project not found" }),
+    );
     const user = userEvent.setup();
     renderModal();
 
@@ -367,7 +367,7 @@ describe("ImportPermissionsModal", () => {
   // rule as though it applied is the same misleading state the editor's notice
   // exists to prevent, so the marking has to reach inside this dialog too.
   it("marks a source rule whose tier this project's agent does not carry", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: [],
       deny: [],
       ask: ["Bash(git push:*)"],
@@ -392,7 +392,7 @@ describe("ImportPermissionsModal", () => {
   });
 
   it("marks nothing when this project's agent carries every tier", async () => {
-    mockedFetchProjectPermissions.mockResolvedValue({
+    server.answer("GET /projects/:projectId/permissions", {
       allow: [],
       deny: [],
       ask: ["Bash(git push:*)"],

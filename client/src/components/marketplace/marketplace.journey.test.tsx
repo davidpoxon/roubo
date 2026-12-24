@@ -55,30 +55,13 @@
 // Marketplace view directly and asserting its grid is present, since the routing
 // that mounts it is not part of either spanned slice.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { InstallPreview, MarketplaceListing } from "@roubo/shared";
 import Marketplace from "./Marketplace";
-
-// Mock ONLY the api boundary in ../../lib/api; everything else (the real
-// Marketplace, the real useMarketplace hooks and their cache-invalidation seam,
-// declaredCategories, the consent modal) runs for real.
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchMarketplaceCatalog: vi.fn(),
-    installFromMarketplace: vi.fn(),
-    updateFromMarketplace: vi.fn(),
-    confirmInstallPlugin: vi.fn(),
-    cancelInstallPlugin: vi.fn(),
-    // #884: the real useGrantConsent runs in this journey and POSTs
-    // /consent after a successful commit. Mock only that boundary.
-    grantPluginConsent: vi.fn(),
-  };
-});
+import { server } from "../../test/fake-server";
 
 // useToast's addToast emits any install/update error toast.
 // Mock it so the toast call can be captured and no console noise escapes.
@@ -87,23 +70,9 @@ vi.mock("../../hooks/useToast", () => ({
   useToast: () => ({ addToast }),
 }));
 
-import {
-  fetchMarketplaceCatalog,
-  installFromMarketplace,
-  updateFromMarketplace,
-  confirmInstallPlugin,
-  cancelInstallPlugin,
-  grantPluginConsent,
-} from "../../lib/api";
 import { FIRST_PARTY_STATUS, listing, redisManifest } from "../../test/marketplace";
+import { makePluginRecord } from "../../../../shared/test/plugins";
 import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
-
-const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
-const mockedInstall = vi.mocked(installFromMarketplace);
-const mockedUpdate = vi.mocked(updateFromMarketplace);
-const mockedConfirm = vi.mocked(confirmInstallPlugin);
-const mockedCancel = vi.mocked(cancelInstallPlugin);
-const mockedGrantConsent = vi.mocked(grantPluginConsent);
 
 // The slices this journey integrates, from the work unit's covers / blocked-by set.
 // Reported when a step diverges so a failure is attributable to a slice (FR-020).
@@ -157,7 +126,7 @@ function currentListings(): MarketplaceListing[] {
   return [redisState, ...OTHER_LISTINGS];
 }
 
-function matchesQuery(listing: MarketplaceListing, q: string | undefined): boolean {
+function matchesQuery(listing: MarketplaceListing, q: string | null): boolean {
   if (!q) return true;
   const needle = q.toLowerCase();
   return (
@@ -203,26 +172,24 @@ const TC101_SEQUENCE = [
 beforeEach(() => {
   vi.clearAllMocks();
   redisState = listing();
-  mockedFetch.mockImplementation((params) =>
-    Promise.resolve({
-      curated: true,
-      listings: currentListings().filter((l) => matchesQuery(l, params?.q)),
-      // The browse/install/update journey is the online (live network) path, so
-      // the offline / staleness banner stays absent (#851).
-      source: "network",
-      fetchedAt: "2026-06-28T00:00:00.000Z",
-      // First-party only: this journey registers no third-party source, so the
-      // fan-out is a single healthy source and no filter chips render (#962).
-      sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: "2026-06-28T00:00:00.000Z" }],
-    }),
-  );
-  mockedInstall.mockResolvedValue(installPreview("1.3.0"));
-  mockedUpdate.mockResolvedValue(installPreview("1.4.0"));
-  mockedConfirm.mockResolvedValue({ plugin: { id: PLUGIN_ID } } as Awaited<
-    ReturnType<typeof confirmInstallPlugin>
-  >);
-  mockedCancel.mockResolvedValue(undefined);
-  mockedGrantConsent.mockResolvedValue({
+  server.answer("GET /marketplace/plugins", ({ query }) => ({
+    curated: true,
+    listings: currentListings().filter((l) => matchesQuery(l, query.get("q"))),
+    // The browse/install/update journey is the online (live network) path, so
+    // the offline / staleness banner stays absent (#851).
+    source: "network",
+    fetchedAt: "2026-06-28T00:00:00.000Z",
+    // First-party only: this journey registers no third-party source, so the
+    // fan-out is a single healthy source and no filter chips render (#962).
+    sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: "2026-06-28T00:00:00.000Z" }],
+  }));
+  server.answer("POST /marketplace/plugins/:id/install", installPreview("1.3.0"));
+  server.answer("POST /marketplace/plugins/:id/update", installPreview("1.4.0"));
+  server.answer("POST /plugins/install/:stagingToken/confirm", {
+    plugin: makePluginRecord({ id: PLUGIN_ID, manifest: redisManifest() }),
+  });
+  server.answer("POST /plugins/install/:stagingToken/cancel");
+  server.answer("POST /plugins/:pluginId/consent", {
     pluginId: PLUGIN_ID,
     acknowledgedCategories: ["ports", "docker"],
     consentedAt: "2026-06-28T00:00:00.000Z",
@@ -358,13 +325,20 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
         await user.click(getByTestId("marketplace-consent-confirm"));
 
         await waitFor(() => {
-          expect(mockedConfirm).toHaveBeenCalledWith("staging-1.3.0");
+          expect(server.requests("POST /plugins/install/:stagingToken/confirm")).toEqual([
+            { path: "/plugins/install/staging-1.3.0/confirm" },
+          ]);
         });
         // #884 (CP-TC-090): the committed install mints a ConsentRecord
         // with the acknowledged (all declared) categories, so the
         // component-plugin registry consent gate admits it.
         await waitFor(() => {
-          expect(mockedGrantConsent).toHaveBeenCalledWith("redis", ["ports", "docker"]);
+          expect(server.requests("POST /plugins/:pluginId/consent")).toEqual([
+            {
+              path: "/plugins/redis/consent",
+              body: { acknowledgedCategories: ["ports", "docker"] },
+            },
+          ]);
         });
         // Dialog closes.
         await waitFor(() => {
@@ -458,12 +432,17 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
         await user.click(getByTestId("marketplace-consent-confirm"));
 
         await waitFor(() => {
-          expect(mockedConfirm).toHaveBeenCalledWith("staging-1.4.0");
+          expect(server.requests("POST /plugins/install/:stagingToken/confirm")[1]).toEqual({
+            path: "/plugins/install/staging-1.4.0/confirm",
+          });
         });
         // #884 (CP-TC-096): a permission-relevant update refreshes the
         // ConsentRecord with the re-acknowledged categories.
         await waitFor(() => {
-          expect(mockedGrantConsent).toHaveBeenCalledWith("redis", ["ports", "docker"]);
+          expect(server.requests("POST /plugins/:pluginId/consent")[1]).toEqual({
+            path: "/plugins/redis/consent",
+            body: { acknowledgedCategories: ["ports", "docker"] },
+          });
         });
         await waitFor(() => {
           expect(queryByTestId("marketplace-consent-modal")).not.toBeInTheDocument();

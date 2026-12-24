@@ -3,80 +3,76 @@
 // line is absent once the gate passes (the evaluator clears coveringUnitIds on
 // pass). Opening a card invokes onOpenGate. axe-clean.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import GatesOverview from "./GatesOverview";
 import { expectNoAxeFindings } from "../../test/axe";
-
-vi.mock("../../lib/api");
-import * as api from "../../lib/api";
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+import type { GatesResponse, GateState, InvalidGateSpec } from "../../lib/api";
+import { refusal, server } from "../../test/fake-server";
+import { makeGate } from "../../test/testbench-plan";
 
 // fetchGates now resolves the GatesResponse shape ({ gates, invalidSpecs }) rather
 // than a bare gate array (#874). Wrap the gate arrays these cases assert on; the
 // invalid-spec cases pass their own `invalidSpecs`.
-function gatesData(gates: unknown[], invalidSpecs: unknown[] = []) {
+function gatesData(gates: GateState[], invalidSpecs: InvalidGateSpec[] = []): GatesResponse {
   return { gates, invalidSpecs };
 }
 
-const blockedGate = {
+const blockedGate = makeGate({
   gateId: "WU-099",
-  status: "failed" as const,
+  status: "failed",
   unresolvedCaseIds: ["TC-001"],
   coveringUnitIds: ["WU-010"],
-};
+});
 
-const passedGate = {
+const passedGate = makeGate({
   gateId: "WU-099",
-  status: "passed" as const,
+  status: "passed",
   unresolvedCaseIds: [],
   coveringUnitIds: [],
-};
+});
 
 // A gate carrying a phase (milestone) and a full gating set, so the card can title
 // by phase and show the gating-case count (#914).
-const phasedGate = {
+const phasedGate = makeGate({
   gateId: "WU-300",
-  status: "pending" as const,
+  status: "pending",
   milestone: "Phase 2: Routes",
   unresolvedCaseIds: ["TC-5"],
   gatingCaseIds: ["TC-5", "TC-6", "TC-7"],
   coveringUnitIds: ["WU-40"],
   blockedBy: [],
   signedOff: false,
-};
+});
 
 // A downstream phase blocked by an upstream verify gate (#914, VG-FR-001).
-const upstreamBlockedGate = {
+const upstreamBlockedGate = makeGate({
   gateId: "WU-400",
-  status: "pending" as const,
+  status: "pending",
   milestone: "Phase 3: UI",
   unresolvedCaseIds: ["TC-9"],
   gatingCaseIds: ["TC-9"],
   coveringUnitIds: ["WU-50"],
   blockedBy: ["WU-300"],
   signedOff: false,
-};
+});
 
 describe("GatesOverview", () => {
   it("lists one card per gate with its status (AC1)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(
+    server.answer(
+      "GET /projects/:projectId/gates",
       gatesData([
         blockedGate,
-        {
+        makeGate({
           gateId: "WU-200",
           status: "pending",
           unresolvedCaseIds: ["TC-9"],
           coveringUnitIds: ["WU-20"],
-        },
-      ]) as never,
+        }),
+      ]),
     );
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("WU-099")).toBeTruthy());
@@ -87,7 +83,7 @@ describe("GatesOverview", () => {
   });
 
   it("lists the gate's covering units under a Covers label, not a mislabeled Blocked by (#914)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([blockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([blockedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Covers/)).toBeTruthy());
     expect(screen.getByText("WU-010")).toBeTruthy();
@@ -97,7 +93,7 @@ describe("GatesOverview", () => {
   });
 
   it("titles the card by phase (milestone) with the gate id as a sub-label (#914)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([phasedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([phasedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("Phase 2: Routes")).toBeTruthy());
     // The gate id remains visible as a mono sub-label alongside the phase title.
@@ -105,20 +101,20 @@ describe("GatesOverview", () => {
   });
 
   it("falls back to the gate id as the title when the gate has no milestone (#914)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([blockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([blockedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("gate-title").textContent).toBe("WU-099"));
   });
 
   it("shows the gating-case count from gatingCaseIds (#914)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([phasedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([phasedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("gate-gating-count")).toBeTruthy());
     expect(screen.getByTestId("gate-gating-count").textContent).toBe("3 gating cases");
   });
 
   it("shows an upstream Blocked by line naming the blocking gate (#914, VG-FR-001)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([upstreamBlockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([upstreamBlockedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("gate-blocked-by")).toBeTruthy());
     expect(screen.getByTestId("gate-blocked-by").textContent).toMatch(/Blocked by/);
@@ -130,7 +126,7 @@ describe("GatesOverview", () => {
   it("removes the upstream Blocked by line once the upstream gate clears (#914, AC2)", async () => {
     // Same phase, now with an empty blockedBy (its upstream gate was signed off).
     const cleared = { ...upstreamBlockedGate, blockedBy: [] };
-    mockedApi.fetchGates.mockResolvedValue(gatesData([cleared]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([cleared]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("Phase 3: UI")).toBeTruthy());
     expect(screen.queryByTestId("gate-blocked-by")).toBeNull();
@@ -138,14 +134,14 @@ describe("GatesOverview", () => {
   });
 
   it("clears the blocking line once the gate passes (AC1)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([passedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([passedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("Passed")).toBeTruthy());
     expect(screen.queryByText(/Blocked by/)).toBeNull();
   });
 
   it("invokes onOpenGate with the gate id when the card body is activated (AC1)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([blockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([blockedGate]));
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByTestId("gate-card")).toBeTruthy());
@@ -156,7 +152,7 @@ describe("GatesOverview", () => {
   });
 
   it("opens the split dialog from the Split control without opening the gate (AC2)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([bigPhase]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([bigPhase]));
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
@@ -168,7 +164,7 @@ describe("GatesOverview", () => {
   // #985 / #902: React Aria omits aria-modal and strips the prop, so the
   // shared stampAriaModal ref is what makes the split dialog's modality explicit to AT.
   it("stamps aria-modal on the split dialog", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([bigPhase]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([bigPhase]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
     await userEvent.click(screen.getByTestId("gate-split-trigger"));
@@ -177,7 +173,7 @@ describe("GatesOverview", () => {
   });
 
   it("toggles selection from the merge checkbox without opening the gate (AC3)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([phase2, phase3]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([phase2, phase3]));
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
@@ -192,7 +188,7 @@ describe("GatesOverview", () => {
   });
 
   it("toggles selection (not open) when the card overlay is activated in merge mode", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([phase2, phase3]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([phase2, phase3]));
     const onOpen = vi.fn();
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={onOpen} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
@@ -205,7 +201,7 @@ describe("GatesOverview", () => {
   });
 
   it("shows an empty-state message when there are no gates and no invalid specs (AC3)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText(/no verify gates yet/)).toBeTruthy());
     // A genuinely-empty project shows no invalid-specs warning (#874).
@@ -215,10 +211,12 @@ describe("GatesOverview", () => {
   // #952: the list is scoped to the bench's focused spec. The slug is threaded to
   // fetchGates so the server returns only that spec's gates (not every spec's).
   it("fetches gates scoped to the focused spec slug (#952)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([blockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([blockedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="brigade" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("WU-099")).toBeTruthy());
-    expect(mockedApi.fetchGates).toHaveBeenCalledWith("p1", "brigade");
+    expect(server.requests("GET /projects/:projectId/gates")).toEqual([
+      { path: "/projects/p1/gates?slug=brigade" },
+    ]);
   });
 
   // #952: with no focused spec there is nothing to scope to, so the overview shows a
@@ -226,18 +224,19 @@ describe("GatesOverview", () => {
   it("shows a focus-a-spec empty state and does not fetch when no spec is focused (#952)", async () => {
     renderWithProviders(<GatesOverview projectId="p1" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Focus a spec to see its batches/)).toBeTruthy());
-    expect(mockedApi.fetchGates).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/gates")).toEqual([]);
   });
 
   // #874 (AC1): a present-but-invalid spec must surface a warning naming the slug +
   // its validation failure, not the bare "no verify gates yet" empty state, even
   // when every gate was dropped because the only spec failed validation.
   it("warns about an invalid spec instead of the empty state when all gates were dropped", async () => {
-    mockedApi.fetchGates.mockResolvedValue(
+    server.answer(
+      "GET /projects/:projectId/gates",
       gatesData(
         [],
         [{ slug: "verify-gate", errors: ['work-units.json for spec "verify-gate" failed R4'] }],
-      ) as never,
+      ),
     );
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("invalid-specs-warning")).toBeTruthy());
@@ -251,8 +250,9 @@ describe("GatesOverview", () => {
   // #874 (AC1 + #803 resilience): valid gates still render AND the broken spec is
   // surfaced as a warning alongside them.
   it("renders valid gates and still warns about an invalid spec", async () => {
-    mockedApi.fetchGates.mockResolvedValue(
-      gatesData([blockedGate], [{ slug: "verify-gate", errors: ["empty gating set"] }]) as never,
+    server.answer(
+      "GET /projects/:projectId/gates",
+      gatesData([blockedGate], [{ slug: "verify-gate", errors: ["empty gating set"] }]),
     );
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("WU-099")).toBeTruthy());
@@ -262,7 +262,7 @@ describe("GatesOverview", () => {
   });
 
   it("has no axe violations", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([blockedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([blockedGate]));
     const { container } = renderWithProviders(
       <GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />,
     );
@@ -272,34 +272,34 @@ describe("GatesOverview", () => {
 });
 
 // Two pending gates ready to merge (VG-TC-022).
-const phase2 = {
+const phase2 = makeGate({
   gateId: "PHASE-2",
-  status: "pending" as const,
+  status: "pending",
   unresolvedCaseIds: ["TC-019"],
   coveringUnitIds: ["WU-031", "WU-032"],
-};
-const phase3 = {
+});
+const phase3 = makeGate({
   gateId: "PHASE-3",
-  status: "pending" as const,
+  status: "pending",
   unresolvedCaseIds: ["TC-030"],
   coveringUnitIds: ["WU-050"],
-};
+});
 
 describe("GatesOverview - operator merge (VG-TC-022)", () => {
   it("merges two selected gates and replaces them with the combined card (S001-O01)", async () => {
-    mockedApi.fetchGates
-      .mockResolvedValueOnce(gatesData([phase2, phase3]) as never)
-      .mockResolvedValue(
-        gatesData([
-          {
-            gateId: "MERGED:PHASE-2+PHASE-3",
-            status: "pending",
-            unresolvedCaseIds: ["TC-019"],
-            coveringUnitIds: ["WU-031", "WU-032", "WU-050"],
-          },
-        ]) as never,
-      );
-    mockedApi.mergeGates.mockResolvedValue([] as never);
+    server.answer(
+      "GET /projects/:projectId/gates",
+      gatesData([phase2, phase3]),
+      gatesData([
+        makeGate({
+          gateId: "MERGED:PHASE-2+PHASE-3",
+          status: "pending",
+          unresolvedCaseIds: ["TC-019"],
+          coveringUnitIds: ["WU-031", "WU-032", "WU-050"],
+        }),
+      ]),
+    );
+    server.answer("POST /projects/:projectId/gates/merge", []);
 
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
@@ -311,16 +311,19 @@ describe("GatesOverview - operator merge (VG-TC-022)", () => {
     await userEvent.click(screen.getByTestId("merge-confirm"));
 
     await waitFor(() =>
-      expect(mockedApi.mergeGates).toHaveBeenCalledWith("p1", ["PHASE-2", "PHASE-3"]),
+      expect(server.requests("POST /projects/:projectId/gates/merge")).toEqual([
+        { path: "/projects/p1/gates/merge", body: { gateIds: ["PHASE-2", "PHASE-3"] } },
+      ]),
     );
     await waitFor(() => expect(screen.getByText("MERGED:PHASE-2+PHASE-3")).toBeTruthy());
     expect(screen.queryByText("PHASE-2")).toBeNull();
   });
 
   it("surfaces the 409 guard message when an involved gate is signed off (AC3)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([phase2, phase3]) as never);
-    mockedApi.mergeGates.mockRejectedValue(
-      new Error("Gate 'PHASE-2' is signed off (passed) and cannot be merged"),
+    server.answer("GET /projects/:projectId/gates", gatesData([phase2, phase3]));
+    server.answer(
+      "POST /projects/:projectId/gates/merge",
+      refusal(409, { error: "Gate 'PHASE-2' is signed off (passed) and cannot be merged" }),
     );
 
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
@@ -338,32 +341,34 @@ describe("GatesOverview - operator merge (VG-TC-022)", () => {
   });
 });
 
-const bigPhase = {
+const bigPhase = makeGate({
   gateId: "PHASE-2",
-  status: "pending" as const,
+  status: "pending",
   unresolvedCaseIds: ["TC-019", "TC-020", "TC-024", "TC-025"],
   coveringUnitIds: ["WU-031", "WU-032", "WU-033", "WU-034"],
-};
+});
 
 describe("GatesOverview - operator split (VG-TC-023)", () => {
   it("splits a gate by assigning covering units to two parts (S001-O01/O02)", async () => {
-    mockedApi.fetchGates.mockResolvedValueOnce(gatesData([bigPhase]) as never).mockResolvedValue(
+    server.answer(
+      "GET /projects/:projectId/gates",
+      gatesData([bigPhase]),
       gatesData([
-        {
+        makeGate({
           gateId: "SPLIT:PHASE-2:A",
           status: "pending",
           unresolvedCaseIds: ["TC-019"],
           coveringUnitIds: ["WU-031", "WU-032"],
-        },
-        {
+        }),
+        makeGate({
           gateId: "SPLIT:PHASE-2:B",
           status: "pending",
           unresolvedCaseIds: ["TC-024"],
           coveringUnitIds: ["WU-033", "WU-034"],
-        },
-      ]) as never,
+        }),
+      ]),
     );
-    mockedApi.splitGate.mockResolvedValue([] as never);
+    server.answer("POST /projects/:projectId/gates/split", []);
 
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
@@ -374,9 +379,17 @@ describe("GatesOverview - operator split (VG-TC-023)", () => {
     await userEvent.click(screen.getByTestId("split-confirm"));
 
     await waitFor(() =>
-      expect(mockedApi.splitGate).toHaveBeenCalledWith("p1", "PHASE-2", [
-        { label: "A", coversWorkUnitIds: ["WU-031", "WU-032"] },
-        { label: "B", coversWorkUnitIds: ["WU-033", "WU-034"] },
+      expect(server.requests("POST /projects/:projectId/gates/split")).toEqual([
+        {
+          path: "/projects/p1/gates/split",
+          body: {
+            gateId: "PHASE-2",
+            parts: [
+              { label: "A", coversWorkUnitIds: ["WU-031", "WU-032"] },
+              { label: "B", coversWorkUnitIds: ["WU-033", "WU-034"] },
+            ],
+          },
+        },
       ]),
     );
     await waitFor(() => expect(screen.getByText("SPLIT:PHASE-2:A")).toBeTruthy());
@@ -384,7 +397,7 @@ describe("GatesOverview - operator split (VG-TC-023)", () => {
   });
 
   it("disables confirm when a part would be empty (no loss / two signable gates)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([bigPhase]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([bigPhase]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("PHASE-2")).toBeTruthy());
 
@@ -398,7 +411,7 @@ describe("GatesOverview - operator split (VG-TC-023)", () => {
   });
 
   it("does not offer a split control on a passed gate (AC3)", async () => {
-    mockedApi.fetchGates.mockResolvedValue(gatesData([passedGate]) as never);
+    server.answer("GET /projects/:projectId/gates", gatesData([passedGate]));
     renderWithProviders(<GatesOverview projectId="p1" specSlug="alpha" onOpenGate={() => {}} />);
     await waitFor(() => expect(screen.getByText("Passed")).toBeTruthy());
     expect(screen.queryByTestId("gate-split-trigger")).toBeNull();

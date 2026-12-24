@@ -5,26 +5,16 @@
 // Batches view no Combine, Split, Sign off or fix issue. Without the prop the
 // panel offers every one of them, as before.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders as render } from "../../test/renderWithProviders";
 import type { TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import type { TestbenchPlanResponse } from "../../lib/api";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchTestbenchPlan: vi.fn(),
-    fetchGates: vi.fn(),
-    fetchGate: vi.fn(),
-  };
-});
-
-import * as api from "../../lib/api";
 import TestBenchPanel from "./TestBenchPanel";
-import { oneStepCase, retired } from "../../../../shared/test/testbench";
+import { benchResults, caseResult, oneStepCase, retired } from "../../../../shared/test/testbench";
+import { server } from "../../test/fake-server";
+import { makeGate } from "../../test/testbench-plan";
 
 const FOCUSED = "/repo/.specifications/fixture-spec/test-cases.json";
 const STORAGE_KEY = "roubo-bench-view-state";
@@ -43,7 +33,7 @@ const plan: TestCasesPlan = {
 // A failed gate with two covering units, so the card offers Split, and a second
 // gate, so the overview offers Combine.
 const gates = [
-  {
+  makeGate({
     gateId: "WU-010",
     status: "failed",
     unresolvedCaseIds: ["TC-A"],
@@ -51,8 +41,8 @@ const gates = [
     coveringUnitIds: ["WU-001", "WU-002"],
     blockedBy: [],
     signedOff: false,
-  },
-  {
+  }),
+  makeGate({
     gateId: "WU-020",
     status: "passed",
     unresolvedCaseIds: [],
@@ -60,7 +50,7 @@ const gates = [
     coveringUnitIds: ["WU-003"],
     blockedBy: [],
     signedOff: false,
-  },
+  }),
 ];
 
 function setView(mode: "cases" | "batches"): void {
@@ -74,23 +64,18 @@ function renderPanel(readOnly: boolean) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   localStorage.clear();
   const response: TestbenchPlanResponse = {
     plan,
     // TC-A failed, so the batch view would offer its fix issue panel.
-    results: {
-      caseResults: {
-        "TC-A": { observationMarks: {}, derivedStatus: "failed", notes: [] },
-      },
-    } as unknown as TestbenchPlanResponse["results"],
+    results: benchResults({ "TC-A": caseResult("failed") }),
     stale: true,
     planHash: "h",
     recovered: false,
   };
-  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(response);
-  vi.mocked(api.fetchGates).mockResolvedValue({ gates, invalidSpecs: [] } as never);
-  vi.mocked(api.fetchGate).mockResolvedValue(gates[0] as never);
+  server.answer("GET /projects/:projectId/benches/:benchId/testbench/plan", response);
+  server.answer("GET /projects/:projectId/gates", { gates, invalidSpecs: [] });
+  server.answer("GET /projects/:projectId/gates/:gateId", gates[0]);
 });
 
 describe("TestBenchPanel read-only (#1653)", () => {

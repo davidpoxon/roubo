@@ -35,45 +35,20 @@
 // override prop), so this guard asserts the ABSENCE of any dismiss control inside
 // the badge rather than attempting a dismiss action.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
 import Marketplace from "./Marketplace";
-
-// Mock ONLY the api boundary in ../../lib/api; everything else (the real
-// Marketplace, the real useMarketplace / useGrantConsent hooks and their
-// cache-invalidation seam, the consent modal) runs for real. `importOriginal`
-// preserves the real ApiError class, so `err instanceof ApiError` inside
-// Marketplace still matches the ambiguity refusal this test throws.
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchMarketplaceCatalog: vi.fn(),
-    installFromMarketplace: vi.fn(),
-    updateFromMarketplace: vi.fn(),
-    confirmInstallPlugin: vi.fn(),
-    cancelInstallPlugin: vi.fn(),
-    grantPluginConsent: vi.fn(),
-  };
-});
+import { refusal, server } from "../../test/fake-server";
 
 const addToast = vi.fn();
 vi.mock("../../hooks/useToast", () => ({
   useToast: () => ({ addToast }),
 }));
 
-import {
-  fetchMarketplaceCatalog,
-  installFromMarketplace,
-  updateFromMarketplace,
-  confirmInstallPlugin,
-  cancelInstallPlugin,
-  grantPluginConsent,
-} from "../../lib/api";
 import {
   ACME_LABEL,
   ACME_SOURCE_ID,
@@ -82,14 +57,8 @@ import {
   ambiguousSourceError,
   listing,
 } from "../../test/marketplace";
+import { makePluginRecord } from "../../../../shared/test/plugins";
 import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
-
-const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
-const mockedInstall = vi.mocked(installFromMarketplace);
-const mockedUpdate = vi.mocked(updateFromMarketplace);
-const mockedConfirm = vi.mocked(confirmInstallPlugin);
-const mockedCancel = vi.mocked(cancelInstallPlugin);
-const mockedGrantConsent = vi.mocked(grantPluginConsent);
 
 // The issue's full "Blocked by" set, reported when the failure-output wrapper
 // cannot attribute a divergence to a single slice.
@@ -229,7 +198,7 @@ const OWNERS = {
 beforeEach(() => {
   vi.clearAllMocks();
   catalogListings = browseCatalog();
-  mockedFetch.mockImplementation(() =>
+  server.answer("GET /marketplace/plugins", () =>
     Promise.resolve({
       curated: true,
       listings: catalogListings,
@@ -240,17 +209,18 @@ beforeEach(() => {
   );
   // A colliding install with NO source named is refused; an explicit source (ACME)
   // proceeds to a staged preview.
-  mockedInstall.mockImplementation((id: string, sourceId?: string) => {
-    if (id === PROCESS_ID && sourceId === undefined)
-      return Promise.reject(ambiguousSourceError(COLLISION_SOURCES));
-    return Promise.resolve(processPreview());
+  server.answer("POST /marketplace/plugins/:id/install", ({ params, body }) => {
+    const { sourceId } = body as { sourceId?: string };
+    if (params.id !== PROCESS_ID || sourceId !== undefined) return processPreview();
+    const { status, message, code } = ambiguousSourceError(COLLISION_SOURCES);
+    return refusal(status, { error: message, code, sourceIds: COLLISION_SOURCES });
   });
-  mockedUpdate.mockResolvedValue(processPreview());
-  mockedConfirm.mockResolvedValue({ plugin: { id: PROCESS_ID } } as Awaited<
-    ReturnType<typeof confirmInstallPlugin>
-  >);
-  mockedCancel.mockResolvedValue(undefined);
-  mockedGrantConsent.mockResolvedValue({
+  server.answer("POST /marketplace/plugins/:id/update", processPreview());
+  server.answer("POST /plugins/install/:stagingToken/confirm", {
+    plugin: makePluginRecord({ id: PROCESS_ID, manifest: processManifest() }),
+  });
+  server.answer("POST /plugins/install/:stagingToken/cancel");
+  server.answer("POST /plugins/:pluginId/consent", {
     pluginId: PROCESS_ID,
     acknowledgedCategories: ["processes"],
     consentedAt: FETCHED_AT,
@@ -408,8 +378,15 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
         // No silent resolution: no consent modal, and the refused preview carried
         // no source (precedence refused).
         expect(queryByTestId("marketplace-consent-modal")).not.toBeInTheDocument();
-        await waitFor(() => expect(mockedInstall).toHaveBeenCalledWith(PROCESS_ID, undefined));
-        expect(mockedInstall).not.toHaveBeenCalledWith(PROCESS_ID, ACME_SOURCE_ID);
+        await waitFor(() =>
+          expect(server.requests("POST /marketplace/plugins/:id/install")).toEqual([
+            { path: "/marketplace/plugins/process/install", body: {} },
+          ]),
+        );
+        expect(server.requests("POST /marketplace/plugins/:id/install")).not.toContainEqual({
+          path: "/marketplace/plugins/process/install",
+          body: { sourceId: ACME_SOURCE_ID },
+        });
 
         // One explicit install-from choice per contributing source.
         const choices = within(banner).getAllByTestId("marketplace-ambiguous-choice");
@@ -438,7 +415,12 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
         await user.click(acmeChoice as HTMLElement);
 
         // The retry names the chosen source (no more ambiguity).
-        await waitFor(() => expect(mockedInstall).toHaveBeenCalledWith(PROCESS_ID, ACME_SOURCE_ID));
+        await waitFor(() =>
+          expect(server.requests("POST /marketplace/plugins/:id/install")[1]).toEqual({
+            path: "/marketplace/plugins/process/install",
+            body: { sourceId: ACME_SOURCE_ID },
+          }),
+        );
 
         // Consent modal opens for the unverified, third-party plugin.
         const modal = await findByTestId("marketplace-consent-modal");
@@ -469,11 +451,17 @@ describe("Marketplace trust-visibility + collision journey E2E (CPHMTP-TC-047)",
         installAcmeProcess();
         await user.click(getByTestId("marketplace-consent-confirm"));
 
-        await waitFor(() => expect(mockedConfirm).toHaveBeenCalledWith(PROCESS_STAGING_TOKEN));
+        await waitFor(() =>
+          expect(server.requests("POST /plugins/install/:stagingToken/confirm")).toEqual([
+            { path: "/plugins/install/staging-process/confirm" },
+          ]),
+        );
         // The install record's provenance is recorded via the consent POST for the
         // exact plugin, carrying its declared category.
         await waitFor(() =>
-          expect(mockedGrantConsent).toHaveBeenCalledWith(PROCESS_ID, ["processes"]),
+          expect(server.requests("POST /plugins/:pluginId/consent")).toEqual([
+            { path: "/plugins/process/consent", body: { acknowledgedCategories: ["processes"] } },
+          ]),
         );
         await waitFor(() =>
           expect(queryByTestId("marketplace-consent-modal")).not.toBeInTheDocument(),

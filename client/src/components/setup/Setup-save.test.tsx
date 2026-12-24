@@ -4,25 +4,16 @@
  * the server and stay silent for the app's own write, so the page must not
  * follow a save with the manual reload route, which logs and notifies.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
-import * as api from "../../lib/api";
 import Setup from "./Setup";
+import { makeConfig } from "../../../../shared/test/config";
+import { server } from "../../test/fake-server";
+import { makeProject } from "../../test/projects";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchProjects: vi.fn(),
-    fetchRawConfig: vi.fn(),
-    saveConfig: vi.fn(),
-    saveRawConfig: vi.fn(),
-    reloadProjectConfig: vi.fn(),
-  };
-});
 vi.mock("../../hooks/useSetup", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../hooks/useSetup")>();
   const mutation = () => ({ mutate: vi.fn(), isPending: false });
@@ -54,13 +45,10 @@ vi.mock("./SetupGuided", () => ({
   ),
 }));
 
-const config = {
+const config = makeConfig({
   project: { name: "lantern", displayName: "Lantern", repo: "org/lantern" },
-  layout: { type: "single-repo" },
-  ports: {},
   components: {},
-  benches: { max: 1 },
-};
+});
 const yaml = "project:\n  name: lantern\n";
 
 function renderEditSetup() {
@@ -79,12 +67,12 @@ function renderEditSetup() {
 }
 
 beforeEach(() => {
-  vi.mocked(api.fetchProjects).mockResolvedValue([
-    { id: "lantern", repoPath: "/repo/lantern", configValid: true, config },
-  ] as never);
-  vi.mocked(api.fetchRawConfig).mockResolvedValue({ yaml });
-  vi.mocked(api.saveConfig).mockResolvedValue({ path: "/repo/lantern", config } as never);
-  vi.mocked(api.saveRawConfig).mockResolvedValue({ path: "/repo/lantern", config } as never);
+  server.answer("GET /projects", [
+    makeProject({ id: "lantern", repoPath: "/repo/lantern", config }),
+  ]);
+  server.answer("GET /projects/:projectId/config/raw", { yaml });
+  server.answer("POST /projects/save-config", { path: "/repo/lantern", config });
+  server.answer("PUT /projects/:projectId/config/raw", { path: "/repo/lantern" });
 });
 
 afterEach(() => {
@@ -94,34 +82,42 @@ afterEach(() => {
 describe("Setup save in edit mode", () => {
   it("HR-TC-041 a guided save does not call the reload route and refreshes projects and raw-config", async () => {
     const { invalidatedKeys } = renderEditSetup();
-    await waitFor(() => expect(api.fetchProjects).toHaveBeenCalled());
-    await waitFor(() => expect(api.fetchRawConfig).toHaveBeenCalled());
+    await waitFor(() => expect(server.requests("GET /projects")).toHaveLength(1));
+    await waitFor(() =>
+      expect(server.requests("GET /projects/:projectId/config/raw")).toHaveLength(1),
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(api.saveConfig).toHaveBeenCalled());
+    await waitFor(() => expect(server.requests("POST /projects/save-config")).toHaveLength(1));
     await waitFor(() =>
       expect(invalidatedKeys()).toEqual(
         expect.arrayContaining([["projects"], ["raw-config", "lantern"]]),
       ),
     );
-    expect(api.reloadProjectConfig).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/:projectId/reload-config")).toEqual([]);
   });
 
   it("HR-TC-041 a raw YAML save does not call the reload route and refreshes projects and raw-config", async () => {
     const { invalidatedKeys } = renderEditSetup();
-    await waitFor(() => expect(api.fetchRawConfig).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(server.requests("GET /projects/:projectId/config/raw")).toHaveLength(1),
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Switch Mode" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(api.saveRawConfig).toHaveBeenCalledWith("lantern", yaml));
+    await waitFor(() =>
+      expect(server.requests("PUT /projects/:projectId/config/raw")).toEqual([
+        { path: "/projects/lantern/config/raw", body: { yaml: "project:\n  name: lantern\n" } },
+      ]),
+    );
     await waitFor(() =>
       expect(invalidatedKeys()).toEqual(
         expect.arrayContaining([["projects"], ["raw-config", "lantern"]]),
       ),
     );
-    expect(api.saveConfig).not.toHaveBeenCalled();
-    expect(api.reloadProjectConfig).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/save-config")).toEqual([]);
+    expect(server.requests("POST /projects/:projectId/reload-config")).toEqual([]);
   });
 });

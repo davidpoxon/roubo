@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -75,19 +75,6 @@ vi.mock("../../hooks/useSettings", () => ({
     isLoading: false,
     updateSettings: vi.fn(),
   }),
-}));
-
-vi.mock("../../lib/api", () => ({
-  ApiError: class ApiError extends Error {
-    readonly status: number;
-    readonly code?: string;
-    constructor(message: string, status: number, code?: string) {
-      super(message);
-      this.status = status;
-      this.code = code;
-    }
-  },
-  isJigReferencedError: () => false,
 }));
 
 vi.mock("./JigMarkdownEditor", () => ({

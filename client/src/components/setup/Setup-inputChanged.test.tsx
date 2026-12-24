@@ -4,20 +4,15 @@
  * arrives while the editor holds unsent text refetches the saved copy and
  * leaves the text as typed.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
 import type { InputChangedEvent } from "@roubo/shared";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
 import { useNotificationStream } from "../../hooks/useNotificationStream";
-import * as api from "../../lib/api";
 import Setup from "./Setup";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return { ...actual, fetchRawConfig: vi.fn(), fetchDelivery: vi.fn() };
-});
+import { server } from "../../test/fake-server";
 vi.mock("../../hooks/useProjects", () => ({
   useProjects: () => ({
     data: [{ id: "lantern", repoPath: "/repo/lantern", configValid: false }],
@@ -97,8 +92,7 @@ afterEach(() => {
 
 describe("Setup raw config editor and input-changed events", () => {
   it("HR-TC-035 a project-config apply refetches the raw config and keeps the unsent editor text", async () => {
-    const fetchRawConfig = vi.mocked(api.fetchRawConfig);
-    fetchRawConfig.mockResolvedValue({ yaml: "project:\n  name: lantern\n" });
+    server.answer("GET /projects/:projectId/config/raw", { yaml: "project:\n  name: lantern\n" });
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     renderWithProviders(<StreamAndSetup />, { queryClient });
@@ -107,9 +101,11 @@ describe("Setup raw config editor and input-changed events", () => {
     await waitFor(() => expect(editor).toHaveValue("project:\n  name: lantern\n"));
     await userEvent.clear(editor);
     await userEvent.type(editor, "draft note");
-    expect(fetchRawConfig).toHaveBeenCalledTimes(1);
+    expect(server.requests("GET /projects/:projectId/config/raw")).toHaveLength(1);
 
-    fetchRawConfig.mockResolvedValue({ yaml: "project:\n  name: lantern\nbenches:\n  max: 4\n" });
+    server.answer("GET /projects/:projectId/config/raw", {
+      yaml: "project:\n  name: lantern\nbenches:\n  max: 4\n",
+    });
     const event: InputChangedEvent = {
       type: "input-changed",
       surface: "project-config",
@@ -119,7 +115,9 @@ describe("Setup raw config editor and input-changed events", () => {
     };
     act(() => source.onmessage?.({ data: JSON.stringify(event) } as MessageEvent));
 
-    await waitFor(() => expect(fetchRawConfig).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(server.requests("GET /projects/:projectId/config/raw")).toHaveLength(2),
+    );
     expect(invalidate.mock.calls.map(([arg]) => arg?.queryKey)).toEqual([
       ["projects"],
       ["raw-config", "lantern"],
