@@ -97,7 +97,9 @@ export function v3RecordOfUnits(specs: V3UnitSpec[]): DeliveryV3Record {
     if (stack === null) continue;
     stacks.set(stack, [...(stacks.get(stack) ?? []), v3Layer(id, state, layer)]);
   }
-  const open = layered.filter(({ stack, state }) => stack !== null && state !== "planned");
+  const open = layered.filter(
+    ({ stack, state }) => stack !== null && state !== "planned" && state !== "merged",
+  );
   return v3RecordWithStacks(
     [...stacks].map(([id, layers]) => ({ id, layers })),
     {

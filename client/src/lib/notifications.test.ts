@@ -6,29 +6,9 @@ import {
   formatNotification,
   notificationRouteTo,
 } from "./notifications";
-import type {
-  Bench,
-  BenchNotification,
-  NotificationType,
-  NotificationPriority,
-} from "@roubo/shared";
+import type { NotificationType, NotificationPriority } from "@roubo/shared";
 import { makeNotification } from "../../../shared/test/notifications";
-
-function makeBench(notifications: BenchNotification[]): Bench {
-  return {
-    id: 1,
-    projectId: "p1",
-    branch: "main",
-    workspacePath: "/tmp",
-    status: "active",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications,
-  };
-}
+import { makeBench } from "../test/projects";
 
 describe("getHighestPriority", () => {
   it("returns null for empty array", () => {
@@ -79,19 +59,21 @@ describe("hasActionNeeded", () => {
 
 describe("collectActionNeeded", () => {
   it("returns empty array for benches with no notifications", () => {
-    expect(collectActionNeeded([makeBench([])])).toEqual([]);
+    expect(collectActionNeeded([makeBench({ notifications: [] })])).toEqual([]);
   });
 
   it("filters to action-needed only", () => {
     const n1 = makeNotification("action-needed", "agent-waiting", "a");
     const n2 = makeNotification("info", "bench-ready", "b");
-    expect(collectActionNeeded([makeBench([n1, n2])])).toEqual([n1]);
+    expect(collectActionNeeded([makeBench({ notifications: [n1, n2] })])).toEqual([n1]);
   });
 
   it("collects across multiple benches", () => {
     const n1 = makeNotification("action-needed", "agent-waiting", "a");
     const n2 = makeNotification("action-needed", "terminal-waiting", "b");
-    expect(collectActionNeeded([makeBench([n1]), makeBench([n2])])).toEqual([n1, n2]);
+    expect(
+      collectActionNeeded([makeBench({ notifications: [n1] }), makeBench({ notifications: [n2] })]),
+    ).toEqual([n1, n2]);
   });
 
   it("returns empty array for empty benches list", () => {

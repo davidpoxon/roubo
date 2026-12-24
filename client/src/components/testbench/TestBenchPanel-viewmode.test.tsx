@@ -7,11 +7,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
-
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: (projectId: string, benchId: number) =>
-    mockUseTestbenchPlan(projectId, benchId),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -32,12 +29,9 @@ vi.mock("./GatesOverview", () => ({
 
 import TestBenchPanel from "./TestBenchPanel";
 import { makeCase } from "../../../../shared/test/testbench";
-import { planQuery } from "../../test/testbench-plan";
+import { setPlan } from "../../test/testbench-plan-hook";
 
 const STORAGE_KEY = "roubo-bench-view-state";
-
-const setPlan = (...args: Parameters<typeof planQuery>) =>
-  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 // The Batches view shows the stub; the Cases view shows the "Overall" rollup and
 // never the stub. These markers tell the two views apart without touching the

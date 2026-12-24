@@ -44,6 +44,7 @@ import {
   FIRST_PARTY_STATUS,
   ambiguousSourceError,
   listing,
+  redisManifest,
   provenance,
 } from "../../test/marketplace";
 
@@ -865,26 +866,6 @@ describe("Marketplace multi-source browse (#962)", () => {
 // surfaces them, fail-closed, across both the staging phase (a dedicated
 // progress modal) and the confirm phase (inside the consent modal).
 describe("Marketplace 4-step install progress (CPHM-TC-017 / -018 / -019)", () => {
-  function redisManifest() {
-    return {
-      id: "redis",
-      name: "Redis",
-      version: "1.3.0",
-      description: "A Redis cache component.",
-      kind: "component",
-      roubo: ">=0.1.0",
-      entry: "index.js",
-      permissions: {
-        network: { hosts: [] },
-        credentials: { slots: [] },
-        filesystem: { paths: [] },
-        processes: false,
-        ports: { names: ["redis"] },
-        docker: {},
-      },
-    };
-  }
-
   function previewFixture(): InstallPreview {
     return {
       stagingToken: "staging-1.3.0",

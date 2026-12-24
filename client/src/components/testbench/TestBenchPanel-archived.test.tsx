@@ -15,7 +15,6 @@ import { act, screen, within } from "@testing-library/react";
 import { renderWithProviders as render } from "../../test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 const mockMarkObservation = vi.hoisted(() => vi.fn());
 // #1173: the AC4 join needs a lifecycle mutation that can actually succeed, so
 // the stub is controllable rather than inert. Defaulted to a no-op mutate in
@@ -23,7 +22,7 @@ const mockMarkObservation = vi.hoisted(() => vi.fn());
 const mockSetCaseLifecycle = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: () => mockUseTestbenchPlan(),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation.
@@ -52,13 +51,10 @@ vi.mock("../../hooks/useTestbenchMarks", () => ({
 
 import TestBenchPanel from "./TestBenchPanel";
 import { oneStepCase, retired } from "../../../../shared/test/testbench";
-import { planQuery } from "../../test/testbench-plan";
+import { setPlan } from "../../test/testbench-plan-hook";
 import { specLifecycle } from "../../test/testbench-specs";
 
 const FOCUSED = "/repo/.specifications/retired-flow/test-cases.json";
-
-const setPlan = (...args: Parameters<typeof planQuery>) =>
-  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 beforeEach(() => {
   vi.clearAllMocks();

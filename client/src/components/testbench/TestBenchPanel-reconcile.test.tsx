@@ -14,12 +14,11 @@ import userEvent from "@testing-library/user-event";
 import type { BenchResults } from "@roubo/shared/testbench-contracts";
 import type { ReconcileClassification } from "@roubo/shared/testbench-domain";
 
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 const mockPreviewMutate = vi.hoisted(() => vi.fn());
 const mockApplyMutate = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: () => mockUseTestbenchPlan(),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -44,12 +43,9 @@ vi.mock("../../hooks/useReconcile", () => ({
 
 import TestBenchPanel from "./TestBenchPanel";
 import { makeCase } from "../../../../shared/test/testbench";
-import { planQuery } from "../../test/testbench-plan";
+import { setPlan } from "../../test/testbench-plan-hook";
 
 const FOCUSED = "/repo/.specifications/demo/test-cases.json";
-
-const setPlan = (...args: Parameters<typeof planQuery>) =>
-  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 const CLASSIFICATION: ReconcileClassification = {
   added: ["TC-D"],

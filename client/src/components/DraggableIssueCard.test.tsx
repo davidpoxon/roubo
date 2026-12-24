@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import DraggableIssueCard from "./DraggableIssueCard";
 import type { NormalizedIssue } from "@roubo/shared";
 import { chipKinds, chipOf } from "../test/chips";
+import { makeIssue } from "../../../shared/test/issues";
 
 const mockUseDraggable = vi.fn((_args?: unknown) => ({
   attributes: {},
@@ -15,41 +16,24 @@ vi.mock("@dnd-kit/core", () => ({
   useDraggable: (args: unknown) => mockUseDraggable(args),
 }));
 
-function makeIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "42",
-    externalUrl: "https://github.com/org/repo/issues/42",
-    title: "Fix the bug",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-02T00:00:00Z",
-    raw: null,
-    ...overrides,
-  };
-}
+const cardIssue = (overrides: Partial<NormalizedIssue> = {}) =>
+  makeIssue({ externalId: "42", title: "Fix the bug", ...overrides });
 
 describe("DraggableIssueCard", () => {
   it("renders externalId and title", () => {
-    render(<DraggableIssueCard issue={makeIssue()} />);
+    render(<DraggableIssueCard issue={cardIssue()} />);
     expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.getByText("Fix the bug")).toBeInTheDocument();
   });
 
   it("renders only the issue reference, stripping the owner/repo prefix", () => {
-    render(<DraggableIssueCard issue={makeIssue({ externalId: "davidpoxon/roubo#76" })} />);
+    render(<DraggableIssueCard issue={cardIssue({ externalId: "davidpoxon/roubo#76" })} />);
     expect(screen.getByText("#76")).toBeInTheDocument();
     expect(screen.queryByText(/davidpoxon\/roubo/)).not.toBeInTheDocument();
   });
 
   it("renders labels", () => {
-    render(<DraggableIssueCard issue={makeIssue({ labels: ["bug", "help wanted"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ labels: ["bug", "help wanted"] })} />);
     expect(screen.getByText("bug")).toBeInTheDocument();
     expect(screen.getByText("help wanted")).toBeInTheDocument();
   });
@@ -57,45 +41,45 @@ describe("DraggableIssueCard", () => {
   it("renders the primary assignee's display name", () => {
     render(
       <DraggableIssueCard
-        issue={makeIssue({ assignees: [{ externalId: "alice", displayName: "Alice" }] })}
+        issue={cardIssue({ assignees: [{ externalId: "alice", displayName: "Alice" }] })}
       />,
     );
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
 
   it('shows "Bench X" badge when assigned', () => {
-    render(<DraggableIssueCard issue={makeIssue()} assignedBenchId={3} />);
+    render(<DraggableIssueCard issue={cardIssue()} assignedBenchId={3} />);
     expect(screen.getByText("Bench 3")).toBeInTheDocument();
   });
 
   it("does not show bench badge when not assigned", () => {
-    render(<DraggableIssueCard issue={makeIssue()} />);
+    render(<DraggableIssueCard issue={cardIssue()} />);
     expect(screen.queryByText(/bench/i)).not.toBeInTheDocument();
   });
 
   it("renders the external link button", () => {
-    render(<DraggableIssueCard issue={makeIssue()} />);
+    render(<DraggableIssueCard issue={cardIssue()} />);
     expect(screen.getByRole("button", { name: /open 42/i })).toBeInTheDocument();
   });
 
   it("renders issueType when present", () => {
-    render(<DraggableIssueCard issue={makeIssue({ issueType: "Bug" })} />);
+    render(<DraggableIssueCard issue={cardIssue({ issueType: "Bug" })} />);
     expect(screen.getByText("Bug")).toBeInTheDocument();
   });
 
   it("renders currentState", () => {
-    render(<DraggableIssueCard issue={makeIssue({ currentState: "in-review" })} />);
+    render(<DraggableIssueCard issue={cardIssue({ currentState: "in-review" })} />);
     expect(screen.getByText("in-review")).toBeInTheDocument();
   });
 
   it('renders "Blocked by" label when issue is blocked', () => {
-    render(<DraggableIssueCard issue={makeIssue({ blockedBy: ["org/repo#10"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blockedBy: ["org/repo#10"] })} />);
     expect(screen.getByText(/blocked by/i)).toBeInTheDocument();
     expect(screen.getByText(/org\/repo#10/)).toBeInTheDocument();
   });
 
   it("collapses to a danger-toned Status chip labelled 'Blocked' when blocked", () => {
-    render(<DraggableIssueCard issue={makeIssue({ blockedBy: ["org/repo#10"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blockedBy: ["org/repo#10"] })} />);
     const statusChip = chipOf("Blocked");
     expect(statusChip).toHaveAttribute("data-chip-category", "status");
     expect(statusChip.className).toContain("text-danger-text");
@@ -103,7 +87,7 @@ describe("DraggableIssueCard", () => {
   });
 
   it("renders the issue-type chip in the issue-type tone with leading icon", () => {
-    render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
+    render(<DraggableIssueCard issue={cardIssue({ issueType: "bug" })} />);
     const typeChip = chipOf("bug");
     expect(typeChip).toHaveAttribute("data-chip-category", "issue-type");
     expect(typeChip.className).toContain("bg-issue-type");
@@ -141,7 +125,7 @@ describe("DraggableIssueCard", () => {
   ])(
     "renders a $name alert row as a security-category chip (IP-WU-033, IP-FR-075)",
     ({ name, issue, tone }) => {
-      render(<DraggableIssueCard issue={makeIssue(issue)} />);
+      render(<DraggableIssueCard issue={cardIssue(issue)} />);
       const chip = chipOf(name);
       expect(chip).toHaveAttribute("data-chip-category", "security-category");
       expect(chip.querySelector("svg")).not.toBeNull();
@@ -156,7 +140,7 @@ describe("DraggableIssueCard", () => {
   it("renders the security-category chip in the chips row, leading the status chip (IP-WU-033)", () => {
     render(
       <DraggableIssueCard
-        issue={makeIssue({
+        issue={cardIssue({
           externalId: "org/repo#code-scanning-7",
           issueType: "security-code-scanning",
           title: "SQL injection in handler",
@@ -178,13 +162,13 @@ describe("DraggableIssueCard", () => {
   });
 
   it("does not render a security-category chip for regular issueTypes (IP-WU-033)", () => {
-    render(<DraggableIssueCard issue={makeIssue({ issueType: "bug" })} />);
+    render(<DraggableIssueCard issue={cardIssue({ issueType: "bug" })} />);
     expect(chipKinds()).toContain("issue-type");
     expect(chipKinds()).not.toContain("security-category");
   });
 
   it("renders a milestone-toned chip right after status when facetValues.milestone is set", () => {
-    render(<DraggableIssueCard issue={makeIssue({ facetValues: { milestone: "v1.2" } })} />);
+    render(<DraggableIssueCard issue={cardIssue({ facetValues: { milestone: "v1.2" } })} />);
     const milestoneChip = chipOf("v1.2");
     const statusChip = chipOf("open");
     expect(milestoneChip).toHaveAttribute("data-chip-category", "milestone");
@@ -198,7 +182,7 @@ describe("DraggableIssueCard", () => {
   });
 
   it("does not render a milestone chip when there is no milestone facet", () => {
-    render(<DraggableIssueCard issue={makeIssue()} />);
+    render(<DraggableIssueCard issue={cardIssue()} />);
     expect(chipKinds()).toContain("status");
     expect(chipKinds()).not.toContain("milestone");
   });
@@ -206,7 +190,7 @@ describe("DraggableIssueCard", () => {
   it("renders alert rows with no transition or assign affordance (IP-FR-075)", () => {
     render(
       <DraggableIssueCard
-        issue={makeIssue({
+        issue={cardIssue({
           issueType: "security-code-scanning",
           allowedTransitions: [],
           raw: { rule: { security_severity_level: "high" } },
@@ -224,7 +208,7 @@ describe("DraggableIssueCard", () => {
   it("keeps the drag handle enabled for alert rows so bench creation still works", () => {
     render(
       <DraggableIssueCard
-        issue={makeIssue({
+        issue={cardIssue({
           issueType: "security-code-scanning",
           allowedTransitions: [],
           raw: { rule: { security_severity_level: "high" } },
@@ -235,7 +219,7 @@ describe("DraggableIssueCard", () => {
   });
 
   it("renders labels as issue-label border-only chips at the chip radius", () => {
-    render(<DraggableIssueCard issue={makeIssue({ labels: ["bug"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ labels: ["bug"] })} />);
     const labelChip = chipOf("bug");
     expect(labelChip).toHaveAttribute("data-chip-category", "label");
     expect(labelChip.className).toContain("rounded-chip");
@@ -245,7 +229,7 @@ describe("DraggableIssueCard", () => {
   it("truncates to <=6 chips and renders a +N more chip when row overflows", () => {
     render(
       <DraggableIssueCard
-        issue={makeIssue({
+        issue={cardIssue({
           issueType: "bug",
           labels: ["a", "b", "c", "d", "e", "f", "g", "h"],
         })}
@@ -257,50 +241,50 @@ describe("DraggableIssueCard", () => {
 
   it("marks the card as disabled when the issue is blocked", () => {
     const { container } = render(
-      <DraggableIssueCard issue={makeIssue({ blockedBy: ["other#99"] })} />,
+      <DraggableIssueCard issue={cardIssue({ blockedBy: ["other#99"] })} />,
     );
     expect(container.firstElementChild).toHaveAttribute("aria-disabled", "true");
   });
 
   it("does not mark the card as disabled when nothing blocks the issue", () => {
-    const { container } = render(<DraggableIssueCard issue={makeIssue()} />);
+    const { container } = render(<DraggableIssueCard issue={cardIssue()} />);
     expect(container.firstElementChild).not.toHaveAttribute("aria-disabled");
   });
 
   it("does not render blocked label when blockedBy is empty", () => {
-    render(<DraggableIssueCard issue={makeIssue({ blockedBy: [] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blockedBy: [] })} />);
     expect(screen.queryByText(/blocked by/i)).not.toBeInTheDocument();
   });
 
   it("calls useDraggable with disabled:true when issue is blocked", () => {
-    render(<DraggableIssueCard issue={makeIssue({ blockedBy: ["other#5"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blockedBy: ["other#5"] })} />);
     expect(mockUseDraggable).toHaveBeenCalledWith(expect.objectContaining({ disabled: true }));
   });
 
   it('uses "issue-{externalId}" as drag id when no dragIdSuffix provided', () => {
-    render(<DraggableIssueCard issue={makeIssue()} />);
+    render(<DraggableIssueCard issue={cardIssue()} />);
     expect(mockUseDraggable).toHaveBeenCalledWith(expect.objectContaining({ id: "issue-42" }));
   });
 
   it("appends dragIdSuffix to drag id when provided", () => {
-    render(<DraggableIssueCard issue={makeIssue()} dragIdSuffix="backend" />);
+    render(<DraggableIssueCard issue={cardIssue()} dragIdSuffix="backend" />);
     expect(mockUseDraggable).toHaveBeenCalledWith(
       expect.objectContaining({ id: "issue-42-backend" }),
     );
   });
 
   it('shows "Blocks N issues" when blocks.length > 1', () => {
-    render(<DraggableIssueCard issue={makeIssue({ blocks: ["a", "b", "c"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blocks: ["a", "b", "c"] })} />);
     expect(screen.getByText("Blocks 3 issues")).toBeInTheDocument();
   });
 
   it('shows "Blocks 1 issue" (singular) when blocks has one entry', () => {
-    render(<DraggableIssueCard issue={makeIssue({ blocks: ["a"] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blocks: ["a"] })} />);
     expect(screen.getByText("Blocks 1 issue")).toBeInTheDocument();
   });
 
   it("does not show blocking indicator when blocks is empty", () => {
-    render(<DraggableIssueCard issue={makeIssue({ blocks: [] })} />);
+    render(<DraggableIssueCard issue={cardIssue({ blocks: [] })} />);
     expect(screen.queryByText(/blocks/i)).not.toBeInTheDocument();
   });
 });

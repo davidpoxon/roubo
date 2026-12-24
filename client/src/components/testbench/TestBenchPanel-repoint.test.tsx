@@ -23,8 +23,7 @@ const mockUseTestbenchSpecs = vi.hoisted(() => vi.fn());
 const mockUseManualPathValidation = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: (projectId: string, benchId: number) =>
-    mockUseTestbenchPlan(projectId, benchId),
+  useTestbenchPlan: mockUseTestbenchPlan,
   useSetTestbenchFocus: () => mockUseSetTestbenchFocus(),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -54,7 +53,7 @@ vi.mock("../../hooks/useReconcile", () => ({
 
 import TestBenchPanel from "./TestBenchPanel";
 import { makeCase } from "../../../../shared/test/testbench";
-import { planQuery } from "../../test/testbench-plan";
+import { setPlan } from "../../test/testbench-plan-hook";
 import { specLifecycle } from "../../test/testbench-specs";
 
 const FOCUSED = "/repo/.specifications/checkout/test-cases.json";
@@ -87,9 +86,6 @@ const SPECS: DiscoveredSpec[] = [
     lifecycle: specLifecycle(),
   },
 ];
-
-const setPlan = (...args: Parameters<typeof planQuery>) =>
-  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 beforeEach(() => {
   vi.clearAllMocks();

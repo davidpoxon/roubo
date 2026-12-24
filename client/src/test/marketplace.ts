@@ -5,7 +5,9 @@ import {
   type MarketplaceListing,
   type MarketplaceSourceStatus,
   type MarketplaceSourceSummary,
+  type PluginManifest,
 } from "@roubo/shared";
+import { makeManifest, makePermissions } from "../../../shared/test/plugins";
 import {
   FIRST_PARTY_LABEL,
   type PluginProvenance,
@@ -72,6 +74,17 @@ export function listing(over: Partial<MarketplaceListing> = {}): MarketplaceList
     ...over,
   };
 }
+
+/** The manifest of the plugin `redis`, which asks for a port and for Docker. */
+export const redisManifest = (version = "1.3.0"): PluginManifest =>
+  makeManifest({
+    id: "redis",
+    name: "Redis",
+    version,
+    description: "A Redis cache component.",
+    kind: "component",
+    permissions: makePermissions({ ports: { names: ["redis"] }, docker: {} }),
+  });
 
 /** The integration plugin `ghe` of the source `ACME workplace`, which is not verified. */
 export function acmeListing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {

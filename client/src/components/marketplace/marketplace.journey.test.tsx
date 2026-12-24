@@ -59,7 +59,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
+import type { InstallPreview, MarketplaceListing } from "@roubo/shared";
 import Marketplace from "./Marketplace";
 
 // Mock ONLY the api boundary in ../../lib/api; everything else (the real
@@ -95,7 +95,7 @@ import {
   cancelInstallPlugin,
   grantPluginConsent,
 } from "../../lib/api";
-import { FIRST_PARTY_STATUS, listing } from "../../test/marketplace";
+import { FIRST_PARTY_STATUS, listing, redisManifest } from "../../test/marketplace";
 import { stepsOf, trackedSteps } from "../../../../shared/test/journey";
 
 const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
@@ -138,26 +138,6 @@ const OTHER_LISTINGS: MarketplaceListing[] = [
 // The redis manifest the staged install preview carries. Its permissions declare
 // EXACTLY ports then docker (empty network/credentials/filesystem, processes
 // false), so declaredCategories() surfaces ["ports", "docker"] and nothing else.
-function redisManifest(version: string): PluginManifest {
-  return {
-    id: PLUGIN_ID,
-    name: PLUGIN_NAME,
-    version,
-    description: "A Redis cache component.",
-    kind: "component",
-    roubo: ">=0.1.0",
-    entry: "index.js",
-    permissions: {
-      network: { hosts: [] },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes: false,
-      ports: { names: ["redis"] },
-      docker: {},
-    },
-  } as PluginManifest;
-}
-
 function installPreview(version: string): InstallPreview {
   return {
     stagingToken: `staging-${version}`,

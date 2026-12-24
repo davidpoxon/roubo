@@ -6,11 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
-
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: (projectId: string, benchId: number) =>
-    mockUseTestbenchPlan(projectId, benchId),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -34,10 +31,7 @@ vi.mock("../../hooks/useTestbenchNotes", () => ({
 
 import TestBenchPanel from "./TestBenchPanel";
 import { makeCase } from "../../../../shared/test/testbench";
-import { planQuery } from "../../test/testbench-plan";
-
-const setPlan = (...args: Parameters<typeof planQuery>) =>
-  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
+import { setPlan } from "../../test/testbench-plan-hook";
 
 beforeEach(() => {
   vi.clearAllMocks();

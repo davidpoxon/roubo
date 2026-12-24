@@ -14,6 +14,7 @@ import {
   autoModeRecord,
   decided,
   secondUnitEvent,
+  unitEvent,
 } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
@@ -248,7 +249,7 @@ describe("ReviewPile", () => {
 
   it("puts the day in front of the time of a thread message from an earlier day", async () => {
     // Two days after the reply: its time names its weekday, in local time.
-    const ts = "2026-10-16T10:30:00Z";
+    const ts = "2026-10-16T10:31:00Z";
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse(ts) + 2 * 86_400_000);
     try {
@@ -256,11 +257,17 @@ describe("ReviewPile", () => {
         pileOf([
           decided(8, "D-1", 1),
           secondUnitEvent(9, "review.opened", { unreviewed: ["D-1"] }),
-          secondUnitEvent(10, "review.reply", {
-            decision_id: "D-1",
-            text: "Kept.",
-            in_reply_to: "1",
-          }),
+          unitEvent(
+            10,
+            "B",
+            "review.reply",
+            {
+              decision_id: "D-1",
+              text: "Kept.",
+              in_reply_to: "1",
+            },
+            ts,
+          ),
         ]),
       );
       await userEvent.click(within(card("D-1")).getByRole("button", { name: "Discuss" }));
