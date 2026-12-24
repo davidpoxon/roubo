@@ -17,7 +17,7 @@ const NOW = "2026-05-22T09:00:00.000Z";
 const FIXTURE_PROJECT_ID = "e2e-stub-fixture";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub", "github-com"] });
 });
 
 test("connected chip surfaces on the plugin card and the Configure modal header", async ({
@@ -27,21 +27,22 @@ test("connected chip surfaces on the plugin card and the Configure modal header"
   // matching hash flips the initial selection (ProjectSettings.tsx:507).
   await page.goto("/settings#plugins");
 
-  const stubCard = page.locator('[data-testid="plugin-card"][data-plugin-id="e2e-stub"]');
-  await expect(stubCard).toBeVisible();
-  await expectConnectionStatePillState(stubCard, "connected");
+  const card = page.locator('[data-testid="plugin-card"][data-plugin-id="github-com"]');
+  await expect(card).toBeVisible();
+  await expectConnectionStatePillState(card, "connected");
 
   // Placement 2: open the Configure modal and assert the same chip in the
   // dialog header. The primary button is labelled by `primaryActionLabelFor`
   // (Configure for `connected`, Sign in again for `auth-problem`, etc.), so
   // the selector targets the button by its connected-state label.
-  await stubCard.getByRole("button", { name: "Configure" }).click();
+  await card.getByRole("button", { name: "Configure" }).click();
   const header = page.getByTestId("plugin-configure-dialog-header");
   await expect(header).toBeVisible();
   await expectConnectionStatePillState(header, "connected");
 
   // IP-TC-109: the chip is flush right, so only the padding of the header is
-  // to the right of it.
+  // to the right of it. The name of this plugin is short, so the title alone
+  // does not push the chip there.
   const gap = await header.evaluate((el) => {
     const last = el.lastElementChild as Element;
     const padding = Number.parseFloat(getComputedStyle(el).paddingRight);
