@@ -134,7 +134,10 @@ export default function BenchCard({
         tabIndex={0}
         onClick={() => navigate(`/projects/${bench.projectId}/benches/${bench.id}`)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") navigate(`/projects/${bench.projectId}/benches/${bench.id}`);
+          // A key on a control of the card is for that control. A pending button
+          // does nothing with it and lets it go up.
+          if (e.key === "Enter" && e.target === e.currentTarget)
+            navigate(`/projects/${bench.projectId}/benches/${bench.id}`);
         }}
       >
         <div
@@ -249,10 +252,12 @@ export default function BenchCard({
             {bench.error && (
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 {/* A stale bench with an error has no "Restart with new config",
-                    so its one action carries the reason for the stale marker. */}
+                    so its one action carries the reason for the stale marker.
+                    Both actions are pending and not disabled while they cannot
+                    be pressed, because no tooltip opens on a disabled button. */}
                 <TooltipTrigger delay={500} isDisabled={bench.stale !== true}>
                   <Button
-                    isDisabled={cleanupAndRetry.isPending}
+                    isPending={cleanupAndRetry.isPending}
                     onPress={() => {
                       if (warnsOfRecordLoss) setRetryConfirmOpen(true);
                       else runCleanupAndRetry();
@@ -274,7 +279,7 @@ export default function BenchCard({
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 <TooltipTrigger delay={500}>
                   <Button
-                    isDisabled={isBusy || restartWithConfig.isPending}
+                    isPending={isBusy || restartWithConfig.isPending}
                     onPress={() =>
                       restartWithConfig.mutate(
                         { projectId: bench.projectId, benchId: bench.id },

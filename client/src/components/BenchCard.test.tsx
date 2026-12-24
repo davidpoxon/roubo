@@ -118,6 +118,22 @@ function renderCard(bench: Bench, projectName?: string) {
   );
 }
 
+const noop = () => {};
+
+function restartRuns() {
+  mockedUseRestartBenchWithConfig.mockReturnValue({
+    mutate: mockedUseRestartBenchWithConfig().mutate,
+    isPending: true,
+  } as unknown as ReturnType<typeof useRestartBenchWithConfig>);
+}
+
+function cleanupRuns() {
+  mockedUseCleanupAndRetryBench.mockReturnValue({
+    mutate: mockedUseCleanupAndRetryBench().mutate,
+    isPending: true,
+  } as unknown as ReturnType<typeof useCleanupAndRetryBench>);
+}
+
 describe("BenchCard", () => {
   describe("stale bench marker and Restart with new config", () => {
     const YAML_REASON =
@@ -246,10 +262,44 @@ describe("BenchCard", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("disables Restart with new config while the bench is preparing", () => {
-      makeDefaultMutations();
-      renderCard(makeBench({ stale: true, status: "preparing" }));
-      expect(screen.getByRole("button", { name: /Restart with new config/ })).toBeDisabled();
+    describe.each([
+      ["the bench is prepared", { status: "preparing" as const }, "Restart with new config", noop],
+      ["the bench is cleared", { status: "clearing" as const }, "Restart with new config", noop],
+      ["the restart runs", {}, "Restarting...", restartRuns],
+      ["the cleanup runs", { error: "Setup failed" }, "Cleaning up...", cleanupRuns],
+    ])("#1856: while %s", (_, bench, name, arrange) => {
+      function renderAction() {
+        const mutations = makeDefaultMutations();
+        arrange();
+        renderCard(makeBench({ stale: true, ...bench }));
+        return { ...mutations, action: screen.getByRole("button", { name }) };
+      }
+
+      it("the pointer reaches the reason on the action", async () => {
+        const user = userEvent.setup();
+        const { action } = renderAction();
+        await user.pointer({ target: document.body });
+        await user.hover(action);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(YAML_REASON);
+      });
+
+      it("the keyboard reaches the reason on the action, and a press does nothing", async () => {
+        const user = userEvent.setup();
+        const { action, restartMutate, cleanupMutate } = renderAction();
+        for (let tabs = 0; tabs < 10 && document.activeElement !== action; tabs++) {
+          await user.tab();
+        }
+        expect(action).toHaveFocus();
+        expect(action).toHaveAttribute("aria-disabled", "true");
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(YAML_REASON);
+
+        await user.keyboard("{Enter} ");
+        await user.click(action);
+
+        expect(restartMutate).not.toHaveBeenCalled();
+        expect(cleanupMutate).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -567,6 +617,15 @@ describe("BenchCard", () => {
   });
 
   describe("navigation", () => {
+    it("navigates to bench detail on Enter on the card", async () => {
+      const user = userEvent.setup();
+      makeDefaultMutations();
+      renderCard(makeBench({ id: 7, projectId: "proj-nav" }));
+      await user.tab();
+      await user.keyboard("{Enter}");
+      expect(mockNavigate).toHaveBeenCalledWith("/projects/proj-nav/benches/7");
+    });
+
     it("navigates to bench detail when card is clicked", async () => {
       makeDefaultMutations();
       renderCard(makeBench({ id: 7, projectId: "proj-nav" }));
@@ -583,8 +642,10 @@ describe("BenchCard", () => {
         isPending: true,
       } as unknown as ReturnType<typeof useCleanupAndRetryBench>);
       renderCard(makeBench({ status: "error", error: "oops" }));
-      expect(screen.getByText("Cleaning up...")).toBeInTheDocument();
-      expect(screen.getByText("Cleaning up...").closest("button")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cleaning up..." })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     });
   });
 
