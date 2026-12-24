@@ -57,6 +57,7 @@ import {
 } from "../services/delivery-cross-check-loader.js";
 import { specbenchVariantHost } from "../lib/specbench-variant-host.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
+import * as stateService from "../services/state.js";
 import {
   forgetGateSittingWatches,
   recheckGateSitting,
@@ -264,6 +265,8 @@ beforeEach(async () => {
     setupAtStart.push(
       Object.fromEntries(names.map((name) => [name, bench.components[name].setupComplete])),
     );
+    // A launch from the pin saves the bench with its pin.
+    if (bench.gatePin !== undefined) stateService.updateBench(stateService.toPersistedBench(bench));
     startEntered?.();
     if (holdStart !== undefined) await holdStart;
     for (const name of names) {

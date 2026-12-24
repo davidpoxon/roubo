@@ -9,6 +9,7 @@ import type { PluginManifest } from "@roubo/shared";
 import { upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { PLUGIN_FIXTURES } from "./plugin-roots.js";
+import { makePermissions } from "./plugins.js";
 
 export type AgentManifest = Pick<PluginManifest, "id"> & Partial<PluginManifest>;
 
@@ -32,12 +33,7 @@ export function useLiveAgents(manifests: AgentManifest[]): void {
           roubo: "^1.4.0",
           entry: "./index.cjs",
           contractVersion: 1,
-          permissions: {
-            network: { hosts: [] },
-            credentials: { slots: [] },
-            filesystem: { paths: [] },
-            processes: false,
-          },
+          permissions: makePermissions(),
           ...manifest,
         }),
       );

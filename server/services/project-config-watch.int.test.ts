@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Response } from "express";
 
 const hoisted = vi.hoisted(() => ({
   rouboDir: "",
@@ -41,16 +40,16 @@ vi.mock("./cut-list-query-service.js", () => ({
 import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
-import { addClient, _resetClientsForTest } from "./sse.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { consoleLines } from "../test/output.js";
 import { inputEventsOf } from "../test/input-events.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
 
 let base: string;
 let lanternDir: string;
 let configFile: string;
 let lines: string[];
-let streamed: unknown[];
+const streamed = useStreamedFrames();
 const inputEvents = () => inputEventsOf(streamed);
 
 // The timings of the watches under test. The poll backs up a file event that
@@ -106,18 +105,6 @@ beforeEach(async () => {
   hoisted.projects = [{ id: "lantern", repoPath: lanternDir }];
   resetSelfWriteTokens();
   lines = consoleLines();
-  streamed = [];
-  _resetClientsForTest();
-  addClient({
-    setHeader: vi.fn(),
-    flushHeaders: vi.fn(),
-    on: vi.fn(),
-    write: vi.fn((chunk: string) => {
-      const match = /^data: (.*)\n\n$/s.exec(chunk);
-      if (match) streamed.push(JSON.parse(match[1]));
-      return true;
-    }),
-  } as unknown as Response);
 
   registry.__test.reset();
   registry.registerLiveBenchSource(null);
@@ -129,7 +116,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await registry.unwatchProjectConfigs();
   registry.__test.reset();
-  _resetClientsForTest();
   fs.rmSync(base, { recursive: true, force: true });
 });
 
