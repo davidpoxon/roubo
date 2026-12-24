@@ -117,7 +117,7 @@ async function expectAbove(page: Page, upper: string, lower: string, message: st
 }
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub", "jira-self-hosted"] });
 });
 
 test.afterEach(async ({ request }) => {

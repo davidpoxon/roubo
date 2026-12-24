@@ -69,7 +69,7 @@ let createdBenchId: number | undefined;
 
 test.beforeEach(async ({ request }) => {
   createdBenchId = undefined;
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
   // The overlay must be consented, or no agent can run the session. Its
   // manifest declares no permission category.
   const consent = await request.post(`/api/plugins/${AGENT_PLUGIN_ID}/consent`, {

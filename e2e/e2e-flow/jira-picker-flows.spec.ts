@@ -26,7 +26,7 @@ const SCENARIO = "jira-sources-scale-picker";
 const NOW = "2026-05-21T13:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("JSS-TC-019: a developer scopes to a Jira project before adding sources", async ({

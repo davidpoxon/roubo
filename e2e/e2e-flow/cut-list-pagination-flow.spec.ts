@@ -91,7 +91,7 @@ async function expectRefsAbsent(page: Page, refs: readonly string[], step: strin
 }
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
   await registerProject(request);
 });
 

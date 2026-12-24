@@ -45,7 +45,7 @@ const START_GATE_SLICE = "hard start-gate";
 const GATE_LIFECYCLE_SLICE = "gate lifecycle: close-on-pass";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("VG-TC-032: hard start-gate blocks WU-051, then allows it once WU-040's gate passes", async ({

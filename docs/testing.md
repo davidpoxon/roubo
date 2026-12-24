@@ -84,6 +84,8 @@ A fixed sleep is too long on a fast machine and too short on a loaded one. `npm 
 
 In a browser journey, `npm run lint` also refuses `waitForTimeout`, a wait for `networkidle`, and a promise that is not awaited, because an assertion without `await` can fail after its test has passed. Wait for something that the page shows. A `void` before the call does not count as an `await`. A handler of the rejection counts for an action, such as a click, but not for an assertion or for a wait such as `waitForResponse`.
 
+The reset before a browser journey starts no plugin unless the journey names it: `resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] })`. Name only the plugins that the journey needs, because each one is a process that every reset starts and stops.
+
 | The test waits for                                           | Use                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A result                                                     | `vi.waitFor`, `waitFor` of Testing Library, or `expect.poll` of Playwright                                                                                                                                                                            |

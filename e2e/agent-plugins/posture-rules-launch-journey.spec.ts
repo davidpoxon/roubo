@@ -43,7 +43,7 @@ const observe = makeObserve("APCC-TC-038");
 // (e2e/fixtures/bin/, on the server's PATH) as its command. The stub records the
 // argv it was spawned with to CURSOR_ARGV_LOG_PATH, which is how S005 reads the
 // command. The overlay is force-DISABLED by every /test/__reset
-// (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so this spec opts
+// (`enableOnly` in server/routes/test.ts), so this spec opts
 // in and hands the environment back the way it found it.
 
 const PROJECT_ID = "apcc-us-005-cursor-permissions-journey";

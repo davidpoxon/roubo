@@ -70,7 +70,7 @@ test.beforeAll(async () => {
     GITHUB_CLIENT_ID: "",
   });
   api = await playwrightRequest.newContext({ baseURL: server.baseUrl });
-  await resetWithScenario(api, SCENARIO, NOW);
+  await resetWithScenario(api, SCENARIO, NOW, { plugins: ["github-com"] });
   // A project with no integration and no repository, in a git repository so
   // that a bench gets a real workspace.
   await registerFixtureProject(api, { projectId: PROJECT_ID, gitInit: true });

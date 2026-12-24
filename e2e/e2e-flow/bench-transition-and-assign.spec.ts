@@ -18,7 +18,7 @@ const EXTERNAL_ID = "acme/widgets#42";
 const EXTERNAL_ID_ENCODED = encodeURIComponent(EXTERNAL_ID);
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("user transitions issue status from Open to In review and assigns to self (IP-TC-162)", async ({

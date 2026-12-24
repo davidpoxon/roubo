@@ -242,7 +242,7 @@ async function openLaunchMenu(page: Page): Promise<Locator> {
 test.beforeEach(async ({ request }) => {
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   await enablePlugin(request, CODEX_PLUGIN_ID);

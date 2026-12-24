@@ -11,7 +11,7 @@ const SCENARIO = "tab-propagation";
 const NOW = "2026-05-26T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com", "jira-self-hosted"] });
 });
 
 test("plugin name surfaces in the Source section title and updates on plugin switch", async ({

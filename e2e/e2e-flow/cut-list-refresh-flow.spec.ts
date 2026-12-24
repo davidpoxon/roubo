@@ -91,7 +91,7 @@ async function expectRefsVisible(page: Page, step: string): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
   await registerProject(request);
   // Un-bypass the disk cache so the warm-snapshot serve is reachable (see the
   // header note); /test/__reset in the next spec's beforeEach restores the

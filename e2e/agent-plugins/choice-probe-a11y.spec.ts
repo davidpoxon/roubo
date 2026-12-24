@@ -33,7 +33,7 @@ import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-m
 //     spawns the stub again and reads the mode that test has just written.
 //
 // The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts): consent outlives
+// `enableOnly` in server/routes/test.ts): consent outlives
 // the reset, so a second available agent left enabled would un-resolve the
 // default AP-TC-087's single-available-agent fallback depends on (NFR-018). This
 // spec opts in, and hands the environment back the way it found it.

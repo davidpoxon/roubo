@@ -17,7 +17,7 @@ const NOW = "2026-05-27T09:00:00.000Z";
 const PROJECT_ID = "enable-prompt-greenfield";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW, { bundledPluginsDisabled: true });
+  await resetWithScenario(request, SCENARIO, NOW);
   await registerFixtureProject(request, { projectId: PROJECT_ID, plugin: "github-com" });
 });
 
@@ -75,7 +75,7 @@ test("greenfield → Enable lands the project loaded and flips github-com to ena
 // repository.
 test("the cut list loads again after Enable, with no press of Retry", async ({ page, request }) => {
   const projectId = "enable-prompt-cut-list";
-  await resetWithScenario(request, SCENARIO, NOW, { bundledPluginsDisabled: true });
+  await resetWithScenario(request, SCENARIO, NOW);
   await registerFixtureProject(request, {
     projectId,
     plugin: "github-com",

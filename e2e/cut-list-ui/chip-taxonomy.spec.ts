@@ -55,7 +55,7 @@ test.describe("IP-TC-176: chip taxonomy renders four distinct categories", () =>
   let projectId: string;
 
   test.beforeEach(async ({ request }) => {
-    await resetWithScenario(request, SCENARIO, NOW);
+    await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
     projectId = await registerTestProject(request);
   });
 

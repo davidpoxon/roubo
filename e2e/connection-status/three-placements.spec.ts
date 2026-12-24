@@ -17,7 +17,7 @@ const NOW = "2026-05-22T09:00:00.000Z";
 const FIXTURE_PROJECT_ID = "e2e-stub-fixture";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("connected chip surfaces on the plugin card and the Configure modal header", async ({

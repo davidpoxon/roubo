@@ -29,7 +29,7 @@ const PROJECT_ID = "test-connection-per-category";
 const SOURCE_EXTERNAL_ID = "acme/widgets";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com"] });
 
   // Register a fixture project pinned to the github-com bundled-overlay slot,
   // with one repo source whose Dependabot toggle is on. github-com is the

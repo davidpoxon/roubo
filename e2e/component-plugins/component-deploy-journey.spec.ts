@@ -114,7 +114,7 @@ function describeBench(bench: BenchWire): string {
 }
 
 test.beforeEach(async ({ request }) => {
-  const res = await request.post("/test/__reset", { data: {} });
+  const res = await request.post("/test/__reset", { data: { plugins: ["clasp-deploy-stub"] } });
   expect(res.status(), "POST /test/__reset").toBe(200);
 });
 

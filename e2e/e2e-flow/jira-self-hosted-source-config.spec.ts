@@ -13,7 +13,7 @@ const SCENARIO = "jira-self-hosted-categorized";
 const NOW = "2026-05-21T13:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("Configure surfaces the categorized source picker and persists a selection", async ({

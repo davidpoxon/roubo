@@ -143,7 +143,7 @@ async function openJigsTab(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: "Claude Code and Codex CLI are both installed and configured"

@@ -41,7 +41,7 @@ import {
 // and reused here exactly as default-agent-tiles.spec.ts (#1101) reuses it.
 //
 // The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts). Consent has no
+// `enableOnly` in server/routes/test.ts). Consent has no
 // revoke route and outlives the server process, so a second consented agent left
 // enabled would leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
@@ -56,7 +56,7 @@ async function openSettingsTab(page: Page, hash: string): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   await enablePlugin(request, CODEX_PLUGIN_ID);

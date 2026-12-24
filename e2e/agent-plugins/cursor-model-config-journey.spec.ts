@@ -37,7 +37,7 @@ const observe = makeObserve("APCC-TC-011");
 // its `translateLaunch` mirrors the real `buildArgs`. Every command it names is
 // `roubo-e2e-cursor-stub` (e2e/fixtures/bin/), which answers `--list-models`
 // with an excerpt of a recorded real `agent --list-models` listing. The overlay
-// is force-DISABLED by every /test/__reset (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in
+// is force-DISABLED by every /test/__reset (`enableOnly` in
 // server/routes/test.ts), so this spec opts it in and hands it back disabled.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay implements the argv

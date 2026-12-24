@@ -126,7 +126,7 @@ const STACKS: ScriptedStack[] = [
 
 test.describe("DCB-TC-080 write each control kind of the contract in its shape", () => {
   test.beforeEach(async ({ request }) => {
-    await resetWithScenario(request, SCENARIO, NOW);
+    await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
   });
 
   test("DCB-TC-080 dcb_tc_080 the kernel reads one control of each of the 14 kinds, and the route refuses the others", async ({
@@ -364,7 +364,7 @@ async function focusIsVisible(target: Locator): Promise<boolean> {
 
 test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the keyboard only", () => {
   test.beforeEach(async ({ request }) => {
-    await resetWithScenario(request, SCENARIO, NOW);
+    await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
   });
 
   test("DCB-TC-128 dcb_tc_128 merge, accept a ledger and change a setting with the keyboard only", async ({

@@ -15,7 +15,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 //     silently satisfy the next one's precondition (NFR-018).
 //   - `plugins-consent.json`. Consent has no revoke route and survives the
 //     server process, which is why the second-agent fixture is gated on the
-//     ENABLE ledger instead: see `OPT_IN_AGENT_FIXTURE_PLUGIN_IDS` in
+//     ENABLE ledger instead: see `enableOnly` in
 //     server/routes/test.ts.
 //   - the app-level jig files under `<rouboDir>/jigs/*.md`. `/test/__reset`
 //     drops `projects.json`, `state.json`, the marketplace tree and the

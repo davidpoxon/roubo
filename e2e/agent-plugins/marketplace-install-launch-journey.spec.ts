@@ -84,7 +84,7 @@ const observe = makeObserve("AP-TC-115");
 //
 //      The "moves into the Installed section" half of S004 IS driven: the
 //      overlay is force-disabled by every /test/__reset
-//      (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so before
+//      (`enableOnly` in server/routes/test.ts), so before
 //      consent its card carries the unavailable notice, and consenting plus
 //      enabling is what clears it. The before/after pair is read on the real
 //      screen.
@@ -357,7 +357,7 @@ test.beforeEach(async ({ request }) => {
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // The overlay is force-disabled by the reset above
-  // (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS), which is the harness's stand-in for
+  // (`enableOnly`), which is the harness's stand-in for
   // "not installed yet": the journey's own S004 is what enables it. Nothing here
   // consents or enables it.
   //

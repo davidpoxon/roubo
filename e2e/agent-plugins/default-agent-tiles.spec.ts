@@ -45,7 +45,7 @@ const observe = makeObserve("AP-TC-018");
 // `config-field-*` read in this directory is scoped to its own agent card.
 //
 // The overlay is force-DISABLED by every /test/__reset (see
-// OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts). Consent has no
+// `enableOnly` in server/routes/test.ts). Consent has no
 // revoke route and outlives the server process, so a second consented agent
 // would otherwise leak into every later spec and un-resolve the default that
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
@@ -78,7 +78,7 @@ async function openJigsTab(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
+  const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
   // Precondition: both agents installed and configured. The reset left the

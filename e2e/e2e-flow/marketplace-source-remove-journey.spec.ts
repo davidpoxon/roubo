@@ -101,7 +101,7 @@ async function expectRowMentions(
 }
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("CPHMTP-TC-011: remove a marketplace end to end and confirm the orphaned aftermath", async ({

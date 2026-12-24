@@ -23,7 +23,7 @@ const SCENARIO = "issue-source-tile-configure";
 const NOW = "2026-05-27T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com"] });
 });
 
 test("unconfigured tile -> choose integration -> configure -> derived sources -> connected", async ({

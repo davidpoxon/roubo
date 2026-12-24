@@ -96,7 +96,7 @@ interface CatalogResponse {
 }
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com"] });
 });
 
 test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a new install is paused clearly, reconnect resumes installs", async ({

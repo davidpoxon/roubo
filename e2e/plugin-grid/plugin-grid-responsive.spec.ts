@@ -20,7 +20,9 @@ const NOW = "2026-05-21T12:00:00.000Z";
 const STUB_PLUGIN_IDS = ["e2e-stub", "e2e-stub-2", "e2e-stub-3", "e2e-stub-4", "e2e-stub-5"];
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, {
+    plugins: ["e2e-stub", "e2e-stub-2", "e2e-stub-3", "e2e-stub-4", "e2e-stub-5"],
+  });
 });
 
 // Viewport widths chosen to walk the grid through 1/2/3/4-column wrap once

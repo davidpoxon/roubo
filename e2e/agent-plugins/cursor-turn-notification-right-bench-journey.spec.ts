@@ -38,7 +38,7 @@ const observe = makeObserve("APCC-TC-046");
 // into its worktree it runs every `hooks.stop[]` command it finds in that
 // worktree's `.cursor/hooks.json`, with a `stop` payload on standard input. The
 // overlay is force-DISABLED by every /test/__reset
-// (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so this spec opts
+// (`enableOnly` in server/routes/test.ts), so this spec opts
 // in and hands it back disabled.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay copies the wiring,

@@ -24,7 +24,7 @@ const SCENARIO = "mid-flight-switch-github-to-jira";
 const NOW = "2026-05-27T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com", "jira-self-hosted"] });
 });
 
 test("switching from github.com to Jira mid-flight badges existing benches and routes the cut list to Jira (IP-TC-161)", async ({

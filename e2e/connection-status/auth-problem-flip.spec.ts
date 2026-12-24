@@ -27,7 +27,7 @@ const SCENARIO = "status-auth-problem-flip";
 const NOW = "2026-05-22T09:00:00.000Z";
 
 test.beforeEach(async ({ request }) => {
-  await resetWithScenario(request, SCENARIO, NOW);
+  await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
 });
 
 test("token expiry flips the chip to auth-problem and journals the transition", async ({

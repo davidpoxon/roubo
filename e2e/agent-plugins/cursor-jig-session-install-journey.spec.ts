@@ -53,7 +53,7 @@ const observeInstall = makeObserve("APCC-TC-056");
 // the Cursor CLI: it records the argv it received and the directory it runs in,
 // and it finishes its turn when the spec drops a finish-turn file into its
 // worktree. The overlay is force-DISABLED by every /test/__reset
-// (OPT_IN_AGENT_FIXTURE_PLUGIN_IDS in server/routes/test.ts), so each test opts
+// (`enableOnly` in server/routes/test.ts), so each test opts
 // in and the environment is handed back with it disabled.
 //
 // PARTIAL CIRCULARITY, stated plainly and inherited from the sibling Cursor
