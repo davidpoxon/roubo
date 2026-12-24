@@ -250,10 +250,6 @@ describe("ReviewPile", () => {
     rerender(pileOf(events, [acceptControl("D-1")]));
     expect(within(card("D-1")).getByTestId("review-badge")).toHaveTextContent("D-1 · queued");
     expect(within(card("D-1")).getByTestId("review-queued")).toHaveTextContent("accept queued");
-    expect(within(card("D-1")).getByTestId("review-actions")).toHaveAttribute(
-      "data-dimmed",
-      "true",
-    );
 
     // Step 2: the review.outcome removes D-1 from the pile.
     const outcome = [

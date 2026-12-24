@@ -25,7 +25,7 @@ import { DeliveryPanel } from "./DeliveryPanel";
 // that passes without a read-back leaves the note queued. Each note is the
 // Steering note component of DESIGN.md: a state badge, a mono line naming the
 // boundary it lands at, the note, and the read-back once it exists; a note the
-// session settled (applied or rejected) drops to the disabled opacity and keeps
+// session settled (applied or rejected) has its text in text-secondary and keeps
 // its read-back. Every text renders as a React text node.
 
 function boundaryText(boundary: DeliveryBoundary | null): string {

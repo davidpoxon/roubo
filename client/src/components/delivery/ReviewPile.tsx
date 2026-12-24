@@ -47,11 +47,11 @@ import { recordedProvisionalMark } from "./provisional-mark-model";
 // The badge reads `to review` while a review is open, `decided` during a run,
 // and `queued` while an operator's review control on the decision waits in the
 // outbox. Accept and Overturn issue that control; once one is queued, a line
-// names when the session reads it (the next unit boundary, or the resume) and
-// the actions drop to the disabled opacity. They stay enabled, so a second action supersedes the first,
-// until the session has read it. Every text the
-// session wrote (the question, the choice, the rationale, a reply, a summary)
-// renders as a React text node: never as markup, and never as a link.
+// names when the session reads it (the next unit boundary, or the resume). The
+// actions stay enabled until then, so a second action supersedes the first.
+// Every text the session wrote (the question, the choice, the rationale, a
+// reply, a summary) renders as a React text node: never as markup, and never as
+// a link.
 //
 // A provisional gate the operator has not confirmed is a card on the same pile
 // (SB-FR-038, SB-US-014). It lists the gate's provisional marks, each with its
@@ -347,11 +347,7 @@ function TopCard({
           {decision.rationale}
         </p>
       )}
-      <div
-        data-testid="review-actions"
-        data-dimmed={queued !== undefined ? "true" : "false"}
-        className={`flex flex-wrap items-center gap-2 ${queued !== undefined ? "opacity-40" : ""}`}
-      >
+      <div data-testid="review-actions" className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
           isDisabled={actionsDisabled}
@@ -749,8 +745,7 @@ export default function ReviewPile({
       )}
       {(reviewed.length > 0 || trailingRows !== undefined) && (
         // The reviewed decisions, then the trailing rows, close the panel as
-        // full-width rows under a hairline. A reviewed row dims its head line; a
-        // discussion summary stays at full contrast, so it stays readable.
+        // full-width rows under a hairline.
         <div className="-mx-3 -mb-3">
           {reviewed.length > 0 && (
             <ul aria-label="Reviewed agent decisions" className="border-t border-border">

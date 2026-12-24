@@ -6,8 +6,7 @@ import type { StatusCounts } from "./rollup";
 // segments over a bg-pressed track, with a JetBrains Mono count label. Remaining
 // (not_started + blocked) is the bare track. Colour is paired with an
 // accessible text summary so the readout never relies on colour alone
-// (WCAG 2.1 AA). When the group has no cases the whole bar dims to 30% per the
-// DESIGN.md disabled state.
+// (WCAG 2.1 AA). A group with no cases shows the bare track and 0/0.
 
 function pct(value: number, total: number): number {
   return total > 0 ? (value / total) * 100 : 0;
