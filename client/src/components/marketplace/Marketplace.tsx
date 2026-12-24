@@ -69,6 +69,9 @@ const STRINGS = {
   catalogUnverified:
     "The plugin catalog could not be verified and was rejected. No plugins are shown to protect you from an unverified source.",
   empty: "No plugins match that search.",
+  // The empty list with no search or filter active: nothing to blame on the query
+  // (for example a first launch with no network and no cached catalog, #2015).
+  emptyCatalog: "No plugins are listed yet.",
   installFailed: "Install failed.",
   stagingInstallTitle: (name: string) => `Installing ${name}`,
   stagingUpdateTitle: (name: string) => `Updating ${name}`,
@@ -194,6 +197,9 @@ export default function Marketplace() {
   const [staging, setStaging] = useState<ActiveStaging | null>(null);
 
   const queryKind = kind === "all" ? undefined : kind;
+  // Whether any search, kind or source filter narrows the list. Only then does an
+  // empty list mean "no match"; otherwise the catalog itself is empty.
+  const filterActive = search.trim() !== "" || kind !== "all" || sourceId !== ALL_SOURCES;
   const { data, isLoading, error } = useMarketplaceCatalog({
     q: search.trim() || undefined,
     kind: queryKind,
@@ -444,7 +450,13 @@ export default function Marketplace() {
 
         {data && data.source !== "network" && (
           <div className="mb-5">
-            <MarketplaceOfflineBanner source={data.source} fetchedAt={data.fetchedAt} />
+            <MarketplaceOfflineBanner
+              source={data.source}
+              fetchedAt={data.fetchedAt}
+              // A null fetchedAt with an empty listing means no fetch happened: no
+              // catalog was ever served, so the banner must not claim one is shown.
+              hasCatalog={data.fetchedAt !== null || listings.length > 0}
+            />
           </div>
         )}
 
@@ -481,7 +493,7 @@ export default function Marketplace() {
             data-testid="marketplace-empty"
             className="py-16 text-center text-13 text-text-secondary"
           >
-            {STRINGS.empty}
+            {filterActive ? STRINGS.empty : STRINGS.emptyCatalog}
           </p>
         )}
 

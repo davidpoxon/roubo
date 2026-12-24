@@ -665,6 +665,39 @@ describe("Marketplace catalog", () => {
       // Cached entries still render.
       expect(screen.getByTestId("marketplace-grid")).toBeInTheDocument();
     });
+
+    // #2015: a first launch with no network and no cached catalog serves source
+    // "cache", a null fetchedAt and an empty listing. No text may claim a catalog
+    // is shown, and the empty list must not blame a search nobody made.
+    it("no catalog was fetched yet when the marketplace is unreachable with no cache", () => {
+      setCatalog([], "cache", null);
+      render(<Marketplace />);
+      const banner = screen.getByTestId("marketplace-offline-banner");
+      expect(banner).toHaveTextContent(/marketplace is unreachable/i);
+      expect(banner).toHaveTextContent(/no catalog was fetched yet/i);
+      expect(banner).not.toHaveTextContent(/last verified catalog/i);
+      expect(banner).not.toHaveTextContent(/showing/i);
+      // No search or filter is active, so the empty list does not blame the search.
+      expect(screen.getByTestId("marketplace-empty")).toHaveTextContent(
+        "No plugins are listed yet.",
+      );
+      expect(screen.getByTestId("marketplace-empty")).not.toHaveTextContent(
+        "No plugins match that search.",
+      );
+    });
+
+    it("blames the search for an empty list only when a search is active", async () => {
+      setCatalog([], "network", null);
+      const user = userEvent.setup();
+      render(<Marketplace />);
+      expect(screen.getByTestId("marketplace-empty")).toHaveTextContent(
+        "No plugins are listed yet.",
+      );
+      await user.type(screen.getByTestId("marketplace-search"), "zzz");
+      expect(screen.getByTestId("marketplace-empty")).toHaveTextContent(
+        "No plugins match that search.",
+      );
+    });
   });
 
   it("has no third-party submission affordance anywhere", () => {

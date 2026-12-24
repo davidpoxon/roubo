@@ -15,6 +15,9 @@ import type { MarketplaceCatalogSource } from "@roubo/shared";
 //
 // The banner states three things (the CPHM-TC-043 S002 observations):
 //   (a) the marketplace is unreachable and the last verified catalog is shown,
+//       or, when no catalog was ever fetched (first launch with no network, #2015),
+//       that the marketplace is unreachable and no catalog was fetched yet. No text
+//       may claim a catalog is shown when there is none,
 //   (b) how stale that catalog is ("fetched 2h ago"); a listing with no fetch has
 //       a null `fetchedAt` and the staleness clause is omitted,
 //   (c) installed plugins remain available, new installs are paused until the
@@ -46,6 +49,7 @@ const STRINGS = {
   // appended when a fetch timestamp is known (cache), omitted when there was none.
   unreachableWithFetch: (ago: string) =>
     `The marketplace is unreachable. Showing the last verified catalog, fetched ${ago}.`,
+  unreachableNoCatalog: "The marketplace is unreachable. No catalog was fetched yet.",
   unreachableNoFetch: "The marketplace is unreachable. Showing the last verified catalog.",
   // (c) installed plugins stay available, new installs paused until reconnect.
   availability:
@@ -55,16 +59,23 @@ const STRINGS = {
 export default function MarketplaceOfflineBanner({
   source,
   fetchedAt,
+  hasCatalog,
 }: {
   source: MarketplaceCatalogSource;
   fetchedAt: string | null;
+  // False when no catalog was ever fetched (no network and no cache): the served
+  // listing is empty, so the banner must not say a catalog is shown.
+  hasCatalog: boolean;
 }) {
   // Only degraded sources (the marketplace was unreachable) show the banner; a
   // live "network" catalog clears it.
   if (source === "network") return null;
 
   const ago = formatFetchedAgo(fetchedAt);
-  const lead = ago === null ? STRINGS.unreachableNoFetch : STRINGS.unreachableWithFetch(ago);
+  let lead: string;
+  if (!hasCatalog) lead = STRINGS.unreachableNoCatalog;
+  else if (ago === null) lead = STRINGS.unreachableNoFetch;
+  else lead = STRINGS.unreachableWithFetch(ago);
 
   return (
     <div
