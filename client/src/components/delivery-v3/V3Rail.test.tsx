@@ -390,6 +390,38 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
   });
 });
 
+describe("the open decision of a delivery that takes no answer", () => {
+  it("offers the card of the decision, and no option, once the delivery is wound down", async () => {
+    const options = v3FixtureRecord().decisions[0]?.options ?? [];
+    expect(options.length).toBeGreaterThan(0);
+    const { rerender } = renderWithProviders(
+      <V3DeliveryTab view={view(record())} projectId="demo" benchId={4} countOn={false} />,
+    );
+    const rail = () => within(screen.getByRole("list", { name: "Open decisions" }));
+    expect(
+      rail()
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(options);
+
+    rerender(
+      <V3DeliveryTab
+        view={view(record({ phase: "wound_down" }))}
+        projectId="demo"
+        benchId={4}
+        countOn={false}
+      />,
+    );
+    expect(
+      rail()
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Answer"]);
+    await userEvent.click(rail().getByRole("button", { name: "Answer decision D-1" }));
+    expect(screen.getByRole("region", { name: "Decisions and gate cases" })).toBeVisible();
+  });
+});
+
 describe("DCB-TC-017: the digest screen of the new core", () => {
   async function openDigest(rec = record()) {
     const result = renderWithProviders(

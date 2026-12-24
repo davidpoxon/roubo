@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -25,6 +25,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import DecisionCard from "./DecisionCard";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
+import V3DecisionsView from "./V3DecisionsView";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { region, shownRegions } from "../../test/regions";
@@ -395,6 +396,11 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     expect(await screen.findByTestId("decision-case-steps")).toHaveTextContent(
       "Open the Delivery tab",
     );
+    // The operator judges the case, so the card says what the step expects.
+    expect(screen.getByText("Expected: The strip has the layer first")).toBeVisible();
+    expect(
+      screen.getByText("Find what needs the operator and act on it from the strip"),
+    ).toBeVisible();
     const evidence = screen.getByTestId("decision-evidence");
     expect(evidence).toHaveTextContent("Evidence, a screenshot");
     expect(evidence).toHaveTextContent("screenshots/dcb-tc-013-strip.png");
@@ -841,6 +847,47 @@ describe("the decisions in the rail", () => {
     );
     const item = screen.getByTestId("v3-rail-decision");
     expect(within(item).queryByTestId("v3-rail-decision-rationale")).toBeNull();
+  });
+});
+
+describe("the two panels of the decisions screen", () => {
+  function show(keep: (each: DeliveryV3Decision) => boolean) {
+    const view = screenView("decisions");
+    const record = { ...view.record, decisions: view.record.decisions.filter(keep) };
+    renderWithProviders(
+      <V3DecisionsView view={{ ...view, record }} projectId="demo" benchId={4} onBack={vi.fn()} />,
+    );
+  }
+  const idsIn = (panel: HTMLElement) =>
+    within(panel)
+      .getAllByRole("article")
+      .map((each) => each.dataset.decision);
+  const waiting = () => screen.getByRole("region", { name: "Decisions" });
+  const review = () => screen.queryByRole("region", { name: "For your review" });
+
+  it("lists and counts what waits for an answer, the oldest first, and keeps what an agent decided for the review", () => {
+    show(() => true);
+    // D-2 was raised after D-3 and D-5. D-6 has its answer, so it comes last.
+    expect(idsIn(waiting())).toEqual(["D-1", "D-3", "D-5", "D-2", "D-6"]);
+    expect(waiting()).toHaveTextContent("Decisions that wait for an answer: 4");
+    const taken = review();
+    assert(taken !== null);
+    expect(idsIn(taken)).toEqual(["D-4"]);
+    expect(within(taken).getByRole("button", { name: "Accept the review" })).toBeVisible();
+  });
+
+  it("has no review panel when no agent decided", () => {
+    show((each) => each.status !== "taken");
+    expect(review()).toBeNull();
+    expect(idsIn(waiting())).toEqual(["D-1", "D-3", "D-5", "D-2", "D-6"]);
+  });
+
+  it("says that nothing waits for an answer, and that the delivery has no decision", () => {
+    show((each) => each.status === "taken");
+    expect(waiting()).toHaveTextContent("No decision waits for an answer.");
+    cleanup();
+    show(() => false);
+    expect(waiting()).toHaveTextContent("The delivery has no decision.");
   });
 });
 

@@ -501,8 +501,12 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     rerender(plan(viewOf(planB(before))));
     expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
     expect(within(unitRow("WU-007")).getByText("new")).toBeTruthy();
+    expect(within(unitRow("WU-007")).queryByText("changed")).toBeNull();
     expect(unitRow("WU-002").getAttribute("data-changed")).toBe("true");
+    expect(within(unitRow("WU-002")).getByText("changed")).toBeTruthy();
     expect(unitRow("WU-001").getAttribute("data-changed")).toBe("false");
+    expect(within(unitRow("WU-001")).queryByText("changed")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("The plan changed after you saw it");
     // Each mark says what changed, and the callout lists the changes.
     expect(within(unitRow("WU-007")).getByTestId("plan-unit-change").textContent).toBe(
       "This unit was not in plan plan-A.",
@@ -565,6 +569,7 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
         ),
       ),
     );
+    expect(screen.getByRole("alert")).toHaveTextContent("The kernel refused your confirmation");
     expect(screen.getByTestId("plan-refusal-reason").textContent).toContain(reason);
     expect(screen.getByTestId("plan-hash").textContent).toBe("plan-B");
     expect(screen.getByTestId("plan-changed-note")).toBeTruthy();

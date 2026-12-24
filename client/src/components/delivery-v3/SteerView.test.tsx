@@ -220,6 +220,17 @@ describe("the steer view (the demonstration)", () => {
   });
 });
 
+describe("the names of the units of a note", () => {
+  it("gives each unit its id and its title, for a reader who does not see the board", async () => {
+    renderWithProviders(tab(viewOf(record())));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    expect(screen.getByRole("checkbox", { name: "Each unit" })).toBeChecked();
+    const title = record().plan.units.find((unit) => unit.id === "WU-003")?.title;
+    expect(title).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: `WU-003, ${title}` })).not.toBeChecked();
+  });
+});
+
 describe("a chosen unit that a note cannot reach any more", () => {
   it("drops a chosen unit once it merges: Each unit is on again, and the note goes to each unit", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
