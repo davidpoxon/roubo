@@ -6,6 +6,7 @@ import { beforeEach } from "vitest";
 import type { NormalizedComment, NormalizedIssue, PluginManifest } from "@roubo/shared";
 import { makeIssue } from "../../shared/test/issues.js";
 import { upsertConsent } from "../services/plugin-consent-state.js";
+import * as pluginManager from "../services/plugin-manager.js";
 import { useLivePlugins, type LiveManifest } from "./live-plugins.js";
 
 interface TrackerFile {
@@ -45,6 +46,10 @@ export interface LiveTracker {
    * manifest must declare the slot.
    */
   acceptToken(slot: string, token: string): void;
+  /** Stop the tracker as a user does, or let it crash until the server gives it up. */
+  stop(as: "disabled" | "errored"): Promise<void>;
+  /** Start the tracker that a test stopped. */
+  start(): Promise<void>;
 }
 
 /**
@@ -125,6 +130,8 @@ export function useLiveTracker(id: string, manifest: Partial<PluginManifest> = {
         .map((call) => call.params),
     refuse: (method, message) => change((state) => void (state.refusals[method] = message)),
     answer: (method, value) => change((state) => void (state.answers[method] = value)),
+    stop: (as) => (as === "disabled" ? pluginManager.disable(id) : plugins.crash(id)),
+    start: () => plugins.start(id),
     acceptToken: (slot, token) => change((state) => void (state.login = { slot, token })),
   };
 }

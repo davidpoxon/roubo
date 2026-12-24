@@ -10,12 +10,17 @@ import { upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { PLUGIN_FIXTURES } from "./plugin-roots.js";
 import { makeManifest } from "./plugins.js";
+import { waitFor } from "./waits.js";
 
 export type LiveManifest = Pick<PluginManifest, "id" | "kind"> & Partial<PluginManifest>;
 
 export interface LivePlugins {
   /** The folder of an installed plugin. */
   dirOf(id: string): string;
+  /** Let a plugin end at each start, until the plugin manager gives it up. */
+  crash(id: string): Promise<void>;
+  /** Start a plugin that crashed or that is disabled. */
+  start(id: string): Promise<void>;
 }
 
 // The plugins of the test file, each with the program that it runs. The plugin
@@ -23,13 +28,20 @@ export interface LivePlugins {
 const installs: { program: string; manifest: LiveManifest }[] = [];
 let root = "";
 const dirOf = (id: string) => path.join(root, id);
+const programFile = (id: string) => path.join(dirOf(id), "index.cjs");
+
+function writeProgram(id: string): void {
+  const program = installs.find((install) => install.manifest.id === id)?.program;
+  if (program === undefined) throw new Error(`the test file did not install ${id}`);
+  const entry = path.join(PLUGIN_FIXTURES, program, "index.cjs");
+  fs.writeFileSync(programFile(id), `require(${JSON.stringify(entry)});\n`);
+}
 
 function startInstalls(): void {
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-live-plugins-"));
     process.env.ROUBO_USER_PLUGINS_DIR = root;
-    for (const { program, manifest } of installs) {
-      const entry = path.join(PLUGIN_FIXTURES, program, "index.cjs");
+    for (const { manifest } of installs) {
       fs.mkdirSync(dirOf(manifest.id));
       fs.writeFileSync(
         path.join(dirOf(manifest.id), "roubo-plugin.yaml"),
@@ -43,13 +55,10 @@ function startInstalls(): void {
           } as Partial<PluginManifest>),
         ),
       );
-      fs.writeFileSync(
-        path.join(dirOf(manifest.id), "index.cjs"),
-        `require(${JSON.stringify(entry)});\n`,
-      );
+      writeProgram(manifest.id);
       upsertConsent(manifest.id, []);
     }
-    await pluginManager.initialize();
+    await pluginManager.initialize({ restartBackoffMs: [1] });
     for (const { manifest } of installs) {
       const { status, lastError } = pluginManager.getRecord(manifest.id) ?? {};
       // A manifest that names its range can ask for a host that this one is not.
@@ -74,5 +83,18 @@ function startInstalls(): void {
 export function useLivePlugins(program: string, manifests: LiveManifest[]): LivePlugins {
   if (installs.length === 0) startInstalls();
   installs.push(...manifests.map((manifest) => ({ program, manifest })));
-  return { dirOf };
+  return {
+    dirOf,
+    async crash(id) {
+      const pid = pluginManager.getRecord(id)?.pid;
+      if (!pid) throw new Error(`${id} does not run`);
+      fs.writeFileSync(programFile(id), "process.exit(1);\n");
+      process.kill(pid, "SIGKILL");
+      await waitFor(() => pluginManager.getRecord(id)?.status === "errored");
+    },
+    async start(id) {
+      writeProgram(id);
+      await pluginManager.restart(id);
+    },
+  };
 }

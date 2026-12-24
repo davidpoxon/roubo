@@ -13,6 +13,7 @@ import { useScriptedAgent } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
 const live = useLiveProjects();
 const tracker = useLiveTracker("tracker");
@@ -43,12 +44,6 @@ function setAppDefault(defaultJigId: string): void {
     theme: "dark",
     jigs: { autoInject: true, autoExecute: true, defaultJigId },
   });
-}
-
-/** Make the save of roubo.yaml fail. */
-function blockConfigFile(): void {
-  fs.rmSync(configFile());
-  fs.mkdirSync(configFile());
 }
 
 beforeEach(() => {
@@ -233,8 +228,7 @@ describe("the default jig of a project", () => {
 
   it("PUT returns 500 when roubo.yaml cannot be written", async () => {
     await create().expect(201);
-    blockConfigFile();
-    const res = await put("my-jig").expect(500);
+    const res = await whileWriteFails(configFile(), async () => put("my-jig").expect(500));
     expect(res.body.error).toMatch(/roubo\.yaml/);
   });
 });
@@ -285,8 +279,9 @@ describe("the issue type mappings of a project", () => {
   });
 
   it("PUT returns 500 when roubo.yaml cannot be written", async () => {
-    blockConfigFile();
-    const res = await put({ Bug: "__global_default__" }).expect(500);
+    const res = await whileWriteFails(configFile(), async () =>
+      put({ Bug: "__global_default__" }).expect(500),
+    );
     expect(res.body.error).toMatch(/roubo\.yaml/);
   });
 });

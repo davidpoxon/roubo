@@ -8,6 +8,7 @@ import router from "./benches-settings.js";
 import { appWith } from "../test/app.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { consoleLines } from "../test/output.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
 const live = useLiveProjects();
 const app = appWith("/", router);
@@ -86,9 +87,9 @@ describe("PUT /:projectId/benches/overrides", () => {
   });
 
   it("returns 500 when the file cannot be written", async () => {
-    fs.rmSync(configPath);
-    fs.mkdirSync(configPath);
-    const res = await request(app).put(url).send({ enforceIssueDependencies: true }).expect(500);
+    const res = await whileWriteFails(configPath, async () =>
+      request(app).put(url).send({ enforceIssueDependencies: true }).expect(500),
+    );
     expect(res.body.error).toMatch(/roubo\.yaml/);
   });
 
