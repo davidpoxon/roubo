@@ -3,9 +3,10 @@
 
 /**
  * Make the `step` of one journey: it runs `body`, and a failure says which step
- * of `caseId` it was. `owners` names the owners of a step that gives none.
+ * of `caseId` it was. `owners` names the owners of a step that gives none. `note`
+ * gives more text for a failure, read when the step fails.
  */
-export function stepsOf(caseId: string, owners: string) {
+export function stepsOf(caseId: string, owners: string, note: () => string = () => "") {
   return async function step<T>(
     label: string,
     expectation: string,
@@ -20,7 +21,7 @@ export function stepsOf(caseId: string, owners: string) {
         `${caseId} step diverged: "${label}"\n` +
           `  expected: ${expectation}\n` +
           `  actual:   ${actual}\n` +
-          `  owning slice(s): ${stepOwners}`,
+          `  owning slice(s): ${stepOwners}${note()}`,
         { cause },
       );
     }
