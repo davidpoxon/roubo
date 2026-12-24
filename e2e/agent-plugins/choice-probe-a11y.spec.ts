@@ -1,11 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { auditPageBothThemes, injectAxe } from "../e2e-flow/_support/axe-contrast.js";
-import {
-  consentAgent,
-  disablePlugin,
-  enablePlugin,
-  waitForAvailableAgents,
-} from "./_support/agent-env.js";
+import { consentAgent, enablePlugin, waitForAvailableAgents } from "./_support/agent-env.js";
 import { clearProbeMode, setProbeMode, type ProbeMode } from "./_support/probe-mode.js";
 
 // E2E (#1306): the real-browser accessibility audit of the AI Agents screen in
@@ -109,7 +104,6 @@ test.afterEach(async ({ request }) => {
   await expect
     .poll(() => readProbeState(request), { timeout: PROBE_SETTLE_TIMEOUT_MS })
     .not.toBe("loading");
-  await disablePlugin(request, PLUGIN_ID);
   clearProbeMode();
 });
 

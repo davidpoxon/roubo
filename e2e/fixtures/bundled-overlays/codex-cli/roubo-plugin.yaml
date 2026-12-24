@@ -6,14 +6,13 @@ kind: agent
 roubo: ^1.0.0
 entry: ./index.mjs
 contractVersion: 1
-# OPT-IN, not ambient. Every POST /test/__reset forces this id disabled, via
-# `enableOnly` in server/routes/test.ts (#1101). Consent has no
-# revoke route and outlives both the reset and the server process, so the enable
-# ledger is the only lever that stops a spec which consented this agent from
-# leaving a SECOND available agent behind: "exactly one available agent" is a
-# resolution fallback several specs depend on (AP-TC-087, NFR-018). A spec that
-# wants this overlay enables it (POST /api/plugins/codex-cli/enable) and hands it
-# back disabled.
+# OPT-IN, not ambient. A POST /test/__reset disables each plugin that it does not
+# name, via `enableOnly` in server/routes/test.ts (#1101). Consent has no revoke
+# route and outlives both the reset and the server process, so the enable ledger
+# is the only lever that stops a spec which consented this agent from leaving a
+# SECOND available agent behind: "exactly one available agent" is a resolution
+# fallback (AP-TC-087, NFR-018). A spec that wants this overlay names it in its
+# reset, or enables it afterwards (POST /api/plugins/codex-cli/enable).
 #
 # The window below is re-based on the shipped Codex agent plugin's manifest
 # (roubo-plugins/plugins/codex/roubo-plugin.yaml), so the overlay claims

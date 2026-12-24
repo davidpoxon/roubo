@@ -280,9 +280,7 @@ test.beforeEach(async ({ request }) => {
   await clearAgentConfig(request, CLAUDE_PLUGIN_ID);
 
   // Pin the default agent rather than leaning on the "exactly one available
-  // agent" fallback: the second agent overlay (codex-cli) is force-disabled by
-  // every reset today, but a spec that consented and enabled it would silently
-  // move S008's launch onto a different agent.
+  // agent" fallback, so S008 launches the agent that the case names.
   await setDefaultAgent(request, CLAUDE_PLUGIN_ID);
 
   // Precondition: "A project is registered", with an active bench. A seeded bench

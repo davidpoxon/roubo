@@ -15,7 +15,6 @@ import {
   clearAgentConfig,
   consentAgent,
   createProjectJig,
-  disablePlugin,
   enablePlugin,
   readAgentConfig,
   readBenchWorkspacePath,
@@ -54,7 +53,7 @@ const observeInstall = makeObserve("APCC-TC-056");
 // and it finishes its turn when the spec drops a finish-turn file into its
 // worktree. The overlay is force-DISABLED by every /test/__reset
 // (`enableOnly` in server/routes/test.ts), so each test opts
-// in and the environment is handed back with it disabled.
+// in.
 //
 // PARTIAL CIRCULARITY, stated plainly and inherited from the sibling Cursor
 // guards: because the overlay mirrors the plugin, this guard cannot prove the
@@ -491,9 +490,6 @@ test.afterEach(async ({ request }) => {
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CURSOR_PLUGIN_ID);
   clearCapturedCursorArgv();
   clearCapturedCursorCwd();
 });

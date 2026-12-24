@@ -519,8 +519,9 @@ test.describe("DCB-TC-020 pass axe in each view and dialog in both themes", () =
   let page: Page;
 
   test.beforeAll(async ({ browser, request }) => {
-    // The two dialogs offer a model and an effort only when an agent plugin has
-    // a consent, which the reset does not give or take away.
+    // The two dialogs offer a model and an effort only when an agent plugin runs
+    // and has a consent, which the reset does not give or take away.
+    await resetWithScenario(request, SCENARIO, NOW, { plugins: ["claude-code"] });
     const consent = await request.post("/api/plugins/claude-code/consent", {
       data: { acknowledgedCategories: [] },
     });

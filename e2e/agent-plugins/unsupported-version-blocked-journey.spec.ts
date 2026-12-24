@@ -4,7 +4,6 @@ import {
   CURSOR_AGENT_NAME,
   CURSOR_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
@@ -273,9 +272,6 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, PLUGIN_ID);
   clearCursorBuild();
 });
 

@@ -6,7 +6,6 @@ import {
   CODEX_AGENT_NAME,
   CODEX_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -97,10 +96,8 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  // Hand the environment back: no default agent pinned, and the second agent
-  // switched off again so the next spec sees exactly one available agent.
+  // Settings outlive the reset, so no default agent may stay pinned.
   await setDefaultAgent(request, null);
-  await disablePlugin(request, CODEX_PLUGIN_ID);
 });
 
 test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", async ({ page }) => {

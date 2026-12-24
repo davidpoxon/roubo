@@ -5,7 +5,6 @@ import { makeObserve, type JourneyStep } from "../component-plugins/_support/ste
 import {
   CURSOR_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   readBenchWorkspacePath,
   readBenches,
@@ -39,7 +38,7 @@ const observe = makeObserve("APCC-TC-046");
 // worktree's `.cursor/hooks.json`, with a `stop` payload on standard input. The
 // overlay is force-DISABLED by every /test/__reset
 // (`enableOnly` in server/routes/test.ts), so this spec opts
-// in and hands it back disabled.
+// in.
 //
 // PARTIAL CIRCULARITY, stated plainly: because the overlay copies the wiring,
 // this guard cannot prove the shipped plugin's descriptor, which is unit-covered
@@ -314,9 +313,6 @@ test.afterEach(async ({ request }) => {
   for (const workspace of workspaces) {
     rmSync(join(workspace, FINISH_TURN_FILE), { force: true });
   }
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CURSOR_PLUGIN_ID);
 });
 
 test(

@@ -9,7 +9,6 @@ import {
   consentAgent,
   createAppJig,
   deleteAppJig,
-  disablePlugin,
   enablePlugin,
   readAppAgentTools,
   setAppAgentTools,
@@ -292,10 +291,6 @@ test.afterEach(async ({ request }) => {
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   await deleteAppJig(request, JIG_ID);
-  // Hand the environment back with exactly one available agent again: the second
-  // overlay is opt-in per spec, and AP-TC-087's single-available-agent fallback
-  // depends on it being off.
-  await disablePlugin(request, CODEX_PLUGIN_ID);
   clearCapturedArgv();
 });
 

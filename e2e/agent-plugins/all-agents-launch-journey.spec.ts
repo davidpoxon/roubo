@@ -8,7 +8,6 @@ import {
   CODEX_PLUGIN_ID,
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -281,10 +280,6 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
   await setDefaultAgent(request, null);
-  // Hand the environment back with exactly one available agent again: the second
-  // overlay is opt-in per spec, and AP-TC-087's single-available-agent fallback
-  // depends on it being off (NFR-018).
-  await disablePlugin(request, CODEX_PLUGIN_ID);
   clearCapturedArgv();
 });
 

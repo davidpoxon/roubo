@@ -4,7 +4,6 @@ import {
   CLAUDE_PLUGIN_ID,
   CODEX_PLUGIN_ID,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -73,7 +72,6 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   await setDefaultAgent(request, null);
-  await disablePlugin(request, CODEX_PLUGIN_ID);
 });
 
 test("AP-TC-127 S003: the AI Agents screen meets WCAG AA color-contrast in both themes", async ({

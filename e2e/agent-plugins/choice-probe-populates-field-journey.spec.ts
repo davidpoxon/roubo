@@ -3,7 +3,6 @@ import { makeObserve, type JourneyStep } from "../component-plugins/_support/ste
 import {
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   readAgentConfig,
 } from "./_support/agent-env.js";
@@ -130,7 +129,6 @@ test.afterEach(async ({ request }) => {
     .not.toBe("loading");
   // App-level agent defaults outlive /test/__reset, so drop the one S004 saved.
   await clearAgentConfig(request, PLUGIN_ID);
-  await disablePlugin(request, PLUGIN_ID);
   clearProbeMode();
 });
 

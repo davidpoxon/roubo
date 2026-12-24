@@ -491,7 +491,12 @@ router.post("/__reset", async (req: Request, res: Response) => {
     // HR-TC-001 / HR-TC-045: and the mirror of the input-watcher apply lines, so
     // a spec counts only the lines its own saves wrote.
     inputWatcher.__test.resetE2EApplyLogTap();
-    const knownPlugins = pluginManager.listInstalled().map(({ id }) => id);
+    // The ledger as well: after a reset that failed once the plugins had stopped,
+    // no plugin is installed, and the ledger still holds what that reset kept on.
+    const knownPlugins = [
+      ...pluginManager.listInstalled().map(({ id }) => id),
+      ...Object.keys(pluginEnableState.loadEnableState()?.plugins ?? {}),
+    ];
     await pluginManager.shutdown();
     // Drop any fixture projects registered via /test/__register-fixture-project
     // BEFORE clearing the in-memory map. Removing the projects.json rows now

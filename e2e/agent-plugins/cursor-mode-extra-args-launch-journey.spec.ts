@@ -5,7 +5,6 @@ import {
   CURSOR_PLUGIN_ID,
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   readAgentConfig,
   setDefaultAgent,
@@ -348,8 +347,7 @@ test.beforeEach(async ({ request }) => {
 
   // Precondition: the Cursor CLI plugin is installed, enabled and consented. The
   // overlay is force-disabled by every /test/__reset
-  // (`enableOnly`), so it is enabled here and handed back
-  // disabled in afterEach. `resolveAgent` refuses an unconsented agent, so
+  // (`enableOnly`), so it is enabled here. `resolveAgent` refuses an unconsented agent, so
   // without consent the card would read unavailable and the launch would 403.
   await enablePlugin(request, PLUGIN_ID);
   await consentAgent(request, PLUGIN_ID);
@@ -396,9 +394,6 @@ test.afterEach(async ({ request }) => {
   await clearAgentConfig(request, PLUGIN_ID);
   await setJigSettings(request, { autoInject: true, autoExecute: true });
   await setDefaultAgent(request, null);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, PLUGIN_ID);
   clearCapturedCursorArgv();
 });
 

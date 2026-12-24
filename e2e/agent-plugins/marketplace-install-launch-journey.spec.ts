@@ -4,7 +4,6 @@ import { makeObserve, type JourneyStep } from "../component-plugins/_support/ste
 import {
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
   enablePlugin,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -368,9 +367,8 @@ test.beforeEach(async ({ request }) => {
   await clearAgentConfig(request, PLUGIN_ID);
 
   // Pin the default agent rather than leaning on the "exactly one available
-  // agent" fallback, which this spec removes for itself by making a second agent
-  // available. The launch menu's built-in section names the default agent, so
-  // S006 needs one resolved. This is a settings write only; the agent is still
+  // agent" fallback. The launch menu's built-in section names the default agent,
+  // so S006 needs one resolved. This is a settings write only; the agent is still
   // disabled at this point.
   await setDefaultAgent(request, PLUGIN_ID);
 
@@ -399,11 +397,9 @@ test.afterEach(async ({ request }) => {
   await destroyAllSessions(request);
   // Hand the environment back the way it was found (NFR-018): the default agent
   // lives in settings.json and the saved defaults in `agents/_global/`, neither
-  // of which /test/__reset clears, and the overlay is opt-in per spec so the
-  // single-available-agent fallback other guards depend on stays intact.
+  // of which /test/__reset clears.
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, PLUGIN_ID);
-  await disablePlugin(request, PLUGIN_ID);
 });
 
 test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, configure it, and launch it (S001-S007)", async ({

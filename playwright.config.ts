@@ -71,17 +71,16 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     plugin's configSchema, argv mapping and quiescence window, and its stub
 //     captures argv to its OWN CODEX_ARGV_LOG_PATH under the same
 //     ROUBO_E2E_AGENT_ARGV_LOG gate, so the two guards' evidence cannot race.
-//     It is installed but UNCONSENTED and force-disabled by every
-//     `/test/__reset` unless a spec opts in, which keeps
-//     `resolveLaunchAgentId`'s lone-available-agent fallback on Claude Code.
+//     It is installed but UNCONSENTED, and a `/test/__reset` disables every
+//     plugin that it does not name, so no agent is available to a spec that
+//     does not ask for one.
 //     A third agent-kind overlay, `gemini-cli` with `roubo-e2e-gemini-stub`
 //     (#1127), sits alongside both for the AP-TC-115 marketplace-install-to-
 //     launch guard. It is the only one of the three declaring a configSchema
 //     (S005 asks for a schema-rendered form), and its property keys deliberately
 //     avoid the claude-code overlay's model / effort / mode / extraArgs so the
-//     page-wide `config-field-*` count AP-TC-087 reads cannot move. Like
-//     `codex-cli` it is force-disabled by every /test/__reset and its stub never
-//     writes the argv log.
+//     page-wide `config-field-*` count AP-TC-087 reads cannot move. Its stub
+//     never writes the argv log.
 //     A fourth, `agent-choice-probe` with `roubo-e2e-probe-stub` (#1306), backs
 //     the APCC-TC-022 axe audit of the AI Agents screen. Its `probedModel`
 //     field is populated by a choice probe that runs the stub, and the stub

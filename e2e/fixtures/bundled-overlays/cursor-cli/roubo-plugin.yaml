@@ -9,11 +9,10 @@ kind: agent
 roubo: ^1.9.0
 entry: ./index.mjs
 contractVersion: 1
-# OPT-IN, not ambient. Every POST /test/__reset forces this id disabled, via
-# `enableOnly` in server/routes/test.ts, on the same terms as
-# the codex-cli overlay: "exactly one available agent" is a resolution fallback
-# several specs depend on (AP-TC-087, NFR-018). A spec that wants this overlay
-# enables it (POST /api/plugins/cursor-cli/enable) and hands it back disabled.
+# OPT-IN, not ambient. A POST /test/__reset disables each plugin that it does not
+# name, via `enableOnly` in server/routes/test.ts, on the same terms as the
+# codex-cli overlay. A spec that wants this overlay names it in its reset, or
+# enables it afterwards (POST /api/plugins/cursor-cli/enable).
 #
 # The window is copied from the shipped manifest. The probes name the e2e stub
 # rather than `agent`, because `importLoginShellEnv()` prepends `~/.local/bin`,

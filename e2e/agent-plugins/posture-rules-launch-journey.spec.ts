@@ -4,12 +4,11 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { clearCapturedCursorArgv, readCapturedCursorArgv } from "./_support/argv-log.js";
 import {
+  CLAUDE_PLUGIN_ID,
   CURSOR_AGENT_NAME,
   CURSOR_PLUGIN_ID,
   clearAgentConfig,
   consentAgent,
-  disablePlugin,
-  enablePlugin,
   readBenchWorkspacePath,
   setDefaultAgent,
   waitForAvailableAgents,
@@ -42,9 +41,8 @@ const observe = makeObserve("APCC-TC-038");
 // posture table, rule tiers and rules write, and names `roubo-e2e-cursor-stub`
 // (e2e/fixtures/bin/, on the server's PATH) as its command. The stub records the
 // argv it was spawned with to CURSOR_ARGV_LOG_PATH, which is how S005 reads the
-// command. The overlay is force-DISABLED by every /test/__reset
-// (`enableOnly` in server/routes/test.ts), so this spec opts
-// in and hands the environment back the way it found it.
+// command. A /test/__reset disables the overlay unless the spec names it
+// (`enableOnly` in server/routes/test.ts), so this spec names it.
 
 const PROJECT_ID = "apcc-us-005-cursor-permissions-journey";
 const BENCH_ID = 1;
@@ -325,12 +323,16 @@ test.beforeEach(async ({ request }) => {
 
   await destroyAllSessions(request);
 
-  const reset = await request.post("/test/__reset", { data: {} });
+  // Claude Code as well, so that the default agent decides which agent the
+  // project uses: with one available agent, the server takes that one.
+  const reset = await request.post("/test/__reset", {
+    data: { plugins: [CLAUDE_PLUGIN_ID, CURSOR_PLUGIN_ID] },
+  });
   expect(reset.status(), "POST /test/__reset").toBe(200);
 
-  await enablePlugin(request, CURSOR_PLUGIN_ID);
+  await consentAgent(request, CLAUDE_PLUGIN_ID);
   await consentAgent(request, CURSOR_PLUGIN_ID);
-  await waitForAvailableAgents(request, [CURSOR_PLUGIN_ID]);
+  await waitForAvailableAgents(request, [CLAUDE_PLUGIN_ID, CURSOR_PLUGIN_ID]);
   // A saved mode would add a `--mode` flag the journey never set (NFR-018).
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
 
@@ -381,9 +383,6 @@ test.afterEach(async ({ request }) => {
   await setJigSettings(request, { autoInject: true, autoExecute: true });
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, CURSOR_PLUGIN_ID);
-  // Hand the environment back with the opt-in overlay off again: the
-  // lone-available-agent fallback other specs lean on depends on it (NFR-018).
-  await disablePlugin(request, CURSOR_PLUGIN_ID);
   clearCapturedCursorArgv();
 });
 

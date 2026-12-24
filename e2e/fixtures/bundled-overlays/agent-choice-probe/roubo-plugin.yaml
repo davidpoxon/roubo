@@ -15,9 +15,8 @@ contractVersion: 1
 # no revoke route and outlives both the reset and the server process, so the
 # enable ledger is the only lever that stops a spec which consented this agent
 # from leaving an EXTRA available agent behind. "Exactly one available agent" is
-# a resolution fallback several specs depend on (AP-TC-087, NFR-018). A spec
-# that wants this overlay enables it (POST /api/plugins/agent-choice-probe/enable)
-# and hands it back disabled.
+# a resolution fallback (AP-TC-087, NFR-018). A spec that wants this overlay
+# enables it (POST /api/plugins/agent-choice-probe/enable).
 #
 # The field mirrors the unit fixture's `model` field and its `dash-line-pairs`
 # choice probe, under a different KEY: the AP-TC-087 guard counts

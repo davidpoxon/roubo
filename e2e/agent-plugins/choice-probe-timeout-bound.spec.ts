@@ -4,7 +4,7 @@ import {
   type AgentPluginsResponse,
   type PluginRecord,
 } from "@roubo/shared";
-import { consentAgent, disablePlugin, enablePlugin } from "./_support/agent-env.js";
+import { consentAgent, enablePlugin } from "./_support/agent-env.js";
 import { clearProbeMode, setProbeMode } from "./_support/probe-mode.js";
 
 // E2E: APCC-TC-019 S001, measured the way the case reads it, in a real browser
@@ -71,7 +71,6 @@ test.afterEach(async ({ page, request }) => {
       { message: "the hanging probe has ended, and a probe after it resolved", timeout: 15_000 },
     )
     .toBe("resolved");
-  await disablePlugin(request, PLUGIN_ID);
 });
 
 test(
