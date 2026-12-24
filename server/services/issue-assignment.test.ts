@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GLOBAL_DEFAULT_JIG_ID } from "@roubo/shared";
+import { makeBench } from "../test/fixtures.js";
 
 vi.mock("./bench-manager.js", () => ({
   getBench: vi.fn(),
@@ -210,13 +211,11 @@ function jiraIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
  * that hand-lists a subset shows up as a missing field (#1386).
  */
 function fullyPopulatedBench() {
-  return {
+  return makeBench({
     id: 1,
     projectId: "project1",
     branch: "issue-42-fix",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {
       backend: {
         name: "backend",
@@ -225,16 +224,12 @@ function fullyPopulatedBench() {
         url: "http://localhost:5000",
       },
     },
-    status: "idle" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
     baseBranch: "main",
     baseCommit: "abc1234",
     variant: "testbench" as const,
     focusedSpecPath: "specs/login",
     benchSetupComplete: false,
-  };
+  });
 }
 
 /** The fields every persist of `fullyPopulatedBench` must keep. */
@@ -260,19 +255,13 @@ afterEach(() => {
 });
 
 describe("assignIssue", () => {
-  const bench = {
+  const bench = makeBench({
     id: 1,
     projectId: "project1",
     branch: "bench-1",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {},
-    status: "idle" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
+  });
 
   const project = {
     repoPath: "/repos/project",
@@ -938,19 +927,14 @@ describe("createBenchAndAssignFromIssue", () => {
     },
   };
 
-  const createdBench = {
+  const createdBench = makeBench({
     id: 1,
     projectId: "project1",
     branch: "issue-42-fix-login-bug",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {},
     status: "preparing" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
+  });
 
   function setupHappyPath() {
     vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
@@ -1637,25 +1621,19 @@ describe("createBenchAndAssignFromIssue", () => {
 
 describe("unassignIssue", () => {
   it("removes assigned issue from bench", async () => {
-    const bench = {
+    const bench = makeBench({
       id: 1,
       projectId: "project1",
       branch: "issue-42-fix",
       workspacePath: "/workspace",
-      ports: { backend: 5000 },
-      createdAt: "2026-01-01",
       components: {},
-      status: "idle" as const,
-      provisioningSteps: [],
-      teardownSteps: [],
-      notifications: [],
       assignedIssue: {
         number: 42,
         integrationId: "github-com",
         externalId: "42",
         title: "Fix it",
       },
-    };
+    });
     vi.mocked(benchManager.getBench).mockReturnValue({ ...bench });
 
     const result = await unassignIssue("project1", 1);
@@ -1668,18 +1646,12 @@ describe("unassignIssue", () => {
     // state.json and initialize hydrates an absent flag as `true`. Unassigning
     // on a bench whose `benches.setup` has not yet succeeded would otherwise
     // record the unfinished setup as complete, and it would never run.
-    const bench = {
+    const bench = makeBench({
       id: 1,
       projectId: "project1",
       branch: "issue-42-fix",
       workspacePath: "/workspace",
-      ports: { backend: 5000 },
-      createdAt: "2026-01-01",
       components: {},
-      status: "idle" as const,
-      provisioningSteps: [],
-      teardownSteps: [],
-      notifications: [],
       benchSetupComplete: false,
       assignedIssue: {
         number: 42,
@@ -1687,7 +1659,7 @@ describe("unassignIssue", () => {
         externalId: "42",
         title: "Fix it",
       },
-    };
+    });
     vi.mocked(benchManager.getBench).mockReturnValue({ ...bench });
 
     await unassignIssue("project1", 1);
@@ -1726,45 +1698,38 @@ describe("unassignIssue", () => {
   });
 
   it("throws when no issue assigned", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue({
-      id: 1,
-      projectId: "project1",
-      branch: "bench-1",
-      workspacePath: "/workspace",
-      ports: {},
-      createdAt: "",
-      components: {},
-      status: "idle" as const,
-      provisioningSteps: [],
-      teardownSteps: [],
-      notifications: [],
-    });
+    vi.mocked(benchManager.getBench).mockReturnValue(
+      makeBench({
+        id: 1,
+        projectId: "project1",
+        branch: "bench-1",
+        workspacePath: "/workspace",
+        ports: {},
+        components: {},
+      }),
+    );
 
     await expect(unassignIssue("project1", 1)).rejects.toThrow("No issue assigned");
   });
 
   it("preserves injectedJigId and injectedJigSource when unassigning an issue", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue({
-      id: 1,
-      projectId: "project1",
-      branch: "issue-42-fix",
-      workspacePath: "/workspace",
-      ports: { backend: 5000 },
-      createdAt: "2026-01-01",
-      components: {},
-      status: "idle" as const,
-      provisioningSteps: [],
-      teardownSteps: [],
-      notifications: [],
-      assignedIssue: {
-        number: 42,
-        integrationId: "github-com",
-        externalId: "42",
-        title: "Fix it",
-      },
-      injectedJigId: "my-jig",
-      injectedJigSource: "issue-type-mapping" as const,
-    });
+    vi.mocked(benchManager.getBench).mockReturnValue(
+      makeBench({
+        id: 1,
+        projectId: "project1",
+        branch: "issue-42-fix",
+        workspacePath: "/workspace",
+        components: {},
+        assignedIssue: {
+          number: 42,
+          integrationId: "github-com",
+          externalId: "42",
+          title: "Fix it",
+        },
+        injectedJigId: "my-jig",
+        injectedJigSource: "issue-type-mapping" as const,
+      }),
+    );
 
     await unassignIssue("project1", 1);
 
@@ -1793,19 +1758,14 @@ describe("default jig hierarchy injection", () => {
     },
   };
 
-  const createdBench = {
+  const createdBench = makeBench({
     id: 1,
     projectId: "project1",
     branch: "issue-42-fix-login-bug",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {},
     status: "preparing" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
+  });
 
   function setupHappyPath() {
     vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
@@ -1964,19 +1924,13 @@ describe("default jig hierarchy injection", () => {
         defaultJigId: "feature-dev",
       },
     });
-    const bench = {
+    const bench = makeBench({
       id: 1,
       projectId: "project1",
       branch: "bench-1",
       workspacePath: "/workspace",
-      ports: { backend: 5000 },
-      createdAt: "2026-01-01",
       components: {},
-      status: "idle" as const,
-      provisioningSteps: [],
-      teardownSteps: [],
-      notifications: [],
-    };
+    });
     vi.mocked(benchManager.getBench).mockReturnValue({ ...bench });
     vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
     vi.mocked(runCommand).mockResolvedValue({
@@ -2015,19 +1969,14 @@ describe("issue-type-to-jig mapping resolution", () => {
     },
   };
 
-  const createdBench = {
+  const createdBench = makeBench({
     id: 1,
     projectId: "project1",
     branch: "issue-42-bug-report",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {},
     status: "preparing" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
+  });
 
   function setupHappyPath() {
     vi.mocked(projectRegistry.getProject).mockReturnValue(project as any);
@@ -2139,19 +2088,13 @@ describe("issue-type-to-jig mapping resolution", () => {
 });
 
 describe("issue-type-to-jig mapping resolution (assignIssue)", () => {
-  const bench = {
+  const bench = makeBench({
     id: 1,
     projectId: "project1",
     branch: "bench-1",
     workspacePath: "/workspace",
-    ports: { backend: 5000 },
-    createdAt: "2026-01-01",
     components: {},
-    status: "idle" as const,
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
+  });
 
   const project = {
     repoPath: "/repos/project",

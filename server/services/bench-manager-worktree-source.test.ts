@@ -1193,7 +1193,7 @@ describe("cleanupAndRetryBench", () => {
       externalId: "42",
       title: "Fix the bug",
     };
-    bench.assignedIssue = assignedIssue;
+    bench.assignedIssue = { ...assignedIssue };
 
     const result = await benchManager.cleanupAndRetryBench("test-project", 1);
 
