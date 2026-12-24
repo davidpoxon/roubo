@@ -9,21 +9,13 @@
 // repeat the pass in the light theme: the built app checks both in a real browser
 // (e2e/e2e-flow/delivery-v3-controls.spec.ts and delivery-v3-map.spec.ts).
 import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { cleanup, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-import {
-  parseScreenFixture,
-  screenFixtureView,
-  type ScreenFixtureResponse,
-} from "@roubo/shared/delivery-v3/screen-fixture";
 import * as api from "../../lib/api";
 import { expectNoAxeFindings } from "../../test/axe";
-import { renderWithProviders } from "../../test/renderWithProviders";
-import ScreenFixtureBench from "./ScreenFixtureBench";
+import { openScreenBench, screenResponse } from "../../test/delivery-v3";
+import { SCREENS } from "../../../../shared/test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -48,8 +40,6 @@ vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
 }));
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
 const SCREEN_NAMES = fs
   .readdirSync(SCREENS)
   .filter((file) => file.endsWith(".json"))
@@ -61,34 +51,8 @@ const WCAG_21_AA = {
   runOnly: { type: "tag" as const, values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
 };
 
-function responseOf(name: string): ScreenFixtureResponse {
-  const parsed = parseScreenFixture(
-    JSON.parse(fs.readFileSync(path.join(SCREENS, `${name}.json`), "utf8")),
-  );
-  if (!parsed.ok) throw new Error(parsed.error);
-  return {
-    screen: name,
-    found: true,
-    fixture: parsed.fixture,
-    view: screenFixtureView(parsed.fixture),
-  };
-}
-
-function open(name: string) {
-  return renderWithProviders(
-    <MemoryRouter initialEntries={[`/projects/demo/benches/fixture?delivery-state=${name}`]}>
-      <Routes>
-        <Route
-          path="/projects/:projectId/benches/:benchId"
-          element={<ScreenFixtureBench fallback={<p>bench page</p>} />}
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
-}
-
 beforeEach(() => {
-  vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) => responseOf(name));
+  vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) => screenResponse(name));
 });
 
 afterEach(() => {
@@ -98,7 +62,7 @@ afterEach(() => {
 describe("DCB-TC-020: pass axe in each view and dialog", () => {
   for (const name of SCREEN_NAMES) {
     it(`test_dcb_tc_020_the_${name}_screen_has_no_axe_violation`, async () => {
-      open(name);
+      openScreenBench(name);
       await screen.findByTestId("screen-fixture-bench");
       await waitFor(() => {
         expect(screen.queryByText(`Reading the fixture of ${name}...`)).toBeNull();

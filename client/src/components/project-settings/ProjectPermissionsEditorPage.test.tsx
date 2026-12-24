@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Routes, Route, useLocation } from "react-router";
+import { MemoryRouter, Routes, Route } from "react-router";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { ProjectPermissionsEditorPage } from "./ProjectPermissionsEditorPage";
 import { useProjectPermissions } from "../../hooks/useProjectPermissions";
 import { useToast } from "../../hooks/useToast";
 import { useProjects } from "../../hooks/useProjects";
 import * as api from "../../lib/api";
+import { permissionsResult } from "../../test/permissions";
+import { LocationCapture } from "../../test/location";
+import type { AgentPermissionsCapabilities } from "@roubo/shared";
 
 vi.mock("../../hooks/useProjectPermissions", () => ({
   useProjectPermissions: vi.fn(),
@@ -31,43 +34,23 @@ const mockedUseToast = vi.mocked(useToast);
 const mockedUseProjects = vi.mocked(useProjects);
 const mockedFetchProjectPermissions = vi.mocked(api.fetchProjectPermissions);
 
-function makeDefaultHook(overrides = {}) {
-  return {
-    permissions: { allow: [], deny: [], ask: [] },
-    isLoading: false,
-    updatePermissions: vi.fn(),
-    isError: false,
-    error: null,
-    resyncBenches: vi.fn(),
-    isResyncing: false,
-    capabilities: undefined,
-    ...overrides,
-  };
-}
-
 /** A resolved agent that honours both axes and all three tiers. */
-const FULL_CAPABILITIES = {
+const FULL_CAPABILITIES: AgentPermissionsCapabilities = {
   agentPluginId: "claude-code",
   agentName: "Claude Code",
-  postures: ["read-only", "guarded", "auto-edit", "full-auto"] as const,
+  postures: ["read-only", "guarded", "auto-edit", "full-auto"],
   rules: true,
-  ruleTiers: ["allow", "ask", "deny"] as const,
+  ruleTiers: ["allow", "ask", "deny"],
   resync: true,
 };
 
 /** An agent whose own rules format carries no `ask` tier (#1345, APCC-TC-043). */
-const TWO_TIER_CAPABILITIES = {
+const TWO_TIER_CAPABILITIES: AgentPermissionsCapabilities = {
   ...FULL_CAPABILITIES,
   agentPluginId: "two-tier",
   agentName: "Two Tier Agent",
-  ruleTiers: ["allow", "deny"] as const,
+  ruleTiers: ["allow", "deny"],
 };
-
-function LocationCapture({ onChange }: { onChange: (path: string) => void }) {
-  const location = useLocation();
-  onChange(location.pathname);
-  return null;
-}
 
 function renderEditor(projectId = "my-app") {
   let capturedPath = "";
@@ -96,7 +79,7 @@ function renderEditor(projectId = "my-app") {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockedUseProjectPermissions.mockReturnValue(makeDefaultHook());
+  mockedUseProjectPermissions.mockReturnValue(permissionsResult());
 });
 
 describe("ProjectPermissionsEditorPage", () => {
@@ -120,7 +103,7 @@ describe("ProjectPermissionsEditorPage", () => {
 
   it("renders allow rules in the table", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: ["Bash(npm test:*)"], deny: [], ask: [] },
       }),
     );
@@ -131,7 +114,7 @@ describe("ProjectPermissionsEditorPage", () => {
 
   it("renders deny rules in the table", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: [], deny: ["Bash(rm:*)"], ask: [] },
       }),
     );
@@ -143,7 +126,7 @@ describe("ProjectPermissionsEditorPage", () => {
 
   it("renders ask rules in the table", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: [], deny: [], ask: ["Edit(.env*)"] },
       }),
     );
@@ -155,7 +138,7 @@ describe("ProjectPermissionsEditorPage", () => {
   it("adding a rule calls updatePermissions with correct payload", async () => {
     const updatePermissions = vi.fn();
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: ["Bash(npm test:*)"], deny: ["Bash(rm:*)"], ask: [] },
         updatePermissions,
       }),
@@ -184,7 +167,7 @@ describe("ProjectPermissionsEditorPage", () => {
   it("shows duplicate error and does not call updatePermissions for existing rule", async () => {
     const updatePermissions = vi.fn();
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: ["Bash(npm test:*)"], deny: [], ask: [] },
         updatePermissions,
       }),
@@ -200,7 +183,7 @@ describe("ProjectPermissionsEditorPage", () => {
 
   it("shows error message when update or fetch fails", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ isError: true, error: new Error("Server error") }),
+      permissionsResult({ isError: true, error: new Error("Server error") }),
     );
     renderEditor();
     expect(
@@ -217,7 +200,7 @@ describe("ProjectPermissionsEditorPage", () => {
 
   it("shows loading state", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ permissions: undefined, isLoading: true }),
+      permissionsResult({ permissions: undefined, isLoading: true }),
     );
     renderEditor();
     expect(screen.getByText(/Loading/)).toBeInTheDocument();
@@ -253,7 +236,7 @@ describe("ProjectPermissionsEditorPage", () => {
         onSuccess({ resynced: 2, skipped: 0, errors: [] });
       },
     );
-    mockedUseProjectPermissions.mockReturnValue(makeDefaultHook({ resyncBenches }));
+    mockedUseProjectPermissions.mockReturnValue(permissionsResult({ resyncBenches }));
 
     const user = userEvent.setup();
     renderEditor();
@@ -270,7 +253,7 @@ describe("ProjectPermissionsEditorPage", () => {
       .mockImplementation((_data: unknown, { onError }: { onError: (e: Error) => void }) => {
         onError(new Error("Connection refused"));
       });
-    mockedUseProjectPermissions.mockReturnValue(makeDefaultHook({ resyncBenches }));
+    mockedUseProjectPermissions.mockReturnValue(permissionsResult({ resyncBenches }));
 
     const user = userEvent.setup();
     renderEditor();
@@ -283,7 +266,7 @@ describe("ProjectPermissionsEditorPage", () => {
 describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", () => {
   it("shows the posture control for an agent that binds postures", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ capabilities: FULL_CAPABILITIES }),
+      permissionsResult({ capabilities: FULL_CAPABILITIES }),
     );
     renderEditor();
     expect(screen.getByText("Posture")).toBeInTheDocument();
@@ -292,7 +275,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
   it("hides the posture control for an agent that binds none", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ capabilities: { ...FULL_CAPABILITIES, postures: [] } }),
+      permissionsResult({ capabilities: { ...FULL_CAPABILITIES, postures: [] } }),
     );
     renderEditor();
     expect(screen.queryByText("Posture")).not.toBeInTheDocument();
@@ -300,7 +283,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
   it("hides the rules editor and re-sync for an agent that declares no rules capability", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         capabilities: {
           agentPluginId: "codex",
           agentName: "Codex",
@@ -322,7 +305,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
   // on screen.
   it("names neither axis for an agent that declares no permissions capability", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         capabilities: {
           agentPluginId: "plain-agent",
           agentName: "Plain Agent",
@@ -346,7 +329,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
   it("keeps the rules editor when an agent carries rules but cannot re-sync", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ capabilities: { ...FULL_CAPABILITIES, resync: false } }),
+      permissionsResult({ capabilities: { ...FULL_CAPABILITIES, resync: false } }),
     );
     renderEditor();
     expect(screen.getByText("Add rule")).toBeInTheDocument();
@@ -355,7 +338,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
   it("surfaces a rejected path-escaping rule verbatim (AP-TC-081)", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         isError: true,
         error: new Error(
           'Permission rule "Read(../../../../etc/**)" in "allow" was rejected because it contains a ".." path segment, which can reach outside the bench workspace.',
@@ -371,7 +354,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
   // the rules editor but still offers a posture to change.
   it("surfaces a rejected posture change for an agent that declares no rules capability", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         capabilities: {
           agentPluginId: "codex",
           agentName: "Codex",
@@ -395,7 +378,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
   it("surfaces a failed permissions load for an agent that declares no rules capability", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         capabilities: {
           agentPluginId: "codex",
           agentName: "Codex",
@@ -425,7 +408,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("offers both axes and only the honoured tiers", async () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({ capabilities: TWO_TIER_CAPABILITIES }),
+        permissionsResult({ capabilities: TWO_TIER_CAPABILITIES }),
       );
       const user = userEvent.setup();
       renderEditor();
@@ -443,7 +426,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("offers every tier for an agent that declares none", async () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({ capabilities: FULL_CAPABILITIES }),
+        permissionsResult({ capabilities: FULL_CAPABILITIES }),
       );
       const user = userEvent.setup();
       renderEditor();
@@ -454,7 +437,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("states that a rule marked ask is not written", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({ capabilities: TWO_TIER_CAPABILITIES }),
+        permissionsResult({ capabilities: TWO_TIER_CAPABILITIES }),
       );
       renderEditor();
       expect(
@@ -467,7 +450,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
     // and as alternatives, since a rule carries one tier at a time.
     it("names every dropped tier, reading correctly in the plural", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           capabilities: { ...TWO_TIER_CAPABILITIES, ruleTiers: ["allow"] },
         }),
       );
@@ -481,7 +464,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("says nothing when the agent carries every tier", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({ capabilities: FULL_CAPABILITIES }),
+        permissionsResult({ capabilities: FULL_CAPABILITIES }),
       );
       renderEditor();
       expect(screen.queryByText(/is never written for this project/i)).not.toBeInTheDocument();
@@ -493,7 +476,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
     it("keeps an already saved rule of an un-honoured tier listed and removable", async () => {
       const updatePermissions = vi.fn();
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: [], deny: [], ask: ["Bash(git push:*)"] },
           capabilities: TWO_TIER_CAPABILITIES,
           updatePermissions,
@@ -526,7 +509,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
         ask: ["Bash(git push:*)"],
       });
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({ capabilities: TWO_TIER_CAPABILITIES }),
+        permissionsResult({ capabilities: TWO_TIER_CAPABILITIES }),
       );
       const user = userEvent.setup();
       renderEditor();
@@ -541,7 +524,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("labels an un-honoured tier in the rule count", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: ["Read(src/**)"], deny: [], ask: ["Bash(git push:*)"] },
           capabilities: TWO_TIER_CAPABILITIES,
         }),
@@ -552,7 +535,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
 
     it("leaves an un-honoured tier out of the count when nothing is stored in it", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: ["Read(src/**)"], deny: [], ask: [] },
           capabilities: TWO_TIER_CAPABILITIES,
         }),
@@ -564,7 +547,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
     it("adds into an honoured tier when the composer's default is not carried", async () => {
       const updatePermissions = vi.fn();
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           capabilities: { ...TWO_TIER_CAPABILITIES, ruleTiers: ["deny"] },
           updatePermissions,
         }),
@@ -586,7 +569,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
   it("preserves the stored posture when a rule is added", async () => {
     const updatePermissions = vi.fn();
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: [], deny: [], ask: [], posture: "auto-edit" },
         capabilities: FULL_CAPABILITIES,
         updatePermissions,

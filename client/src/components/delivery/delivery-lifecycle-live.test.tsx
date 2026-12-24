@@ -3,326 +3,47 @@
 // SB-US-008), and a record that does not load, from the read to the tab
 // (SB-TC-016; SB-FR-009).
 //
-// What runs for real: an HTTP server on a loopback port with the delivery
-// routes (routes/delivery.ts: the snapshot read, the roles, pause, wind-down,
-// resume and approve routes), the delivery event and control routes
-// (routes/delivery-hooks.ts) and their body parser, the notification stream
-// (routes/notifications.ts and services/sse.ts), the delivery token check, the
-// bench's event log, the control outbox and its read-back rule, and the record
-// loader over a record, a plan and its results in a bench workspace on disk. On
-// the client side, the real `lib/api` request layer, the real React Query
-// hooks, the real notification stream hook and the real Delivery tab with its
-// role matrix, lifecycle controls and health chip. The client reaches the
-// server over HTTP, and `EventSource` (which jsdom lacks) is a small
-// text/event-stream reader over a streamed fetch. The fake tooling posts
-// events with the token and reads the outbox from the controls endpoint.
-//
-// The bench manager is a stand-in that knows the one Spec Bench, the state
-// file write is a stand-in, the operator's git identity is fixed, and the
-// session launcher is a stand-in that records each launch request, as the
+// The session launcher is a stand-in that records each launch request, as the
 // executor would receive it.
-import fs from "node:fs";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express from "express";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+//
+// The server, the client and their stand-ins are in
+// `client/src/test/live-delivery.tsx`.
+import {
+  CASES,
+  declareLiveDelivery,
+  event,
+  live,
+  operator,
+  post,
+  quietRecord,
+  readControls,
+  readDelivery,
+  renderTab,
+  requestAnswered,
+  snapshotShown,
+  writePlan,
+  writeRawRecord,
+} from "../../test/live-delivery";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench } from "@roubo/shared";
-import {
-  DELIVERY_CONTROLS_HOOK_PATH,
-  DELIVERY_EVENT_HOOK_PATH,
-} from "@roubo/shared/delivery-bench";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "@roubo/shared/delivery-observation-contract";
-import {
-  TEST_CASES_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_VERSION,
-  type TestCasesPlan,
-} from "@roubo/shared/testbench-contracts";
-
-vi.mock("../../../../server/services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-vi.mock("../../../../server/services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../../../../server/services/state.js")>())
-    .toPersistedBench,
-}));
-vi.mock("../../../../server/services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-vi.mock("../../../../server/services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-vi.mock("../../../../server/services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
-import * as benchManager from "../../../../server/services/bench-manager.js";
-import { resolveGitIdentity } from "../../../../server/services/git-helpers.js";
-import { forgetDeliveryControlMemory } from "../../../../server/services/delivery-control-outbox.js";
-import {
-  forgetDeliveryCrossCheck,
-  whenDeliveryCrossCheckIdle,
-} from "../../../../server/services/delivery-cross-check-loader.js";
-import { forgetDeliveryEventLog } from "../../../../server/services/delivery-event-log.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   deliveryLaunchBlock,
   launchDeliverySession,
 } from "../../../../server/services/delivery-session-launcher.js";
-import { hashDeliveryToken } from "../../../../server/services/delivery-token-registry.js";
-import { _resetClientsForTest } from "../../../../server/services/sse.js";
-import { computePlanHash } from "../../../../server/lib/testbench-store.js";
-import { makeBench } from "../../../../server/test/fixtures.js";
-import deliveryHooksRouter, {
-  deliveryEventBodyParser,
-} from "../../../../server/routes/delivery-hooks.js";
-import deliveryRouter from "../../../../server/routes/delivery.js";
-import notificationsRouter from "../../../../server/routes/notifications.js";
-import { useNotificationStream } from "../../hooks/useNotificationStream";
-import DeliveryTabPanel from "./DeliveryTabPanel";
 import { openCostView } from "../../test/delivery-views";
-import { expectCrossCheckWithoutGit } from "../../test/cross-check-log";
 import { declareIntegrationTest } from "../../test/integration-test";
 
-// The jsdom URL global is not the one fileURLToPath takes, so the path is
-// joined from this file's own path.
-const FIXTURE_RECORD = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../../shared/__fixtures__/delivery-record.json",
-);
-
-const PROJECT_ID = "demo";
-const BENCH_ID = 1;
-const TOKEN = "delivery-token-for-the-lifecycle-controls";
-const CASES = ["DEMO-TC-001", "DEMO-TC-002", "DEMO-TC-003"];
-
-const PLAN: TestCasesPlan = {
-  $schema: TEST_CASES_SCHEMA_ID,
-  schemaVersion: "1.2.0",
-  specSlug: "fixture-spec",
-  cases: CASES.map((id) => ({
-    id,
-    title: id,
-    area: "demo",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["DEMO-FR-001"],
-    linked_user_story_ids: [],
-  })),
-};
-const PLAN_HASH = computePlanHash(PLAN);
-
-const nodeFetch = globalThis.fetch;
-
-let tmp: string;
-let specFolder: string;
-let server: http.Server;
-let origin: string;
-let bench: Bench;
-let streams: StreamEventSource[];
-let nextSeq: number;
-// Each request the client sent: its method, path and answer status.
-let clientRequests: Array<{ method: string; path: string; status: number }>;
-
 // Four units A, B, C and D, a stack of A, B and C, and gates after B and after
-// C, running, with no review waiting and the plan's hash.
-function lifecycleRecord(): DeliveryRecord {
-  const record = JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-  return {
-    ...record,
-    plan_hash: PLAN_HASH,
-    review: { status: "none", unreviewed: [] },
-    decisions: [],
-    stack: {
-      ...record.stack,
-      gates: record.stack.gates.map((gate) => ({
-        id: gate.id,
-        after: gate.after,
-        status: "pending",
-        cases: gate.cases,
-      })),
-    },
-  };
-}
+// C, running. The cases of the gate after B are met, and that of the gate after
+// C is not.
+const MET = ["DEMO-TC-001", "DEMO-TC-002"];
+const lifecycleRecord = () => quietRecord({}, MET);
 
-// The spec's results in the workspace: `met` passed, every other case without
-// a result.
-function writeResults(met: readonly string[]): void {
-  const passed = { observationMarks: {}, derivedStatus: "passed", notes: [] };
-  fs.writeFileSync(
-    path.join(specFolder, "test-results.json"),
-    JSON.stringify({
-      $schema: TEST_RESULTS_SCHEMA_ID,
-      schemaVersion: TEST_RESULTS_SCHEMA_VERSION,
-      planHash: PLAN_HASH,
-      caseResults: Object.fromEntries(met.map((id) => [id, passed])),
-      updatedAt: "2026-10-16T09:30:00Z",
-    }),
-  );
-}
-
-function event(type: string, payload: Record<string, unknown>, unitId?: string): DeliveryEvent {
-  const seq = nextSeq;
-  nextSeq += 1;
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: lifecycleRecord().delivery_id,
-    type,
-    seq,
-    ts: new Date().toISOString(),
-    ...(unitId !== undefined && { unit_id: unitId }),
-    payload,
-  };
-}
-
-async function post(events: DeliveryEvent[]): Promise<void> {
-  const res = await nodeFetch(
-    `${origin}${DELIVERY_EVENT_HOOK_PATH}?projectId=${PROJECT_ID}&benchId=${BENCH_ID}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
-      body: JSON.stringify({ events }),
-    },
-  );
-  expect(res.status).toBe(202);
-}
-
-async function operator(method: string, route: string, body: unknown = {}): Promise<Response> {
-  return nodeFetch(`${origin}/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery/${route}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-async function readControls(): Promise<{ controls: Array<Record<string, unknown>> }> {
-  const res = await nodeFetch(
-    `${origin}${DELIVERY_CONTROLS_HOOK_PATH}?projectId=${PROJECT_ID}&benchId=${BENCH_ID}`,
-    { headers: { Authorization: `Bearer ${TOKEN}` } },
-  );
-  expect(res.status).toBe(200);
-  return (await res.json()) as { controls: Array<Record<string, unknown>> };
-}
-
-// An EventSource over a streamed fetch: it reads the text/event-stream body and
-// hands each `data:` block to onmessage, as a browser's EventSource does.
-class StreamEventSource {
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
-  onopen: ((event: Event) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  readyState = 0;
-  private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-
-  constructor(url: string) {
-    streams.push(this);
-    void this.run(new URL(url, origin).toString());
-  }
-
-  private async run(url: string): Promise<void> {
-    try {
-      const res = await nodeFetch(url, { headers: { Accept: "text/event-stream" } });
-      if (res.body === null) throw new Error("the stream answered no body");
-      this.reader = res.body.getReader();
-      if (this.readyState === 2) {
-        await this.reader.cancel();
-        return;
-      }
-      this.readyState = 1;
-      this.onopen?.(new Event("open"));
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await this.reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let end = buffer.indexOf("\n\n");
-        while (end >= 0) {
-          const block = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          const data = block
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trimStart())
-            .join("\n");
-          if (data.length > 0) this.onmessage?.(new MessageEvent("message", { data }));
-          end = buffer.indexOf("\n\n");
-        }
-      }
-    } catch (cause) {
-      if (this.readyState !== 2) {
-        this.readyState = 2;
-        this.onerror?.(new ErrorEvent("error", { error: cause }));
-      }
-    }
-  }
-
-  close(): void {
-    this.readyState = 2;
-    void this.reader?.cancel().catch(() => undefined);
-  }
-}
-
-// The client's requests carry relative paths; they reach the server here. The
-// jsdom AbortSignal is not the one Node's fetch takes, so a signal is dropped.
-async function clientFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = new URL(String(input), origin);
-  const rest: RequestInit = { ...init };
-  delete rest.signal;
-  const res = await nodeFetch(url.toString(), rest);
-  clientRequests.push({ method: rest.method ?? "GET", path: url.pathname, status: res.status });
-  return res;
-}
-
-function Harness() {
-  useNotificationStream();
-  return <DeliveryTabPanel bench={bench} />;
-}
-
-function renderTab() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <Harness />
-    </QueryClientProvider>,
-  );
-}
-
-async function snapshotShown(): Promise<void> {
-  await waitFor(() => expect(screen.getByTestId("delivery-snapshot")).toBeInTheDocument(), {
-    timeout: 3000,
-  });
-}
-
-async function requestAnswered(method: string, route: string, status: number): Promise<void> {
-  await waitFor(
-    () =>
-      expect(clientRequests).toContainEqual({
-        method,
-        path: `/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery/${route}`,
-        status,
-      }),
-    { timeout: 3000 },
-  );
+// The session verified the gate after C: its case is met, and the gate passed.
+async function passTheLastGate(): Promise<void> {
+  writePlan(CASES);
+  await post([event("gate.changed", { gate_id: "gate-after-c", status: "passed" })]);
 }
 
 async function chipReads(word: string): Promise<void> {
@@ -335,92 +56,19 @@ async function chipReads(word: string): Promise<void> {
 const lifecycleButton = (name: string) =>
   within(screen.getByTestId("delivery-lifecycle-controls")).getByRole("button", { name });
 
-beforeEach(async () => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-lifecycle-live-"));
-  const workspace = path.join(tmp, "workspace");
-  specFolder = path.join(workspace, ".specifications", "fixture-spec");
-  fs.mkdirSync(specFolder, { recursive: true });
-  const record = lifecycleRecord();
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-  fs.writeFileSync(path.join(specFolder, "test-cases.json"), JSON.stringify(PLAN));
-  writeResults(["DEMO-TC-001", "DEMO-TC-002"]);
-  nextSeq = record.last_event_seq + 1;
-  bench = makeBench({
-    id: BENCH_ID,
-    projectId: PROJECT_ID,
-    status: "active",
-    variant: "specbench",
-    focusedSpecPath: "/repo/.specifications/fixture-spec",
-    workspacePath: workspace,
-    deliveryBindMode: "launch",
-    deliveryTokenHash: hashDeliveryToken(TOKEN),
-  });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
-  vi.mocked(benchManager.isBenchLive).mockReturnValue(true);
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
-  });
+declareIntegrationTest();
+declareLiveDelivery(lifecycleRecord);
+
+beforeEach(() => {
+  writePlan(MET);
   vi.mocked(deliveryLaunchBlock).mockReset();
-  vi.mocked(deliveryLaunchBlock).mockReturnValue(undefined);
   vi.mocked(launchDeliverySession).mockReset();
   vi.mocked(launchDeliverySession).mockResolvedValue({ sessionId: "session-2" });
-  forgetDeliveryEventLog();
-  forgetDeliveryControlMemory();
-  _resetClientsForTest();
-
-  const app = express();
-  app.use(DELIVERY_EVENT_HOOK_PATH, deliveryEventBodyParser);
-  app.use(express.json({ limit: "210kb" }));
-  app.use("/api/projects", deliveryRouter);
-  app.use("/api/hooks", deliveryHooksRouter);
-  app.use("/api/notifications", notificationsRouter);
-  server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  streams = [];
-  clientRequests = [];
-  vi.stubGlobal("fetch", vi.fn(clientFetch));
-  vi.stubGlobal("EventSource", StreamEventSource);
 });
-
-afterEach(async () => {
-  cleanup();
-  for (const stream of streams) stream.close();
-  vi.unstubAllGlobals();
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  _resetClientsForTest();
-  forgetDeliveryEventLog();
-  forgetDeliveryControlMemory();
-  // The folder goes next, and no refresh of the cross-check may run git in a
-  // folder that is gone: wait for each refresh, then disarm.
-  await whenDeliveryCrossCheckIdle(PROJECT_ID, BENCH_ID);
-  forgetDeliveryCrossCheck();
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
-
-declareIntegrationTest();
-expectCrossCheckWithoutGit();
 
 describe("Record loading over the live path", () => {
-  function writeRecordFile(record: unknown): void {
-    fs.writeFileSync(
-      path.join(specFolder, "delivery-observation.json"),
-      `${JSON.stringify(record, null, 2)}\n`,
-    );
-  }
-
   async function readFailure(): Promise<Record<string, unknown>> {
-    const res = await nodeFetch(
-      `${origin}/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery`,
-    );
+    const res = await readDelivery();
     expect(res.status).toBe(409);
     return (await res.json()) as Record<string, unknown>;
   }
@@ -442,23 +90,15 @@ describe("Record loading over the live path", () => {
   it("SB-TC-016 an invalid record is rejected on load with a named error", async () => {
     // Step 1: units as an object instead of an array, then load the bench.
     const record = lifecycleRecord();
-    writeRecordFile({ ...record, units: { A: record.units[0] } });
+    writeRawRecord({ ...record, units: { A: record.units[0] } });
     renderTab();
-    await waitFor(
-      () =>
-        expect(clientRequests).toContainEqual({
-          method: "GET",
-          path: `/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/delivery`,
-          status: 409,
-        }),
-      { timeout: 3000 },
-    );
+    await requestAnswered("GET", "", 409);
     expect(await readFailure()).toMatchObject({ code: "DELIVERY_INVALID", field: "units" });
     await errorShownWithNoControls(/invalid units field/);
 
     // Step 2: an unknown contract major version.
     cleanup();
-    writeRecordFile({
+    writeRawRecord({
       ...lifecycleRecord(),
       $schema: "https://roubo.dev/schema/delivery-record/v2.0.0.json",
       schemaVersion: "2.0.0",
@@ -524,7 +164,7 @@ describe("Role matrix over the live path", () => {
     expect(screen.getByRole("combobox", { name: "Model of unit-coder" })).toHaveValue("large");
     expect(effortMenu()).toHaveValue("high");
     expect(screen.queryByTestId("role-pending-unit-coder")).not.toBeInTheDocument();
-    expect(bench.deliveryControlQueue?.[0]?.status).toBe("applied");
+    expect(live.bench.deliveryControlQueue?.[0]?.status).toBe("applied");
   });
 });
 
@@ -571,7 +211,7 @@ describe("PUT /delivery/roles", () => {
     const res = await operator("PUT", "roles", body);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "INVALID_BODY", field });
-    expect(bench.deliveryControlQueue ?? []).toHaveLength(0);
+    expect(live.bench.deliveryControlQueue ?? []).toHaveLength(0);
   });
 });
 
@@ -616,9 +256,7 @@ describe("Lifecycle controls over the live path", () => {
     // Step 4: Approve, once every gating case is met.
     expect(lifecycleButton("Approve")).toBeDisabled();
     expect(screen.getByTestId("delivery-approve-reason")).toHaveTextContent("gate-after-c");
-    writeResults(CASES);
-    // The results are read with the snapshot; an event makes the client read it.
-    await post([event("unit.changed", { status: "done" }, "B")]);
+    await passTheLastGate();
     await waitFor(() => expect(lifecycleButton("Approve")).toBeEnabled(), { timeout: 3000 });
     await user.click(lifecycleButton("Approve"));
     await requestAnswered("POST", "approve", 202);
@@ -642,8 +280,8 @@ describe("Lifecycle controls over the live path", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Wind down the delivery?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(clientRequests.some((r) => r.path.endsWith("/wind-down"))).toBe(false);
-    expect(bench.deliveryControlQueue ?? []).toHaveLength(0);
+    expect(live.requests.some((r) => r.path.endsWith("/wind-down"))).toBe(false);
+    expect(live.bench.deliveryControlQueue ?? []).toHaveLength(0);
   });
 });
 
@@ -698,7 +336,7 @@ describe("POST /delivery/pause, /wind-down, /resume and /approve", () => {
       state: "wound_down",
       error: "The delivery is wound_down, so it cannot be paused",
     });
-    expect(bench.deliveryControlQueue ?? []).toHaveLength(0);
+    expect(live.bench.deliveryControlQueue ?? []).toHaveLength(0);
   });
 
   it("SB-FR-022 wind-down of a complete delivery is 409", async () => {
@@ -712,16 +350,16 @@ describe("POST /delivery/pause, /wind-down, /resume and /approve", () => {
     const res = await operator("POST", "approve");
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: "GATING_UNMET", gates: ["gate-after-c"] });
-    expect(bench.deliveryControlQueue ?? []).toHaveLength(0);
+    expect(live.bench.deliveryControlQueue ?? []).toHaveLength(0);
 
-    writeResults(CASES);
+    await passTheLastGate();
     const approved = await operator("POST", "approve");
     expect(approved.status).toBe(202);
     expect(await approved.json()).toMatchObject({ kind: "approval" });
   });
 
   it("SB-FR-022 approve of a complete delivery is 409 WRONG_LIFECYCLE_STATE before any other check", async () => {
-    writeResults(CASES);
+    writePlan(CASES);
     await post([event("lifecycle.changed", { state: "complete" })]);
     const res = await operator("POST", "approve");
     expect(res.status).toBe(409);
@@ -752,6 +390,6 @@ describe("POST /delivery/pause, /wind-down, /resume and /approve", () => {
     const approve = await operator("POST", "approve");
     expect(approve.status).toBe(409);
     expect(await approve.json()).toMatchObject({ code: "GATING_UNMET", gates: ["gate-after-c"] });
-    expect(bench.deliveryControlQueue ?? []).toHaveLength(0);
+    expect(live.bench.deliveryControlQueue ?? []).toHaveLength(0);
   });
 });

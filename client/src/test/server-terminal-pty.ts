@@ -1,10 +1,9 @@
 // The server of a delivery journey with the real terminal service. The process of
-// each session is a fake, and the folder of the server is a temporary one. Import
-// it beside `spec-bench-server.ts`.
-import { RouboServer, type ServerPlace, type TerminalSession } from "./spec-bench-server";
-import { PROJECT_ID } from "./spec-bench-journey";
+// each session is a fake, and the folder of the server is a temporary one. A
+// journey imports it first, before `spec-bench-server.ts`.
 import { rmSync } from "node:fs";
 import { afterAll, vi } from "vitest";
+import type { TerminalSession } from "@roubo/shared";
 
 export interface FakePtyProcess {
   pid: number;
@@ -45,6 +44,14 @@ vi.mock("../../../server/services/state.js", async (importOriginal) => {
     getRouboDir: vi.fn(() => terminalServices.rouboDir),
   };
 });
+
+import {
+  createSession,
+  destroyAllSessions,
+  getSessions,
+} from "../../../server/services/terminal.js";
+import { PROJECT_ID } from "./spec-bench-journey";
+import { RouboServer, type ServerPlace } from "./spec-bench-server";
 
 afterAll(() => {
   if (terminalServices.rouboDir !== "") {
@@ -88,10 +95,7 @@ export class TerminalServer extends RouboServer {
   sessions: TerminalSession[] = [];
   processes: FakePtyProcess[] = [];
 
-  constructor(
-    protected override readonly at: ServerPlace<"terminal">,
-    options?: ConstructorParameters<typeof RouboServer>[1],
-  ) {
+  constructor(at: ServerPlace, options?: ConstructorParameters<typeof RouboServer>[1]) {
     super(at, options);
     terminalServices.spawnPty = () => {
       const pty = fakePty();
@@ -102,23 +106,18 @@ export class TerminalServer extends RouboServer {
 
   protected override openSession(launch: Parameters<RouboServer["openSession"]>[0]): string {
     const { projectId, benchId, workspacePath } = launch;
-    const session = this.at.modules.terminal.createSession(
-      projectId,
-      benchId,
-      workspacePath,
-      "Demo",
-    );
+    const session = createSession(projectId, benchId, workspacePath, "Demo");
     this.sessions.push(session);
     return session.id;
   }
 
   protected override sessionsOf(benchId: number): unknown[] {
-    return this.at.modules.terminal.getSessions(PROJECT_ID, benchId);
+    return getSessions(PROJECT_ID, benchId);
   }
 
   override close(): void {
     void super.close();
-    this.at.modules.terminal.destroyAllSessions();
+    destroyAllSessions();
     terminalServices.spawnPty = undefined;
   }
 }

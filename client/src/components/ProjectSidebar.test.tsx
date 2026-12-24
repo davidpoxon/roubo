@@ -18,6 +18,7 @@ vi.mock("./RegisterProjectModal", () => ({
 
 import { useProjects } from "../hooks/useProjects";
 import { useAllBenches } from "../hooks/useBenches";
+import { makeProject, makeBench } from "../test/projects";
 
 const mockedUseProjects = vi.mocked(useProjects);
 const mockedUseAllBenches = vi.mocked(useAllBenches);
@@ -33,36 +34,6 @@ function renderSidebar(initialPath = "/") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-}
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "proj-1",
-    repoPath: "/repos/proj-1",
-    configValid: true,
-    config: {
-      project: { displayName: "My Project", name: "my-project", repo: "" },
-    } as RegisteredProject["config"],
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-1",
-    branch: "feat/my-feature",
-    workspacePath: "/workspaces/proj-1/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
 }
 
 function stubNoData() {

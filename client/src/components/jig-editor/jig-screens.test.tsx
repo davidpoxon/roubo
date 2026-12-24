@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { GLOBAL_DEFAULT_JIG_ID, type JigDetail, type JigReference } from "@roubo/shared";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ProjectSettings from "../ProjectSettings";
 import ProjectSettingsTab from "../ProjectSettingsTab";

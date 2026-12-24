@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { countComponentErrors, useErrorBadge } from "./useErrorBadge";
-import type { Bench } from "@roubo/shared";
+import type { Bench, ComponentStatus } from "@roubo/shared";
+import { makeBench } from "../test/projects";
 
 vi.mock("./useBenches", () => ({
   useAllBenches: vi.fn(),
@@ -9,21 +10,9 @@ vi.mock("./useBenches", () => ({
 
 import { useAllBenches } from "./useBenches";
 
-function makeBench(components: Record<string, { status: string }>): Bench {
-  return {
-    id: 1,
-    projectId: "p1",
-    branch: "main",
-    workspacePath: "/tmp",
-    status: "active",
-    ports: {},
-    components: components as Bench["components"],
-    createdAt: "2024-01-01",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-  };
-}
+/** A bench whose components have these states. */
+const benchWith = (components: Record<string, Pick<ComponentStatus, "status">>) =>
+  makeBench({ components: components as Bench["components"] });
 
 describe("countComponentErrors", () => {
   it("returns 0 for undefined", () => {
@@ -36,22 +25,22 @@ describe("countComponentErrors", () => {
 
   it("returns 0 when no components are in error", () => {
     const benches = [
-      makeBench({ api: { status: "running" }, db: { status: "running" } }),
-      makeBench({ web: { status: "stopped" } }),
+      benchWith({ api: { status: "running" }, db: { status: "running" } }),
+      benchWith({ web: { status: "stopped" } }),
     ];
     expect(countComponentErrors(benches)).toBe(0);
   });
 
   it("returns 1 when one component has error status", () => {
-    const benches = [makeBench({ api: { status: "error" }, db: { status: "running" } })];
+    const benches = [benchWith({ api: { status: "error" }, db: { status: "running" } })];
     expect(countComponentErrors(benches)).toBe(1);
   });
 
   it("counts errors across multiple benches", () => {
     const benches = [
-      makeBench({ api: { status: "error" }, db: { status: "error" } }),
-      makeBench({ web: { status: "running" } }),
-      makeBench({ worker: { status: "error" } }),
+      benchWith({ api: { status: "error" }, db: { status: "error" } }),
+      benchWith({ web: { status: "running" } }),
+      benchWith({ worker: { status: "error" } }),
     ];
     expect(countComponentErrors(benches)).toBe(3);
   });
@@ -82,7 +71,7 @@ describe("useErrorBadge", () => {
 
   it("calls setBadgeCount with the error count when components are in error", () => {
     vi.mocked(useAllBenches).mockReturnValue({
-      data: [makeBench({ api: { status: "error" }, db: { status: "running" } })],
+      data: [benchWith({ api: { status: "error" }, db: { status: "running" } })],
     } as ReturnType<typeof useAllBenches>);
     renderHook(() => useErrorBadge());
     expect(setBadgeCount).toHaveBeenCalledWith(1);
@@ -104,7 +93,7 @@ describe("useErrorBadge", () => {
     expect(setBadgeCount).toHaveBeenLastCalledWith(0);
 
     vi.mocked(useAllBenches).mockReturnValue({
-      data: [makeBench({ api: { status: "error" } })],
+      data: [benchWith({ api: { status: "error" } })],
     } as ReturnType<typeof useAllBenches>);
     rerender();
     expect(setBadgeCount).toHaveBeenLastCalledWith(1);

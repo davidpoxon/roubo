@@ -38,6 +38,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -45,14 +46,12 @@ import {
   readSnapshot,
   setUpSpecBench,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
 import { BASE, journeySteps, ownersOf, renderBenchPage } from "../../test/spec-bench-journey";
 import { boundaryPanel } from "../../test/delivery-views";
 import { deliveryEventNow } from "../../../../shared/test/delivery";
 import { describe, it, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
 import { openDecisionsView } from "../../test/delivery-views";
@@ -91,9 +90,7 @@ const NEXT_BOUNDARY_UNIT = "C";
 // The conformant record fixture of four units A, B, C and D, a stack of A, B and
 // C, and gates after B and after C, as the session writes it while B runs: A
 // and D are done and C waits on B, so the next boundary is B finishing.
-function initialRecord(): DeliveryRecord {
-  return journeyRecord({ units: { A: "done", B: "running" } });
-}
+const initialRecord = () => journeyRecord({ units: { A: "done", B: "running" } });
 
 const FIRST_SEQ = initialRecord().last_event_seq + 1;
 

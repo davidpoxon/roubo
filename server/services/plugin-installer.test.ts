@@ -40,7 +40,7 @@ import * as pluginManager from "./plugin-manager.js";
 import * as pluginProvenanceState from "./plugin-provenance-state.js";
 import { fetch } from "undici";
 import { resolveWithin } from "../lib/safe-path.js";
-import { makePluginRecord as mockRecord } from "../test/plugins.js";
+import { makePluginRecord as mockRecord } from "../../shared/test/plugins.js";
 import { fakeDownload, listStaging, trackTmp } from "../test/marketplace-install.js";
 import { manifestWithUnknownKey } from "../../shared/test/manifests.js";
 

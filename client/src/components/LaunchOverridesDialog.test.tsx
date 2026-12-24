@@ -152,9 +152,7 @@ async function setField(key: string, value: string) {
   await userEvent.selectOptions(screen.getByLabelText(new RegExp(`^${key}$`, "i")), value);
 }
 
-function traceText(): string {
-  return screen.getByTestId("launch-overrides-resolution").textContent ?? "";
-}
+const traceText = () => screen.getByTestId("launch-overrides-resolution").textContent ?? "";
 
 describe("LaunchOverridesDialog", () => {
   beforeEach(() => {

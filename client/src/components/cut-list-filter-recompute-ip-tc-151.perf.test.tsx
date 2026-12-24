@@ -12,7 +12,7 @@
  *   - No additional server fetches triggered by toggle (IP-FR-065)
  *
  * Pattern mirrors IP-TC-098 in roubo-plugins plugins/github-com/src/__tests__/list-issues.perf.ip-tc-098.test.ts:
- * RUN_PERF_HARNESS=1 gating for the latency assertion, inline p95 helper,
+ * RUN_PERF_HARNESS=1 gating for the latency assertion, shared p95 helper,
  * warmup + measured iterations, and a structured perf-evidence JSON log.
  *
  * The fetch-invariant test is NOT gated; it is a fast structural check that
@@ -35,6 +35,7 @@ import {
 import { useIssues } from "../hooks/useIssues";
 import { renderWithProviders } from "../test/renderWithProviders";
 import * as api from "../lib/api";
+import { p95 } from "../../../shared/test/stats";
 
 vi.mock("../lib/api", () => ({
   fetchIssuesPage: vi.fn(),
@@ -51,13 +52,6 @@ const TOGGLE_ITERATIONS = 50;
 const WARMUP_TOGGLES = 11;
 const ITEM_COUNT = 500;
 const P95_BUDGET_MS = 50;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
 
 function buildIssues(count: number): NormalizedIssue[] {
   const issues: NormalizedIssue[] = [];

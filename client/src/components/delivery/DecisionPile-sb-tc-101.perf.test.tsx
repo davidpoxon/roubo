@@ -13,7 +13,7 @@
  * The clock stops when render() returns (it is act()-wrapped, so the commit is
  * complete); the check that every card painted runs after the sample, by
  * role and without the visibility check. WARMUP_ITERATIONS unmeasured renders come first, then the
- * measured iterations, an inline median and p95, and the budget assertion.
+ * measured iterations, the shared median and p95, and the budget assertion.
  *
  * Unlike the repo's other budget harnesses, the budget assertion runs in the
  * default suite, not behind RUN_PERF_HARNESS=1: the case's verify gate reads the
@@ -37,6 +37,7 @@ import { foldDelivery, type DeliverySnapshot } from "@roubo/shared/delivery-redu
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import DecisionPile from "./DecisionPile";
+import { percentile } from "../../../../shared/test/stats";
 
 const LOG_EVIDENCE = process.env.RUN_PERF_HARNESS === "1";
 const CARD_COUNT = 100;
@@ -45,12 +46,6 @@ const WARMUP_ITERATIONS = 5;
 const BUDGET_MS = 200;
 const OPTIONS = ["one file per unit", "one file per stack"];
 const UNITS = ["A", "B", "C", "D"];
-
-function percentile(values: number[], fraction: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1));
-  return sorted[index] ?? 0;
-}
 
 function decisionId(index: number): string {
   return `agent-choice-${String(index + 1).padStart(3, "0")}`;

@@ -43,8 +43,8 @@ vi.mock("../../lib/api", async (importOriginal) => {
 });
 
 import * as api from "../../lib/api";
-import { useNotificationStream } from "../../hooks/useNotificationStream";
-import DeliveryTabPanel from "./DeliveryTabPanel";
+import { stubDeliveryStream } from "../../test/event-source";
+import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
 
 const bench = {
   id: 3,
@@ -62,38 +62,11 @@ let record: DeliveryRecord;
 let log: DeliveryEvent[];
 let decorate: (snapshot: DeliverySnapshot) => DeliverySnapshot;
 
-interface FakeSource {
-  onmessage: ((event: MessageEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onopen: ((event: Event) => void) | null;
-  readyState: number;
-  close: () => void;
-}
-let source: FakeSource;
-const FakeEventSource = vi.fn(function FakeEventSourceCtor() {
-  source = { onmessage: null, onerror: null, onopen: null, readyState: 1, close: vi.fn() };
-  return source;
-});
-
 // The tooling posts events; the server accepts them and sends the frame.
+let postFrame: ReturnType<typeof stubDeliveryStream>;
 function post(...events: DeliveryEvent[]) {
   log.push(...events);
-  act(() =>
-    source.onmessage?.({
-      data: JSON.stringify({
-        type: "delivery",
-        projectId: "demo",
-        benchId: 3,
-        change: "snapshot",
-        seq: log.at(-1)?.seq ?? 7,
-      }),
-    } as MessageEvent),
-  );
-}
-
-function Harness({ of = bench }: { of?: Bench }) {
-  useNotificationStream();
-  return <DeliveryTabPanel bench={of} />;
+  act(() => postFrame(log.at(-1)?.seq ?? 7));
 }
 
 function withStatus(base: DeliveryRecord, statuses: Record<string, string>): DeliveryRecord {
@@ -124,7 +97,7 @@ function timelineOrder(): string[] {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal("EventSource", FakeEventSource);
+  postFrame = stubDeliveryStream();
   record = fourUnitRecord();
   log = [];
   decorate = (snapshot) => snapshot;
@@ -194,7 +167,7 @@ describe("Unit drill-in", () => {
       diff: "diff --git a/b.txt b/b.txt\n+the second layer\n",
       truncated: false,
     });
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: open B from the map. The timeline comes first, and the panel of
     // the Diff and Verify tabs sits beside it (#1621). The drill-in holds no
@@ -260,7 +233,7 @@ describe("Unit drill-in", () => {
           : unit,
       ),
     };
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // B: on stack A over its base A, with a dependency beyond its base, a pull
     // request, the gate after it and a cost.
@@ -300,7 +273,7 @@ describe("Unit drill-in", () => {
         unit.id === "C" ? { ...unit, depends_on: [] } : unit,
       ),
     };
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // C sits on stack A over its base B, but depends on nothing: the
     // dependency chip says so, apart from the stack chip's base.
@@ -328,7 +301,7 @@ describe("Unit drill-in", () => {
         ),
       },
     };
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // A provisional gate after B holds C, the layer above it.
     const drillIn = await openUnit("C");
@@ -349,7 +322,7 @@ describe("Unit drill-in", () => {
       unitEvent(8, "B", "unit.changed", { status: "running" }, at(40)),
       unitEvent(9, "B", "note", { text: "Turn 12" }, at(43)),
     ];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: two seams inside B, each a marker among B's events.
     await openUnit("B");
@@ -390,7 +363,7 @@ describe("Unit drill-in", () => {
       acceptedSeq: 9,
       ...(query.unit !== undefined && { folded: query.unit === "A" ? 2 : 0 }),
     }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     const drillIn = await openUnit("A");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:9", "event:8"]));
@@ -408,7 +381,7 @@ describe("Unit drill-in", () => {
     vi.setSystemTime(Date.parse(at(45)) + 2 * 86_400_000);
     try {
       log = [unitEvent(8, "A", "unit.changed", { status: "running" }, at(40, 7))];
-      renderWithProviders(<Harness />);
+      renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
       await openUnit("A");
       const time = await waitFor(() =>
@@ -433,7 +406,7 @@ describe("Unit drill-in", () => {
       acceptedSeq: 9,
       ...(query.unit !== undefined && { folded: query.unit === "A" ? 2 : 0 }),
     }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     const drillIn = await openUnit("A");
     const empty = await within(drillIn).findByTestId("unit-timeline-empty");
@@ -465,24 +438,14 @@ describe("Unit drill-in", () => {
         ...(query.unit !== undefined && { folded: carried.length }),
       };
     });
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await openUnit("A");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:9", "event:8"]));
 
     // The session writes the record past two more events, and a frame says so.
     recordSeq = 11;
     record = { ...record, last_event_seq: recordSeq };
-    act(() =>
-      source.onmessage?.({
-        data: JSON.stringify({
-          type: "delivery",
-          projectId: "demo",
-          benchId: 3,
-          change: "snapshot",
-          seq: recordSeq,
-        }),
-      } as MessageEvent),
-    );
+    act(() => postFrame(recordSeq));
 
     await waitFor(() =>
       expect(timelineOrder()).toEqual(["event:11", "event:10", "event:9", "event:8"]),
@@ -493,7 +456,7 @@ describe("Unit drill-in", () => {
   it("SB-TC-032 shows a posted event within 2 seconds", async () => {
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
 
@@ -511,7 +474,7 @@ describe("Unit drill-in", () => {
       unitEvent(8, "B", "unit.changed", { status: "running" }, at(40)),
       unitEvent(9, "B", "note", { text: "Opened the worktree" }, at(41)),
     ];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:9", "event:8"]));
 
@@ -549,7 +512,7 @@ describe("Unit drill-in", () => {
     const user = userEvent.setup();
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     const drillIn = await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
 
@@ -580,7 +543,7 @@ describe("Unit drill-in", () => {
   ])("SB-TC-033 has no axe findings with the $tab tab selected", async ({ tab, panel }) => {
     record = withStatus(fourUnitRecord(), { B: "running" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    const { container } = renderWithProviders(<Harness />);
+    const { container } = renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await openUnit("B");
     await waitFor(() => expect(timelineOrder()).toEqual(["event:8"]));
     await userEvent.click(screen.getByRole("tab", { name: tab }));
@@ -590,7 +553,7 @@ describe("Unit drill-in", () => {
 
   it("SB-TC-035 shows an empty state naming the unit in each panel for a unit with no events", async () => {
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: open D before any event names it.
     const drillIn = await openUnit("D");
@@ -622,7 +585,7 @@ describe("Unit drill-in", () => {
   it("#1671 shows the unit's time split below the timeline and the tabs", async () => {
     record = withStatus(fourUnitRecord(), { B: "pending" });
     log = [unitEvent(8, "B", "unit.changed", { status: "running" }, at(40))];
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     const drillIn = await openUnit("B");
     const regions = within(drillIn).getAllByRole("region");
@@ -668,7 +631,7 @@ describe("Unit drill-in", () => {
         ],
       },
     });
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     const drillIn = await openUnit("B");
     await userEvent.click(within(drillIn).getByRole("tab", { name: "Verify" }));

@@ -54,3 +54,14 @@ export function approveButton(): HTMLElement {
   const controls = screen.getByRole("region", { name: "Lifecycle" });
   return within(controls).getByRole("button", { name: "Approve" });
 }
+
+// Chooses a case in the Cases list of a sitting and returns the Case panel that
+// shows it.
+export async function openCase(
+  user: Clicker,
+  list: HTMLElement,
+  caseId: string,
+): Promise<HTMLElement> {
+  await user.click(within(list).getByRole("button", { name: new RegExp(`^${caseId} ·`) }));
+  return screen.getByRole("region", { name: `Case ${caseId}` });
+}

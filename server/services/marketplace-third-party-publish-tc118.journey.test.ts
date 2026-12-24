@@ -149,7 +149,7 @@ import * as consentState from "./plugin-consent-state.js";
 import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
 import { buildArtifact, catalogOf, fakeDownload, trackTmp } from "../test/marketplace-install.js";
-import { makePluginRecord, makeAgentManifest, makePermissions } from "../test/plugins.js";
+import { makePluginRecord, makeAgentManifest, makePermissions } from "../../shared/test/plugins.js";
 
 const installedRecord = () =>
   makePluginRecord({

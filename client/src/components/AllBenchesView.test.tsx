@@ -31,6 +31,7 @@ vi.mock("./BenchCard", () => ({
 import { useProjects } from "../hooks/useProjects";
 import { useAllBenches } from "../hooks/useBenches";
 import { useProjectIntegration } from "../hooks/useProjectIntegration";
+import { makeBench } from "../test/projects";
 
 const mockedUseProjects = vi.mocked(useProjects);
 const mockedUseAllBenches = vi.mocked(useAllBenches);
@@ -45,23 +46,6 @@ function makeProject(id: string, displayName?: string): RegisteredProject {
       ? ({ project: { displayName, name: id, repo: "" } } as RegisteredProject["config"])
       : undefined,
     settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-  };
-}
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-a",
-    branch: "feat/a",
-    workspacePath: "/workspaces/proj-a/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
   };
 }
 

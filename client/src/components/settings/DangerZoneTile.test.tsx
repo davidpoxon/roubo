@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Bench, RegisteredProject } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
 import { ApiError } from "../../lib/api";
 import DangerZoneTile from "./DangerZoneTile";
 
@@ -30,47 +30,8 @@ vi.mock("../../hooks/useBenches", () => ({
 import { useProjects, useUnregisterProject } from "../../hooks/useProjects";
 import { useToast } from "../../hooks/useToast";
 import { useProjectBenches } from "../../hooks/useBenches";
-import { pasteInto } from "../../test/paste";
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "proj-1",
-    repoPath: "/repos/my-app",
-    configValid: true,
-    config: {
-      project: {
-        name: "my-app",
-        displayName: "My App",
-        repo: "org/my-app",
-      },
-      layout: { type: "single-repo" },
-      components: {},
-      ports: {},
-      benches: { max: 3 },
-    },
-    settings: {
-      worktreeSource: { branchFromDefault: true, pullLatest: true },
-    },
-    ...overrides,
-  };
-}
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-1",
-    branch: "main",
-    workspacePath: "/workspace/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
-}
+import { pasteInto } from "../../test/fields";
+import { makeProject, makeBench } from "../../test/projects";
 
 function setupMocks({
   isPending = false,
@@ -150,7 +111,7 @@ describe("DangerZoneTile", () => {
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("Unregister My App?")).toBeInTheDocument();
+    expect(screen.getByText("Unregister My Project?")).toBeInTheDocument();
   });
 
   // #985 / #902: React Aria omits aria-modal and strips the prop, so the
@@ -177,7 +138,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
@@ -205,14 +166,14 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
       }),
     );
     expect(mockNavigate).toHaveBeenCalledWith("/projects", { replace: true });
-    expect(mockAddToast).toHaveBeenCalledWith("Unregistered My App.");
+    expect(mockAddToast).toHaveBeenCalledWith("Unregistered My Project.");
   });
 
   it("adds an error toast with the error message on onError", async () => {
@@ -229,7 +190,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
@@ -253,7 +214,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
@@ -277,7 +238,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
@@ -409,7 +370,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     expect(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Unregister",
@@ -567,7 +528,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Unregister" }),
     );
@@ -602,7 +563,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Unregister" }),
     );
@@ -622,7 +583,7 @@ describe("DangerZoneTile", () => {
       }),
     );
     expect(mockNavigate).toHaveBeenCalledWith("/projects", { replace: true });
-    expect(mockAddToast).toHaveBeenCalledWith("Unregistered My App.");
+    expect(mockAddToast).toHaveBeenCalledWith("Unregistered My Project.");
   });
 
   it("falls back to the error toast when a forced retry is itself refused", async () => {
@@ -638,7 +599,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Unregister" }),
     );
@@ -663,7 +624,7 @@ describe("DangerZoneTile", () => {
     const user = userEvent.setup();
     render(<DangerZoneTile projectId="proj-1" />);
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Unregister" }),
     );
@@ -685,7 +646,7 @@ describe("DangerZoneTile", () => {
 
     // Open, type, cancel
     await user.click(screen.getByRole("button", { name: "Unregister" }));
-    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My App");
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox"), "My Project");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Reopen: input should be empty, Confirm disabled

@@ -16,7 +16,7 @@
  * accessibility tree of the whole modal and cost about a third of each sample
  * when it sat inside the timed region. The budget assertion is gated behind
  * RUN_PERF_HARNESS=1 (the repo's perf convention, mirroring CLI-TC-011):
- * WARMUP_ITERATIONS unmeasured renders, then measured iterations, inline p95, a
+ * WARMUP_ITERATIONS unmeasured renders, then measured iterations, shared p95, a
  * structured perf-evidence log. One warmup render is not enough here: the render
  * takes about seven passes to reach its steady state, and with 20 samples p95 is
  * the second-slowest, so a single warmup made p95 report a cold render. A non-gated structural test pins that the
@@ -33,7 +33,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import type { DiscoveredSpec, SpecLifecycleState, SpecVerification } from "../../lib/api";
+import type { DiscoveredSpec, SpecLifecycleState } from "../../lib/api";
 import type { ManualPathState } from "../../hooks/useTestbenchSpecs";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
@@ -52,48 +52,6 @@ const TSPF_NEEDS_ATTENTION = 20;
 const ARCHIVED_NEEDS_ATTENTION = 15;
 const ARCHIVED_ALL_PASSED = 4;
 const ARCHIVED_ARCHIVED = 6;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
-
-// Build a verification payload with sensible defaults; each fixture states only
-// the fields it needs (mirrors SpecPickerModal.test.tsx).
-function verification(
-  over: Partial<Omit<SpecVerification, "statusCounts">> & {
-    statusCounts?: Partial<SpecVerification["statusCounts"]>;
-  } = {},
-): SpecVerification {
-  const { statusCounts, ...rest } = over;
-  return {
-    classification: "needs-attention",
-    resultsPresent: true,
-    resultsValid: true,
-    planHashMatch: true,
-    recoveryReason: null,
-    aggregationError: false,
-    ...rest,
-    statusCounts: {
-      not_started: 0,
-      in_progress: 0,
-      passed: 0,
-      failed: 0,
-      blocked: 0,
-      ...(statusCounts ?? {}),
-    },
-  };
-}
-
-// Every spec in the TSPF-TC-016 fixture below is live: the archived group (#1162)
-// is a separate, hidden-by-default partition, and mixing archived specs in here
-// would shrink the rendered list that budget measures. The archived partition
-// gets its own fixture (ARCHIVED_SPECS) and its own budget instead.
-function lifecycle(): SpecLifecycleState {
-  return { archived: false, reason: null, supersededBy: null, recordError: null };
-}
 
 // An archived record as discovery reports it (#1157): `archived: true` plus either
 // a reason or a supersededBy pointer, never both in this fixture.
@@ -120,11 +78,11 @@ const SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, i) => {
         slug,
         path: specPath,
         caseCount,
-        verification: verification({
+        verification: specVerification({
           classification: "all-passed",
           statusCounts: { passed: caseCount },
         }),
-        lifecycle: lifecycle(),
+        lifecycle: specLifecycle(),
       };
     case 1:
       // no sidecar yet -> "no results yet".
@@ -132,13 +90,13 @@ const SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, i) => {
         slug,
         path: specPath,
         caseCount,
-        verification: verification({
+        verification: specVerification({
           resultsPresent: false,
           resultsValid: false,
           planHashMatch: false,
           statusCounts: { not_started: caseCount },
         }),
-        lifecycle: lifecycle(),
+        lifecycle: specLifecycle(),
       };
     case 2:
       // valid sidecar, hash mismatch -> "results stale".
@@ -146,11 +104,11 @@ const SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, i) => {
         slug,
         path: specPath,
         caseCount,
-        verification: verification({
+        verification: specVerification({
           planHashMatch: false,
           statusCounts: { passed: caseCount },
         }),
-        lifecycle: lifecycle(),
+        lifecycle: specLifecycle(),
       };
     case 3:
       // some passed, no failures -> "P of M passed" (progress).
@@ -158,10 +116,10 @@ const SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, i) => {
         slug,
         path: specPath,
         caseCount,
-        verification: verification({
+        verification: specVerification({
           statusCounts: { passed: 1, in_progress: caseCount - 1 },
         }),
-        lifecycle: lifecycle(),
+        lifecycle: specLifecycle(),
       };
     default:
       // some passed, with failures -> "P of M passed" + "· k failed".
@@ -169,10 +127,10 @@ const SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, i) => {
         slug,
         path: specPath,
         caseCount,
-        verification: verification({
+        verification: specVerification({
           statusCounts: { passed: 1, failed: caseCount - 1 },
         }),
-        lifecycle: lifecycle(),
+        lifecycle: specLifecycle(),
       };
   }
 });
@@ -193,7 +151,7 @@ const ARCHIVED_SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, 
       slug,
       path: specPath,
       caseCount,
-      verification: verification(
+      verification: specVerification(
         superseded
           ? { classification: "all-passed", statusCounts: { passed: caseCount } }
           : { statusCounts: { passed: 1, failed: caseCount - 1 } },
@@ -206,19 +164,19 @@ const ARCHIVED_SPECS: DiscoveredSpec[] = Array.from({ length: SPEC_COUNT }, (_, 
       slug,
       path: specPath,
       caseCount,
-      verification: verification({
+      verification: specVerification({
         classification: "all-passed",
         statusCounts: { passed: caseCount },
       }),
-      lifecycle: lifecycle(),
+      lifecycle: specLifecycle(),
     };
   }
   return {
     slug,
     path: specPath,
     caseCount,
-    verification: verification({ statusCounts: { passed: 1, failed: caseCount - 1 } }),
-    lifecycle: lifecycle(),
+    verification: specVerification({ statusCounts: { passed: 1, failed: caseCount - 1 } }),
+    lifecycle: specLifecycle(),
   };
 });
 
@@ -237,20 +195,12 @@ vi.mock("../../hooks/useTestbenchSpecs", async (importOriginal) => {
 });
 
 import SpecPickerModal from "./SpecPickerModal";
-
-function specsQuery(over: Partial<ReturnType<typeof mockUseTestbenchSpecs>> = {}) {
-  return {
-    data: { specs: SPECS, invalid: [] },
-    isLoading: false,
-    isError: false,
-    error: null,
-    ...over,
-  };
-}
+import { p95 } from "../../../../shared/test/stats";
+import { specLifecycle, specsQuery, specVerification } from "../../test/testbench-specs";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUseTestbenchSpecs.mockReturnValue(specsQuery());
+  mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS));
   mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
 });
 
@@ -261,15 +211,14 @@ function paintedRows(root: HTMLElement): number {
   return root.querySelectorAll('[role="radio"]').length;
 }
 
-function renderModal(props: Partial<React.ComponentProps<typeof SpecPickerModal>> = {}) {
-  return renderWithProviders(
-    <SpecPickerModal isOpen onClose={vi.fn()} projectId="p1" onCreate={vi.fn()} {...props} />,
+const openPicker = () =>
+  renderWithProviders(
+    <SpecPickerModal isOpen onClose={vi.fn()} projectId="p1" onCreate={vi.fn()} />,
   );
-}
 
 describe("TSPF-TC-016: partitioned view renders from the arrived payload", () => {
   it("paints the 20 needs-attention rows in the main space and collapses the 5 all-passed", () => {
-    const view = renderModal();
+    const view = openPicker();
     // Needs-attention specs render as selectable rows (role=radio); all-passed
     // specs live behind the collapsed disclosure until it is expanded.
     expect(view.getAllByRole("radio")).toHaveLength(20);
@@ -283,15 +232,13 @@ describe("TSPF-TC-016: partitioned view renders from the arrived payload", () =>
 // SATCA test (and inside the measured loop's setup) because beforeEach resets the
 // mock to the all-live TSPF payload.
 function useArchivedFixture(): void {
-  mockUseTestbenchSpecs.mockReturnValue(
-    specsQuery({ data: { specs: ARCHIVED_SPECS, invalid: [] } }),
-  );
+  mockUseTestbenchSpecs.mockReturnValue(specsQuery(ARCHIVED_SPECS));
 }
 
 describe("SATCA-TC-043: the archived partition renders from the arrived payload", () => {
   it("paints the 15 live rows and leaves the archived group present but collapsed", () => {
     useArchivedFixture();
-    const view = renderModal();
+    const view = openPicker();
     // Only live needs-attention specs are selectable rows on open: the all-passed
     // tail is collapsed and the archived group is hidden behind its own control.
     expect(view.getAllByRole("radio")).toHaveLength(ARCHIVED_NEEDS_ATTENTION);
@@ -311,12 +258,12 @@ it.runIf(RUN)(
   () => {
     useArchivedFixture();
     // Warmup opens (not measured) to amortize first-render module/JIT cost.
-    for (let i = 0; i < WARMUP_ITERATIONS; i++) renderModal().unmount();
+    for (let i = 0; i < WARMUP_ITERATIONS; i++) openPicker().unmount();
 
     const samples: number[] = [];
     for (let i = 0; i < ITERATIONS; i++) {
       const t0 = performance.now();
-      const view = renderModal();
+      const view = openPicker();
       samples.push(performance.now() - t0);
       // Live rows painted and the archived control present == the open finished
       // with the archived partition computed, not just the live one. Checked
@@ -357,12 +304,12 @@ it.runIf(RUN)(
   "TSPF-TC-016: partition + render p95 < 100ms for a 25-spec payload",
   () => {
     // Warmup renders (not measured) to amortize first-render module/JIT cost.
-    for (let i = 0; i < WARMUP_ITERATIONS; i++) renderModal().unmount();
+    for (let i = 0; i < WARMUP_ITERATIONS; i++) openPicker().unmount();
 
     const samples: number[] = [];
     for (let i = 0; i < ITERATIONS; i++) {
       const t0 = performance.now();
-      const view = renderModal();
+      const view = openPicker();
       samples.push(performance.now() - t0);
       // Needs-attention rows painted == the partitioned view rendered from the
       // arrived payload. Checked after the sample so the query is not part of

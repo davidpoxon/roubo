@@ -383,6 +383,7 @@ import { useSettings } from "../hooks/useSettings";
 import BenchDashboard from "./BenchDashboard";
 import BenchesTab from "./BenchesTab";
 import ProjectSettingsTab from "./ProjectSettingsTab";
+import { makeProject, makeBench } from "../test/projects";
 
 const mockedUseProjects = vi.mocked(useProjects);
 const mockedUseProjectBenches = vi.mocked(useProjectBenches);
@@ -395,44 +396,6 @@ type MutateOptions = {
   onSuccess?: (result: unknown) => void;
   onError?: (err: unknown) => void;
 };
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "proj-1",
-    repoPath: "/repos/proj-1",
-    configValid: true,
-    config: {
-      project: {
-        displayName: "My Project",
-        name: "my-project",
-        repo: "",
-      },
-      layout: { type: "single-repo" },
-      components: {},
-      ports: {},
-      benches: { max: 3 },
-    } as RegisteredProject["config"],
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-1",
-    branch: "feat/my-feature",
-    workspacePath: "/workspaces/proj-1/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
-}
 
 function stubDefaults({
   projects,

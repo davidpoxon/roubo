@@ -16,3 +16,10 @@ export function region(name: string): HTMLElement {
   if (element === null) throw new Error(`no region ${name}, only ${shownRegions().join(", ")}`);
   return element;
 }
+
+/** The backdrop of the open modal. The modal is on `baseElement`, not in the render container. */
+export function modalBackdrop(baseElement: HTMLElement): HTMLElement {
+  const backdrop = baseElement.querySelector<HTMLElement>("[data-rac][class*='fixed inset-0']");
+  if (backdrop === null) throw new Error("no open modal");
+  return backdrop;
+}

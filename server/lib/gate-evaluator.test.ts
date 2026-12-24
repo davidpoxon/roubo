@@ -23,7 +23,7 @@ import { TEST_CASES_SCHEMA_ID, TEST_CASES_SCHEMA_VERSION } from "@roubo/shared/t
 // lifecycle carve-out is exercised end to end rather than through a stand-in
 // string (#1160).
 import { computePlanHash } from "./testbench-store.js";
-import { benchResults as foreignResults } from "../../shared/test/testbench.js";
+import { benchResults as foreignResults, makePlan } from "../../shared/test/testbench.js";
 
 // ── Builders (keep the table rows terse and intention-revealing) ──
 
@@ -90,15 +90,6 @@ function planCase(id: string, level: number, type: string): Case {
     tags: [],
     linked_requirement_ids: ["FR-004"],
     linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return {
-    $schema: TEST_CASES_SCHEMA_ID,
-    schemaVersion: TEST_CASES_SCHEMA_VERSION,
-    specSlug: "verify-gate",
-    cases,
   };
 }
 
@@ -233,15 +224,15 @@ describe("evaluateGate: a lifecycle-only plan edit never moves a gate to stale (
     };
   }
 
-  const live = plan([gatingCase("TC-1", "obs one")]);
+  const live = makePlan([gatingCase("TC-1", "obs one")]);
   // The hash recorded on the results, computed against the pre-lifecycle plan.
   const recordedHash = computePlanHash(live);
 
   it("keeps a passed gate passed after its case is retired or superseded", () => {
-    const retired = plan([
+    const retired = makePlan([
       { ...gatingCase("TC-1", "obs one"), lifecycle: { state: "retired", reason: "Obsolete" } },
     ]);
-    const superseded = plan([
+    const superseded = makePlan([
       {
         ...gatingCase("TC-1", "obs one"),
         lifecycle: { state: "superseded", replacement: "TC-2" },
@@ -259,7 +250,7 @@ describe("evaluateGate: a lifecycle-only plan edit never moves a gate to stale (
   });
 
   it("still reads as stale after a live case's steps are edited", () => {
-    const edited = plan([gatingCase("TC-1", "reworded obs one")]);
+    const edited = makePlan([gatingCase("TC-1", "reworded obs one")]);
     const gate = makeGate(["TC-1"]);
     const recorded = results({ "TC-1": caseResult("passed") }, recordedHash);
 
@@ -273,7 +264,7 @@ describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-016, VG-FR
   // L3 and L4 cases are excluded even when failing, so they never block the gate.
   it("excludes L3/L4 cases from the gating set when a plan is threaded", () => {
     const gate = makeGate(["TC-L1", "TC-L2", "TC-L3", "TC-L4"]);
-    const p = plan([
+    const p = makePlan([
       planCase("TC-L1", 1, "functional"),
       planCase("TC-L2", 2, "functional"),
       planCase("TC-L3", 3, "functional"),
@@ -297,7 +288,7 @@ describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-016, VG-FR
 
   it("includes an e2e_flow case regardless of its level", () => {
     const gate = makeGate(["TC-E2E"]);
-    const p = plan([planCase("TC-E2E", 4, "e2e_flow")]);
+    const p = makePlan([planCase("TC-E2E", 4, "e2e_flow")]);
     const state = evaluateGate(gate, results({ "TC-E2E": caseResult("failed") }), PLAN_HASH, p);
     expect(state.status).toBe("failed");
     expect(state.unresolvedCaseIds).toEqual(["TC-E2E"]);
@@ -305,7 +296,7 @@ describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-016, VG-FR
 
   it("a declared id missing from the plan stays in the gating set (never silently dropped)", () => {
     const gate = makeGate(["TC-1", "TC-UNKNOWN"]);
-    const p = plan([planCase("TC-1", 1, "functional")]);
+    const p = makePlan([planCase("TC-1", 1, "functional")]);
     const state = evaluateGate(gate, results({ "TC-1": caseResult("passed") }), PLAN_HASH, p);
     // TC-UNKNOWN cannot be level-classified, so it remains gating and reads
     // pending (absent from results).
@@ -325,7 +316,7 @@ describe("evaluateGate: default gating policy L1/L2 + e2e_flow (VG-TC-016, VG-FR
 describe("evaluateGate: empty narrowed gating set reads as no_gating_cases (VG-TC-026, #912, VG-NFR-007)", () => {
   it("an all-L3/L4 gate with a plan narrows to no_gating_cases, never passed", () => {
     const gate = makeGate(["TC-L3", "TC-L4"], ["WU-10"]);
-    const p = plan([planCase("TC-L3", 3, "functional"), planCase("TC-L4", 4, "functional")]);
+    const p = makePlan([planCase("TC-L3", 3, "functional"), planCase("TC-L4", 4, "functional")]);
     const state = evaluateGate(
       gate,
       results({
@@ -348,7 +339,7 @@ describe("evaluateGate: empty narrowed gating set reads as no_gating_cases (VG-T
     // no_gating_cases, not stale: an empty gating set is a structural fact
     // independent of results, so the guard fires before the results-driven ladder.
     const gate = makeGate(["TC-L3"], ["WU-10"]);
-    const p = plan([planCase("TC-L3", 3, "functional")]);
+    const p = makePlan([planCase("TC-L3", 3, "functional")]);
     const state = evaluateGate(gate, null, PLAN_HASH, p);
     expect(state.status).toBe("no_gating_cases");
     expect(state.unresolvedCaseIds).toEqual([]);
@@ -434,7 +425,7 @@ describe("evaluateGate: gatingCaseIds is the full narrowed gating set (#914)", (
 
   it("reflects the L3/L4 narrowing (excludes non-gating cases) when a plan is threaded", () => {
     const gate = makeGate(["TC-L1", "TC-L2", "TC-L3", "TC-L4"]);
-    const p = plan([
+    const p = makePlan([
       planCase("TC-L1", 1, "functional"),
       planCase("TC-L2", 2, "functional"),
       planCase("TC-L3", 3, "functional"),
@@ -544,7 +535,7 @@ describe("evaluateGate: a retired case leaves the gating set (SATCA-TC-022, SATC
   it("the retired case is absent from the effective gating set and the gate passes", () => {
     const gate = makeGate(declared, ["WU-10"]);
     const declaredSnapshot = structuredClone(gate.implements.test_case_ids);
-    const p = plan([...live, retired(planCase("TC-4", 1, "functional"))]);
+    const p = makePlan([...live, retired(planCase("TC-4", 1, "functional"))]);
 
     const state = evaluateGate(gate, recorded, PLAN_HASH, p, lifecycleFor(p));
 
@@ -560,7 +551,7 @@ describe("evaluateGate: a retired case leaves the gating set (SATCA-TC-022, SATC
 
   it("without the lifecycle input the same retired case still gates (pre-#1164 behaviour)", () => {
     const gate = makeGate(declared, ["WU-10"]);
-    const p = plan([...live, retired(planCase("TC-4", 1, "functional"))]);
+    const p = makePlan([...live, retired(planCase("TC-4", 1, "functional"))]);
     const state = evaluateGate(gate, recorded, PLAN_HASH, p);
     expect(state.gatingCaseIds).toEqual(declared);
     expect(state.status).toBe("pending");
@@ -570,7 +561,7 @@ describe("evaluateGate: a retired case leaves the gating set (SATCA-TC-022, SATC
 describe("evaluateGate: a superseded case takes its replacement's status (SATCA-TC-023, SATCA-FR-009)", () => {
   // TC-1 is superseded by TC-9 in the same spec. TC-1 itself has no recorded
   // result at all, so a gate that ignored the pointer would read it as pending.
-  const p = plan([
+  const p = makePlan([
     supersededBy(planCase("TC-1", 1, "functional"), "TC-9"),
     planCase("TC-9", 1, "functional"),
   ]);
@@ -610,7 +601,7 @@ describe("evaluateGate: a superseded case takes its replacement's status (SATCA-
 describe("evaluateGate: a supersession chain reads the case it lands on (SATCA-TC-079, SATCA-FR-009)", () => {
   it("reads the third case's status through a two-hop chain", () => {
     // TC-1 -> TC-2 -> TC-3, where TC-3 is live and passed and TC-1 has no result.
-    const p = plan([
+    const p = makePlan([
       supersededBy(planCase("TC-1", 2, "functional"), "TC-2"),
       supersededBy(planCase("TC-2", 2, "functional"), "TC-3"),
       planCase("TC-3", 2, "functional"),
@@ -635,7 +626,7 @@ describe("evaluateGate: a supersession chain reads the case it lands on (SATCA-T
 
 describe("evaluateGate: an unresolvable pointer keeps the gate non-passing (SATCA-TC-028, SATCA-FR-010)", () => {
   it("a pointer at a case inside an archived spec fails closed", () => {
-    const p = plan([supersededBy(planCase("TC-1", 1, "functional"), "retired-spec:TC-9")]);
+    const p = makePlan([supersededBy(planCase("TC-1", 1, "functional"), "retired-spec:TC-9")]);
     const target = planFor("retired-spec", [planCase("TC-9", 1, "functional")]);
     const lifecycle = lifecycleFor(p, {
       otherPlans: [target],
@@ -668,7 +659,7 @@ describe("evaluateGate: an unresolvable pointer keeps the gate non-passing (SATC
   });
 
   it("a cycle keeps both cases gating and the gate non-passing", () => {
-    const p = plan([
+    const p = makePlan([
       supersededBy(planCase("TC-1", 1, "functional"), "TC-2"),
       supersededBy(planCase("TC-2", 1, "functional"), "TC-1"),
     ]);
@@ -686,7 +677,7 @@ describe("evaluateGate: an unresolvable pointer keeps the gate non-passing (SATC
 });
 
 describe("evaluateGate: a cross-spec pointer resolves only when the caller threads the target in (SATCA-TC-029, SATCA-FR-002, SATCA-FR-009)", () => {
-  const origin = plan([supersededBy(planCase("TC-1", 2, "integration"), "spec-b:TC-9")]);
+  const origin = makePlan([supersededBy(planCase("TC-1", 2, "integration"), "spec-b:TC-9")]);
   const specB = planFor("spec-b", [planCase("TC-9", 2, "integration")]);
   const gate = makeGate(["TC-1"], ["WU-10"]);
 
@@ -739,7 +730,7 @@ describe("evaluateGate: a cross-spec pointer resolves only when the caller threa
 describe("evaluateGate: an emptied gating set names what emptied it (SATCA-TC-031, SATCA-FR-011)", () => {
   it("a set emptied by lifecycle reports emptyReason 'lifecycle'", () => {
     const gate = makeGate(["TC-1", "TC-2"], ["WU-10"]);
-    const p = plan([
+    const p = makePlan([
       retired(planCase("TC-1", 1, "functional")),
       retired(planCase("TC-2", 1, "functional")),
     ]);
@@ -759,7 +750,7 @@ describe("evaluateGate: an emptied gating set names what emptied it (SATCA-TC-03
 
   it("a set emptied by the level and type policy reports a distinct emptyReason 'policy'", () => {
     const gate = makeGate(["TC-1", "TC-2"], ["WU-10"]);
-    const p = plan([planCase("TC-1", 3, "functional"), planCase("TC-2", 4, "functional")]);
+    const p = makePlan([planCase("TC-1", 3, "functional"), planCase("TC-2", 4, "functional")]);
     const state = evaluateGate(
       gate,
       results({ "TC-1": caseResult("passed"), "TC-2": caseResult("passed") }),
@@ -775,7 +766,10 @@ describe("evaluateGate: an emptied gating set names what emptied it (SATCA-TC-03
 
   it("a set both rules emptied reports 'mixed' rather than rounding to one rule", () => {
     const gate = makeGate(["TC-1", "TC-2"], ["WU-10"]);
-    const p = plan([retired(planCase("TC-1", 1, "functional")), planCase("TC-2", 4, "functional")]);
+    const p = makePlan([
+      retired(planCase("TC-1", 1, "functional")),
+      planCase("TC-2", 4, "functional"),
+    ]);
     const state = evaluateGate(gate, results({}), PLAN_HASH, p, lifecycleFor(p));
     expect(state.status).toBe("no_gating_cases");
     expect(state.emptyReason).toBe("mixed");
@@ -785,20 +779,20 @@ describe("evaluateGate: an emptied gating set names what emptied it (SATCA-TC-03
     // Lifecycle is evaluated before the policy filter so the attribution is
     // deterministic rather than an accident of ordering.
     const gate = makeGate(["TC-1"], ["WU-10"]);
-    const p = plan([retired(planCase("TC-1", 4, "functional"))]);
+    const p = makePlan([retired(planCase("TC-1", 4, "functional"))]);
     const state = evaluateGate(gate, results({}), PLAN_HASH, p, lifecycleFor(p));
     expect(state.emptyReason).toBe("lifecycle");
   });
 
   it("a gate that declared nothing reports emptyReason null (nothing emptied it)", () => {
-    const state = evaluateGate(makeGate([], ["WU-10"]), results({}), PLAN_HASH, plan([]));
+    const state = evaluateGate(makeGate([], ["WU-10"]), results({}), PLAN_HASH, makePlan([]));
     expect(state.status).toBe("no_gating_cases");
     expect(state.emptyReason).toBeNull();
   });
 
   it("emptyReason is null on every non-empty rung", () => {
     const gate = makeGate(["TC-1"], ["WU-10"]);
-    const p = plan([planCase("TC-1", 1, "functional")]);
+    const p = makePlan([planCase("TC-1", 1, "functional")]);
     expect(
       evaluateGate(gate, results({ "TC-1": caseResult("passed") }), PLAN_HASH, p).emptyReason,
     ).toBeNull();
@@ -810,7 +804,7 @@ describe("evaluateGate: an emptied gating set names what emptied it (SATCA-TC-03
 });
 
 describe("evaluateGate: the lifecycle input stays pure (SATCA-FR-012, VG-NFR-007)", () => {
-  const p = plan([
+  const p = makePlan([
     supersededBy(planCase("TC-1", 1, "functional"), "spec-b:TC-9"),
     retired(planCase("TC-2", 1, "functional")),
     planCase("TC-3", 1, "functional"),
@@ -856,7 +850,10 @@ describe("evaluateGate: a narrowed set names the cases lifecycle excluded (SATCA
     // The journey SATCA-TC-033 walks: one case verified, one retired, so the gate
     // passes. `emptyReason` cannot answer "why did this pass" here, because the
     // set was narrowed rather than emptied.
-    const p = plan([planCase("TC-1", 1, "functional"), retired(planCase("TC-2", 1, "functional"))]);
+    const p = makePlan([
+      planCase("TC-1", 1, "functional"),
+      retired(planCase("TC-2", 1, "functional")),
+    ]);
     const state = evaluateGate(
       gate,
       results({ "TC-1": caseResult("passed") }),
@@ -875,7 +872,7 @@ describe("evaluateGate: a narrowed set names the cases lifecycle excluded (SATCA
   });
 
   it("names them on a PENDING gate too, in the gate's declared order", () => {
-    const p = plan([
+    const p = makePlan([
       retired(planCase("TC-1", 1, "functional")),
       planCase("TC-2", 1, "functional"),
       planCase("TC-3", 1, "functional"),
@@ -894,7 +891,7 @@ describe("evaluateGate: a narrowed set names the cases lifecycle excluded (SATCA
   });
 
   it("is empty when lifecycle dropped nothing, on every rung", () => {
-    const p = plan([planCase("TC-1", 1, "functional"), planCase("TC-2", 1, "functional")]);
+    const p = makePlan([planCase("TC-1", 1, "functional"), planCase("TC-2", 1, "functional")]);
     for (const r of [
       results({ "TC-1": caseResult("passed"), "TC-2": caseResult("passed") }),
       results({ "TC-1": caseResult("failed"), "TC-2": caseResult("passed") }),
@@ -910,7 +907,10 @@ describe("evaluateGate: a narrowed set names the cases lifecycle excluded (SATCA
   it("excludes only what LIFECYCLE dropped, never what the level and type policy dropped", () => {
     // Attribution matters: an operator told "excluded by lifecycle" would go
     // looking for a retirement record that does not exist.
-    const p = plan([planCase("TC-1", 4, "functional"), retired(planCase("TC-2", 1, "functional"))]);
+    const p = makePlan([
+      planCase("TC-1", 4, "functional"),
+      retired(planCase("TC-2", 1, "functional")),
+    ]);
     const state = evaluateGate(gate, results({}), PLAN_HASH, p, lifecycleFor(p));
     expect(state.status).toBe("no_gating_cases");
     expect(state.emptyReason).toBe("mixed");
@@ -918,7 +918,7 @@ describe("evaluateGate: a narrowed set names the cases lifecycle excluded (SATCA
   });
 
   it("reports the whole declared set on a gate lifecycle emptied outright", () => {
-    const p = plan([
+    const p = makePlan([
       retired(planCase("TC-1", 1, "functional")),
       retired(planCase("TC-2", 1, "functional")),
     ]);
@@ -948,7 +948,7 @@ describe("evaluateGate: staleness is judged per gating case (#1407)", () => {
     };
   }
 
-  const p = plan([
+  const p = makePlan([
     planCase("TC-1", 1, "functional"),
     planCase("TC-2", 1, "functional"),
     planCase("TC-3", 1, "functional"),
@@ -1012,7 +1012,7 @@ describe("evaluateGate: staleness is judged per gating case (#1407)", () => {
   });
 
   it("judges a same-spec superseded case by the case its chain landed on", () => {
-    const sp = plan([
+    const sp = makePlan([
       supersededBy(planCase("TC-1", 1, "functional"), "TC-9"),
       planCase("TC-9", 1, "functional"),
     ]);

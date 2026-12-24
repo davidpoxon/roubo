@@ -9,7 +9,6 @@
 
 import { describe, it, expect } from "vitest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type { MarketplaceListing, PluginRecord } from "@roubo/shared";
 
 // Well-known first-party plugin ids (formerly the retired SEED_PLUGIN_IDS set,
 // #993). Declared locally now that the app no longer
@@ -24,59 +23,9 @@ import {
   listingProvenance,
   recordProvenance,
   trustTreatmentOf,
-  type PluginProvenance,
 } from "./plugin-provenance";
-
-const ACME_SOURCE_ID = "marketplace-acme-example-1a2b3c4d";
-const ACME_LABEL = "ACME workplace";
-
-function provenance(over: Partial<PluginProvenance> = {}): PluginProvenance {
-  return {
-    sourceId: FIRST_PARTY_SOURCE_ID,
-    sourceLabel: FIRST_PARTY_LABEL,
-    curated: true,
-    orphaned: false,
-    ...over,
-  };
-}
-
-function listing(over: Partial<MarketplaceListing> = {}): MarketplaceListing {
-  return {
-    id: "ghe",
-    name: "GitHub Enterprise",
-    kind: "integration",
-    version: "1.0.0",
-    summary: "Connect a self-hosted GitHub Enterprise instance.",
-    source: { type: "git", url: "https://example.com/ghe.git" },
-    provenance: "acme/plugins@ghe",
-    integrity: "sha256-ghe",
-    verified: false,
-    installed: false,
-    installedVersion: null,
-    updateAvailable: false,
-    declaredPermissions: null,
-    lifecycle: null,
-    agentCompatibility: null,
-    hostCompatibility: null,
-    sourceId: ACME_SOURCE_ID,
-    ...over,
-  };
-}
-
-function record(over: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "ghe",
-    manifest: null,
-    manifestPath: "/p/ghe/roubo-plugin.yaml",
-    pluginDir: "/p/ghe",
-    source: "user",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...over,
-  };
-}
+import { makePluginRecord } from "../../../../shared/test/plugins";
+import { ACME_SOURCE_ID, ACME_LABEL, acmeListing, provenance } from "../../test/marketplace";
 
 describe("trustTreatmentOf: the single trust gate (CPHMTP-NFR-001)", () => {
   it("gives the verified treatment only to a curated first-party entry", () => {
@@ -126,7 +75,7 @@ describe("isFirstPartySource: the source-signature predicate (#979)", () => {
 
 describe("listingProvenance / recordProvenance normalisation", () => {
   it("normalises a third-party listing to unverified with its source label", () => {
-    const result = listingProvenance(listing(), ACME_LABEL);
+    const result = listingProvenance(acmeListing(), ACME_LABEL);
     expect(result).toEqual({
       sourceId: ACME_SOURCE_ID,
       sourceLabel: ACME_LABEL,
@@ -139,8 +88,8 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   // A catalog entry is never orphaned: orphaning is a property of an install
   // record whose source was removed, not of a listing you could still install.
   it("never marks a listing orphaned, whatever its source", () => {
-    expect(listingProvenance(listing(), ACME_LABEL).orphaned).toBe(false);
-    expect(listingProvenance(listing({ sourceId: FIRST_PARTY_SOURCE_ID }), "x").orphaned).toBe(
+    expect(listingProvenance(acmeListing(), ACME_LABEL).orphaned).toBe(false);
+    expect(listingProvenance(acmeListing({ sourceId: FIRST_PARTY_SOURCE_ID }), "x").orphaned).toBe(
       false,
     );
   });
@@ -152,7 +101,7 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   // the self-asserted id is not a trust root.
   it("fails a first-party id with no provenance fields closed to unverified, not first-party", () => {
     for (const id of FIRST_PARTY_PLUGIN_IDS) {
-      const result = recordProvenance(record({ id, source: "user" }));
+      const result = recordProvenance(makePluginRecord({ id, source: "user" }));
       expect(result.sourceId).toBe(UNKNOWN_SOURCE_ID);
       expect(result.sourceLabel).toBe(UNKNOWN_SOURCE_LABEL);
       expect(trustTreatmentOf(result)).toBe("unverified");
@@ -164,7 +113,7 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   it("reads a first-party plugin carrying a stamped first-party row as verified first-party", () => {
     for (const id of FIRST_PARTY_PLUGIN_IDS) {
       const result = recordProvenance(
-        record({
+        makePluginRecord({
           id,
           source: "user",
           sourceId: FIRST_PARTY_SOURCE_ID,
@@ -187,7 +136,7 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   // unverified, so arbitrary code can never wear the green first-party treatment
   // in the installed-plugins tab by carrying no row (#981).
   it("reads an unknown plugin with no provenance fields as unverified, not first-party", () => {
-    const result = recordProvenance(record({ id: "totally-evil", source: "user" }));
+    const result = recordProvenance(makePluginRecord({ id: "totally-evil", source: "user" }));
     expect(result.sourceId).toBe(UNKNOWN_SOURCE_ID);
     expect(result.sourceLabel).toBe(UNKNOWN_SOURCE_LABEL);
     expect(trustTreatmentOf(result)).toBe("unverified");
@@ -198,7 +147,11 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   // first-party by name.
   it("prefers a stamped third-party source id even for a first-party id", () => {
     const result = recordProvenance(
-      record({ id: "process", sourceId: ACME_SOURCE_ID, unverified: true }),
+      makePluginRecord({
+        id: "process",
+        sourceId: ACME_SOURCE_ID,
+        unverified: true,
+      }),
     );
     expect(result.sourceId).toBe(ACME_SOURCE_ID);
     expect(trustTreatmentOf(result)).toBe("unverified");
@@ -206,7 +159,7 @@ describe("listingProvenance / recordProvenance normalisation", () => {
 
   it("derives a third-party record's label from its retained source URL", () => {
     const result = recordProvenance(
-      record({
+      makePluginRecord({
         sourceId: ACME_SOURCE_ID,
         sourceUrl: "https://marketplace.acme.example/catalog.json",
         unverified: true,
@@ -221,15 +174,27 @@ describe("listingProvenance / recordProvenance normalisation", () => {
   // something nameable rather than blow up or render an empty chip.
   it("falls back to the raw URL, then the source id, for an unusable source URL", () => {
     expect(
-      recordProvenance(record({ sourceId: ACME_SOURCE_ID, sourceUrl: "not a url" })).sourceLabel,
+      recordProvenance(
+        makePluginRecord({
+          sourceId: ACME_SOURCE_ID,
+          sourceUrl: "not a url",
+        }),
+      ).sourceLabel,
     ).toBe("not a url");
-    expect(recordProvenance(record({ sourceId: ACME_SOURCE_ID })).sourceLabel).toBe(ACME_SOURCE_ID);
+    expect(recordProvenance(makePluginRecord({ sourceId: ACME_SOURCE_ID })).sourceLabel).toBe(
+      ACME_SOURCE_ID,
+    );
   });
 
   it("carries the record's orphaned flag through", () => {
-    expect(recordProvenance(record({ sourceId: ACME_SOURCE_ID, orphaned: true })).orphaned).toBe(
-      true,
-    );
-    expect(recordProvenance(record({ sourceId: ACME_SOURCE_ID })).orphaned).toBe(false);
+    expect(
+      recordProvenance(
+        makePluginRecord({
+          sourceId: ACME_SOURCE_ID,
+          orphaned: true,
+        }),
+      ).orphaned,
+    ).toBe(true);
+    expect(recordProvenance(makePluginRecord({ sourceId: ACME_SOURCE_ID })).orphaned).toBe(false);
   });
 });

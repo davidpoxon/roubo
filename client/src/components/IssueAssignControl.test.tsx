@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { CapturedUserId } from "@roubo/shared";
@@ -8,6 +8,7 @@ import { ApiError } from "../lib/api";
 import * as api from "../lib/api";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../test/axe";
+import { renderWithProviders } from "../test/renderWithProviders";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -30,11 +31,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-function renderWithClient(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
-}
-
 describe("IssueAssignControl", () => {
   it("TC-040: clicking 'Assign to me' calls assignIssueToUser with the captured identity and optimistically flips the label", async () => {
     const user = userEvent.setup();
@@ -47,7 +43,7 @@ describe("IssueAssignControl", () => {
         }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -78,7 +74,7 @@ describe("IssueAssignControl", () => {
         }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -105,7 +101,7 @@ describe("IssueAssignControl", () => {
       new ApiError("rpc-error", 502, undefined, { error: "rpc-error", message: verbatim }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -125,7 +121,7 @@ describe("IssueAssignControl", () => {
   });
 
   it("renders nothing when capturedUserId is undefined", () => {
-    renderWithClient(
+    renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -138,7 +134,7 @@ describe("IssueAssignControl", () => {
   });
 
   it("does not call any plugin RPC on mount or re-render without user interaction", () => {
-    const { rerender } = renderWithClient(
+    const { rerender } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -174,7 +170,7 @@ describe("IssueAssignControl", () => {
         }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -197,7 +193,7 @@ describe("IssueAssignControl", () => {
   });
 
   it("re-syncs the label to the source when the assignees prop changes (refresh reconciliation)", () => {
-    const { rerender } = renderWithClient(
+    const { rerender } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-42"
@@ -226,7 +222,7 @@ describe("IssueAssignControl", () => {
   describe("WU-033: alert-backed bench disabled state", () => {
     it("renders the button disabled and does not invoke the API when isDisabled is set", async () => {
       const user = userEvent.setup();
-      renderWithClient(
+      renderWithProviders(
         <IssueAssignControl
           projectId="p1"
           externalId="org/repo#code-scanning-7"
@@ -252,7 +248,7 @@ describe("IssueAssignControl", () => {
       // hover/focus events in the browser. The verbatim copy is enforced
       // statically by the BenchDetail source constant and verified in the
       // BenchDetail integration test.
-      renderWithClient(
+      renderWithProviders(
         <IssueAssignControl
           projectId="p1"
           externalId="org/repo#code-scanning-7"
@@ -269,7 +265,7 @@ describe("IssueAssignControl", () => {
     });
 
     it("renders disabled without tooltip wrapping when disabledTooltip is omitted", () => {
-      renderWithClient(
+      renderWithProviders(
         <IssueAssignControl
           projectId="p1"
           externalId="org/repo#code-scanning-7"
@@ -293,7 +289,7 @@ describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
   });
 
   it("has no axe violations in the enabled state", async () => {
-    const { container } = renderWithClient(
+    const { container } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-1"
@@ -306,7 +302,7 @@ describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
   });
 
   it("has no axe violations in the assigned state", async () => {
-    const { container } = renderWithClient(
+    const { container } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-1"
@@ -323,7 +319,7 @@ describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
   });
 
   it("has no axe violations in the disabled state with a documented tooltip", async () => {
-    const { container } = renderWithClient(
+    const { container } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-1"
@@ -338,7 +334,7 @@ describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
   });
 
   it("has no axe violations in the disabled state without a tooltip", async () => {
-    const { container } = renderWithClient(
+    const { container } = renderWithProviders(
       <IssueAssignControl
         projectId="p1"
         externalId="ROUBO-1"

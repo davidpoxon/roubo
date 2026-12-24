@@ -264,7 +264,7 @@ import * as projectRegistry from "./project-registry.js";
 import * as activePlugin from "./active-plugin.js";
 import { need } from "../../shared/test/items.js";
 import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
-import { methodNotFound } from "../test/plugins.js";
+import { methodNotFound } from "../../shared/test/plugins.js";
 
 let dockerPullMock = pullsAtOnce;
 let dockerFollowProgressMock = progressEnds;

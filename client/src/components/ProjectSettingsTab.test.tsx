@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Routes, Route, useLocation } from "react-router";
+import { MemoryRouter, Routes, Route } from "react-router";
 import { renderWithProviders } from "../test/renderWithProviders";
 import ProjectSettingsTab from "./ProjectSettingsTab";
 import type { RegisteredProject } from "@roubo/shared";
@@ -10,6 +10,7 @@ import { useProjects } from "../hooks/useProjects";
 import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { useToast } from "../hooks/useToast";
 import { useSettingsOverviewDraft } from "./project-settings/useSettingsOverviewDraft";
+import { LocationCapture } from "../test/location";
 
 // The real hooks of the parts that this file does not replace call these
 // endpoints. None is under test here, so each query stays loading (#1840).
@@ -210,12 +211,6 @@ const defaultDraft = {
   discard: vi.fn(),
   justSavedRef: { current: false },
 };
-
-function LocationCapture({ onChange }: { onChange: (path: string) => void }) {
-  const location = useLocation();
-  onChange(location.pathname);
-  return null;
-}
 
 function renderTab(projectId = "my-app") {
   let capturedPath = "";

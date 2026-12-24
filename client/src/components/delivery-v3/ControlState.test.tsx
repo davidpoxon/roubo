@@ -4,67 +4,28 @@
 // history of the view, so a reload shows the same state.
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { selectControlEntries } from "@roubo/shared/delivery-v3/selectors/lifecycle";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ControlState, { ControlList } from "./ControlState";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View } from "../../test/delivery-v3";
+import { v3Control, v3ControlsOf } from "../../../../shared/test/delivery-v3";
 
 const AT = "2026-12-15T09:40:00Z";
 const REASON = "the mode is auto already";
 
-const CONTROLS: DeliveryV3Control[] = [
-  {
-    contract: "3.0.0",
-    control_seq: 4,
-    at: AT,
-    author: "Ada Operator",
-    kind: "pause",
-    target: null,
-    data: {},
-  },
-  {
-    contract: "3.0.0",
-    control_seq: 5,
-    at: AT,
-    author: "Ada Operator",
-    kind: "mode.switch",
-    target: null,
-    data: { mode: "auto" },
-  },
-  {
-    contract: "3.0.0",
-    control_seq: 6,
-    at: AT,
-    author: "Ada Operator",
-    kind: "steering.note",
-    target: null,
-    data: { note: "Keep it small", units: ["WU-003"] },
-  },
+const CONTROLS = [
+  v3Control(4, "pause"),
+  v3Control(5, "mode.switch", { mode: "auto" }),
+  v3Control(6, "steering.note", { note: "Keep it small", units: ["WU-003"] }),
 ];
 
-function record(controls: DeliveryV3Record["controls"]): DeliveryV3Record {
-  return { ...v3FixtureRecord(), controls };
-}
-
-const HANDLED_3 = record({ handled_seq: 3, refused: [] });
-const HANDLED_6 = record({
-  handled_seq: 6,
-  refused: [{ source: "bench", seq: 5, kind: "mode.switch", reason: REASON, at: AT }],
-});
-
-function viewOf(rec: DeliveryV3Record): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: rec.updated_at,
-    record: rec,
-    controls: CONTROLS.filter((control) => control.control_seq > rec.controls.handled_seq),
-    history: CONTROLS,
-    session: { id: null, state: "none", attention: null },
-  };
-}
+const HANDLED_3 = deliveryV3Record(v3ControlsOf(3));
+const HANDLED_6 = deliveryV3Record(
+  v3ControlsOf(6, [{ source: "bench", seq: 5, kind: "mode.switch", reason: REASON, at: AT }]),
+);
 
 function states(): Record<string, string | null> {
   return Object.fromEntries(
@@ -78,7 +39,7 @@ function states(): Record<string, string | null> {
 }
 
 function list(rec: DeliveryV3Record) {
-  const view = viewOf(rec);
+  const view = v3View(rec, { history: CONTROLS });
   return (
     <ControlList
       entries={selectControlEntries(rec, { controls: view.controls, history: view.history })}
@@ -117,7 +78,7 @@ describe("DCB-TC-093: show a control as sent, as applied and as refused", () => 
   it("test_dcb_tc_093_the_steer_screen_of_a_reloaded_tab_lists_each_control_with_its_state", () => {
     renderWithProviders(
       <V3DeliveryTab
-        view={viewOf(HANDLED_6)}
+        view={v3View(HANDLED_6, { history: CONTROLS })}
         projectId="demo"
         benchId={4}
         countOn={false}

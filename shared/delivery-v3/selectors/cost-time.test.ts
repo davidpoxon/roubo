@@ -1,10 +1,7 @@
 // The cost and the time split of a delivery of contract 3 (DCB-WU-003,
 // DCB-TC-017, DCB-TC-018).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
+import { type DeliveryV3Record } from "../contract";
 import {
   V3_TIME_PARTS,
   durationText,
@@ -13,20 +10,10 @@ import {
   selectTimeSplit,
   usdText,
 } from "./cost-time";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-function running(): DeliveryV3Record {
-  const raw: unknown = JSON.parse(
-    fs.readFileSync(path.join(here, "../fixtures/delivery-record.running.valid.json"), "utf8"),
-  );
-  const read = parseDeliveryV3Record(raw);
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
+import { deliveryV3Record } from "../../test/delivery.js";
 
 function withCost(spent: number, budget: number): DeliveryV3Record {
-  const record = running();
+  const record = deliveryV3Record();
   return { ...record, cost: { ...record.cost, spent_usd: spent, soft_budget_usd: budget } };
 }
 
@@ -34,7 +21,7 @@ function withCost(spent: number, budget: number): DeliveryV3Record {
 function withPhaseTimes(
   times: Array<DeliveryV3Record["units"][number]["phase_times"]>,
 ): DeliveryV3Record {
-  const record = running();
+  const record = deliveryV3Record();
   return {
     ...record,
     units: record.units.map((unit, index) => ({

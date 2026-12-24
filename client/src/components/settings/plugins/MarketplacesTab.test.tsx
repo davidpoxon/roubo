@@ -15,30 +15,13 @@ vi.mock("../../../hooks/useMarketplaceSources");
 
 import { useMarketplaceSources as _useSources } from "../../../hooks/useMarketplaceSources";
 import MarketplacesTab from "./MarketplacesTab";
+import {
+  ACME_SUMMARY as ACME,
+  FIRST_PARTY_SUMMARY as FIRST_PARTY,
+} from "../../../test/marketplace";
+import { setSources } from "../../../test/marketplace-sources";
 
 const mockedSources = vi.mocked(_useSources);
-
-const FIRST_PARTY: MarketplaceSourceSummary = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  hasCredential: false,
-  registeredAt: "1970-01-01T00:00:00.000Z",
-};
-
-const ACME: MarketplaceSourceSummary = {
-  id: "marketplace-acme-example-1a2b3c4d",
-  url: "https://marketplace.acme.example/catalog.json",
-  hasCredential: true,
-  registeredAt: "2026-07-15T09:30:00.000Z",
-};
-
-function setSources(sources: MarketplaceSourceSummary[]) {
-  mockedSources.mockReturnValue({
-    data: { sources },
-    isLoading: false,
-    error: null,
-  } as unknown as ReturnType<typeof _useSources>);
-}
 
 beforeEach(() => {
   vi.clearAllMocks();

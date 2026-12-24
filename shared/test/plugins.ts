@@ -1,5 +1,5 @@
-// The plugins that the plugin manager would list.
-import type { PluginManifest, PluginRecord } from "@roubo/shared";
+// The plugins that the plugin manager lists, and the preview of an install.
+import type { InstallPreview, PluginManifest, PluginRecord } from "../types.js";
 
 /** The permissions of a plugin that may do nothing, with `overrides`. */
 export function makePermissions(
@@ -66,6 +66,40 @@ export function makeAgentRecord(overrides: Partial<PluginRecord> = {}): PluginRe
     status: "enabled",
     ...overrides,
   });
+}
+
+/** The manifest of the integration plugin `github-com`. */
+export function makeGithubManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
+  return makeManifest({
+    id: "github-com",
+    name: "GitHub.com",
+    version: "1.2.3",
+    description: "Pulls issues from GitHub.com",
+    permissions: makePermissions({ network: { hosts: ["api.github.com"] } }),
+    ...overrides,
+  } as Partial<PluginManifest>);
+}
+
+/** The record of the bundled plugin `github-com`, which is enabled and runs. */
+export function makeGithubRecord(overrides: Partial<PluginRecord> = {}): PluginRecord {
+  return makePluginRecord({
+    id: "github-com",
+    manifest: makeGithubManifest(),
+    source: "bundled",
+    status: "enabled",
+    pid: 1234,
+    ...overrides,
+  });
+}
+
+/** The preview of an install from git, which waits for the confirmation. */
+export function makeInstallPreview(overrides: Partial<InstallPreview> = {}): InstallPreview {
+  return {
+    stagingToken: "11111111-1111-1111-1111-111111111111",
+    manifest: makeManifest(),
+    source: { type: "git", url: "https://github.com/example/echo.git" },
+    ...overrides,
+  };
 }
 
 /** The error of a plugin that does not serve `method`. */

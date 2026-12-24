@@ -19,7 +19,7 @@ import { useLivePlugins, useShippedPlugins, writePlugin } from "../test/live-plu
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
-import { makePermissions } from "../test/plugins.js";
+import { makePermissions } from "../../shared/test/plugins.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();

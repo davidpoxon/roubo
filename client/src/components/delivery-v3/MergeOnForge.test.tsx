@@ -11,9 +11,11 @@ import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v
 import { MERGE_NOTE, NO_VALID_PR_URL_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
-import { v3Layer, v3RecordWithStacks } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { v3Layer, v3RecordWithStacks } from "../../../../shared/test/delivery-v3";
+import { v3View, unitElement } from "../../test/delivery-v3";
+import { secondsAfter } from "../../../../shared/test/time";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -27,9 +29,7 @@ const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
 // The button of the strip names its unit in its text.
 const STRIP_BUTTON = "Merge WU-002 on GitHub, opens in the browser";
 
-function minutesBefore(minutes: number, at = NOW): string {
-  return new Date(Date.parse(at) - minutes * 60_000).toISOString();
-}
+const minutesBefore = (minutes: number) => secondsAfter(NOW, -60 * minutes);
 
 function wu002(extra: Partial<DeliveryV3Layer> = {}): DeliveryV3Layer {
   return v3Layer("WU-002", "ready", {
@@ -80,28 +80,9 @@ function recordOf(layer = wu002(), patch: Partial<DeliveryV3Record> = {}): Deliv
   return { ...record, host: { ...record.host, run_seen_at: NOW }, ...patch };
 }
 
-function viewOf(record: DeliveryV3Record, now = NOW): DeliveryV3View {
-  return {
-    contract: "v3",
-    now,
-    record,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function layerOf(unit: string): HTMLElement {
-  const layer = document.querySelector<HTMLElement>(
-    `[data-testid="stack-layer"][data-unit="${unit}"]`,
-  );
-  if (layer === null) throw new Error(`no layer ${unit}`);
-  return layer;
-}
-
-function strip(): HTMLElement {
-  return screen.getByRole("region", { name: "Needs you" });
-}
+const viewOf = (record: DeliveryV3Record, now = NOW) => v3View(record, { now });
+const layerOf = (unit: string) => unitElement(unit, "stack-layer");
+const strip = () => screen.getByRole("region", { name: "Needs you" });
 
 function render(view: DeliveryV3View) {
   const result = renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} />);

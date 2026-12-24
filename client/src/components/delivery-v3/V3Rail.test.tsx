@@ -2,25 +2,24 @@
 // cost against the soft budget and the run time against the estimate in the
 // rail, and the screen of the cases, the time split and the digest (DCB-TC-017,
 // DCB-TC-018, DCB-TC-019, DCB-TC-024, DCB-TC-118, DCB-TC-119).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import type { CaseStatus } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { caseResult, planCase, testbenchPlan } from "../../test/testbench-plan";
+import { caseResult, makeCase } from "../../../../shared/test/testbench";
+import { testbenchPlan } from "../../test/testbench-plan";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { shownRegions } from "../../test/regions";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View } from "../../test/delivery-v3";
+import { at } from "../../../../shared/test/items";
+import { screenFixture, screenView } from "../../../../shared/test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -30,20 +29,10 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
 }));
 
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
 // The running record with a cost of USD 21.40 of USD 60, the run of DCB-TC-118
 // and these phase times on its first units.
 function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
-  const base = v3FixtureRecord();
+  const base = deliveryV3Record();
   const times = [
     { agent: 30, checks: 10, operator_merge: 5, kernel: 2, other_wait: 3 },
     { agent: 25, checks: 8, operator_merge: 0, kernel: 1, other_wait: 0 },
@@ -67,17 +56,6 @@ function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   };
 }
 
-function view(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z"): DeliveryV3View {
-  return {
-    contract: "v3",
-    now,
-    record: rec,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
 function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
   return render(<V3Rail record={rec} now={now} />);
 }
@@ -87,11 +65,11 @@ function servePlan(more: Record<string, CaseStatus> = {}): void {
   vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
     testbenchPlan(
       [
-        planCase("DCB-TC-017", "Show the digest, the cases and the time split"),
-        planCase("DCB-TC-018", "Show the cost with no soft budget"),
-        planCase("DCB-TC-019", "Leave out the old views"),
+        makeCase("DCB-TC-017", { title: "Show the digest, the cases and the time split" }),
+        makeCase("DCB-TC-018", { title: "Show the cost with no soft budget" }),
+        makeCase("DCB-TC-019", { title: "Leave out the old views" }),
         {
-          ...planCase("DCB-TC-900", "A retired case"),
+          ...makeCase("DCB-TC-900", { title: "A retired case" }),
           lifecycle: { state: "retired", reason: "gone" },
         },
       ],
@@ -204,12 +182,12 @@ describe("DCB-TC-018: the cost with no soft budget and with a passed one", () =>
       screen.queryAllByRole("button").map((button) => button.textContent ?? "");
     // The buttons of a delivery within its budget.
     const budgeted = renderWithProviders(
-      <V3DeliveryTab view={view(base)} projectId="demo" benchId={4} />,
+      <V3DeliveryTab view={v3View(base)} projectId="demo" benchId={4} />,
     );
     const withinBudget = buttonNames();
     budgeted.unmount();
     const over = record({ host: base.host, cost: { ...base.cost, spent_usd: 64.6 } });
-    renderWithProviders(<V3DeliveryTab view={view(over)} projectId="demo" benchId={4} />);
+    renderWithProviders(<V3DeliveryTab view={v3View(over)} projectId="demo" benchId={4} />);
     expect(screen.getByTestId("v3-cost-over")).toHaveTextContent("USD 4.60 above the soft budget");
     // A soft budget stops nothing: above it, the tab offers no stop, pause or
     // wind-down that it does not offer within it.
@@ -255,7 +233,11 @@ describe("DCB-TC-118: the run time against the estimate while the delivery runs"
 
   it("test_dcb_tc_118_reads_the_run_time_from_the_time_of_the_server_in_the_view", () => {
     renderWithProviders(
-      <V3DeliveryTab view={view(record(), "2026-12-15T12:30:00Z")} projectId="demo" benchId={4} />,
+      <V3DeliveryTab
+        view={v3View(record(), { now: "2026-12-15T12:30:00Z" })}
+        projectId="demo"
+        benchId={4}
+      />,
     );
     expect(screen.getByTestId("v3-run-time-value")).toHaveTextContent("3 h 50 min");
   });
@@ -377,10 +359,10 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
 
 describe("the open decision of a delivery that takes no answer", () => {
   it("offers the card of the decision, and no option, once the delivery is wound down", async () => {
-    const options = v3FixtureRecord().decisions[0]?.options ?? [];
+    const options = deliveryV3Record().decisions[0]?.options ?? [];
     expect(options.length).toBeGreaterThan(0);
     const { rerender } = renderWithProviders(
-      <V3DeliveryTab view={view(record())} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(record())} projectId="demo" benchId={4} countOn={false} />,
     );
     const rail = () => within(screen.getByRole("list", { name: "Open decisions" }));
     expect(
@@ -391,7 +373,7 @@ describe("the open decision of a delivery that takes no answer", () => {
 
     rerender(
       <V3DeliveryTab
-        view={view(record({ phase: "wound_down" }))}
+        view={v3View(record({ phase: "wound_down" }))}
         projectId="demo"
         benchId={4}
         countOn={false}
@@ -410,7 +392,7 @@ describe("the open decision of a delivery that takes no answer", () => {
 describe("DCB-TC-017: the digest screen of the new core", () => {
   async function openDigest(rec = record()) {
     const result = renderWithProviders(
-      <V3DeliveryTab view={view(rec)} projectId="demo" benchId={4} />,
+      <V3DeliveryTab view={v3View(rec)} projectId="demo" benchId={4} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
     return result;
@@ -490,7 +472,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     });
     const tab = (seq: number) => (
       <V3DeliveryTab
-        view={view(record({ seq }))}
+        view={v3View(record({ seq }))}
         projectId="demo"
         benchId={4}
         initialView={{ name: "digest" }}
@@ -514,7 +496,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   it("marks a digest of changes seen at its own seq, not at a later seq of the record", async () => {
     const tab = (seq: number) => (
       <V3DeliveryTab
-        view={view(record({ seq }))}
+        view={v3View(record({ seq }))}
         projectId="demo"
         benchId={4}
         initialView={{ name: "digest" }}
@@ -536,7 +518,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       entries: [],
     });
     const tab = (seq: number) => (
-      <V3DeliveryTab view={view(record({ seq }))} projectId="demo" benchId={4} />
+      <V3DeliveryTab view={v3View(record({ seq }))} projectId="demo" benchId={4} />
     );
     const { rerender } = renderWithProviders(tab(42));
     await userEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
@@ -653,7 +635,7 @@ describe("the digest line of a decision with no unit", () => {
     });
     renderWithProviders(
       <V3DeliveryTab
-        view={view(
+        view={v3View(
           record({
             decisions: [
               { ...decision, id: "D-8", unit: null },
@@ -692,7 +674,7 @@ describe("the digest lines of two decisions of one unit", () => {
     });
     renderWithProviders(
       <V3DeliveryTab
-        view={view(
+        view={v3View(
           record({
             decisions: [
               { ...decision, id: "D-8", unit: "WU-005" },
@@ -745,7 +727,7 @@ describe("DCB-TC-019: the new core leaves out the old views", () => {
       expect(screen.queryByText(/cross-check/i)).toBeNull();
       expect(screen.queryByText(/gate sitting/i)).toBeNull();
     };
-    renderWithProviders(<V3DeliveryTab view={view(rec)} projectId="demo" benchId={4} />);
+    renderWithProviders(<V3DeliveryTab view={v3View(rec)} projectId="demo" benchId={4} />);
     absent();
     await userEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
     await screen.findByTestId("v3-digest");
@@ -759,16 +741,12 @@ describe("DCB-TC-019: the new core leaves out the old views", () => {
 
 describe("DCB-TC-024: the dense fixture of the digest screen", () => {
   it("test_dcb_tc_024_shows_each_of_the_28_items_and_keeps_the_full_text_of_the_label_of_67_characters", async () => {
-    const parsed = parseScreenFixture(
-      JSON.parse(fs.readFileSync(path.join(SCREENS, "digest.json"), "utf8")),
-    );
-    if (!parsed.ok) throw new Error(parsed.error);
-    const fixtureView = screenFixtureView(parsed.fixture);
-    if (fixtureView.contract !== "v3") throw new Error("not v3");
+    const fixture = screenFixture("digest");
+    const fixtureView = screenView("digest");
     // The items of the screen are the cases of the fixture, as the fixture
     // bench serves them for the test plan.
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
-      testbenchPlan(parsed.fixture.cases.map((item) => planCase(item.id, item.title))),
+      testbenchPlan(fixture.cases.map((item) => makeCase(item.id, { title: item.title }))),
     );
     await act(async () => {
       renderWithProviders(
@@ -783,7 +761,7 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     const cases = await screen.findByTestId("v3-cases");
     const rows = await within(cases).findAllByRole("listitem");
     expect(rows).toHaveLength(28);
-    const longest = parsed.fixture.cases
+    const longest = fixture.cases
       .map((item) => item.title)
       .reduce((a, b) => (b.length > a.length ? b : a));
     const label = within(cases).getByText(longest);

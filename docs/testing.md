@@ -117,7 +117,7 @@ A client test clicks, types and presses keys with `userEvent`, and awaits each c
 
 | Case                                 | Use                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A long text whose keys do not matter | `pasteInto(user, field, text)` of `client/src/test/paste.ts`: typing 300 characters runs 300 updates                                                                                   |
+| A long text whose keys do not matter | `pasteInto(user, field, text)` of `client/src/test/fields.ts`: typing 300 characters runs 300 updates                                                                                  |
 | A `<select>`                         | `userEvent.selectOptions`, which fails for an option that the list does not have                                                                                                       |
 | Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                                                                                           |
 | A fake clock                         | `useFakeClock()` of `client/src/test/fake-clock.ts`, then `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`. On a clock that stands still, a call of `userEvent` never ends |

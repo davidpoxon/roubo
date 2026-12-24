@@ -50,6 +50,7 @@ import {
 import { useTeardownTracker as _useTeardownTracker } from "../hooks/useClearingTracker";
 import { useToast as _useToast } from "../hooks/useToast";
 import BenchCard from "./BenchCard";
+import { makeBench } from "../test/projects";
 
 const mockedUseStartBench = vi.mocked(_useStartBench);
 const mockedUseStopBench = vi.mocked(_useStopBench);
@@ -58,23 +59,6 @@ const mockedUseCleanupAndRetryBench = vi.mocked(_useCleanupAndRetryBench);
 const mockedUseRestartBenchWithConfig = vi.mocked(_useRestartBenchWithConfig);
 const mockedUseTeardownTracker = vi.mocked(_useTeardownTracker);
 const mockedUseToast = vi.mocked(_useToast);
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-1",
-    branch: "feat/my-feature",
-    workspacePath: "/workspaces/proj-1/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
-}
 
 function makeDefaultMutations() {
   const startMutate = vi.fn();

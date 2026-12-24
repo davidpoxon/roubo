@@ -20,7 +20,7 @@ import {
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { passTime, useFakeClock } from "../../test/fake-clock";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -52,6 +52,7 @@ import SpecBenchTestBench, {
 } from "./SpecBenchTestBench";
 import { LAUNCH_GRACE_MS } from "./delivery-startup";
 import { specCasesPath } from "./spec-cases-path";
+import { openCase } from "../../test/delivery-views";
 
 const bench = {
   id: 3,
@@ -94,14 +95,6 @@ function snapshot(sitting: DeliverySnapshotResponse["sitting"]): DeliverySnapsho
   const record = fourUnitRecord();
   record.stack.gates[0] = { ...record.stack.gates[0], cases: CASES };
   return { ...foldDelivery({ record, events: [] }), ...(sitting && { sitting }) };
-}
-
-type User = ReturnType<typeof userEvent.setup>;
-
-// Chooses a case in the Cases list and returns the Case panel that shows it.
-async function openCase(user: User, list: HTMLElement, caseId: string): Promise<HTMLElement> {
-  await user.click(within(list).getByRole("button", { name: new RegExp(`^${caseId} ·`) }));
-  return screen.getByRole("region", { name: `Case ${caseId}` });
 }
 
 function setReducedMotion(reduced: boolean): void {

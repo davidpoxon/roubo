@@ -10,9 +10,11 @@ import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delive
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { RelaunchLiveDialog, RelaunchModelDialog } from "./RelaunchDialog";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View } from "../../test/delivery-v3";
+import { region } from "../../test/regions";
 
 // The delivery agent of the bench, which declares the models A and B and the
 // efforts medium and high.
@@ -54,9 +56,9 @@ const NOW = "2026-12-15T09:40:00.000Z";
 
 // The view of the running record with its last beat `seconds` before `now`.
 function viewOf(seconds: number, session: DeliveryV3SessionView): DeliveryV3View {
-  const record = v3FixtureRecord();
+  const record = deliveryV3Record();
   record.host.run_seen_at = new Date(Date.parse(NOW) - seconds * 1000).toISOString();
-  return { contract: "v3", now: NOW, record, controls: [], history: [], session };
+  return v3View(record, { now: NOW, session });
 }
 
 const ENDED: DeliveryV3SessionView = { id: "session-1", state: "ended", attention: null };
@@ -79,6 +81,9 @@ function renderTab(
   );
 }
 
+const line = () => region("main-session");
+const strip = () => region("needs-you");
+
 /** The model dialog of agent X, and the start that it calls. */
 function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>[0]> = {}) {
   const onStart = vi.fn();
@@ -96,18 +101,6 @@ function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>
     />,
   );
   return onStart;
-}
-
-function line(): HTMLElement {
-  const element = document.querySelector<HTMLElement>('[data-region="main-session"]');
-  if (element === null) throw new Error("no line Main session");
-  return element;
-}
-
-function strip(): HTMLElement {
-  const element = document.querySelector<HTMLElement>('[data-region="needs-you"]');
-  if (element === null) throw new Error("no strip");
-  return element;
 }
 
 beforeEach(() => {

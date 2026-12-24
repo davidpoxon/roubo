@@ -27,6 +27,7 @@ import {
 import { axe } from "vitest-axe";
 import { CategoryRow } from "./PluginConfigureDialog";
 import { expectNoAxeFindings } from "../test/axe";
+import { inputIn } from "../test/fields";
 
 vi.mock("../hooks/useProjectIntegration", () => ({
   useTestIntegrationConnection: vi.fn(),
@@ -113,13 +114,6 @@ const mockedUseSaveFields = vi.mocked(useSaveIntegrationFields);
 const mockedUseDerivedSources = vi.mocked(useDerivedGithubSources);
 const mockedUseSourceCandidates = vi.mocked(useSourceCandidates);
 const mockedUseStatusCategories = vi.mocked(useStatusCategories);
-
-function inputIn(testId: string): HTMLInputElement {
-  const wrapper = screen.getByTestId(testId);
-  const input = wrapper.querySelector("input");
-  if (!input) throw new Error(`No <input> inside ${testId}`);
-  return input as HTMLInputElement;
-}
 
 type Plugin = NonNullable<ProjectIntegrationState["plugin"]>;
 

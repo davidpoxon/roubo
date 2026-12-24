@@ -6,12 +6,11 @@ import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import V3DeliveryTab from "./V3DeliveryTab";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, v3Tab, sentV3Controls, unitElement } from "../../test/delivery-v3";
+import { v3Control } from "../../../../shared/test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -29,50 +28,7 @@ const AT = "2026-12-15T09:40:00Z";
 // holds in any time zone.
 const NOTE_CLOCK = localClockText(AT);
 
-function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
-  return { ...v3FixtureRecord(), ...patch };
-}
-
-function control(seq: number, note: string, units: string[]): DeliveryV3Control {
-  return {
-    contract: "3.0.0",
-    control_seq: seq,
-    at: AT,
-    author: "Ada Operator",
-    kind: "steering.note",
-    target: null,
-    data: { note, units },
-  };
-}
-
-function viewOf(
-  rec: DeliveryV3Record,
-  history: DeliveryV3Control[] = [],
-  controls: DeliveryV3Control[] = [],
-): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: rec.updated_at,
-    record: rec,
-    controls,
-    history,
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function tab(view: DeliveryV3View) {
-  return <V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />;
-}
-
-function sentRequests() {
-  return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , request]) => request);
-}
-
-function boxOf(unit: string): HTMLElement {
-  const choice = document.querySelector(`[data-unit="${unit}"]`);
-  if (choice === null) throw new Error(`no choice for ${unit}`);
-  return within(choice as HTMLElement).getByRole("checkbox");
-}
+const boxOf = (unit: string) => within(unitElement(unit)).getByRole("checkbox");
 
 async function chooseUnit(unit: string) {
   await userEvent.click(boxOf(unit));
@@ -95,9 +51,9 @@ describe("the directive of a note of another day", () => {
     const sentAt = new Date(2026, 11, 16, 9, 20).toISOString();
     const viewAt = new Date(2026, 11, 18, 8, 0).toISOString();
     renderWithProviders(
-      tab(
-        viewOf(
-          record({
+      v3Tab(
+        v3View(
+          deliveryV3Record({
             updated_at: viewAt,
             controls: { handled_seq: 1, refused: [] },
             directives: [
@@ -111,7 +67,18 @@ describe("the directive of a note of another day", () => {
               },
             ],
           }),
-          [{ ...control(1, "Lay out the stacks in one row", ["WU-003"]), at: sentAt }],
+          {
+            history: [
+              {
+                ...v3Control(1, "steering.note", {
+                  note: "Lay out the stacks in one row",
+                  units: ["WU-003"],
+                }),
+                at: sentAt,
+              },
+            ],
+            controls: [],
+          },
         ),
       ),
     );
@@ -125,7 +92,7 @@ describe("the directive of a note of another day", () => {
 describe("the steer view (the demonstration)", () => {
   it("dcb_wu_012_the_steer_view_of_a_running_record_sends_a_note_to_wu_003_and_shows_the_directive_with_its_note", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
-    const { rerender } = renderWithProviders(tab(viewOf(record())));
+    const { rerender } = renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = document.querySelector('[data-region="steer"]');
     expect(region).not.toBeNull();
@@ -136,7 +103,7 @@ describe("the steer view (the demonstration)", () => {
     ).toEqual(["WU-002", "WU-003", "WU-004", "WU-005", "WU-006"]);
 
     await sendNote("Lay out the stacks in one row", ["WU-003"]);
-    expect(sentRequests()).toEqual([
+    expect(sentV3Controls()).toEqual([
       {
         kind: "steering.note",
         target: null,
@@ -149,11 +116,14 @@ describe("the steer view (the demonstration)", () => {
     expect(entry).toHaveTextContent("your note to WU-003");
 
     // The kernel applies the note and writes its directive.
-    const sent = control(1, "Lay out the stacks in one row", ["WU-003"]);
+    const sent = v3Control(1, "steering.note", {
+      note: "Lay out the stacks in one row",
+      units: ["WU-003"],
+    });
     rerender(
-      tab(
-        viewOf(
-          record({
+      v3Tab(
+        v3View(
+          deliveryV3Record({
             controls: { handled_seq: 1, refused: [] },
             directives: [
               {
@@ -166,7 +136,7 @@ describe("the steer view (the demonstration)", () => {
               },
             ],
           }),
-          [sent],
+          { history: [sent], controls: [] },
         ),
       ),
     );
@@ -188,7 +158,7 @@ describe("the steer view (the demonstration)", () => {
   });
 
   it("says which settings the delivery has now", async () => {
-    renderWithProviders(tab(viewOf(record())));
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByTestId("steer-settings-now")).toHaveTextContent(
       "Now: open cap 5, round limit 3. The other settings stay as init set them.",
@@ -196,7 +166,7 @@ describe("the steer view (the demonstration)", () => {
   });
 
   it("has Each unit on with no unit chosen, off with a chosen unit, and a press on it drops the chosen units", async () => {
-    renderWithProviders(tab(viewOf(record())));
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(boxOf(EACH)).toBeChecked();
     await chooseUnit("WU-003");
@@ -213,10 +183,10 @@ describe("the steer view (the demonstration)", () => {
 
 describe("the names of the units of a note", () => {
   it("gives each unit its id and its title, for a reader who does not see the board", async () => {
-    renderWithProviders(tab(viewOf(record())));
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     expect(screen.getByRole("checkbox", { name: "Each unit" })).toBeChecked();
-    const title = record().plan.units.find((unit) => unit.id === "WU-003")?.title;
+    const title = deliveryV3Record().plan.units.find((unit) => unit.id === "WU-003")?.title;
     expect(title).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: `WU-003, ${title}` })).not.toBeChecked();
   });
@@ -225,8 +195,8 @@ describe("the names of the units of a note", () => {
 describe("a chosen unit that a note cannot reach any more", () => {
   it("drops a chosen unit once it merges: Each unit is on again, and the note goes to each unit", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
-    const before = record();
-    const { rerender } = renderWithProviders(tab(viewOf(before)));
+    const before = deliveryV3Record();
+    const { rerender } = renderWithProviders(v3Tab(v3View(before)));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     await chooseUnit("WU-003");
     await chooseUnit("WU-004");
@@ -235,24 +205,24 @@ describe("a chosen unit that a note cannot reach any more", () => {
     // WU-003 merges on the next frame of the record: its box goes, and
     // WU-004 stays chosen.
     const merged = (ids: string[]) =>
-      record({
+      deliveryV3Record({
         units: before.units.map((unit) =>
           ids.includes(unit.id) ? { ...unit, status: "merged" as const } : unit,
         ),
       });
-    rerender(tab(viewOf(merged(["WU-003"]))));
+    rerender(v3Tab(v3View(merged(["WU-003"]))));
     expect(document.querySelector('[data-unit="WU-003"]')).toBeNull();
     expect(boxOf("WU-004")).toBeChecked();
     expect(boxOf(EACH)).not.toBeChecked();
 
     // WU-004 merges too: no chosen unit is left, so Each unit is on, and the
     // note names no unit that the kernel would refuse.
-    rerender(tab(viewOf(merged(["WU-003", "WU-004"]))));
+    rerender(v3Tab(v3View(merged(["WU-003", "WU-004"]))));
     expect(boxOf(EACH)).toBeChecked();
     await userEvent.type(screen.getByLabelText("Note"), "Name each layer");
     await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
-    await waitFor(() => expect(sentRequests()).toHaveLength(1));
-    expect(sentRequests()[0]).toEqual({
+    await waitFor(() => expect(sentV3Controls()).toHaveLength(1));
+    expect(sentV3Controls()[0]).toEqual({
       kind: "steering.note",
       target: null,
       data: { note: "Name each layer", units: [] },
@@ -265,7 +235,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     vi.mocked(api.sendDeliveryV3Control)
       .mockResolvedValueOnce({ control_seq: 1 })
       .mockResolvedValueOnce({ control_seq: 2 });
-    const { rerender } = renderWithProviders(tab(viewOf(record())));
+    const { rerender } = renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
 
     // 1. A note to WU-003 and WU-004.
@@ -273,7 +243,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     // 2. A note to each unit: no unit chosen, so `units` is empty.
     expect(boxOf(EACH)).toBeChecked();
     await sendNote("Name each test after its case", []);
-    expect(sentRequests()).toEqual([
+    expect(sentV3Controls()).toEqual([
       {
         kind: "steering.note",
         target: null,
@@ -288,9 +258,9 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
 
     // 3. The kernel writes both directives.
     rerender(
-      tab(
-        viewOf(
-          record({
+      v3Tab(
+        v3View(
+          deliveryV3Record({
             controls: { handled_seq: 2, refused: [] },
             directives: [
               {
@@ -311,10 +281,16 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
               },
             ],
           }),
-          [
-            control(1, "Share the layer component", ["WU-003", "WU-004"]),
-            control(2, "Name each test after its case", []),
-          ],
+          {
+            history: [
+              v3Control(1, "steering.note", {
+                note: "Share the layer component",
+                units: ["WU-003", "WU-004"],
+              }),
+              v3Control(2, "steering.note", { note: "Name each test after its case", units: [] }),
+            ],
+            controls: [],
+          },
         ),
       ),
     );
@@ -341,7 +317,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
   });
 
   it("dcb_wu_012_an_empty_note_sends_no_control", async () => {
-    renderWithProviders(tab(viewOf(record())));
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     await userEvent.type(screen.getByLabelText("Note"), "   ");
     await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
@@ -351,9 +327,9 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
 
   it("dcb_wu_012_a_refused_note_shows_the_reason_of_the_kernel", async () => {
     renderWithProviders(
-      tab(
-        viewOf(
-          record({
+      v3Tab(
+        v3View(
+          deliveryV3Record({
             controls: {
               handled_seq: 1,
               refused: [
@@ -367,7 +343,10 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
               ],
             },
           }),
-          [control(1, "Hurry", ["WU-099"])],
+          {
+            history: [v3Control(1, "steering.note", { note: "Hurry", units: ["WU-099"] })],
+            controls: [],
+          },
         ),
       ),
     );
@@ -391,9 +370,9 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
 
   it("dcb_wu_012_a_directive_of_the_session_shows_on_its_own", async () => {
     renderWithProviders(
-      tab(
-        viewOf(
-          record({
+      v3Tab(
+        v3View(
+          deliveryV3Record({
             directives: [
               {
                 id: "dir-9",
@@ -417,7 +396,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
   });
 
   it("dcb_wu_012_the_back_button_returns_to_the_board", async () => {
-    renderWithProviders(tab(viewOf(record())));
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     await userEvent.click(screen.getByTestId("v3-steer-back"));
     expect(document.querySelector('[data-region="steer"]')).toBeNull();

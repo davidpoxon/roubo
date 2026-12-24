@@ -49,7 +49,7 @@ vi.mock("./agent-overrides.js", () => agentOverrideMocks);
 
 import { listAgentPresets, resolveAgentPreset } from "./agent-presets.js";
 import { resetAgentConfigValidatorCache } from "./agent-config-validator.js";
-import { makeAgentManifest, makeAgentRecord } from "../test/plugins.js";
+import { makeAgentManifest, makeAgentRecord } from "../../shared/test/plugins.js";
 
 const MODE_SCHEMA = {
   type: "object",

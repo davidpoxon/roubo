@@ -6,7 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { DeliveryEvent, ProvisionalCase } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { expectNoAxeFindings } from "../../test/axe";
-import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
+import { autoModeRecord, decided, secondUnitEvent } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import ModeSwitch from "./ModeSwitch";
 import ProvisionalMarkCard from "./ProvisionalMark";
@@ -20,50 +20,17 @@ import ReviewPile from "./ReviewPile";
 
 const OPTIONS = ["one file per unit", "one file per stack", "one file per repo"];
 
-function autoRecord() {
-  return { ...fourUnitRecord(), mode: { value: "auto" as const, pending: null } };
-}
-
-function decided(seq: number, id: string, index: number): DeliveryEvent {
-  return unitEvent(
-    seq,
-    "B",
-    "decision.decided",
-    {
-      decision_id: id,
-      question: `Which layout for ${id}?`,
-      options: OPTIONS,
-      default: OPTIONS[0],
-      chosen: OPTIONS[1],
-      rationale: `Rationale of ${id}.`,
-      affected_units: ["B", "C"],
-      decided_at: new Date(Date.UTC(2026, 9, 16, 10, 0, index)).toISOString(),
-    },
-    "2026-10-16T10:30:00Z",
-  );
-}
-
-function other(seq: number, type: string, payload: Record<string, unknown>): DeliveryEvent {
-  return unitEvent(seq, "B", type, payload, "2026-10-16T10:31:00Z");
-}
-
 // An open review with D-1 and D-2 unreviewed, D-1 the older.
 const OPEN_REVIEW: DeliveryEvent[] = [
-  decided(8, "D-2", 2),
-  decided(9, "D-1", 1),
-  other(10, "review.opened", { trigger: "boundary", unreviewed: ["D-1", "D-2"] }),
+  decided(8, "D-2", 2, { options: OPTIONS }),
+  decided(9, "D-1", 1, { options: OPTIONS }),
+  secondUnitEvent(10, "review.opened", { trigger: "boundary", unreviewed: ["D-1", "D-2"] }),
 ];
 
-function pileOf(events: DeliveryEvent[]) {
-  return (
-    <ReviewPile
-      projectId="demo"
-      benchId={1}
-      sessionLive
-      snapshot={foldDelivery({ record: autoRecord(), events })}
-    />
-  );
-}
+const reviewPile = (events: DeliveryEvent[]) => {
+  const snapshot = foldDelivery({ record: autoModeRecord(), events });
+  return <ReviewPile projectId="demo" benchId={1} sessionLive snapshot={snapshot} />;
+};
 
 const PROVISIONAL: ProvisionalCase = {
   case: "TC-1",
@@ -119,7 +86,7 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
 
   it("SB-TC-102 Tab reaches Accept, each Overturn action and Discuss in order with a visible ring, and the badge names the decision", async () => {
     const user = userEvent.setup();
-    const { container } = renderWithProviders(pileOf(OPEN_REVIEW));
+    const { container } = renderWithProviders(reviewPile(OPEN_REVIEW));
     const top = screen.getByRole("article", { name: "Agent decision D-1" });
     expect(within(top).getByTestId("review-badge")).toHaveTextContent("D-1 · to review");
 
@@ -143,7 +110,7 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
 
   it("SB-TC-102 Enter raises a lower card and the raised card takes focus", async () => {
     const user = userEvent.setup();
-    const { container } = renderWithProviders(pileOf(OPEN_REVIEW));
+    const { container } = renderWithProviders(reviewPile(OPEN_REVIEW));
     const lower = screen.getByTestId("review-card-D-2");
     expect(lower).toHaveAttribute("data-position", "lower");
     expect(lower).toHaveAccessibleName(/D-2 · to review/);
@@ -160,7 +127,7 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
 
   it("SB-TC-102 a review.reply is announced without moving focus, and the message field has an accessible name", async () => {
     const user = userEvent.setup();
-    const { container, rerender } = renderWithProviders(pileOf(OPEN_REVIEW));
+    const { container, rerender } = renderWithProviders(reviewPile(OPEN_REVIEW));
     const discuss = screen.getByRole("button", { name: "Discuss" });
     act(() => discuss.focus());
     await user.keyboard("{Enter}");
@@ -172,9 +139,9 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
     expect(log).toHaveAttribute("aria-live", "polite");
 
     rerender(
-      pileOf([
+      reviewPile([
         ...OPEN_REVIEW,
-        other(11, "review.reply", {
+        secondUnitEvent(11, "review.reply", {
           decision_id: "D-1",
           text: "The fixtures carry no repo key.",
           in_reply_to: "1",
@@ -205,9 +172,9 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
       <QueryClientProvider client={makeQueryClient()}>
         <main>
           <ModeSwitch value="auto" onChange={vi.fn()} pending="attended" />
-          {pileOf([
+          {reviewPile([
             ...OPEN_REVIEW,
-            other(11, "review.reply", {
+            secondUnitEvent(11, "review.reply", {
               decision_id: "D-1",
               text: "The fixtures carry no repo key.",
               in_reply_to: "1",

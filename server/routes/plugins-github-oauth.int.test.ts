@@ -9,7 +9,7 @@ import * as pluginManager from "../services/plugin-manager.js";
 import { appWith } from "../test/app.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
-import { makePermissions } from "../test/plugins.js";
+import { makePermissions } from "../../shared/test/plugins.js";
 
 const TOKEN = "ghp_secret";
 const DEVICE_CODE = "device-code-of-github";

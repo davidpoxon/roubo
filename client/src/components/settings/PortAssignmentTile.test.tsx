@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
-import type { RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { RouboConfig } from "@roubo/shared";
 import PortAssignmentTile from "./PortAssignmentTile";
 
 vi.mock("../../hooks/useProjects", () => ({
@@ -8,6 +8,7 @@ vi.mock("../../hooks/useProjects", () => ({
 }));
 
 import { useProjects } from "../../hooks/useProjects";
+import { makeProject } from "../../test/projects";
 
 function makeConfig(ports: RouboConfig["ports"]): RouboConfig {
   return {
@@ -23,21 +24,10 @@ function makeConfig(ports: RouboConfig["ports"]): RouboConfig {
   };
 }
 
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "proj-1",
-    repoPath: "/repos/app",
-    configValid: true,
-    config: makeConfig({ api: { base: 3333 }, web: { base: 3334 } }),
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
-
 describe("PortAssignmentTile", () => {
   beforeEach(() => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject()],
+      data: [makeProject({ config: makeConfig({ api: { base: 3333 }, web: { base: 3334 } }) })],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
   });
@@ -80,7 +70,12 @@ describe("PortAssignmentTile", () => {
 
   it("shows Not configured when configValid is false", () => {
     vi.mocked(useProjects).mockReturnValue({
-      data: [makeProject({ configValid: false })],
+      data: [
+        makeProject({
+          config: makeConfig({ api: { base: 3333 }, web: { base: 3334 } }),
+          configValid: false,
+        }),
+      ],
       isLoading: false,
     } as unknown as ReturnType<typeof useProjects>);
     render(<PortAssignmentTile projectId="proj-1" />);

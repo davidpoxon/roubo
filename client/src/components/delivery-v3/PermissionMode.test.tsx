@@ -3,11 +3,11 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import PermissionMode from "./PermissionMode";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
 
 function host(patch: Partial<DeliveryV3Record["host"]>): DeliveryV3Record["host"] {
-  return { ...v3FixtureRecord().host, ...patch };
+  return { ...deliveryV3Record().host, ...patch };
 }
 
 describe("DCB-TC-132: the permission mode with its source", () => {

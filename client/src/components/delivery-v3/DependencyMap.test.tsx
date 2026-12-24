@@ -3,121 +3,27 @@
 // text and the button "Merge on GitHub" when its layer can merge
 // (DCB-TC-033, DCB-TC-034, DCB-TC-035, DCB-TC-036, DCB-TC-124). The journey
 // in the built app is e2e/e2e-flow/delivery-v3-map.spec.ts.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import { v3FixtureRecord, v3Layer, v3RecordOfSize } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import DependencyMap from "./DependencyMap";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import { shownRegions } from "../../test/regions";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3RecordOfUnits, type V3UnitSpec, screenView } from "../../../../shared/test/delivery-v3";
+import { v3View, unitElement } from "../../test/delivery-v3";
 
 const NOW = "2026-12-15T09:40:00Z";
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
-function fixtureView(screenName: string): DeliveryV3View {
-  const parsed = parseScreenFixture(
-    JSON.parse(fs.readFileSync(path.join(SCREENS, `${screenName}.json`), "utf8")),
-  );
-  if (!parsed.ok) throw new Error(parsed.error);
-  const view = screenFixtureView(parsed.fixture);
-  if (view.contract !== "v3") throw new Error("not a v3 view");
-  return view;
-}
-
-function viewOf(record: DeliveryV3Record): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: NOW,
-    record,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function renderTab(view: DeliveryV3View) {
-  return renderWithProviders(<DeliveryViewTab view={view} bench={screenFixtureBench(undefined)} />);
-}
 
 const PR = (number: number) => ({ number, url: `https://github.com/demo/roubo/pull/${number}` });
 
-interface Spec {
-  id: string;
-  stack: string;
-  needs?: string[];
-  state?: DeliveryV3Layer["state"];
-  layer?: Partial<DeliveryV3Layer>;
-}
-
-/** A record whose plan, stacks and units are the units of `specs`. */
-function recordOf(specs: Spec[]): DeliveryV3Record {
-  const base = v3FixtureRecord();
-  const stacks = new Map<string, DeliveryV3Layer[]>();
-  for (const spec of specs) {
-    const layers = stacks.get(spec.stack) ?? [];
-    layers.push(v3Layer(spec.id, spec.state ?? "planned", spec.layer));
-    stacks.set(spec.stack, layers);
-  }
-  const open = specs.filter((spec) => spec.state !== undefined && spec.state !== "planned");
-  return {
-    ...base,
-    plan: {
-      ...base.plan,
-      units: specs.map((spec) => ({
-        id: spec.id,
-        title: `Title of ${spec.id}`,
-        kind: "code" as const,
-        repo: "roubo",
-        stack: spec.stack,
-        depends_on: spec.needs ?? [],
-        role: "coder",
-        model: "model-a",
-        effort: "medium",
-        est_cost_usd: 1,
-        est_minutes: 10,
-      })),
-    },
-    stacks: [...stacks].map(([id, layers]) => ({ id, repo: "roubo", status: "open", layers })),
-    open: {
-      count: open.length,
-      cap: 0,
-      units: open.map((spec) => spec.id),
-      ready_units: open.filter((spec) => spec.state === "ready").map((spec) => spec.id),
-    },
-    units: specs.map((spec) => ({
-      id: spec.id,
-      status:
-        spec.state === "merged"
-          ? ("merged" as const)
-          : spec.state === undefined || spec.state === "planned"
-            ? ("planned" as const)
-            : ("done" as const),
-      attempt: 1,
-      rounds: 0,
-      head: null,
-      pr: spec.layer?.pr ?? null,
-      checks: "none" as const,
-      wait: null,
-      cost_usd: 0,
-      phase_times: { agent: 0, checks: 0, operator_merge: 0, kernel: 0, other_wait: 0 },
-    })),
-    decisions: [],
-    gates: [],
-  };
-}
-
 // WU-005 waits for WU-002 of another stack, and WU-002 can merge.
 function tc033Record(): DeliveryV3Record {
-  return recordOf([
+  return v3RecordOfUnits([
     { id: "WU-001", stack: "s1", state: "merged" },
     { id: "WU-002", stack: "s1", needs: ["WU-001"], state: "ready", layer: { pr: PR(412) } },
     { id: "WU-003", stack: "s1", needs: ["WU-002"] },
@@ -133,16 +39,35 @@ function tc033Record(): DeliveryV3Record {
   ]);
 }
 
-function mapNode(unit: string): HTMLElement {
-  const found = document.querySelector<HTMLElement>(
-    `[data-testid="map-node"][data-unit="${unit}"]`,
-  );
-  if (found === null) throw new Error(`no node ${unit}`);
-  return found;
-}
+const mapTab = (view: DeliveryV3View) => (
+  <DeliveryViewTab view={view} bench={screenFixtureBench(undefined)} />
+);
+const mapNode = (unit: string) => unitElement(unit, "map-node");
+const bar = () => screen.getByTestId("map-bar");
 
-function bar(): HTMLElement {
-  return screen.getByTestId("map-bar");
+/**
+ * 50 units in 10 stacks of 5. In each stack the first unit is merged or ready
+ * on the trunk, the second is published and each other unit is planned. Each
+ * third stack starts on the second unit of the stack before it.
+ */
+function fiftyUnitRecord(): DeliveryV3Record {
+  const id = (n: number) => `WU-${String(n + 1).padStart(3, "0")}`;
+  const units = Array.from({ length: 50 }, (_, n): V3UnitSpec => {
+    const [stack, index] = [Math.floor(n / 5), n % 5];
+    if (index > 1) {
+      return { id: id(n), stack: `s${stack + 1}`, needs: [id(n - 1)], layer: { base: id(n - 1) } };
+    }
+    const first = stack % 2 === 0 ? "merged" : "ready";
+    const below = index === 1 ? [id(n - 1)] : stack > 0 && stack % 3 === 0 ? [id(n - 4)] : [];
+    return {
+      id: id(n),
+      stack: `s${stack + 1}`,
+      needs: below,
+      state: index === 0 ? first : "published",
+      layer: { pr: PR(400 + n), checks: "passed" },
+    };
+  });
+  return v3RecordOfUnits(units);
 }
 
 // The fake opener of outside links: each press of a link records its URL and
@@ -166,7 +91,7 @@ afterEach(() => {
 
 describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the forge", () => {
   it("test_dcb_tc_033_the_link_of_the_header_opens_the_map_with_a_lane_for_each_stack", async () => {
-    renderTab(viewOf(tc033Record()));
+    renderWithProviders(mapTab(v3View(tc033Record())));
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const map = screen.getByRole("region", { name: "Dependencies" });
     expect(map).toHaveAttribute("data-region", "map");
@@ -190,7 +115,7 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
   });
 
   it("test_dcb_tc_033_select_wu_005_marks_its_path_and_names_wu_002_as_a_unit_it_needs", async () => {
-    renderTab(viewOf(tc033Record()));
+    renderWithProviders(mapTab(v3View(tc033Record())));
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     await userEvent.click(mapNode("WU-005"));
     expect(mapNode("WU-005")).toHaveAttribute("aria-pressed", "true");
@@ -216,7 +141,7 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
   });
 
   it("test_dcb_tc_033_select_wu_002_names_wu_005_and_its_button_opens_the_pull_request", async () => {
-    renderTab(viewOf(tc033Record()));
+    renderWithProviders(mapTab(v3View(tc033Record())));
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     await userEvent.click(mapNode("WU-002"));
     const neededBy = within(bar()).getByRole("list", { name: "Units that need WU-002" });
@@ -247,8 +172,8 @@ describe("the map before the confirmation of the plan", () => {
   const planHidden = () => screen.getByTestId("plan-confirmation").closest(".hidden") !== null;
 
   it("opens the map from the header in place of the plan, and keeps the edits of the plan", async () => {
-    const view = fixtureView("plan");
-    renderTab(view);
+    const view = screenView("plan");
+    renderWithProviders(mapTab(view));
     expect(planHidden()).toBe(false);
     await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-b");
     await userEvent.clear(screen.getByLabelText("Soft budget in USD"));
@@ -265,7 +190,7 @@ describe("the map before the confirmation of the plan", () => {
   });
 
   it("keeps the edits of the plan while the steer screen is open in its place", async () => {
-    renderTab(fixtureView("plan"));
+    renderWithProviders(mapTab(screenView("plan")));
     await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-b");
     await userEvent.clear(screen.getByLabelText("Soft budget in USD"));
     await userEvent.type(screen.getByLabelText("Soft budget in USD"), "60");
@@ -279,8 +204,8 @@ describe("the map before the confirmation of the plan", () => {
   });
 
   it("shows the change of a plan that changed while the map was open", async () => {
-    const view = fixtureView("plan");
-    const { rerender } = renderTab(view);
+    const view = screenView("plan");
+    const { rerender } = renderWithProviders(mapTab(view));
     expect(screen.queryByTestId("plan-changed-note")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const record = view.record;
@@ -295,7 +220,7 @@ describe("the map before the confirmation of the plan", () => {
         },
       },
     };
-    rerender(<DeliveryViewTab view={changed} bench={screenFixtureBench(undefined)} />);
+    rerender(mapTab(changed));
     await userEvent.click(screen.getByTestId("map-back"));
     expect(screen.getByTestId("plan-changed-note")).toBeInTheDocument();
   });
@@ -306,7 +231,7 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
   // stack. Stack s3 has three planned units, and the second one needs a unit
   // of stack s1.
   function tc034Record(): DeliveryV3Record {
-    return recordOf([
+    return v3RecordOfUnits([
       { id: "WU-001", stack: "s1", state: "ready", layer: { pr: PR(401) } },
       { id: "WU-010", stack: "s2" },
       { id: "WU-011", stack: "s2", needs: ["WU-010"] },
@@ -397,7 +322,7 @@ describe("DCB-TC-034: fold a run of planned units into one node", () => {
 describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", () => {
   it("test_dcb_tc_035_wu_003_ready_on_a_layer_that_is_not_merged_offers_no_button_and_says_why", async () => {
     // In the record fixture, WU-003 is ready on the layer of WU-002.
-    renderTab(viewOf(v3FixtureRecord()));
+    renderWithProviders(mapTab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     await userEvent.click(mapNode("WU-003"));
     expect(mapNode("WU-003")).toHaveAttribute("data-state", "ready");
@@ -412,7 +337,7 @@ describe("DCB-TC-035: offer no merge on the map for a layer that cannot merge", 
 describe("DCB-TC-036: use the map with the keyboard and read its path as text", () => {
   it("test_dcb_tc_036_opens_a_fold_with_enter_and_folds_it_again_with_the_focus_on_the_fold", async () => {
     const user = userEvent.setup({ document });
-    const record = recordOf([
+    const record = v3RecordOfUnits([
       { id: "WU-001", stack: "s1", state: "ready", layer: { pr: PR(401) } },
       { id: "WU-010", stack: "s2" },
       { id: "WU-011", stack: "s2", needs: ["WU-010"] },
@@ -433,7 +358,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
 
   it("test_dcb_tc_036_the_live_region_is_there_before_the_first_selection", async () => {
     const user = userEvent.setup({ document });
-    renderWithProviders(<DependencyMap record={v3FixtureRecord()} now={NOW} onBack={() => {}} />);
+    renderWithProviders(<DependencyMap record={deliveryV3Record()} now={NOW} onBack={() => {}} />);
     const live = screen.getByTestId("map-bar-live");
     expect(live).toHaveAttribute("aria-live", "polite");
     expect(live).toHaveTextContent("");
@@ -444,8 +369,8 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
 
   it("test_dcb_tc_036_goes_to_a_unit_selects_it_and_closes_the_map_with_the_keyboard_only", async () => {
     const user = userEvent.setup({ document });
-    const record = v3RecordOfSize(10, 5);
-    renderTab(viewOf(record));
+    const record = fiftyUnitRecord();
+    renderWithProviders(mapTab(v3View(record)));
     const link = screen.getByRole("button", { name: "Dependencies" });
     act(() => link.focus());
     await user.keyboard("{Enter}");
@@ -498,7 +423,7 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
 
   it("test_dcb_tc_036_back_to_the_board_puts_the_focus_back_on_the_link", async () => {
     const user = userEvent.setup({ document });
-    renderTab(viewOf(v3FixtureRecord()));
+    renderWithProviders(mapTab(v3View(deliveryV3Record())));
     await user.click(screen.getByRole("button", { name: "Dependencies" }));
     await user.click(screen.getByRole("button", { name: "Back to the board" }));
     expect(screen.getByTestId("stack-board-scroll")).toBeInTheDocument();
@@ -510,12 +435,12 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
   it("test_dcb_tc_124_each_button_opens_the_pull_request_of_its_layer", async () => {
     // The ready-cap screen: the open cap is 5, five layers are open, and
     // WU-002 and WU-004 are ready on the trunk with a valid pr.url.
-    const view = fixtureView("ready-cap");
+    const view = screenView("ready-cap");
     const record: DeliveryV3Record = {
       ...view.record,
       open: { ...view.record.open, prompt: true },
     };
-    renderTab({ ...view, record });
+    renderWithProviders(mapTab({ ...view, record }));
     const label = (unit: string) => `Merge on GitHub: ${unit}, opens in the browser`;
     const wu002 = "https://github.com/demo/demo/pull/412";
     const wu004 = "https://github.com/demo/demo/pull/417";
@@ -564,7 +489,7 @@ describe("DCB-TC-124: show the button in the board, the strip, the prompt at the
 describe("the map screen fixture", () => {
   it("dcb_tc_037_the_map_shows_the_42_items_of_the_dense_fixture_and_its_longest_label_in_full", async () => {
     const user = userEvent.setup({ document });
-    const view = fixtureView("map");
+    const view = screenView("map");
     const longest = view.record.plan.units
       .map((unit) => unit.title)
       .reduce((a, b) => (b.length > a.length ? b : a), "");

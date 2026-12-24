@@ -11,8 +11,6 @@ import { screen } from "@testing-library/react";
 // panel must render inside a QueryClientProvider.
 import { renderWithProviders as render } from "../../test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
-import type { TestCasesPlan, Case } from "@roubo/shared/testbench-contracts";
-import type { TestbenchPlanResponse } from "../../lib/api";
 import type { DiscoveredSpec } from "../../lib/api";
 import type { ManualPathState } from "../../hooks/useTestbenchSpecs";
 
@@ -25,8 +23,7 @@ const mockUseTestbenchSpecs = vi.hoisted(() => vi.fn());
 const mockUseManualPathValidation = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: (projectId: string, benchId: number) =>
-    mockUseTestbenchPlan(projectId, benchId),
+  useTestbenchPlan: mockUseTestbenchPlan,
   useSetTestbenchFocus: () => mockUseSetTestbenchFocus(),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -55,6 +52,9 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
+import { makeCase } from "../../../../shared/test/testbench";
+import { setPlan } from "../../test/testbench-plan-hook";
+import { specLifecycle } from "../../test/testbench-specs";
 
 const FOCUSED = "/repo/.specifications/checkout/test-cases.json";
 
@@ -70,64 +70,22 @@ const needsAttentionVerification = (caseCount: number): DiscoveredSpec["verifica
   aggregationError: false,
 });
 
-// Both specs are live, so neither is hidden behind the picker's archived reveal
-// (#1162); lifecycle absence on disk is the live state.
-const liveLifecycle = (): DiscoveredSpec["lifecycle"] => ({
-  archived: false,
-  reason: null,
-  supersededBy: null,
-  recordError: null,
-});
-
 const SPECS: DiscoveredSpec[] = [
   {
     slug: "checkout",
     path: FOCUSED,
     caseCount: 2,
     verification: needsAttentionVerification(2),
-    lifecycle: liveLifecycle(),
+    lifecycle: specLifecycle(),
   },
   {
     slug: "billing",
     path: "/repo/.specifications/billing/test-cases.json",
     caseCount: 1,
     verification: needsAttentionVerification(1),
-    lifecycle: liveLifecycle(),
+    lifecycle: specLifecycle(),
   },
 ];
-
-function makeCase(id: string): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return {
-    $schema: "x",
-    schemaVersion: "1.0.0",
-    specSlug: "checkout",
-    cases,
-  };
-}
-
-function setPlan(data: Partial<TestbenchPlanResponse> & { plan: TestCasesPlan }): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: { results: null, stale: false, planHash: "h", recovered: false, ...data },
-    isLoading: false,
-    isError: false,
-    error: null,
-  });
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -147,7 +105,7 @@ beforeEach(() => {
     error: null,
   });
   mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
-  setPlan({ plan: plan([makeCase("c1")]) });
+  setPlan([makeCase("c1")]);
 });
 
 describe("TestBenchPanel re-point header", () => {

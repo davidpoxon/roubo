@@ -9,7 +9,7 @@ import {
   PluginUnsupportedResponseError,
   type PluginHttpLogLine,
 } from "./plugin-http.js";
-import { makeManifest, makePermissions } from "../test/plugins.js";
+import { makeManifest, makePermissions } from "../../shared/test/plugins.js";
 
 const manifest = (hosts: string[]) =>
   makeManifest({ permissions: makePermissions({ network: { hosts } }) });

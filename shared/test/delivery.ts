@@ -24,10 +24,10 @@ export function deliveryRecord(): DeliveryRecord {
 }
 
 /** A new copy of the running fixture record of contract 3: 4 of 5 open, 2 ready, one decision raised. */
-export function deliveryV3Record(): DeliveryV3Record {
+export function deliveryV3Record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
   const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(V3_RECORD, "utf8")));
   if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
+  return { ...read.data, ...patch };
 }
 
 /**

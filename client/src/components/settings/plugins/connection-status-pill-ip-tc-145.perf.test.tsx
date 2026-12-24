@@ -12,7 +12,7 @@
  *
  * Pattern mirrors IP-TC-151 (cut-list-filter-recompute-ip-tc-151.perf.test.tsx) and
  * IP-TC-098 (roubo-plugins plugins/github-com/.../list-issues.perf.ip-tc-098.test.ts):
- * RUN_PERF_HARNESS=1 gates the latency assertion, an inline p95 helper, warmup
+ * RUN_PERF_HARNESS=1 gates the latency assertion, the shared p95 helper, warmup
  * mounts plus measured iterations, and a structured perf-evidence JSON log.
  *
  * ConnectionStatusPill renders synchronously from an already-resolved
@@ -25,6 +25,7 @@ import { afterEach, expect, test } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type { ConnectionStatus } from "@roubo/shared";
 import ConnectionStatusPill from "./ConnectionStatusPill";
+import { p95 } from "../../../../../shared/test/stats";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const MOUNTS = 100;
@@ -32,13 +33,6 @@ const MOUNTS = 100;
 // steady state, and a short sample run otherwise reports a cold one.
 const WARMUP_ITERATIONS = 10;
 const P95_BUDGET_MS = 50;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
 
 // A representative cached status per the five-variant taxonomy, cycled across
 // mounts so the measurement covers every rendered variant (not just the cheap

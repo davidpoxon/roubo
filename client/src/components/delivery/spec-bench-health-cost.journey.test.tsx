@@ -38,13 +38,13 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   WorkspaceTooling,
   declareServerJourney,
   journeyRecord,
   setUpSpecBench,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
 import {
   journeySteps,
   openBenchFromCard,
@@ -140,9 +140,8 @@ function journeyEvents(seq: number): DeliveryEvent[] {
   ];
 }
 
-function costHealthControlsView(): HTMLElement {
-  return screen.getByRole("region", { name: "Cost, health and controls" });
-}
+const costHealthControlsView = () =>
+  screen.getByRole("region", { name: "Cost, health and controls" });
 
 function newDriftRow(): HTMLElement {
   return within(costHealthControlsView()).getByTestId("delivery-drift-row-1");

@@ -14,7 +14,7 @@
  * measures mount -> first visible populated row.
  *
  * The budget assertion is gated behind RUN_PERF_HARNESS=1 (mirrors IP-TC-098 /
- * IP-TC-151): warmup + measured iterations, inline p95, structured perf-evidence
+ * IP-TC-151): warmup + measured iterations, shared p95, structured perf-evidence
  * log. The non-gated structural test pins that a warm snapshot
  * paints populated rows without a loading skeleton (no "Loading..." flash).
  */
@@ -51,6 +51,8 @@ vi.mock("./PluginConfigureDialog", () => ({ default: () => <div /> }));
 
 import IssueQueuePanel from "./IssueQueuePanel";
 import { useIssues } from "../hooks/useIssues";
+import { makeIssue } from "../../../shared/test/issues";
+import { p95 } from "../../../shared/test/stats";
 
 const mockedUseIssues = vi.mocked(useIssues);
 
@@ -61,32 +63,6 @@ const ITERATIONS = 20;
 const WARMUP_ITERATIONS = 10;
 const ITEM_COUNT = 50;
 const P95_BUDGET_MS = 200;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
-
-function makeIssue(externalId: string): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-  };
-}
 
 function warmResult(items: NormalizedIssue[]): ReturnType<typeof useIssues> {
   return {
@@ -119,7 +95,9 @@ afterEach(() => {
 it.runIf(RUN)(
   "CLI-TC-011: warm-load mount-to-first-row p95 < 200ms across relaunches",
   () => {
-    const items = Array.from({ length: ITEM_COUNT }, (_, i) => makeIssue(String(i)));
+    const items = Array.from({ length: ITEM_COUNT }, (_, i) =>
+      makeIssue({ externalId: String(i) }),
+    );
     mockedUseIssues.mockReturnValue(warmResult(items));
 
     // Warmup renders (not measured) to amortize first-render module/JIT cost.
@@ -165,7 +143,7 @@ it.runIf(RUN)(
 
 describe("CLI-TC-011: warm snapshot paints rows with no loading skeleton", () => {
   it("renders populated cards immediately and shows no Loading... skeleton on a warm serve", () => {
-    const items = [makeIssue("a"), makeIssue("b")];
+    const items = [makeIssue({ externalId: "a" }), makeIssue({ externalId: "b" })];
     mockedUseIssues.mockReturnValue(warmResult(items));
     render(<IssueQueuePanel projectId="proj-1" benches={[]} projectConfig={config} />);
     expect(screen.getAllByTestId("issue-card")).toHaveLength(2);

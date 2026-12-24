@@ -9,7 +9,7 @@ import type { PluginManifest } from "@roubo/shared";
 import { upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { PLUGIN_FIXTURES } from "./plugin-roots.js";
-import { makeManifest } from "./plugins.js";
+import { makeManifest } from "../../shared/test/plugins.js";
 import { waitFor } from "./waits.js";
 
 export type LiveManifest = Pick<PluginManifest, "id" | "kind"> & Partial<PluginManifest>;

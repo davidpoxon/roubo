@@ -28,7 +28,7 @@ import {
 import { useLiveProjects } from "../test/live-projects.js";
 import { buildArtifact, releaseEntry, whileStagingFails } from "../test/marketplace-install.js";
 import { consoleLines } from "../test/output.js";
-import { makePermissions } from "../test/plugins.js";
+import { makePermissions } from "../../shared/test/plugins.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
 
 const app = appWith("/", router);

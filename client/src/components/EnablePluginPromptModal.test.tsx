@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, render } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import EnablePluginPromptModal from "./EnablePluginPromptModal";
 import { axe } from "vitest-axe";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expectNoAxeFindings } from "../test/axe";
 import { enablePlugin } from "../lib/api";
 
@@ -195,17 +194,12 @@ describe("EnablePluginPromptModal", () => {
 describe("EnablePluginPromptModal: axe-core (WCAG 2.1 AA)", () => {
   const mockedEnablePlugin = vi.mocked(enablePlugin);
 
-  function renderWithClient(ui: React.ReactElement) {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
-  }
-
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("has no axe violations in the idle state", async () => {
-    const { baseElement } = renderWithClient(
+    const { baseElement } = renderWithProviders(
       <EnablePluginPromptModal
         pluginId="github-com"
         pluginName="GitHub.com"
@@ -222,7 +216,7 @@ describe("EnablePluginPromptModal: axe-core (WCAG 2.1 AA)", () => {
   it("has no axe violations in the inline-error state", async () => {
     mockedEnablePlugin.mockRejectedValueOnce(new Error("plugin process refused to start"));
     const user = userEvent.setup();
-    const { baseElement, getByTestId } = renderWithClient(
+    const { baseElement, getByTestId } = renderWithProviders(
       <EnablePluginPromptModal
         pluginId="github-com"
         pluginName="GitHub.com"

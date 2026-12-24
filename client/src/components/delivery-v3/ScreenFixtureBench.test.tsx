@@ -7,22 +7,12 @@
 // and tests, and has no test of its own.
 //
 // The start-up is a stand-in here: its own suite covers it.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  parseScreenFixture,
-  screenFixtureView,
-  type ScreenFixtureResponse,
-} from "@roubo/shared/delivery-v3/screen-fixture";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
-import { renderWithProviders } from "../../test/renderWithProviders";
-import ScreenFixtureBench from "./ScreenFixtureBench";
 import { shownRegions } from "../../test/regions";
+import { openScreenBench, screenResponse } from "../../test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -47,37 +37,6 @@ vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
 }));
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
-function responseOf(name: string): ScreenFixtureResponse {
-  const parsed = parseScreenFixture(
-    JSON.parse(fs.readFileSync(path.join(SCREENS, `${name}.json`), "utf8")),
-  );
-  if (!parsed.ok) throw new Error(parsed.error);
-  return {
-    screen: name,
-    found: true,
-    fixture: parsed.fixture,
-    view: screenFixtureView(parsed.fixture),
-  };
-}
-
-function open(url: string) {
-  return renderWithProviders(
-    <MemoryRouter initialEntries={[url]}>
-      <Routes>
-        <Route
-          path="/projects/:projectId/benches/:benchId"
-          element={<ScreenFixtureBench fallback={<p data-testid="bench-page">bench page</p>} />}
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
-}
-
-const PATH = "/projects/demo/benches/fixture";
-
 beforeEach(() => {
   vi.mocked(api.fetchScreenFixture).mockReset();
   vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) =>
@@ -93,14 +52,14 @@ beforeEach(() => {
       "unit",
       "version",
     ].includes(name)
-      ? responseOf(name)
+      ? screenResponse(name)
       : { screen: name, found: false },
   );
 });
 
 describe("DCB-WU-028 the fixture bench", () => {
   it("dcb_wu_028_shows_the_delivery_tab_with_the_record_of_the_delivery_screen (the demonstration)", async () => {
-    open(`${PATH}?delivery-state=delivery`);
+    openScreenBench("delivery");
     const header = await screen.findByTestId("v3-header");
     expect(screen.getByRole("tab", { name: "Delivery" })).toHaveAttribute("aria-selected", "true");
     expect(within(header).getByTestId("v3-header-phase")).toHaveTextContent("running");
@@ -109,7 +68,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_shows_the_set_up_for_the_no_delivery_screen", async () => {
-    open(`${PATH}?delivery-state=no-delivery`);
+    openScreenBench("no-delivery");
     expect(await screen.findByTestId("delivery-none")).toHaveTextContent(
       "No delivery on this bench",
     );
@@ -117,7 +76,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_shows_the_version_message_for_the_version_screen", async () => {
-    open(`${PATH}?delivery-state=version`);
+    openScreenBench("version");
     expect(await screen.findByTestId("delivery-version-message")).toHaveTextContent(
       "This record has contract version 4.0.0",
     );
@@ -125,14 +84,14 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_opens_the_unit_view_of_one_layer_for_the_unit_screen", async () => {
-    open(`${PATH}?delivery-state=unit`);
+    openScreenBench("unit");
     expect(await screen.findByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
     expect(screen.getByTestId("unit-facts")).toBeInTheDocument();
     expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-005");
   });
 
   it("dcb_wu_003_opens_the_digest_in_place_of_the_board", async () => {
-    open(`${PATH}?delivery-state=digest`);
+    openScreenBench("digest");
     expect(await screen.findByTestId("v3-digest")).toBeInTheDocument();
     expect(shownRegions()).not.toContain("stack-board");
     expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
@@ -140,7 +99,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_008_opens_the_set_up_dialog_with_the_kernel_field_for_the_setup_screen", async () => {
-    open(`${PATH}?delivery-state=setup`);
+    openScreenBench("setup");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("data-region", "dialog");
     expect(within(dialog).getByRole("button", { name: /delivery kernel/i })).toHaveTextContent(
@@ -153,13 +112,13 @@ describe("DCB-WU-028 the fixture bench", () => {
 
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {
     vi.mocked(api.fetchScreenFixture).mockRejectedValue(new ApiError("Not Found", 404));
-    open(`${PATH}?delivery-state=delivery`);
+    openScreenBench("delivery");
     expect(await screen.findByTestId("bench-page")).toBeInTheDocument();
     expect(screen.queryByTestId("screen-fixture-bench")).toBeNull();
   });
 
   it("dcb_wu_028_shows_the_bench_page_without_delivery_state", () => {
-    open(PATH);
+    openScreenBench();
     expect(screen.getByTestId("bench-page")).toBeInTheDocument();
     expect(api.fetchScreenFixture).not.toHaveBeenCalled();
   });
@@ -169,7 +128,7 @@ describe("DCB-WU-028 the fixture bench", () => {
 // over the tab of the stopped host.
 describe("DCB-WU-011 the screens of the host session", () => {
   it("dcb_wu_011_the_host_stopped_screen_shows_the_stopped_host_in_the_line_and_the_strip", async () => {
-    open(`${PATH}?delivery-state=host-stopped`);
+    openScreenBench("host-stopped");
     await screen.findByTestId("v3-delivery-tab");
     expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
@@ -182,7 +141,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
   });
 
   it("dcb_wu_011_the_session_outside_screen_shows_the_host_outside_roubo_with_no_terminal_and_no_relaunch", async () => {
-    open(`${PATH}?delivery-state=session-outside`);
+    openScreenBench("session-outside");
     await screen.findByTestId("v3-delivery-tab");
     expect(screen.getByTestId("session-outside")).toHaveTextContent("runs outside Roubo");
     expect(screen.queryByRole("button", { name: "Start the host again" })).toBeNull();
@@ -191,7 +150,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
   });
 
   it("dcb_wu_011_the_relaunch_screen_shows_the_dialog_of_a_live_session_over_the_stopped_host", async () => {
-    open(`${PATH}?delivery-state=relaunch`);
+    openScreenBench("relaunch");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("A session of this delivery is still open");
     expect(dialog).toHaveTextContent("It shows no sign of life for 4 minutes.");
@@ -204,7 +163,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
   });
 
   it("dcb_wu_011_the_relaunch_model_screen_shows_the_dialog_of_the_model_over_the_stopped_host", async () => {
-    open(`${PATH}?delivery-state=relaunch-model`);
+    openScreenBench("relaunch-model");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Start the host again");
     expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeInTheDocument();

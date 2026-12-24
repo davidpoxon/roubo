@@ -1,39 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useAppBadge } from "./useAppBadge";
-import type { Bench } from "@roubo/shared";
+import { makeNotification } from "../../../shared/test/notifications";
+import { makeBench } from "../test/projects";
 
 vi.mock("./useBenches", () => ({
   useAllBenches: vi.fn(),
 }));
 
 import { useAllBenches } from "./useBenches";
-
-function makeBench(notifications: Bench["notifications"] = []): Bench {
-  return {
-    id: 1,
-    projectId: "p1",
-    branch: "main",
-    workspacePath: "/tmp",
-    status: "active",
-    ports: {},
-    components: {} as Bench["components"],
-    createdAt: "2024-01-01",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications,
-  };
-}
-
-let notifCounter = 0;
-function makeNotification(priority: "action-needed" | "info"): Bench["notifications"][number] {
-  return {
-    id: `n${++notifCounter}`,
-    type: "agent-waiting",
-    priority,
-    createdAt: "2024-01-01",
-  };
-}
 
 describe("useAppBadge", () => {
   const setBadgeCount = vi.fn();
@@ -63,7 +38,7 @@ describe("useAppBadge", () => {
 
   it("calls setBadgeCount with 0 when no action-needed notifications exist", () => {
     vi.mocked(useAllBenches).mockReturnValue({
-      data: [makeBench([makeNotification("info")])],
+      data: [makeBench({ notifications: [makeNotification("info")] })],
     } as ReturnType<typeof useAllBenches>);
     renderHook(() => useAppBadge());
     expect(setBadgeCount).toHaveBeenCalledWith(0);
@@ -71,7 +46,9 @@ describe("useAppBadge", () => {
 
   it("counts action-needed notifications", () => {
     vi.mocked(useAllBenches).mockReturnValue({
-      data: [makeBench([makeNotification("action-needed"), makeNotification("info")])],
+      data: [
+        makeBench({ notifications: [makeNotification("action-needed"), makeNotification("info")] }),
+      ],
     } as ReturnType<typeof useAllBenches>);
     renderHook(() => useAppBadge());
     expect(setBadgeCount).toHaveBeenCalledWith(1);
@@ -80,8 +57,10 @@ describe("useAppBadge", () => {
   it("counts action-needed notifications across multiple benches", () => {
     vi.mocked(useAllBenches).mockReturnValue({
       data: [
-        makeBench([makeNotification("action-needed")]),
-        makeBench([makeNotification("action-needed"), makeNotification("action-needed")]),
+        makeBench({ notifications: [makeNotification("action-needed")] }),
+        makeBench({
+          notifications: [makeNotification("action-needed"), makeNotification("action-needed")],
+        }),
       ],
     } as ReturnType<typeof useAllBenches>);
     renderHook(() => useAppBadge());
@@ -107,7 +86,7 @@ describe("useAppBadge", () => {
     expect(setBadgeCount).toHaveBeenLastCalledWith(0);
 
     vi.mocked(useAllBenches).mockReturnValue({
-      data: [makeBench([makeNotification("action-needed")])],
+      data: [makeBench({ notifications: [makeNotification("action-needed")] })],
     } as ReturnType<typeof useAllBenches>);
     rerender();
     expect(setBadgeCount).toHaveBeenLastCalledWith(1);

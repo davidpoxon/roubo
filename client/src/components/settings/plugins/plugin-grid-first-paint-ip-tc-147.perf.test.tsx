@@ -11,7 +11,7 @@
  *   - First contentful paint of the grid < 100ms (IP-NFR-017)
  *
  * Pattern mirrors IP-TC-151 / IP-TC-145 / IP-TC-098: RUN_PERF_HARNESS=1 gates the latency
- * assertion, an inline p95 helper, warmup renders plus measured iterations, and
+ * assertion, the shared p95 helper, warmup renders plus measured iterations, and
  * a structured perf-evidence JSON log.
  *
  * The grid is the real PluginCard component rendered five-up (the shape
@@ -28,6 +28,7 @@ import type { PluginRecord, PluginStatus } from "@roubo/shared";
 import PluginCard from "./PluginCard";
 import ToastProvider from "../../ToastProvider";
 import { renderWithProviders } from "../../../test/renderWithProviders";
+import { p95 } from "../../../../../shared/test/stats";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const RENDERS = 50;
@@ -36,13 +37,6 @@ const RENDERS = 50;
 const WARMUP_ITERATIONS = 10;
 const GRID_SIZE = 5;
 const P95_BUDGET_MS = 100;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
 
 function record(i: number, status: PluginStatus = "disabled"): PluginRecord {
   const id = `plugin-${i}`;

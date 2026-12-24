@@ -69,6 +69,7 @@ vi.mock("./IssueQueuePanel", () => ({
 import BenchesTab from "./BenchesTab";
 import { useGlobalCap } from "../hooks/useGlobalCap";
 import type { GlobalCapState } from "../hooks/useGlobalCap";
+import { makeBench } from "../test/projects";
 
 const mockUseGlobalCap = vi.mocked(useGlobalCap);
 
@@ -83,23 +84,6 @@ const UNCAPPED: GlobalCapState = {
 beforeEach(() => {
   mockUseGlobalCap.mockReturnValue(UNCAPPED);
 });
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "proj-1",
-    branch: "feat/test",
-    workspacePath: "/ws/1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
-}
 
 function makeConfig(): RouboConfig {
   return {

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PluginRecord } from "@roubo/shared";
 import ToastProvider from "../../ToastProvider";
 
 vi.mock("../../../hooks/usePlugins");
@@ -38,6 +37,7 @@ import {
   useConsentStatus as _useConsentStatus,
 } from "../../../hooks/usePlugins";
 import PluginsTab from "./PluginsTab";
+import { makeGithubRecord as record } from "../../../../../shared/test/plugins";
 
 const mockedUsePlugins = vi.mocked(_usePlugins);
 const mockedEnable = vi.mocked(_useEnable);
@@ -51,35 +51,6 @@ const mockedInstallCancel = vi.mocked(_useInstallPluginCancel);
 const mockedRecheck = vi.mocked(_useOpportunisticRecheckOnMount);
 const mockedConnectionStatus = vi.mocked(_useConnectionStatus);
 const mockedConsentStatus = vi.mocked(_useConsentStatus);
-
-function record(over: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "github-com",
-    manifest: {
-      id: "github-com",
-      name: "GitHub.com",
-      version: "1.0.0",
-      description: "GitHub.com integration",
-      kind: "integration",
-      roubo: "^1.0.0",
-      entry: "dist/index.js",
-      permissions: {
-        network: { hosts: [] },
-        credentials: { slots: [] },
-        filesystem: { paths: [] },
-        processes: false,
-      },
-    },
-    manifestPath: "/p/github-com/roubo-plugin.yaml",
-    pluginDir: "/p/github-com",
-    source: "bundled",
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: 1,
-    ...over,
-  };
-}
 
 beforeEach(() => {
   mockedEnable.mockReturnValue({

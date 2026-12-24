@@ -3,21 +3,19 @@
 // plan.edit of a role, the marks of a plan that changed and the refusal of a
 // confirmation of an old plan (DCB-TC-038, DCB-TC-040, DCB-TC-041,
 // DCB-TC-042, DCB-TC-044, DCB-TC-045, DCB-TC-046, DCB-TC-132, DCB-TC-133).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import PlanConfirmation from "./PlanConfirmation";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, unitElement } from "../../test/delivery-v3";
+import { screenView } from "../../../../shared/test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -25,12 +23,9 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   sendDeliveryV3Control: vi.fn(),
 }));
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
 // The record of a delivery that waits for the confirmation of the plan `hash`.
 function record(patch: Partial<DeliveryV3Record> = {}, hash = "plan-A"): DeliveryV3Record {
-  const base = v3FixtureRecord();
+  const base = deliveryV3Record();
   return {
     ...base,
     phase: "awaiting_confirmation",
@@ -47,36 +42,8 @@ function record(patch: Partial<DeliveryV3Record> = {}, hash = "plan-A"): Deliver
   };
 }
 
-function viewOf(rec: DeliveryV3Record, controls: DeliveryV3Control[] = []): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: rec.updated_at,
-    record: rec,
-    controls,
-    history: controls,
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
 function plan(view: DeliveryV3View) {
   return <PlanConfirmation view={view} projectId="demo" benchId={1} />;
-}
-
-function screenView(screenName: string): DeliveryV3View {
-  const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, `${screenName}.json`), "utf8"));
-  const parsed = parseScreenFixture(raw);
-  if (!parsed.ok) throw new Error(parsed.error);
-  const view = screenFixtureView(parsed.fixture);
-  if (view.contract !== "v3") throw new Error("not v3");
-  return view;
-}
-
-function unitRow(unit: string): HTMLElement {
-  const row = screen
-    .getAllByTestId("plan-unit")
-    .find((element) => element.getAttribute("data-unit") === unit);
-  if (row === undefined) throw new Error(`no row ${unit}`);
-  return row;
 }
 
 function coderRow(): HTMLElement {
@@ -87,6 +54,7 @@ function coderRow(): HTMLElement {
   return row;
 }
 
+const unitRow = (unit: string) => unitElement(unit, "plan-unit");
 const confirmButton = () => screen.getByTestId("plan-confirm");
 
 beforeEach(() => {
@@ -98,7 +66,7 @@ beforeEach(() => {
 
 describe("the plan in full (the demonstration)", () => {
   it("dcb_wu_009_shows_the_stacks_the_units_with_models_and_efforts_the_roles_the_limit_and_the_estimates", () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     expect(screen.getAllByTestId("plan-stack").map((s) => s.getAttribute("aria-label"))).toEqual([
       "Stack s1 · roubo",
       "Stack s2 · roubo",
@@ -122,7 +90,7 @@ describe("the plan in full (the demonstration)", () => {
   });
 
   it("dcb_wu_009_the_tab_of_a_record_awaiting_confirmation_shows_the_plan_in_place_of_the_board", () => {
-    renderWithProviders(<V3DeliveryTab view={viewOf(record())} projectId="demo" benchId={1} />);
+    renderWithProviders(<V3DeliveryTab view={v3View(record())} projectId="demo" benchId={1} />);
     expect(screen.getByTestId("plan-confirmation")).toBeTruthy();
     expect(screen.queryByTestId("stack-layer")).toBeNull();
   });
@@ -139,7 +107,7 @@ describe("the plan in full (the demonstration)", () => {
 
   it("dcb_wu_009_the_tab_of_a_running_record_shows_the_board", () => {
     renderWithProviders(
-      <V3DeliveryTab view={viewOf(v3FixtureRecord())} projectId="demo" benchId={1} />,
+      <V3DeliveryTab view={v3View(deliveryV3Record())} projectId="demo" benchId={1} />,
     );
     expect(screen.queryByTestId("plan-confirmation")).toBeNull();
     expect(screen.getAllByTestId("stack-layer").length).toBeGreaterThan(0);
@@ -150,7 +118,7 @@ describe("DCB-TC-132: the settings read-only and the permission mode", () => {
   it("test_dcb_tc_132_shows_the_settings_with_no_input_and_the_mode_with_its_source", () => {
     renderWithProviders(
       plan(
-        viewOf(
+        v3View(
           record({
             host: {
               ...record().host,
@@ -177,7 +145,7 @@ describe("DCB-TC-132: the settings read-only and the permission mode", () => {
   });
 
   it("test_dcb_tc_132_a_record_with_no_source_shows_the_mode_with_no_source", () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     expect(screen.getByTestId("plan-permission-mode-value").textContent).toBe("acceptEdits");
     expect(screen.queryByTestId("plan-permission-mode-source")).toBeNull();
   });
@@ -186,7 +154,7 @@ describe("DCB-TC-132: the settings read-only and the permission mode", () => {
 describe("DCB-TC-133: the warning of the modes manual and dontAsk", () => {
   it.each(["manual", "dontAsk"])("test_dcb_tc_133_warns_for_%s", (mode) => {
     renderWithProviders(
-      plan(viewOf(record({ host: { ...record().host, permission_mode: mode } }))),
+      plan(v3View(record({ host: { ...record().host, permission_mode: mode } }))),
     );
     const warning = screen.getByTestId("plan-permission-mode-warning");
     expect(warning.textContent).toContain("Each call that needs an approval is denied");
@@ -195,7 +163,7 @@ describe("DCB-TC-133: the warning of the modes manual and dontAsk", () => {
 
   it.each(["default", "acceptEdits", "auto"])("test_dcb_tc_133_no_warning_for_%s", (mode) => {
     renderWithProviders(
-      plan(viewOf(record({ host: { ...record().host, permission_mode: mode } }))),
+      plan(v3View(record({ host: { ...record().host, permission_mode: mode } }))),
     );
     expect(screen.queryByTestId("plan-permission-mode-warning")).toBeNull();
   });
@@ -203,7 +171,7 @@ describe("DCB-TC-133: the warning of the modes manual and dontAsk", () => {
 
 describe("DCB-TC-038: confirm with a changed model, a budget and a mode", () => {
   it("test_dcb_tc_038_sends_one_confirmation_with_wu_003_only_the_budget_the_mode_and_the_hash", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     // The confirmation sums up what the operator changed.
     const changes = screen.getByText("Your changes").nextElementSibling;
     expect(changes).toHaveTextContent(/^none$/);
@@ -228,7 +196,7 @@ describe("DCB-TC-038: confirm with a changed model, a budget and a mode", () => 
 
 describe("DCB-TC-044: confirm with no change and no budget", () => {
   it("test_dcb_tc_044_sends_empty_overrides_and_no_soft_budget", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
     expect(api.confirmDeliveryV3Plan).toHaveBeenCalledWith("demo", 1, {
@@ -240,7 +208,7 @@ describe("DCB-TC-044: confirm with no change and no budget", () => {
   });
 
   it("test_dcb_tc_044_a_budget_of_minus_5_names_the_error_and_sends_no_control", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     await userEvent.clear(screen.getByLabelText("Soft budget in USD"));
     await userEvent.type(screen.getByLabelText("Soft budget in USD"), "-5");
     await userEvent.click(confirmButton());
@@ -255,7 +223,7 @@ describe("DCB-TC-044: confirm with no change and no budget", () => {
 describe("DCB-TC-040: change a role and confirm only the new plan", () => {
   it("test_dcb_tc_040_sends_one_plan_edit_waits_for_it_and_confirms_the_new_hash", async () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
     const coder = coderRow();
     await userEvent.selectOptions(within(coder).getByLabelText("Effort of the role coder"), "high");
     await userEvent.click(within(coder).getByTestId("plan-role-change"));
@@ -275,7 +243,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       target: null,
       data: { role: "coder", model: "model-a", effort: "high" },
     } as DeliveryV3Control;
-    rerender(plan(viewOf(before, [edit])));
+    rerender(plan(v3View(before, { controls: [edit], history: [edit] })));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
     // The kernel applies the edit and writes the plan with a new hash.
     const after = record(
@@ -292,7 +260,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       },
       "plan-A2",
     );
-    rerender(plan(viewOf({ ...after, plan: { ...after.plan, hash: "plan-A2" } })));
+    rerender(plan(v3View({ ...after, plan: { ...after.plan, hash: "plan-A2" } })));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     expect(screen.queryByTestId("plan-changed-note")).toBeNull();
     for (const row of screen.getAllByTestId("plan-unit")) {
@@ -306,7 +274,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
 
 describe("what the kernel gets from the plan", () => {
   it("sends the new model of a role", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     await userEvent.selectOptions(screen.getByLabelText("Model of the role coder"), "model-b");
     await userEvent.click(within(coderRow()).getByRole("button"));
     await waitFor(() =>
@@ -325,7 +293,7 @@ describe("what the kernel gets from the plan", () => {
   });
 
   it("takes no second confirmation while the first one waits for the kernel", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
     expect(await screen.findByText(/^The confirmation is sent\./)).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
@@ -363,7 +331,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
         ),
       },
     });
-    renderWithProviders(plan(viewOf(rec)));
+    renderWithProviders(plan(v3View(rec)));
     expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("model-b");
     expect(screen.getByLabelText<HTMLSelectElement>("Effort of WU-003").value).toBe("medium");
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "low");
@@ -384,7 +352,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
         ),
       },
     });
-    renderWithProviders(plan(viewOf(rec)));
+    renderWithProviders(plan(v3View(rec)));
     expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("");
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "high");
     // No model that the operator did not choose: the confirmation waits.
@@ -407,10 +375,10 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
 
   it("test_dcb_tc_040_offers_no_confirmation_between_the_answer_of_the_edit_and_the_next_read", async () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
     await sendCoderEdit();
     // The view of the bench has not listed the edit yet.
-    rerender(plan(viewOf(before)));
+    rerender(plan(v3View(before)));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
     await userEvent.click(confirmButton());
     expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
@@ -418,9 +386,9 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
 
   it("test_dcb_tc_041_a_plan_with_more_than_the_own_role_edit_gets_its_marks", async () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
     await sendCoderEdit();
-    rerender(plan(viewOf(before, [editOf(1)])));
+    rerender(plan(v3View(before, { controls: [editOf(1)], history: [editOf(1)] })));
     const second = before.plan.units[1];
     if (second === undefined) throw new Error("no unit");
     // The kernel applies the edit and also adds a unit in the same record.
@@ -441,7 +409,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
       },
       "plan-A2",
     );
-    rerender(plan(viewOf(after)));
+    rerender(plan(v3View(after)));
     await waitFor(() => expect(screen.getByTestId("plan-changed-note")).toBeTruthy());
     expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
     // The new plan has no confirmation before the operator takes it.
@@ -461,7 +429,7 @@ describe("the groups of the plan table", () => {
     if (last === undefined) throw new Error("no unit");
     const gate = { ...last, id: "WU-090", title: "Verify the stacks", kind: "gate" as const };
     renderWithProviders(
-      plan(viewOf({ ...base, plan: { ...base.plan, units: [...base.plan.units, gate] } })),
+      plan(v3View({ ...base, plan: { ...base.plan, units: [...base.plan.units, gate] } })),
     );
     const table = screen.getByTestId("plan-units");
     const groups = [...table.querySelectorAll("tbody")];
@@ -505,11 +473,11 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
 
   it("names a unit that only waits for another unit in the notice, with no mark on its row", () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
     const after = planB(before);
     rerender(
       plan(
-        viewOf({
+        v3View({
           ...after,
           plan: {
             ...after.plan,
@@ -530,8 +498,8 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
 
   it("test_dcb_tc_041_marks_the_new_unit_and_the_model_of_wu_002_and_sends_b_only_once_seen", async () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
-    rerender(plan(viewOf(planB(before))));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
+    rerender(plan(v3View(planB(before))));
     expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
     expect(within(unitRow("WU-007")).getByText("new")).toBeTruthy();
     expect(within(unitRow("WU-007")).queryByText("changed")).toBeNull();
@@ -572,14 +540,14 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
 describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
   it("test_dcb_tc_042_shows_the_reason_and_the_plan_of_now", async () => {
     const before = record();
-    const { rerender } = renderWithProviders(plan(viewOf(before)));
+    const { rerender } = renderWithProviders(plan(v3View(before)));
     await userEvent.click(confirmButton());
     await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A");
     const reason = "The plan hash plan-A is not the hash of the plan of now, plan-B";
     rerender(
       plan(
-        viewOf(
+        v3View(
           record(
             {
               controls: {
@@ -610,7 +578,7 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
     vi.mocked(api.confirmDeliveryV3Plan).mockRejectedValue(
       new ApiError("The plan changed after the view showed it.", 409, "PLAN_CHANGED"),
     );
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
     expect((await screen.findByTestId("plan-send-error")).textContent).toContain(
       "The plan changed after the view showed it.",
@@ -620,7 +588,7 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
 
 describe("DCB-TC-045: confirm with the keyboard only", () => {
   it("test_dcb_tc_045_each_control_is_a_native_focusable_control_with_a_visible_focus", () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     const controls = [
       screen.getByLabelText("Model of WU-003"),
       screen.getByLabelText("Effort of WU-003"),
@@ -636,7 +604,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
   });
 
   it("test_dcb_tc_045_enter_in_the_budget_field_sends_the_confirmation", async () => {
-    renderWithProviders(plan(viewOf(record())));
+    renderWithProviders(plan(v3View(record())));
     const budget = screen.getByLabelText("Soft budget in USD");
     await userEvent.clear(budget);
     await userEvent.type(budget, "60{Enter}");

@@ -43,6 +43,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -51,7 +52,7 @@ import {
   RouboServer,
   withPlan,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import { whenDeliveryBound } from "../../../../server/services/delivery-session-launcher.js";
 import {
   BASE,
   PROJECT_ID,
@@ -142,9 +143,7 @@ function modeSegment(scope: HTMLElement, name: "Attended" | "Auto"): HTMLElement
 }
 
 // What the delivery shell names as the mode in effect.
-function shellMode(): string {
-  return screen.getByTestId("delivery-mode-label").textContent ?? "";
-}
+const shellMode = () => screen.getByTestId("delivery-mode-label").textContent ?? "";
 
 function modeControl(): HTMLElement {
   return screen.getByTestId("delivery-mode-control");
@@ -222,17 +221,14 @@ describe("Spec Bench auto mode journey", { timeout: JOURNEY_TIMEOUT_MS }, () => 
           delivery: { mode: "launch", decisionMode: "auto" },
         });
         const created = journey.server.benches[0];
-        await journey.modules.launcher.whenDeliveryBound(PROJECT_ID, created.id);
+        await whenDeliveryBound(PROJECT_ID, created.id);
         expect(journey.server.launches, "the launch-mode bench launched no session").toHaveLength(
           1,
         );
         expect(tooling.descriptor?.decisionMode, "the session was not launched in auto").toBe(
           "auto",
         );
-        const { record, files } = withPlan(
-          journey.modules,
-          initialRecord(tooling.descriptor?.decisionMode),
-        );
+        const { record, files } = withPlan(initialRecord(tooling.descriptor?.decisionMode));
         tooling.start(created, record, files);
 
         await user.click(

@@ -10,9 +10,10 @@ import * as api from "../../lib/api";
 import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { shownRegions } from "../../test/regions";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3View, unitElement } from "../../test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -48,23 +49,6 @@ const EVENTS: DeliveryV3Event[] = [
   },
 ];
 
-function v3View(): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: "2026-12-15T09:40:00Z",
-    record: v3FixtureRecord(),
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
-function openLayer(unit: string): HTMLElement {
-  const layer = document.querySelector<HTMLElement>(`[data-unit="${unit}"]`);
-  if (layer === null) throw new Error(`no layer ${unit}`);
-  return within(layer).getByRole("button");
-}
-
 beforeEach(() => {
   vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
 });
@@ -77,7 +61,7 @@ describe("the unit view", () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: EVENTS });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
+    await user.click(within(unitElement("WU-005")).getByRole("button"));
 
     expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 4, "WU-005");
     const timeline = await screen.findByTestId("unit-timeline");
@@ -104,7 +88,7 @@ describe("the unit view", () => {
   });
 
   it("shows the row Owes with the obligation of the unit and the panel Rounds with the result of each round", async () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const view: DeliveryV3View = {
       ...v3View(),
       record: {
@@ -135,7 +119,7 @@ describe("the unit view", () => {
     });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
+    await user.click(within(unitElement("WU-005")).getByRole("button"));
 
     expect(screen.getByTestId("unit-owes")).toHaveTextContent("owes code · coder, round 1 of 3");
     const rounds = screen.getByTestId("unit-rounds");
@@ -152,7 +136,7 @@ describe("the unit view", () => {
       vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
       const user = userEvent.setup();
       renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-      await user.click(openLayer("WU-003"));
+      await user.click(within(unitElement("WU-003")).getByRole("button"));
       expect(await screen.findByRole("alert")).toBeInTheDocument();
 
       // The next read does not answer yet.
@@ -173,7 +157,7 @@ describe("the unit view", () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-003"));
+    await user.click(within(unitElement("WU-003")).getByRole("button"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The timeline of this unit cannot be read now",
     );
@@ -189,7 +173,7 @@ describe("the unit view", () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({
       events: [{ ...(EVENTS[0] as DeliveryV3Event), at: "2026-12-15T11:31:00+02:00" }],
     });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const view: DeliveryV3View = {
       ...v3View(),
       record: {
@@ -223,7 +207,7 @@ describe("the unit view", () => {
 
   it("dcb_wu_029_shows_the_pull_request_of_the_unit_for_a_layer_with_no_pr_and_the_kind", async () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const view: DeliveryV3View = {
       ...v3View(),
       record: {
@@ -257,9 +241,9 @@ describe("the unit view", () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
+    await user.click(within(unitElement("WU-005")).getByRole("button"));
     const title = screen.getByTestId("unit-title");
-    const title005 = v3FixtureRecord().plan.units.find((unit) => unit.id === "WU-005")?.title;
+    const title005 = deliveryV3Record().plan.units.find((unit) => unit.id === "WU-005")?.title;
     expect(title).toHaveTextContent(`WU-005${title005 ?? ""}`);
   });
 
@@ -267,7 +251,7 @@ describe("the unit view", () => {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
-    await user.click(openLayer("WU-005"));
+    await user.click(within(unitElement("WU-005")).getByRole("button"));
     expect(screen.getByTestId("unit-state")).toHaveTextContent("started");
     expect(screen.getByTestId("unit-stack")).toHaveTextContent("s2, above WU-004");
     // The model and the effort of the unit; its role shows with what it owes.
@@ -284,7 +268,7 @@ describe("the unit view", () => {
   // first unit of the plan with `patch`, and nothing about it in the record.
   function openWithUnplaced(id: string, patch: Partial<DeliveryV3Record["plan"]["units"][number]>) {
     vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const [first] = record.plan.units;
     if (first === undefined) throw new Error("no unit in the plan");
     const units = [...record.plan.units, { ...first, ...patch, id: "WU-099" }];

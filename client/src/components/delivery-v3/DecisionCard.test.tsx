@@ -2,9 +2,6 @@
 // decision with its answer, its review and its overturn, the `decisions`
 // screen, and the open action of the strip and the rail (DCB-TC-081,
 // DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085, DCB-TC-136).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,24 +10,24 @@ import type {
   DeliveryV3Decision,
   DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
-import { parseScreenFixture, screenFixtureView } from "@roubo/shared/delivery-v3/screen-fixture";
 import {
   selectDecisionCard,
   selectDecisionCards,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
-import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { planCase, testbenchPlan } from "../../test/testbench-plan";
+import { makeCase } from "../../../../shared/test/testbench";
+import { testbenchPlan } from "../../test/testbench-plan";
 import DecisionCard from "./DecisionCard";
-import { screenFixtureBench } from "./screen-fixture-bench";
-import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import V3DecisionsView from "./V3DecisionsView";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { sentV3Controls, v3View, v3Tab, screenTab } from "../../test/delivery-v3";
+import { v3Decision, v3ControlsOf, screenView } from "../../../../shared/test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -38,49 +35,11 @@ vi.mock("../../lib/api", async (importOriginal) => ({
   fetchTestbenchPlan: vi.fn(),
 }));
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SCREENS = path.resolve(here, "../../../../shared/delivery-v3/fixtures/screens");
-
 beforeEach(() => {
   vi.mocked(api.sendDeliveryV3Control).mockReset();
   vi.mocked(api.fetchTestbenchPlan).mockReset();
   vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
 });
-
-function decision(patch: Partial<DeliveryV3Decision> = {}): DeliveryV3Decision {
-  return {
-    id: "D-7",
-    kind: "choice",
-    unit: "WU-005",
-    case: null,
-    question: "Which name does the record use for its unit?",
-    options: ["unit", "unit_id", "subject"],
-    default: "unit",
-    evidence: "The other records name it unit.",
-    significant: true,
-    status: "raised",
-    answer: null,
-    rationale: "One name in each record.",
-    affected_units: ["WU-005", "WU-006"],
-    by: null,
-    note: null,
-    raised_at: "2026-12-15T09:36:00Z",
-    resolved_at: null,
-    ...patch,
-  };
-}
-
-function recordWith(
-  decisions: DeliveryV3Decision[],
-  handledSeq = 0,
-  refused: DeliveryV3Record["controls"]["refused"] = [],
-): DeliveryV3Record {
-  return {
-    ...v3FixtureRecord(),
-    decisions,
-    controls: { handled_seq: handledSeq, refused },
-  };
-}
 
 function card(
   d: DeliveryV3Decision,
@@ -99,6 +58,9 @@ function card(
   );
 }
 
+const recordWith = (decisions: DeliveryV3Decision[], ...handled: Parameters<typeof v3ControlsOf>) =>
+  deliveryV3Record({ decisions, ...v3ControlsOf(...handled) });
+
 /** The cards that the screen opens on. */
 function openedCards(): HTMLElement[] {
   return screen
@@ -108,22 +70,9 @@ function openedCards(): HTMLElement[] {
 
 const isPrimary = (button: HTMLElement) => button.classList.contains("bg-accent");
 
-function sent(): Array<{ kind: string; target: string | null; data: Record<string, unknown> }> {
-  return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , control]) => control);
-}
-
-function screenView(name: string): DeliveryV3View {
-  const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, `${name}.json`), "utf8"));
-  const parsed = parseScreenFixture(raw);
-  if (!parsed.ok) throw new Error(parsed.error);
-  const view = screenFixtureView(parsed.fixture);
-  if (view.contract !== "v3") throw new Error("not v3");
-  return view;
-}
-
 describe("DCB-TC-081: answer a decision card with an option", () => {
   it("test_dcb_tc_081_the_card_shows_the_question_the_options_the_evidence_the_rationale_and_the_affected_units", () => {
-    renderWithProviders(card(decision()));
+    renderWithProviders(card(v3Decision()));
     const article = screen.getByTestId("decision-card");
     expect(within(article).getByRole("heading")).toHaveTextContent(
       "Which name does the record use for its unit?",
@@ -151,10 +100,10 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
 
   it("test_dcb_tc_081_choosing_the_second_option_sends_decision_answer_with_that_option", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
-    renderWithProviders(card(decision()));
+    renderWithProviders(card(v3Decision()));
     await userEvent.click(screen.getByRole("button", { name: "unit_id" }));
     await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
-    expect(sent()).toEqual([
+    expect(sentV3Controls()).toEqual([
       { kind: "decision.answer", target: "D-7", data: { option: "unit_id" } },
     ]);
     expect(await screen.findByTestId("decision-control")).toHaveAttribute(
@@ -164,7 +113,7 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
   });
 
   it("sends no control in a phase that does not permit an answer, and says why", () => {
-    const d = decision();
+    const d = v3Decision();
     renderWithProviders(card(d, { ...recordWith([d]), phase: "complete" }));
     expect(screen.getByRole("button", { name: "unit_id" })).toBeDisabled();
     expect(screen.getByTestId("decision-blocked")).toHaveTextContent(
@@ -174,7 +123,7 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
 });
 
 describe("DCB-TC-082: answer a decision with no options with text", () => {
-  const noOptions = decision({ options: [], default: null, rationale: null });
+  const noOptions = v3Decision({ options: [], default: null, rationale: null });
 
   it("test_dcb_tc_082_the_card_shows_a_text_field_no_option_and_no_empty_rationale", () => {
     renderWithProviders(card(noOptions));
@@ -199,7 +148,7 @@ describe("DCB-TC-082: answer a decision with no options with text", () => {
     await userEvent.type(screen.getByLabelText("Answer"), "Use the old name");
     await userEvent.click(screen.getByRole("button", { name: "Send the answer" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         { kind: "decision.answer", target: "D-7", data: { text: "Use the old name" } },
       ]),
     );
@@ -207,7 +156,7 @@ describe("DCB-TC-082: answer a decision with no options with text", () => {
 });
 
 describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
-  const taken = decision({ status: "taken", by: "agent", answer: "unit_id" });
+  const taken = v3Decision({ status: "taken", by: "agent", answer: "unit_id" });
 
   it("test_dcb_tc_083_accept_sends_review_accept_with_the_decision_id", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
@@ -216,7 +165,7 @@ describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
     expect(screen.getByTestId("decision-answer")).toHaveTextContent(/^Answer: unit_id$/);
     await userEvent.click(screen.getByRole("button", { name: "Accept the review" }));
     await waitFor(() =>
-      expect(sent()).toEqual([{ kind: "review.accept", target: "D-7", data: {} }]),
+      expect(sentV3Controls()).toEqual([{ kind: "review.accept", target: "D-7", data: {} }]),
     );
   });
 
@@ -250,7 +199,7 @@ describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
 });
 
 describe("DCB-TC-084: overturn a decision that the judge took", () => {
-  const taken = decision({
+  const taken = v3Decision({
     status: "taken",
     by: "judge",
     options: ["unit", "unit_id"],
@@ -273,7 +222,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Overturn to: unit_id" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         {
           kind: "decision.overturn",
           target: "D-7",
@@ -312,7 +261,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Send the overturn" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         {
           kind: "decision.overturn",
           target: "D-7",
@@ -366,7 +315,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
 });
 
 describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
-  const first = decision({
+  const first = v3Decision({
     id: "D-5",
     kind: "gate_case",
     case: "DCB-TC-013",
@@ -383,7 +332,9 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
       testbenchPlan([
         {
-          ...planCase("DCB-TC-013", "Find what needs the operator and act on it from the strip"),
+          ...makeCase("DCB-TC-013", {
+            title: "Find what needs the operator and act on it from the strip",
+          }),
           steps: [
             {
               id: "S1",
@@ -421,7 +372,9 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     renderWithProviders(card(first));
     await userEvent.click(screen.getByRole("button", { name: "Met" }));
     await waitFor(() =>
-      expect(sent()).toEqual([{ kind: "decision.answer", target: "D-5", data: { option: "Met" } }]),
+      expect(sentV3Controls()).toEqual([
+        { kind: "decision.answer", target: "D-5", data: { option: "Met" } },
+      ]),
     );
   });
 
@@ -440,7 +393,7 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Not met" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         {
           kind: "decision.answer",
           target: "D-6",
@@ -466,7 +419,7 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     await pasteInto(userEvent, reason, "The strip has no decision item");
     await userEvent.click(screen.getByRole("button", { name: "Overturn to: Not met" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         {
           kind: "decision.overturn",
           target: "D-6",
@@ -513,13 +466,13 @@ describe("Ask about this decision", () => {
   }
 
   it("stands on a decision with options and on a decision for review, and names the decision", async () => {
-    const onAsk = asked(decision());
+    const onAsk = asked(v3Decision());
     await userEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
     expect(onAsk).toHaveBeenCalledWith("D-7");
   });
 
   it("stands on a decision that an agent took", () => {
-    asked(decision({ status: "taken", by: "agent", answer: "unit_id" }));
+    asked(v3Decision({ status: "taken", by: "agent", answer: "unit_id" }));
     expect(screen.getByRole("button", { name: "Ask about this decision" })).toBeInTheDocument();
   });
 
@@ -534,7 +487,7 @@ describe("Ask about this decision", () => {
       { status: "answered" as const, by: "operator" as const, answer: "unit" },
     ],
   ])("does not stand on %s", (_name, patch) => {
-    asked(decision(patch));
+    asked(v3Decision(patch));
     expect(screen.queryByRole("button", { name: "Ask about this decision" })).toBeNull();
   });
 });
@@ -574,7 +527,7 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
     );
     await userEvent.click(within(fix).getByRole("button", { name: "Skip WU-005 and WU-008" }));
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
       ]),
     );
@@ -629,23 +582,14 @@ describe("the decisions in the rail", () => {
   });
 
   function railOf(record: DeliveryV3Record) {
-    const view: DeliveryV3View = {
-      contract: "v3",
-      now: record.updated_at,
-      record,
-      controls: [],
-      history: [],
-      session: { id: null, state: "none", attention: null },
-    };
-    const tab = (rec: DeliveryV3Record) => (
-      <V3DeliveryTab view={{ ...view, record: rec }} projectId="demo" benchId={4} countOn={false} />
-    );
+    const view = v3View(record);
+    const tab = (rec: DeliveryV3Record) => v3Tab({ ...view, record: rec });
     return { ...renderWithProviders(tab(record)), tab };
   }
 
   it("test_dcb_tc_081_an_option_of_the_rail_sends_the_answer_and_says_that_it_was_sent", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 9 });
-    railOf(recordWith([decision()]));
+    railOf(recordWith([v3Decision()]));
     const item = screen.getByTestId("v3-rail-decision");
     await userEvent.click(
       within(item).getByRole("button", { name: /^unit_id: answer of decision D-7$/ }),
@@ -668,12 +612,12 @@ describe("the decisions in the rail", () => {
 
   it("shows the reason of the kernel for a refused answer of the rail, and takes another one", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 9 });
-    const { rerender, tab } = railOf(recordWith([decision()]));
+    const { rerender, tab } = railOf(recordWith([v3Decision()]));
     await userEvent.click(screen.getByRole("button", { name: /^unit: answer of decision D-7$/ }));
     await screen.findByTestId("v3-rail-answer-control");
     rerender(
       tab(
-        recordWith([decision()], 9, [
+        recordWith([v3Decision()], 9, [
           {
             source: "bench",
             seq: 9,
@@ -696,7 +640,7 @@ describe("the decisions in the rail", () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
     railOf(
       recordWith([
-        decision({
+        v3Decision({
           id: "D-5",
           kind: "gate_case",
           case: "DCB-TC-013",
@@ -731,7 +675,7 @@ describe("the decisions in the rail", () => {
     vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
       new api.ApiError("The bench has no delivery to control", 409, "NO_DELIVERY"),
     );
-    railOf(recordWith([decision()]));
+    railOf(recordWith([v3Decision()]));
     const item = screen.getByTestId("v3-rail-decision");
     await userEvent.click(
       within(item).getByRole("button", { name: /^unit: answer of decision D-7$/ }),
@@ -774,7 +718,7 @@ describe("the decisions in the rail", () => {
       }),
     );
     await waitFor(() =>
-      expect(sent()).toEqual([
+      expect(sentV3Controls()).toEqual([
         { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
       ]),
     );
@@ -782,8 +726,14 @@ describe("the decisions in the rail", () => {
 
   it("with no decisions screen to open, the rail takes the answer of a choice and gives a gate case no button", () => {
     const record = recordWith([
-      decision(),
-      decision({ id: "D-5", kind: "gate_case", case: "DCB-TC-013", options: [], default: null }),
+      v3Decision(),
+      v3Decision({
+        id: "D-5",
+        kind: "gate_case",
+        case: "DCB-TC-013",
+        options: [],
+        default: null,
+      }),
     ]);
     renderWithProviders(
       <V3Rail
@@ -806,8 +756,8 @@ describe("the decisions in the rail", () => {
   });
 
   it("gives one button that opens the card for a decision with no option, a taken one, and a phase that takes no answer", async () => {
-    const text = decision({ id: "D-3", options: [], default: null });
-    const taken = decision({ id: "D-4", status: "taken", answer: "unit", by: "agent" });
+    const text = v3Decision({ id: "D-3", options: [], default: null });
+    const taken = v3Decision({ id: "D-4", status: "taken", answer: "unit", by: "agent" });
     const { rerender, tab } = railOf(recordWith([text, taken]));
     const items = screen.getAllByTestId("v3-rail-decision");
     expect(items.map((item) => item.getAttribute("data-decision"))).toEqual(["D-3", "D-4"]);
@@ -826,14 +776,14 @@ describe("the decisions in the rail", () => {
     ).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     // A wound-down delivery takes no answer.
-    rerender(tab({ ...recordWith([decision()]), phase: "wound_down" }));
+    rerender(tab({ ...recordWith([v3Decision()]), phase: "wound_down" }));
     const rail = screen.getByRole("complementary", { name: "Rail" });
     expect(within(rail).queryByTestId("v3-rail-answer-option")).toBeNull();
     expect(within(rail).getByRole("button", { name: "Answer decision D-7" })).toBeInTheDocument();
   });
 
   it("says that no decision waits, and still opens the decisions of the record", async () => {
-    railOf(recordWith([decision({ status: "answered", answer: "unit", by: "operator" })]));
+    railOf(recordWith([v3Decision({ status: "answered", answer: "unit", by: "operator" })]));
     const rail = screen.getByRole("complementary", { name: "Rail" });
     expect(within(rail).getByTestId("v3-rail-decisions-count")).toHaveTextContent(/^0$/);
     expect(within(rail).getByTestId("v3-rail-no-decision")).toHaveTextContent(
@@ -900,24 +850,18 @@ describe("the two panels of the decisions screen", () => {
 
 describe("the decisions screen and the ways to it", () => {
   it("opens the card that the way to the screen names", () => {
-    const view = screenView("decisions");
-    const raw = JSON.parse(fs.readFileSync(path.join(SCREENS, "decisions.json"), "utf8"));
-    const parsed = parseScreenFixture(raw);
-    if (!parsed.ok) throw new Error(parsed.error);
     renderWithProviders(
-      <DeliveryViewTab
-        view={view}
-        bench={screenFixtureBench(parsed.fixture)}
-        initialView={{ name: "decisions", decision: "D-2" }}
-        countOn={false}
-      />,
+      screenTab("decisions", {
+        initialView: { name: "decisions", decision: "D-2" },
+        countOn: false,
+      }),
     );
     expect(openedCards().map((card) => card.dataset.decision)).toEqual(["D-2"]);
   });
 
   it("shows the refusal of an answer after the operator goes back to the board and opens the card again", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 7 });
-    const base = v3FixtureRecord();
+    const base = deliveryV3Record();
     const viewOfRecord = (record: DeliveryV3Record): DeliveryV3View => ({
       contract: "v3",
       now: record.updated_at,
@@ -985,7 +929,7 @@ describe("the decisions screen and the ways to it", () => {
   });
 
   it("opens the card of a decision from the strip and from the rail, and goes back to the board", async () => {
-    const record = v3FixtureRecord();
+    const record = deliveryV3Record();
     const view: DeliveryV3View = {
       contract: "v3",
       now: record.updated_at,

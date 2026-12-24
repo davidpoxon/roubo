@@ -13,10 +13,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { usdText } from "@roubo/shared/delivery-v3/selectors/cost-time";
 import { isOpenDecision } from "@roubo/shared/delivery-v3/selectors/decisions";
-import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
+import { v3View } from "../../test/delivery-v3";
 
 vi.mock("../../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/api")>()),
@@ -36,22 +36,11 @@ function feedRecord(): DeliveryV3Record {
   return read.data;
 }
 
-function viewOf(record: DeliveryV3Record): DeliveryV3View {
-  return {
-    contract: "v3",
-    now: record.updated_at,
-    record,
-    controls: [],
-    history: [],
-    session: { id: null, state: "none", attention: null },
-  };
-}
-
 describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
   it("test_dcb_tc_002_each_stack_layer_state_and_wait_reason_equals_the_record", () => {
     const record = feedRecord();
     renderWithProviders(
-      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(record)} projectId="demo" benchId={4} countOn={false} />,
     );
 
     // Each stack is a column; each layer that is not merged shows its state
@@ -92,7 +81,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
   it("test_dcb_tc_002_the_cost_and_each_open_decision_of_the_rail_equals_the_record", () => {
     const record = feedRecord();
     renderWithProviders(
-      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(record)} projectId="demo" benchId={4} countOn={false} />,
     );
 
     // The cost of the rail is the cost of the record.
@@ -111,7 +100,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
   it("test_dcb_tc_002_each_decision_of_the_decisions_screen_equals_the_record", async () => {
     const record = feedRecord();
     renderWithProviders(
-      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(record)} projectId="demo" benchId={4} countOn={false} />,
     );
     await userEvent.click(screen.getByTestId("v3-open-decisions"));
     const cards = screen.getAllByTestId("decision-card");
@@ -125,7 +114,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
   it("test_dcb_tc_002_the_map_has_a_lane_for_each_stack_and_a_node_for_each_unit_of_the_plan", async () => {
     const record = feedRecord();
     renderWithProviders(
-      <V3DeliveryTab view={viewOf(record)} projectId="demo" benchId={4} countOn={false} />,
+      <V3DeliveryTab view={v3View(record)} projectId="demo" benchId={4} countOn={false} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Dependencies" }));
     const lanes = screen.getAllByTestId("map-lane").map((lane) => lane.getAttribute("data-lane"));

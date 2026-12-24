@@ -6,14 +6,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { TestCasesPlan, Case } from "@roubo/shared/testbench-contracts";
-import type { TestbenchPlanResponse } from "../../lib/api";
-
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: (projectId: string, benchId: number) =>
-    mockUseTestbenchPlan(projectId, benchId),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -33,36 +28,10 @@ vi.mock("./GatesOverview", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
+import { makeCase } from "../../../../shared/test/testbench";
+import { setPlan } from "../../test/testbench-plan-hook";
 
 const STORAGE_KEY = "roubo-bench-view-state";
-
-function makeCase(id: string): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return { $schema: "x", schemaVersion: "1.0.0", specSlug: "demo", cases };
-}
-
-function setPlan(data: Partial<TestbenchPlanResponse> & { plan: TestCasesPlan }): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: { results: null, stale: false, planHash: "h", recovered: false, ...data },
-    isLoading: false,
-    isError: false,
-    error: null,
-  });
-}
 
 // The Batches view shows the stub; the Cases view shows the "Overall" rollup and
 // never the stub. These markers tell the two views apart without touching the
@@ -73,7 +42,7 @@ const casesShown = () => screen.queryByText("Overall") !== null;
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  setPlan({ plan: plan([makeCase("c1"), makeCase("c2")]) });
+  setPlan([makeCase("c1"), makeCase("c2")]);
 });
 
 describe("TestBenchPanel Cases/Batches view (#842)", () => {
@@ -115,7 +84,7 @@ describe("TestBenchPanel Cases/Batches view (#842)", () => {
     // Navigate away and back: the panel unmounts and remounts, and the remembered
     // Cases view is restored rather than reverting to the Batches default.
     unmount();
-    setPlan({ plan: plan([makeCase("c1"), makeCase("c2")]) });
+    setPlan([makeCase("c1"), makeCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={1} />);
     expect(casesShown()).toBe(true);
     expect(batchesShown()).toBe(false);
@@ -130,7 +99,7 @@ describe("TestBenchPanel Cases/Batches view (#842)", () => {
     one.unmount();
 
     // A different bench independently falls back to the Batches default.
-    setPlan({ plan: plan([makeCase("c1"), makeCase("c2")]) });
+    setPlan([makeCase("c1"), makeCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={2} />);
     expect(batchesShown()).toBe(true);
     expect(casesShown()).toBe(false);

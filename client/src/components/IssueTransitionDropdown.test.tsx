@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import IssueTransitionDropdown from "./IssueTransitionDropdown";
 import { ApiError } from "../lib/api";
 import * as api from "../lib/api";
+import { renderWithProviders } from "../test/renderWithProviders";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -20,15 +21,10 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-function renderWithClient(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
-}
-
 describe("IssueTransitionDropdown", () => {
   it("IP-TC-039: lists exactly the issue's allowedTransitions and nothing else", async () => {
     const user = userEvent.setup();
-    renderWithClient(
+    renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"
@@ -49,7 +45,7 @@ describe("IssueTransitionDropdown", () => {
   });
 
   it("IP-TC-039 (empty): renders no-transitions message and a non-interactive pill when allowedTransitions is empty", () => {
-    renderWithClient(
+    renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"
@@ -76,7 +72,7 @@ describe("IssueTransitionDropdown", () => {
         }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"
@@ -118,7 +114,7 @@ describe("IssueTransitionDropdown", () => {
       new ApiError("rpc-error", 502, undefined, { error: "rpc-error", message: verbatim }),
     );
 
-    renderWithClient(
+    renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"
@@ -144,7 +140,7 @@ describe("IssueTransitionDropdown", () => {
     // do not call applyTransition anywhere in the codebase. This test guards
     // the component itself: mounting and re-rendering with the same props
     // must never trigger a transition.
-    const { rerender } = renderWithClient(
+    const { rerender } = renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"
@@ -170,7 +166,7 @@ describe("IssueTransitionDropdown", () => {
   });
 
   it("re-syncs the pill to the source when currentState prop changes (refresh reconciliation)", () => {
-    const { rerender } = renderWithClient(
+    const { rerender } = renderWithProviders(
       <IssueTransitionDropdown
         projectId="p1"
         externalId="ROUBO-42"

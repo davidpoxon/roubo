@@ -11,16 +11,14 @@ import { screen, within } from "@testing-library/react";
 // panel must render inside a QueryClientProvider.
 import { renderWithProviders as render } from "../../test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
-import type { TestCasesPlan, BenchResults, Case } from "@roubo/shared/testbench-contracts";
+import type { BenchResults } from "@roubo/shared/testbench-contracts";
 import type { ReconcileClassification } from "@roubo/shared/testbench-domain";
-import type { TestbenchPlanResponse } from "../../lib/api";
 
-const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 const mockPreviewMutate = vi.hoisted(() => vi.fn());
 const mockApplyMutate = vi.hoisted(() => vi.fn());
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
-  useTestbenchPlan: () => mockUseTestbenchPlan(),
+  useTestbenchPlan: vi.fn(),
   useSetTestbenchFocus: () => ({ mutate: vi.fn(), isPending: false }),
   // #1167: the panel's archived entries and the case detail pane both reach for
   // the lifecycle mutation; neither is under test here, so stub it inert.
@@ -44,36 +42,10 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
+import { makeCase } from "../../../../shared/test/testbench";
+import { setPlan } from "../../test/testbench-plan-hook";
 
 const FOCUSED = "/repo/.specifications/demo/test-cases.json";
-
-function makeCase(id: string): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return { $schema: "x", schemaVersion: "1.0.0", specSlug: "demo", cases };
-}
-
-function setPlan(data: Partial<TestbenchPlanResponse> & { plan: TestCasesPlan }): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: { results: null, stale: false, planHash: "h", recovered: false, ...data },
-    isLoading: false,
-    isError: false,
-    error: null,
-  });
-}
 
 const CLASSIFICATION: ReconcileClassification = {
   added: ["TC-D"],
@@ -95,14 +67,14 @@ beforeEach(() => {
 
 describe("TestBenchPanel reconcile wiring (#487)", () => {
   it("does not render the staleness banner when the plan is not stale", () => {
-    setPlan({ plan: plan([makeCase("TC-A")]), stale: false });
+    setPlan([makeCase("TC-A")], { stale: false });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.queryByTestId("staleness-banner")).not.toBeInTheDocument();
   });
 
   it("renders the banner when stale, and opens the reconcile dialog on Reconcile", async () => {
     const user = userEvent.setup();
-    setPlan({ plan: plan([makeCase("TC-A")]), stale: true });
+    setPlan([makeCase("TC-A")], { stale: true });
     mockPreviewMutate.mockImplementation((_vars, opts) => {
       opts.onSuccess({ classification: CLASSIFICATION, applied: false });
     });
@@ -135,8 +107,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
       derivedStatus: "passed" as const,
       notes: [],
     };
-    setPlan({
-      plan: plan([makeCase("TC-A"), makeCase("TC-C")]),
+    setPlan([makeCase("TC-A"), makeCase("TC-C")], {
       results: { caseResults: { "TC-A": passed, "TC-C": passed }, updatedAt: "t" },
       stale: true,
       currentCaseIds: ["TC-A"],
@@ -165,8 +136,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
 
   it("labels no case when the server sends no per-case currency", () => {
     const passed = { observationMarks: {}, derivedStatus: "passed" as const, notes: [] };
-    setPlan({
-      plan: plan([makeCase("TC-A")]),
+    setPlan([makeCase("TC-A")], {
       results: { caseResults: { "TC-A": passed }, updatedAt: "t" },
       stale: true,
     });
@@ -187,7 +157,7 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
       },
       updatedAt: "2026-06-08T09:00:00.000Z",
     };
-    setPlan({ plan: plan([makeCase("TC-A")]), results: benchResults, stale: false });
+    setPlan([makeCase("TC-A")], { results: benchResults, stale: false });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("archived-case-TC-B")).toBeInTheDocument();
   });

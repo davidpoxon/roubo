@@ -3,47 +3,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import ProjectTile from "./ProjectTile";
-import type { RegisteredProject, Bench } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
+import { makeProject, makeBench } from "../test/projects";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return { ...actual, useNavigate: () => mockNavigate };
 });
-
-function makeProject(overrides: Partial<RegisteredProject> = {}): RegisteredProject {
-  return {
-    id: "my-app",
-    repoPath: "/repos/my-app",
-    configValid: true,
-    config: {
-      project: { name: "my-app", displayName: "My App", repo: "" },
-      layout: { type: "single-repo" },
-      components: {},
-      ports: {},
-      benches: { max: 3 },
-    },
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    ...overrides,
-  };
-}
-
-function makeBench(overrides: Partial<Bench> = {}): Bench {
-  return {
-    id: 1,
-    projectId: "my-app",
-    branch: "feat/test",
-    workspacePath: "/workspaces/my-app/bench-1",
-    status: "idle",
-    ports: {},
-    components: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    provisioningSteps: [],
-    teardownSteps: [],
-    notifications: [],
-    ...overrides,
-  };
-}
 
 function renderTile(project = makeProject(), benches: Bench[] = []) {
   return render(
@@ -56,12 +23,12 @@ function renderTile(project = makeProject(), benches: Bench[] = []) {
 describe("ProjectTile", () => {
   it("renders project display name", () => {
     renderTile();
-    expect(screen.getByText("My App")).toBeInTheDocument();
+    expect(screen.getByText("My Project")).toBeInTheDocument();
   });
 
   it("renders project id · repo path", () => {
     renderTile();
-    expect(screen.getByText(/my-app · \/repos\/my-app/)).toBeInTheDocument();
+    expect(screen.getByText(/proj-1 · \/repos\/proj-1/)).toBeInTheDocument();
   });
 
   it("renders valid badge when configValid is true", () => {
@@ -94,11 +61,11 @@ describe("ProjectTile", () => {
     renderTile();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button"));
-    expect(mockNavigate).toHaveBeenCalledWith("/projects/my-app");
+    expect(mockNavigate).toHaveBeenCalledWith("/projects/proj-1");
   });
 
   it("falls back to project id when config is absent", () => {
     renderTile(makeProject({ config: undefined }));
-    expect(screen.getByText("my-app")).toBeInTheDocument();
+    expect(screen.getByText("proj-1")).toBeInTheDocument();
   });
 });

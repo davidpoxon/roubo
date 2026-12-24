@@ -47,7 +47,7 @@ vi.mock("../../hooks/useReplacementCandidates", () => ({
 }));
 import { useReplacementCandidates } from "../../hooks/useReplacementCandidates";
 import type { ReplacementCandidatesResponse } from "../../lib/api";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 
 const mockMark = vi.mocked(useMarkObservation);
 const mockOverride = vi.mocked(useSetStatusOverride);
