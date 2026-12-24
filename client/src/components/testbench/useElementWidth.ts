@@ -10,19 +10,19 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 //
 // Hand-rolled on ResizeObserver rather than pulling in a dependency, mirroring
 // the observer block in useWindowedRows.ts (the repo has no container-query
-// plugin and pins deps). Guards `typeof ResizeObserver` for SSR/jsdom; jsdom has
-// no layout, so the width stays 0 there unless a test drives it explicitly.
+// plugin and pins deps). jsdom has no layout, so the width stays 0 there unless
+// a test drives it explicitly.
 export function useElementWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const sync = () => setWidth(el.clientWidth || el.offsetWidth || 0);
+    const sync = () => setWidth(el.clientWidth);
     sync();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : undefined;
-    observer?.observe(el);
-    return () => observer?.disconnect();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [ref]);
 
   return width;

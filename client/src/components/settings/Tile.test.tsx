@@ -11,6 +11,7 @@ describe("Tile", () => {
     );
     expect(screen.getByText("Project setup")).toBeInTheDocument();
     expect(screen.getByText("body content")).toBeInTheDocument();
+    expect(screen.queryByText("Editing")).not.toBeInTheDocument();
   });
 
   it("exposes region landmark with title as label by default", () => {

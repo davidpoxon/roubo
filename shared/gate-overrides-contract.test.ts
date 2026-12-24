@@ -51,7 +51,7 @@ describe("validateGateOverrides", () => {
     const result = validateGateOverrides(envelope([{ op: "merge", gateIds: ["WU-001"] }]));
     expect(result.ok).toBe(false);
     assert(!result.ok);
-    expect(result.errors.join(" ")).toContain("gateIds");
+    expect(result.errors.join(" ")).toContain("ops.0.gateIds: ");
   });
 
   it("rejects a split op with fewer than two parts", () => {

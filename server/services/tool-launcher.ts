@@ -57,8 +57,8 @@ export function getResolvedTools(projectId: string, benchId: number): ResolvedTo
   // resolving each preset off its own read re-parsed the settings file once per
   // agent tool per poll (#1062). Projects with no agent tools keep costing
   // zero reads.
-  const defaults = tools.some((tool) => tool.type === "agent")
-    ? { defaultAgentPluginId: loadSettings().jigs?.defaultAgentPluginId }
+  const defaultAgentPluginId = tools.some((tool) => tool.type === "agent")
+    ? loadSettings().jigs?.defaultAgentPluginId
     : undefined;
 
   return tools.map((tool) => {
@@ -68,7 +68,9 @@ export function getResolvedTools(projectId: string, benchId: number): ResolvedTo
     // resolved against the agent registry here and launched through terminal
     // session creation, never through `executeTool` (#1057).
     if (tool.type === "agent") {
-      const preset = resolveAgentPreset(toolConfigToPreset(tool), "project", defaults);
+      const preset = resolveAgentPreset(toolConfigToPreset(tool), "project", {
+        defaultAgentPluginId,
+      });
       return {
         name: tool.name,
         icon: preset.icon,

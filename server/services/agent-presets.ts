@@ -61,26 +61,17 @@ function projectPresetId(name: string): string {
 
 /**
  * Resolve one preset against the live agent registry and the current default
- * agent. Pure apart from the registry and settings reads, so a caller can
+ * agent. Pure apart from the registry reads, so a caller can
  * resolve the same preset twice and get two answers when the default moved
  * between them, which is exactly the contract.
  */
 export function resolveAgentPreset(
   preset: AgentToolPreset,
   source: AgentPresetSource,
-  // Omitting `defaults` means "read the stored default here". A caller
-  // resolving a batch passes the object instead, having read the default once
-  // itself, so the batch costs one settings read rather than one per preset
-  // (#1062). The object wrapper is what makes that work: `loadSettings` is
-  // uncached, and a bare optional parameter could not tell "no default is set"
-  // (an explicit `undefined`) apart from "not supplied", so every no-default
-  // preset would re-read the file.
-  defaults?: { defaultAgentPluginId: string | undefined },
+  // The caller reads the stored default, because `loadSettings` is uncached: a
+  // batch costs one settings read rather than one per preset (#1062).
+  { defaultAgentPluginId }: { defaultAgentPluginId: string | undefined },
 ): ResolvedAgentPreset {
-  const defaultAgentPluginId =
-    defaults === undefined
-      ? loadSettings().jigs?.defaultAgentPluginId
-      : defaults.defaultAgentPluginId;
   const bindsDefaultAgent = preset.agent === AGENT_TOOL_DEFAULT_AGENT;
   const base: ResolvedAgentPreset = {
     id: preset.id,
@@ -301,8 +292,8 @@ function degradedMessage(
  * schema merely omits used to validate clean and be passed through to an agent
  * that ignores it (#1149). `unknownConfigKeys` supplies that second,
  * conservative signal, folded in here as the same `ConfigFieldError` shape so
- * the routing above treats both the same way. Deduped by path, because a schema
- * that does close `additionalProperties` must still report each key once.
+ * the routing above treats both the same way. It is silent for a schema that
+ * closes `additionalProperties`, so each key is reported once.
  */
 function presetParamErrors(
   agent: ResolvedAgent,
@@ -314,10 +305,10 @@ function presetParamErrors(
     return err.path === "" || root in params;
   });
 
-  const reported = new Set(errors.map((err) => err.path));
-  const undeclared = unknownConfigKeys(agent.manifest, Object.keys(params))
-    .filter((key) => !reported.has(key))
-    .map((key) => ({ path: key, message: unexpectedPropertyMessage(key) }));
+  const undeclared = unknownConfigKeys(agent.manifest, Object.keys(params)).map((key) => ({
+    path: key,
+    message: unexpectedPropertyMessage(key),
+  }));
 
   return [...errors, ...undeclared];
 }

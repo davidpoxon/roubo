@@ -130,7 +130,7 @@ A test that fails on one run and passes on the next one hides a defect, in the a
 
 Once a quarter, the `mutation-sample` workflow breaks eight modules in small ways, one break at a time, and runs the tests that cover the broken line. A break that every test passes with is a hole in the tests. The workflow opens an issue that lists these breaks, and it fails nothing. The name of the quarter picks the modules, from those that have a unit test or a DOM test beside them, so each quarter has another sample. A module can come again.
 
-For each break in the issue, decide one of these: write the missing test, delete code that nobody needs, or leave a break that changes nothing for a user.
+For each break in the issue, decide one of these: write the missing test, delete code that nobody needs, or leave a break that changes nothing for a user. The tool can report a break in a constant of a module as missed when a test does catch it. Make such a break by hand and run the tests before you write one.
 
 `npm run test:mutation` runs the sample of this quarter on your machine, and `MUTATION_SAMPLE=server/services/github-error.ts npm run test:mutation` runs one module. The tool is [Stryker](https://stryker-mutator.io). It has its own install in `scripts/mutation/`, so no other job installs it.
 

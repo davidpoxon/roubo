@@ -50,15 +50,15 @@ export function useWindowedRows(
     if (!el) return;
     const sync = () => {
       setScrollTop(el.scrollTop);
-      setViewportHeight(el.clientHeight || el.offsetHeight || 0);
+      setViewportHeight(el.clientHeight);
     };
     sync();
     el.addEventListener("scroll", sync, { passive: true });
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : undefined;
-    observer?.observe(el);
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
     return () => {
       el.removeEventListener("scroll", sync);
-      observer?.disconnect();
+      observer.disconnect();
     };
   }, [scrollRef]);
 

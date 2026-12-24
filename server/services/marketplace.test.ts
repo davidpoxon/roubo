@@ -232,6 +232,7 @@ describe("isNewerVersion", () => {
 
   it("falls back to string inequality for non-semver versions", () => {
     expect(marketplace.isNewerVersion("nightly", "stable")).toBe(true);
+    expect(marketplace.isNewerVersion("1.2.0", "nightly")).toBe(true);
     expect(marketplace.isNewerVersion("same", "same")).toBe(false);
   });
 });
@@ -276,7 +277,10 @@ describe("listCatalog", () => {
   });
 
   it("annotates an installed plugin at the same version as installed without update", async () => {
-    listInstalled.mockReturnValue([installedRecord("database", "0.1.0")]);
+    listInstalled.mockReturnValue([
+      installedRecord("github-com", "0.0.1"),
+      installedRecord("database", "0.1.0"),
+    ]);
     const annotated = await annotatedById("database");
     expect(annotated.installed).toBe(true);
     expect(annotated.installedVersion).toBe("0.1.0");
@@ -288,6 +292,14 @@ describe("listCatalog", () => {
     const annotated = await annotatedById("database");
     expect(annotated.installed).toBe(true);
     expect(annotated.updateAvailable).toBe(true);
+  });
+
+  it("lists an installed plugin whose manifest did not load, with no version", async () => {
+    listInstalled.mockReturnValue([{ ...installedRecord("database", "0.0.1"), manifest: null }]);
+    const annotated = await annotatedById("database");
+    expect(annotated.installed).toBe(true);
+    expect(annotated.installedVersion).toBeNull();
+    expect(annotated.updateAvailable).toBe(false);
   });
 
   it("never flags updateAvailable for a bundled installed plugin (#753)", async () => {
@@ -529,6 +541,13 @@ describe("annotate enrichment: agent-CLI compatibility (#1112)", () => {
     expect(annotated.agentCompatibility).toBeNull();
   });
 
+  it("lists a component whose manifest cannot be read, with no lifecycle or permissions", async () => {
+    setCatalog("network", [{ ...AGENT_UNREADABLE_MANIFEST, kind: "component" }]);
+    const annotated = await annotatedById("agent-ghost");
+    expect(annotated.lifecycle).toBeNull();
+    expect(annotated.declaredPermissions).toBeNull();
+  });
+
   it("falls back to null for an agent whose manifest cannot be read (AP-TC-121)", async () => {
     listInstalled.mockReturnValue([]);
     setCatalog("network", [...ENTRIES, AGENT_UNREADABLE_MANIFEST]);
@@ -621,6 +640,22 @@ describe("annotate enrichment: agent-CLI compatibility (#1112)", () => {
       testedCeiling: "3.4.0",
     });
   });
+
+  it.each([{ minVersion: "3.0.0" }, { testedCeiling: "3.4.0" }])(
+    "shows the one bound that an entry or a manifest declares: %o",
+    async (agentCompatibility) => {
+      const entry = { ...RELEASE_AGENT_DECLARING_WINDOW, agentCompatibility };
+      setCatalog("network", [entry]);
+      expect((await annotatedById("acme-agent")).agentCompatibility).toEqual(agentCompatibility);
+
+      const record = installedRecord("acme-agent", "1.2.3");
+      listInstalled.mockReturnValue([
+        { ...record, manifest: { ...record.manifest, agentCompatibility } } as PluginRecord,
+      ]);
+      setCatalog("network", [RELEASE_AGENT_DECLARING_WINDOW]);
+      expect((await annotatedById("acme-agent")).agentCompatibility).toEqual(agentCompatibility);
+    },
+  );
 
   it("lets the MANIFEST window win over a conflicting entry-declared one (#1133)", async () => {
     // The manifest is authoritative for what is on the machine, so the card and
@@ -1136,6 +1171,15 @@ describe("multi-source listing (#962)", () => {
       unavailable: false,
     });
     expect(listings.some((l) => l.id === "ghe")).toBe(true);
+  });
+
+  it("does not mark a source unavailable when its catalog is empty", async () => {
+    registerSources([{ row: sourceRow({ id: "empty" }), result: served([]) }]);
+    const { sources } = await marketplace.listCatalog();
+    expect(sources.find((s) => s.id === "empty")).toMatchObject({
+      source: "network",
+      unavailable: false,
+    });
   });
 
   // A cache the app did not write (corrupted, hand-edited, or from a future
@@ -1674,6 +1718,20 @@ describe("cross-source id collisions (#966)", () => {
       // collision guard must not block it.
       await expect(marketplace.install("github-com")).resolves.toBeDefined();
       expect(previewFromGitUrl).toHaveBeenCalled();
+    });
+
+    it("installs from the one source left when the first-party entry is revoked", async () => {
+      wire([{ row: row(ACME_ID, ACME_URL), entries: [entry("worker-queue")] }]);
+      previewFromRelease.mockResolvedValue({ stagingToken: "t" } as Awaited<
+        ReturnType<typeof pluginInstaller.previewFromRelease>
+      >);
+      await marketplace.install("worker-queue");
+      expect(previewFromRelease).toHaveBeenCalledWith(
+        "https://marketplace.acme.example/worker-queue.tgz",
+        "sha256-acme",
+        expect.anything(),
+        { sourceId: ACME_ID, sourceUrl: ACME_URL, unverified: true },
+      );
     });
 
     // The listing counterpart ("does not mark an id one source happens to serve
