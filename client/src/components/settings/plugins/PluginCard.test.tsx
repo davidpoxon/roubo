@@ -590,18 +590,18 @@ describe("PluginCard: auth-problem branch (#227)", () => {
 });
 
 describe("PluginCard: rechecking lifecycle (#227)", () => {
-  it('shows a pulsing "rechecking..." on the pill while the connection-status query is in flight', () => {
+  it('shows "rechecking..." on the pill while the connection-status query is in flight', () => {
     mockedConnectionStatus.mockReturnValue({
       data: { state: "connected", checkedAt: "2026-05-26T09:00:00.000Z" },
       isFetching: true,
     } as unknown as ReturnType<typeof _useConnectionStatus>);
     render(<PluginCard plugin={record()} hostApiVersion="1.0.0" />);
-    const timestamp = screen.getByTestId("connection-status-pill-timestamp");
-    expect(timestamp).toHaveTextContent("rechecking...");
-    expect(timestamp.className).toContain("animate-status-pulse");
+    expect(screen.getByTestId("connection-status-pill-timestamp")).toHaveTextContent(
+      "rechecking...",
+    );
   });
 
-  it('does NOT pulse "rechecking..." once the query has settled', () => {
+  it('does not show "rechecking..." once the query has settled', () => {
     mockedConnectionStatus.mockReturnValue({
       data: { state: "connected", checkedAt: "2026-05-26T09:00:00.000Z" },
       isFetching: false,

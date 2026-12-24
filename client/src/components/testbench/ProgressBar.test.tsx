@@ -1,6 +1,6 @@
 // #466 FR-006/NFR-004: the progress bar renders passed/failed/in-progress
 // segments with a mono count, an accessible text summary (never colour alone),
-// and a dimmed empty state.
+// and an empty state.
 
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -56,10 +56,9 @@ describe("ProgressBar", () => {
     expect(widths).toEqual(["25%"]);
   });
 
-  it("dims to the empty state when the group has no cases", () => {
+  it("shows an empty bar and 0/0 when the group has no cases", () => {
     render(<ProgressBar counts={counts({ total: 0 })} label="empty" />);
     const bar = screen.getByRole("img");
-    expect(bar.parentElement).toHaveClass("opacity-30");
     expect(screen.getByText("0/0")).toBeTruthy();
     // No coloured segments when there are no cases.
     expect(bar).toBeEmptyDOMElement();

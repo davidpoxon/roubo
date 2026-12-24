@@ -30,7 +30,7 @@ import ReviewPile from "./ReviewPile";
 // arrives with `slide-under`, a raised card enters with `rise-in`, and a card
 // that leaves the pile (its answer or its overturn landed) leaves with
 // `drop-away`. An overturned decision is applied, so it closes the panel as a
-// dimmed row, below the review cards.
+// row, below the review cards.
 //
 // An option answers an open decision: Enter or a click sends the answer, which
 // waits in the bench's outbox until the session reads it back. A defaulted
@@ -41,7 +41,7 @@ import ReviewPile from "./ReviewPile";
 //
 // The decisions the session made on its own in auto mode join the pile as
 // Review cards, oldest first, beneath the questions (see ReviewPile), and the
-// reviewed ones follow them as rows with a dimmed head line.
+// reviewed ones follow them as rows.
 
 // How long a leaving card stays for its drop-away: motion.duration.fast.
 export const DECISION_DROP_AWAY_MS = 150;
@@ -319,7 +319,7 @@ export default function DecisionPile({
   raiseRequest?: { decisionId: string; nonce: number } | null;
 }) {
   const all = selectDecisionPile(snapshot);
-  // An overturned decision is applied: it leaves the cards for a dimmed row.
+  // An overturned decision is applied: it leaves the cards for a row.
   const pile = all.filter(
     (decision) => decisionState(decision, snapshot.controls).kind !== "overturned",
   );
@@ -454,14 +454,14 @@ export default function DecisionPile({
           raiseRequest={raiseRequest}
           trailingRows={
             applied.length > 0 ? (
-              // The overturned decisions close the panel as dimmed rows, after
-              // the reviewed agent decisions.
+              // The overturned decisions close the panel, after the reviewed
+              // agent decisions.
               <ul aria-label="Applied decisions" className="border-t border-border">
                 {applied.map((decision) => (
                   <li
                     key={decision.id}
                     data-testid={`decision-applied-${decision.id}`}
-                    className="border-b border-border px-3 py-1.5 opacity-40 last:border-b-0"
+                    className="border-b border-border px-3 py-1.5 last:border-b-0"
                   >
                     <p className="break-words font-mono text-11 text-text-secondary">
                       {decision.id} · overturned · applied {decision.chosen ?? decision.default} ·

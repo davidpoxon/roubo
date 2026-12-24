@@ -664,7 +664,7 @@ function SittingCases({
 
 // One row of the Cases list: the case's status, its id and level, and its
 // title. Pressing it shows the case in the Case panel. A case that automation
-// passed reads dimmed while its status is still passed.
+// passed is in the lowest text tone while its status is still passed.
 function CaseRow({
   testCase,
   result,
@@ -679,7 +679,7 @@ function CaseRow({
   onSelect: () => void;
 }) {
   const status = result?.statusOverride?.status ?? result?.derivedStatus ?? "not_started";
-  const dimmed = passedByAutomation && status === "passed";
+  const settled = passedByAutomation && status === "passed";
   return (
     <button
       type="button"
@@ -687,17 +687,19 @@ function CaseRow({
       onClick={onSelect}
       className={`grid w-full cursor-pointer grid-cols-[auto_6.5rem_minmax(0,1fr)] items-center gap-3 border-b border-l-2 border-b-border px-3 py-2.5 text-left text-12 transition-colors hover:bg-bg-hover ${
         selected ? "border-l-accent bg-bg-hover" : "border-l-transparent"
-      } ${dimmed ? "opacity-60" : ""} ${focusRing} focus-visible:ring-inset`}
+      } ${focusRing} focus-visible:ring-inset`}
     >
       <span
         aria-hidden="true"
         className={`inline-block h-2 w-2 rounded-full ${STATUS_DOT[status]}`}
       />
-      <span className="font-mono text-text-body">
+      <span className={`font-mono ${settled ? "text-text-secondary" : "text-text-body"}`}>
         {testCase.id} · L{testCase.level}
       </span>{" "}
       <span className="min-w-0">
-        <span className="block text-13 text-text-primary">{testCase.title}</span>{" "}
+        <span className={`block text-13 ${settled ? "text-text-secondary" : "text-text-primary"}`}>
+          {testCase.title}
+        </span>{" "}
         <span className="block text-11 text-text-secondary">{STATUS_LABEL[status]}</span>
       </span>
     </button>

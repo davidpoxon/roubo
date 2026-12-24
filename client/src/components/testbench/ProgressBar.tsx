@@ -6,8 +6,7 @@ import type { StatusCounts } from "./rollup";
 // segments over a bg-pressed track, with a JetBrains Mono count label. Remaining
 // (not_started + blocked) is the bare track. Colour is paired with an
 // accessible text summary so the readout never relies on colour alone
-// (WCAG 2.1 AA). When the group has no cases the whole bar dims to 30% per the
-// DESIGN.md disabled state.
+// (WCAG 2.1 AA). A group with no cases shows the bare track and 0/0.
 
 function pct(value: number, total: number): number {
   return total > 0 ? (value / total) * 100 : 0;
@@ -16,14 +15,13 @@ function pct(value: number, total: number): number {
 export default function ProgressBar({ counts, label }: { counts: StatusCounts; label: string }) {
   const { total, passed, failed, in_progress } = counts;
   const remaining = total - passed - failed - in_progress;
-  const isEmpty = total === 0;
 
   // Mono count summary, e.g. "3/4 passed". Always shows the passed/total ratio.
   const ratio = `${passed}/${total}`;
   const ariaLabel = `${label}: ${passed} passed, ${failed} failed, ${in_progress} in progress, ${remaining} remaining of ${total}`;
 
   return (
-    <div className={`flex items-center gap-3 ${isEmpty ? "opacity-30" : ""}`}>
+    <div className="flex items-center gap-3">
       <span className="text-11 uppercase tracking-label text-text-secondary shrink-0">{label}</span>
       <div
         role="img"

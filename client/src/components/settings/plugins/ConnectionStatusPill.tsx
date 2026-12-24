@@ -20,7 +20,7 @@ const ARIA_LABELS = {
   withDetail: (label: string, detail: string) => `${label}: ${detail}`,
 };
 
-type IconProps = { size?: number; "aria-hidden"?: boolean; fill?: string };
+type IconProps = { size?: number; "aria-hidden"?: boolean; className?: string; fill?: string };
 
 const ICONS: Record<ConnectionState, ComponentType<IconProps>> = {
   connected: Circle,
@@ -74,13 +74,15 @@ function PillBody({
       : "";
   return (
     <>
-      <Icon size={12} aria-hidden {...iconExtra} />
+      <Icon
+        size={12}
+        aria-hidden
+        className={rechecking ? "animate-status-pulse" : undefined}
+        {...iconExtra}
+      />
       <span>{LABELS[state]}</span>
       {showTimestamp && timestampText && (
-        <span
-          data-testid="connection-status-pill-timestamp"
-          className={`ml-2 text-11 opacity-80 ${rechecking ? "animate-status-pulse" : ""}`}
-        >
+        <span data-testid="connection-status-pill-timestamp" className="ml-2 text-11">
           {timestampText}
         </span>
       )}
@@ -91,8 +93,8 @@ function PillBody({
 export interface ConnectionStatusPillProps {
   status: ConnectionStatus;
   /**
-   * When true (and not `disabled`), the trailing timestamp is replaced by a
-   * pulsing "rechecking..." text. Caller owns the re-check lifecycle; the pill
+   * When true (and not `disabled`), "rechecking..." replaces the trailing
+   * timestamp, and the icon pulses. Caller owns the re-check lifecycle; the pill
    * just reflects this flag.
    */
   rechecking?: boolean;
