@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
+import { parseDeliveryV3Record, V3_PHASES, type DeliveryV3Record } from "../contract";
 import { selectSummary, showsSummary } from "./summary";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,10 +20,10 @@ function screenRecord(screen: string): DeliveryV3Record {
 
 describe("the summary of a delivery", () => {
   it("test_dcb_tc_092_shows_in_awaiting_approval_and_complete_only", () => {
-    expect(showsSummary({ phase: "awaiting_approval" })).toBe(true);
-    expect(showsSummary({ phase: "complete" })).toBe(true);
-    expect(showsSummary({ phase: "verifying" })).toBe(false);
-    expect(showsSummary({ phase: "wound_down" })).toBe(false);
+    expect(V3_PHASES.filter((phase) => showsSummary({ phase }))).toEqual([
+      "awaiting_approval",
+      "complete",
+    ]);
   });
 
   it("dcb_wu_012_says_what_the_delivery_of_the_approval_screen_made", () => {

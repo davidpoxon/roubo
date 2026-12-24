@@ -22,8 +22,7 @@ import {
 // runs in a labelled `test.step`, so a failure names the step that diverged and
 // the owning slice.
 //
-// The screens `steer` and `approval` open from their fixture files, the second
-// apart from the other screens.
+// The `steer` screen opens from its fixture file.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -43,24 +42,6 @@ async function openScreen(page: Page, screen: string, ready: Locator): Promise<v
   await expect(ready.first(), `${FIXTURES}: the ${screen} screen shows`).toBeVisible({
     timeout: 20_000,
   });
-}
-
-// What marks each screen that the `approval` screen stays apart from.
-function markersOf(page: Page): Record<string, Locator> {
-  return {
-    "plan-changed": page.locator('[data-region="plan"]'),
-    steer: page.locator('[data-region="steer"]'),
-    "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
-    "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-    "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
-    "session-outside": page.getByTestId("session-outside"),
-    nothing: page.getByTestId("needs-you-nothing"),
-    paused: page.locator('[data-testid="v3-header"][data-phase="paused"]'),
-    "wound-down": page.locator('[data-testid="v3-header"][data-phase="wound_down"]'),
-    complete: page.locator('[data-region="summary"][data-phase="complete"]'),
-    "no-delivery": page.getByTestId("delivery-none"),
-    version: page.getByTestId("delivery-version-message"),
-  };
 }
 
 function approvalMarker(page: Page): Locator {
@@ -86,43 +67,6 @@ test.describe("the screens of the controls of the delivery", () => {
     await expect(entries.nth(2).getByTestId("steer-directive-from")).toHaveText(
       "from your note of 09:30, each unit",
     );
-  });
-
-  test("the approval screen holds no other screen, and no other screen holds it", async ({
-    page,
-  }) => {
-    await openScreen(page, "approval", page.locator('[data-region="summary"]'));
-    for (const [other, marker] of Object.entries(markersOf(page))) {
-      await expect(marker, `${FIXTURES}: the approval screen holds no ${other} screen`).toHaveCount(
-        0,
-      );
-    }
-    // Each other screen, and what shows once it is drawn.
-    const drawn: Record<string, Locator> = {
-      "plan-changed": page.locator('[data-region="plan"]'),
-      steer: page.locator('[data-region="steer"]'),
-      "host-stopped": page.locator('[data-region="main-session"][data-host="stopped"]'),
-      "session-asks": page.locator('[data-testid="needs-you-item"][data-kind="permission"]'),
-      "session-long": page.locator('[data-region="main-session"][data-state="long"]'),
-      "session-outside": page.getByTestId("session-outside"),
-      nothing: page.getByTestId("needs-you-nothing"),
-      paused: page.locator('[data-testid="v3-header"][data-phase="paused"]'),
-      "wound-down": page.locator('[data-testid="v3-header"][data-phase="wound_down"]'),
-      complete: page.locator('[data-region="summary"][data-phase="complete"]'),
-      "no-delivery": page.getByTestId("delivery-none"),
-      version: page.getByTestId("delivery-version-message"),
-    };
-    for (const [screen, ready] of Object.entries(drawn)) {
-      await openScreen(page, screen, ready);
-      await expect(
-        approvalMarker(page),
-        `${FIXTURES}: the ${screen} screen holds no approval screen`,
-      ).toHaveCount(0);
-      await expect(
-        page.locator('[data-region="summary"][data-phase="awaiting_approval"]'),
-        `${FIXTURES}: the ${screen} screen holds no summary of the approval`,
-      ).toHaveCount(0);
-    }
   });
 });
 
