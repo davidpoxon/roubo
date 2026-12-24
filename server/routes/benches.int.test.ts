@@ -31,6 +31,7 @@ import { useLiveProjects } from "../test/live-projects.js";
 import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
+import { isAlive } from "../test/process.js";
 import { waitFor } from "../test/waits.js";
 import { whileWriteFails } from "../test/write-fails.js";
 
@@ -341,14 +342,10 @@ describe("the components of a bench", () => {
   it("run beside the same component of a bench with the same number in another project", async () => {
     const post = (projectId: string, action: string) =>
       request(app).post(`/${projectId}/benches/1/components/backend/${action}`).expect(200);
-    const backendOf = (projectId: string) =>
-      benchManager.getBench(projectId, 1)?.components.backend;
-    const isAlive = (pid = 0) => {
-      try {
-        return pid > 0 && process.kill(pid, 0);
-      } catch {
-        return false;
-      }
+    const backendOf = async (projectId: string) => {
+      await benchManager.refreshComponentStatuses();
+      const backend = benchManager.getBench(projectId, 1)?.components.backend;
+      return { status: backend?.status, pid: Number(backend?.pid) };
     };
     addProject();
     addBench();
@@ -359,17 +356,18 @@ describe("the components of a bench", () => {
     live.addBench({ id: 1, projectId: "p2", workspacePath });
 
     await post("p1", "start");
-    const pid = backendOf("p1")?.pid;
+    const first = await backendOf("p1");
     await post("p2", "start");
+    const second = await backendOf("p2");
 
-    expect(isAlive(pid)).toBe(true);
-    expect(backendOf("p2")?.pid).not.toBe(pid);
+    expect(second.pid).not.toBe(first.pid);
+    expect([first.pid, second.pid].map(isAlive)).toEqual([true, true]);
 
-    await post("p2", "stop");
+    await post("p1", "stop");
 
-    expect(isAlive(pid)).toBe(true);
-    await request(app).get(url).expect(200);
-    expect(backendOf("p1")).toMatchObject({ status: "running", pid });
+    expect([first.pid, second.pid].map(isAlive)).toEqual([false, true]);
+    expect(await backendOf("p1")).toMatchObject({ status: "stopped" });
+    expect(await backendOf("p2")).toEqual({ status: "running", pid: second.pid });
   });
 
   it("do not start in a bench with no workspace", async () => {
