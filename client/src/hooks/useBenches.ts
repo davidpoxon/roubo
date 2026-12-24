@@ -6,38 +6,49 @@ import type {
   SpecBenchDecisionMode,
 } from "@roubo/shared";
 import * as api from "../lib/api";
+import { useHeldAnswer } from "./useHeldAnswer";
 
 function hasActiveOperation(benches: { status: string }[] | undefined): boolean {
   return !!benches?.some((b) => b.status === "clearing" || b.status === "preparing");
 }
 
+// Each read below holds its last answer while it reads again, so a page that
+// shows "not there" or an error does not go back to loading every 5 seconds
+// (useHeldAnswer).
+
 export function useAllBenches() {
-  return useQuery({
-    queryKey: ["benches"],
-    queryFn: api.fetchAllBenches,
-    refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: ["benches"],
+      queryFn: api.fetchAllBenches,
+      refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
+    }),
+  );
 }
 
 // When projectId is undefined, intentionally fetches all benches so the dashboard
 // can display a cross-project overview. This is not dormant when projectId is missing.
 export function useProjectBenches(projectId: string | undefined) {
-  return useQuery({
-    queryKey: projectId ? ["benches", projectId] : ["benches"],
-    queryFn: () => (projectId ? api.fetchBenches(projectId) : api.fetchAllBenches()),
-    refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: projectId ? ["benches", projectId] : ["benches"],
+      queryFn: () => (projectId ? api.fetchBenches(projectId) : api.fetchAllBenches()),
+      refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
+    }),
+  );
 }
 
 export function useBenchDetail(projectId: string, benchId: number) {
-  return useQuery({
-    queryKey: ["bench", projectId, benchId],
-    queryFn: () => api.fetchBench(projectId, benchId),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "clearing" || status === "preparing" ? 1000 : 5000;
-    },
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: ["bench", projectId, benchId],
+      queryFn: () => api.fetchBench(projectId, benchId),
+      refetchInterval: (query) => {
+        const status = query.state.data?.status;
+        return status === "clearing" || status === "preparing" ? 1000 : 5000;
+      },
+    }),
+  );
 }
 
 export function useCreateBench() {

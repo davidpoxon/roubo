@@ -19,6 +19,7 @@ import {
 } from "@roubo/shared/testbench-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { passTime, useFakeClock } from "../../test/fake-clock";
 import { pasteInto } from "../../test/paste";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 
@@ -40,6 +41,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
   };
 });
 
+import { DELIVERY_REFETCH_MS } from "../../hooks/useDelivery";
 import * as api from "../../lib/api";
 import SpecBenchTestBench, {
   DELIVERY_STARTING_NOTICE,
@@ -48,6 +50,7 @@ import SpecBenchTestBench, {
   NO_SITTING_NOTICE,
   UNREAD_SITTING_NOTICE,
 } from "./SpecBenchTestBench";
+import { LAUNCH_GRACE_MS } from "./delivery-startup";
 import { specCasesPath } from "./spec-cases-path";
 
 const bench = {
@@ -1304,6 +1307,30 @@ describe("Spec Bench test bench tab", () => {
       expect(screen.getByRole("group", { name: "TestBench view" })).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Open the delivery" }));
       expect(onOpenDelivery).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the cases mounted while it reads the record again, and says when the session has not started", async () => {
+      useFakeClock();
+      try {
+        // The read answers after 50 ms, as a read over the network does.
+        const missing = new api.ApiError("No delivery record yet", 409, "DELIVERY_RECORD_MISSING", {
+          code: "DELIVERY_RECORD_MISSING",
+          error: "No delivery record yet",
+        });
+        vi.mocked(api.fetchDelivery).mockImplementation(
+          () => new Promise((_, reject) => setTimeout(() => reject(missing), 50)),
+        );
+        renderWithProviders(<SpecBenchTestBench bench={bench} />);
+        expect(await screen.findByText("Starting the delivery")).toBeInTheDocument();
+        const cases = screen.getByRole("group", { name: "TestBench view" });
+
+        await passTime(LAUNCH_GRACE_MS + DELIVERY_REFETCH_MS);
+
+        expect(cases).toBeInTheDocument();
+        expect(screen.getByText("The delivery session has not started")).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does not show a failed launch as a wait", async () => {

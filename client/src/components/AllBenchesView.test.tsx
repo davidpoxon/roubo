@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { UseQueryResult } from "@tanstack/react-query";
+import type { Answer } from "../hooks/useHeldAnswer";
 import type { RegisteredProject, Bench } from "@roubo/shared";
 import AllBenchesView from "./AllBenchesView";
 
@@ -88,7 +89,7 @@ function stub({
     data: benches,
     isLoading: benchesLoading,
     isError: benchesError,
-  } as unknown as UseQueryResult<Bench[]>);
+  } as unknown as Answer<Bench[]>);
 }
 
 function renderView() {

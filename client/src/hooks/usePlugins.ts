@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { invalidateIssueSourceQueries } from "../lib/issue-source-queries";
+import { useHeldAnswer } from "./useHeldAnswer";
 import { useToast } from "./useToast";
 
 const PLUGINS_KEY = ["plugins"] as const;
@@ -14,12 +15,14 @@ export function connectionStatusQueryKey(pluginId: string): readonly [string, st
 }
 
 export function usePlugins() {
-  return useQuery({
-    queryKey: PLUGINS_KEY,
-    queryFn: api.fetchPlugins,
-    refetchInterval: PLUGIN_REFETCH_MS,
-    refetchOnWindowFocus: true,
-  });
+  return useHeldAnswer(
+    useQuery({
+      queryKey: PLUGINS_KEY,
+      queryFn: api.fetchPlugins,
+      refetchInterval: PLUGIN_REFETCH_MS,
+      refetchOnWindowFocus: true,
+    }),
+  );
 }
 
 // A plugin action changes the plugin list, and what each project shows from
