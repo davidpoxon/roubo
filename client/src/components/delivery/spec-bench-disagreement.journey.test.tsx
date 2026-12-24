@@ -54,6 +54,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -66,7 +67,13 @@ import {
   unitGit,
   type UnitId,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import { computePlanHash } from "../../../../server/lib/testbench-store.js";
+import {
+  DELIVERY_CROSS_CHECK_BACKSTOP_MS,
+  DELIVERY_CROSS_CHECK_THROTTLE_MS,
+  deliveryCrossCheckRunCount,
+  whenDeliveryCrossCheckIdle,
+} from "../../../../server/services/delivery-cross-check-loader.js";
 import {
   BASE,
   PROJECT_ID,
@@ -147,17 +154,14 @@ function initialRecord(planHash: string): DeliveryRecord {
 // one refresh more than it had, and that refresh is done. Then moves the clock
 // past the view's cross-check read interval, so the rail reads it.
 async function waitForNextRefresh(benchId: number): Promise<void> {
-  const loader = journey.modules.crossCheck;
-  await loader.whenDeliveryCrossCheckIdle(PROJECT_ID, benchId);
-  const before = loader.deliveryCrossCheckRunCount(PROJECT_ID, benchId);
+  await whenDeliveryCrossCheckIdle(PROJECT_ID, benchId);
+  const before = deliveryCrossCheckRunCount(PROJECT_ID, benchId);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await vi.advanceTimersByTimeAsync(
-      attempt === 0
-        ? loader.DELIVERY_CROSS_CHECK_BACKSTOP_MS
-        : loader.DELIVERY_CROSS_CHECK_THROTTLE_MS,
+      attempt === 0 ? DELIVERY_CROSS_CHECK_BACKSTOP_MS : DELIVERY_CROSS_CHECK_THROTTLE_MS,
     );
-    await loader.whenDeliveryCrossCheckIdle(PROJECT_ID, benchId);
-    if (loader.deliveryCrossCheckRunCount(PROJECT_ID, benchId) > before) {
+    await whenDeliveryCrossCheckIdle(PROJECT_ID, benchId);
+    if (deliveryCrossCheckRunCount(PROJECT_ID, benchId) > before) {
       await vi.advanceTimersByTimeAsync(DELIVERY_CROSS_CHECK_REFETCH_MS);
       return;
     }
@@ -198,7 +202,7 @@ describe("Spec Bench disagreement journey", { timeout: JOURNEY_TIMEOUT_MS }, () 
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
     const tooling = new WorkspaceTooling();
     journey.server.setLaunchExecutor((descriptor) => tooling.launched(descriptor));
-    const planHash = journey.modules.testbenchStore.computePlanHash(plan);
+    const planHash = computePlanHash(plan);
     const passed: CaseResult = { observationMarks: {}, derivedStatus: "passed", notes: [] };
     const bench = await setUpSpecBench(journey, tooling, initialRecord(planHash), {
       files: verifyFiles(plan, planHash, Object.fromEntries(CASES.map((id) => [id, passed]))),
@@ -228,7 +232,7 @@ describe("Spec Bench disagreement journey", { timeout: JOURNEY_TIMEOUT_MS }, () 
         }),
       { timeout: 6000 },
     );
-    await journey.modules.crossCheck.whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
+    await whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
     expect((await readCrossCheck(bench.id)).disagreements).toEqual([]);
     await waitFor(() => expect(approveButton()).toBeEnabled(), { timeout: 3000 });
     expect(screen.queryByTestId("delivery-crosscheck")).toBeNull();

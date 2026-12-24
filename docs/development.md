@@ -112,7 +112,7 @@ npm run lint:doc-links
 
 Roubo uses [Vitest](https://vitest.dev) with a single root config, `vitest.config.ts`. Test files live next to the code they test (`foo.ts` → `foo.test.ts`). The config has three projects, `unit`, `dom` and `int`, which select files by name.
 
-A client test may import the sources of the server, and the type check of the client then covers them with its own settings. It writes no output: Vite builds the client. The `spec-bench-*.journey.test.tsx` files load the server through `client/src/test/spec-bench-server.ts`, before their first test. The eight `*-live.test.tsx` files import the sources of the server themselves. They are older: give no new test that name.
+A client test may import the sources of the server, and the type check of the client then covers them with its own settings. It writes no output: Vite builds the client. The `spec-bench-*.journey.test.tsx` files run the server of `client/src/test/spec-bench-server.ts`, and the eight `*-live.test.tsx` files that of `client/src/test/live-delivery.tsx`. Import such a harness before any module of the server, because its mocks hold for the modules that load after it. The live tests are older: give no new test that name.
 
 ```bash
 npm test                    # run everything once

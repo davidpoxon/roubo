@@ -43,6 +43,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   WorkspaceTooling,
   declareServerJourney,
@@ -51,7 +52,9 @@ import {
   withPlan,
   writeSpecFiles,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import specbenchSpecsRouter from "../../../../server/routes/specbench-specs.js";
+import { whenDeliveryBound } from "../../../../server/services/delivery-session-launcher.js";
+import { resolveWorktreeStartCommit } from "../../../../server/services/git-helpers.js";
 import {
   BASE,
   PROJECT_ID,
@@ -131,7 +134,7 @@ const CHECKOUT_RECORD = join(SPEC_FOLDER, DELIVERY_RECORD_FILE);
 // A copy of the record, and of the plan and the results of the spec, into the
 // spec folder of the checkout's working tree.
 function copyIntoCheckout(copied: DeliveryRecord): void {
-  const { record, files } = withPlan(journey.modules, copied);
+  const { record, files } = withPlan(copied);
   writeSpecFiles(journey.checkout, record, files);
 }
 
@@ -146,13 +149,12 @@ function commitCheckoutSpec(): void {
 async function boundBench(): Promise<Bench> {
   await waitFor(() => expect(journey.server.benches).toHaveLength(1), { timeout: 3000 });
   const bench = journey.server.benches[0];
-  await journey.modules.launcher.whenDeliveryBound(PROJECT_ID, bench.id);
+  await whenDeliveryBound(PROJECT_ID, bench.id);
   return bench;
 }
 
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["gitHelpers", "specbenchSpecs"],
   checkout: (checkout) => {
     git(checkout, "init", "-q", "-b", "main");
     writeFileSync(join(checkout, SPEC_FOLDER, "prd.md"), `# ${SPEC_SLUG}\n`);
@@ -161,31 +163,29 @@ const journey = declareServerJourney({
     git(checkout, "update-ref", "refs/remotes/origin/main", "HEAD");
     git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   },
-  server: ({ checkout, modules, ...at }) => {
-    const server = new RouboServer(
-      { checkout, modules, ...at },
-      {
-        mount: {
-          router: modules.specbenchSpecs.default,
-          route: SPEC_SUMMARY_ROUTE,
-        },
-        // The workspace is a worktree at the commit that the server starts a
-        // bench from, so it holds what that commit holds and nothing of the
-        // working tree of the checkout.
-        workspace: async (bench) => {
-          const start = await modules.gitHelpers.resolveWorktreeStartCommit(checkout, {
-            branchFromDefault: true,
-            pullLatest: true,
-          });
-          if (start === null) {
-            bench.status = "error";
-            return;
-          }
-          git(checkout, "worktree", "add", "-q", "-b", bench.branch, bench.workspacePath, start);
-          bench.status = "active";
-        },
+  server: (at) => {
+    const { checkout } = at;
+    const server = new RouboServer(at, {
+      mount: {
+        router: specbenchSpecsRouter,
+        route: SPEC_SUMMARY_ROUTE,
       },
-    );
+      // The workspace is a worktree at the commit that the server starts a
+      // bench from, so it holds what that commit holds and nothing of the
+      // working tree of the checkout.
+      workspace: async (bench) => {
+        const start = await resolveWorktreeStartCommit(checkout, {
+          branchFromDefault: true,
+          pullLatest: true,
+        });
+        if (start === null) {
+          bench.status = "error";
+          return;
+        }
+        git(checkout, "worktree", "add", "-q", "-b", bench.branch, bench.workspacePath, start);
+        bench.status = "active";
+      },
+    });
     server.reads[`${BASE}/testbench/specs`] = () => ({
       specs: [discoveredFixtureSpec(checkout)],
       invalid: [],

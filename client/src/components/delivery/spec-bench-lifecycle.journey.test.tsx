@@ -45,6 +45,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import { TerminalServer } from "../../test/server-terminal-pty";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -53,7 +54,11 @@ import {
   requestAnswered,
   setUpSpecBench,
 } from "../../test/spec-bench-server";
-import { TerminalServer } from "../../test/server-terminal-pty";
+import {
+  getSession,
+  getSessionInputCount,
+  getSessions,
+} from "../../../../server/services/terminal.js";
 import {
   PROJECT_ID,
   SPEC_SLUG,
@@ -129,7 +134,6 @@ function lifecycleButton(name: string): HTMLElement {
 
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["terminal"],
   server: (at) => new TerminalServer(at),
 });
 const step = journeySteps("SB-TC-057", () => journey.server.unrouted);
@@ -303,7 +307,7 @@ describe("Spec Bench lifecycle journey", () => {
     // ended in step 3, so the first session must read ended before Resume.
     const [first] = journey.server.sessions;
     expect(
-      journey.modules.terminal.getSession(first.id)?.status,
+      getSession(first.id)?.status,
       "precondition of step 4: the wound-down session has ended",
     ).toBe("ended");
 
@@ -349,15 +353,14 @@ describe("Spec Bench lifecycle journey", () => {
       "each delivery session of the bench has an input count of 0: no operator input was typed into the terminal",
       owners(["controls", "lifecycle"], ["launcher"]),
       () => {
-        const sessions = journey.modules.terminal.getSessions(PROJECT_ID, bench.id);
+        const sessions = getSessions(PROJECT_ID, bench.id);
         expect(sessions.map((s) => s.id).sort()).toEqual(
           journey.server.sessions.map((s) => s.id).sort(),
         );
         for (const session of sessions) {
-          expect(
-            journey.modules.terminal.getSessionInputCount(session.id),
-            `the input count of session ${session.id}`,
-          ).toBe(0);
+          expect(getSessionInputCount(session.id), `the input count of session ${session.id}`).toBe(
+            0,
+          );
         }
         // The processes behind the sessions were written nothing either.
         for (const pty of journey.server.processes) {

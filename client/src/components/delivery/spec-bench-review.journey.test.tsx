@@ -69,6 +69,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import { TerminalServer } from "../../test/server-terminal-pty";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -82,7 +83,11 @@ import {
   verifyFiles,
   type UnitId,
 } from "../../test/spec-bench-server";
-import { TerminalServer } from "../../test/server-terminal-pty";
+import { registerSpecbenchTestbenchAdapter } from "../../../../server/lib/specbench-testbench-adapter.js";
+import { computePlanHash } from "../../../../server/lib/testbench-store.js";
+import testbenchRouter from "../../../../server/routes/testbench.js";
+import { forgetGateSittingWatches } from "../../../../server/services/gate-pin.js";
+import { getSessionInputCount, getSessions } from "../../../../server/services/terminal.js";
 import {
   PROJECT_ID,
   SPEC_FOLDER,
@@ -199,7 +204,7 @@ function terminalTab(): HTMLElement {
 // the pile, the gate after B provisional with one case, and its build live and
 // smoke-checked.
 async function setUpReviewedSpecBench(tooling: WorkspaceTooling): Promise<Bench> {
-  const planHash = journey.modules.testbenchStore.computePlanHash(plan);
+  const planHash = computePlanHash(plan);
   const bench = await setUpSpecBench(journey, tooling, initialRecord(planHash), {
     decisionMode: "auto",
     // The gate after C passed on its case.
@@ -280,14 +285,13 @@ function findControl(
 const plan = fixturePlan(Object.fromEntries(CASES.map((id) => [id, "FX-FR-001"])));
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["gatePin", "specbenchTestbench", "terminal", "testbench"],
   desktop: true,
   checkout: (checkout) => {
     heads = initUnitRepository(checkout, { operator: OPERATOR });
   },
   server: (at) =>
     new TerminalServer(at, {
-      mount: { router: at.modules.testbench.default, route: TESTBENCH_ROUTE },
+      mount: { router: testbenchRouter, route: TESTBENCH_ROUTE },
     }),
 });
 const run = journeySteps("SB-TC-105", () => journey.server.unrouted);
@@ -304,11 +308,11 @@ const step: typeof run = (label, expectation, owningSlices, body) =>
     return result;
   });
 
-beforeAll(() => journey.modules.specbenchTestbench.registerSpecbenchTestbenchAdapter());
+beforeAll(() => registerSpecbenchTestbenchAdapter());
 beforeEach(() => {
   terminalTabSelected = [];
 });
-afterEach(() => journey.modules.gatePin.forgetGateSittingWatches());
+afterEach(() => forgetGateSittingWatches());
 
 declareIntegrationTest();
 
@@ -611,13 +615,12 @@ describe("Spec Bench review journey", () => {
       () => {
         expect(terminalTabSelected.filter((entry) => entry.selected)).toEqual([]);
         expect(terminalTabSelected).toHaveLength(6);
-        const sessions = journey.modules.terminal.getSessions(PROJECT_ID, bench.id);
+        const sessions = getSessions(PROJECT_ID, bench.id);
         expect(sessions.map((s) => s.id)).toEqual(journey.server.sessions.map((s) => s.id));
         for (const session of sessions) {
-          expect(
-            journey.modules.terminal.getSessionInputCount(session.id),
-            `the input count of session ${session.id}`,
-          ).toBe(0);
+          expect(getSessionInputCount(session.id), `the input count of session ${session.id}`).toBe(
+            0,
+          );
         }
         for (const pty of journey.server.processes) {
           expect(pty.written).toEqual([]);

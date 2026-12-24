@@ -36,6 +36,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   WorkspaceTooling,
   declareServerJourney,
@@ -45,7 +46,7 @@ import {
   verifyFiles,
   type UnitId,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import { computePlanHash } from "../../../../server/lib/testbench-store.js";
 import {
   fixturePlan,
   journeySteps,
@@ -173,7 +174,7 @@ describe("Spec Bench investigate journey", { timeout: JOURNEY_TIMEOUT_MS }, () =
     const user = userEvent.setup();
     const tooling = new WorkspaceTooling();
     journey.server.setLaunchExecutor((descriptor) => tooling.launched(descriptor));
-    const planHash = journey.modules.testbenchStore.computePlanHash(plan);
+    const planHash = computePlanHash(plan);
     const record = journeyRecord({ planHash, gates: GATES });
     const results = gateAfterBResults();
     const bench = await setUpSpecBench(journey, tooling, record, {

@@ -13,8 +13,10 @@
 // A few reads that no step asserts have an answer in `reads`. A request that
 // nothing serves gets a 404, and its name is in the text of a step that fails.
 //
-// Import `server-terminal-stub.ts` or `server-terminal-pty.ts` beside this
-// module: it says which terminal service the server has.
+// Import `server-terminal-stub.ts` or `server-terminal-pty.ts` before this
+// module, and this module before any module of the server: a mock holds for the
+// modules that load after it. The terminal file says which terminal service the
+// server has.
 import {
   DesktopBridge,
   FakeDeliveryTooling,
@@ -47,13 +49,12 @@ import { join, resolve } from "node:path";
 import { cleanup, waitFor } from "@testing-library/react";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { Bench, SpecBenchDecisionMode } from "@roubo/shared";
 import {
   DELIVERY_CONTROLS_HOOK_PATH,
   DELIVERY_EVENT_HOOK_PATH,
   DELIVERY_RECORD_FILE,
-  type DeliveryCrossCheckResponse,
   type DeliveryLaunchDescriptor,
   type DeliverySnapshotResponse,
 } from "@roubo/shared/delivery-bench";
@@ -198,139 +199,35 @@ vi.mock("../../../server/services/git-state.js", () => ({
   getDirtyState: vi.fn(),
 }));
 
-// ── The real modules ──
-
-// The modules load before the first test and not with the imports of this file,
-// so that each mock of the journey is in place, in whatever order it imports the
-// files that hold them. The shape that the journeys use of each module is
-// declared here.
-const SERVER_ROOT = "../../../server";
-
-interface LaunchRequest {
-  projectId: string;
-  benchId: number;
-  workspacePath: string;
-  specSlug: string;
-  descriptor: DeliveryLaunchDescriptor;
-}
-
-// The part of an express Response that `services/sse.ts` writes to.
-interface StreamResponse {
-  setHeader(name: string, value: string): void;
-  flushHeaders(): void;
-  write(chunk: string): boolean;
-  on(event: string, listener: () => void): void;
-}
-
-export interface TerminalSession {
-  id: string;
-  status: string;
-}
-
-interface RouterModule {
-  default: express.Router;
-}
-
-interface CoreModules {
-  benches: RouterModule;
-  delivery: RouterModule;
-  deliveryHooks: RouterModule & { deliveryEventBodyParser: express.RequestHandler };
-  eventLog: { forgetDeliveryEventLog: () => void };
-  controlOutbox: { forgetDeliveryControlMemory: () => void };
-  launcher: {
-    setDeliveryLaunchExecutor: (executor: {
-      launch(request: LaunchRequest): Promise<{ sessionId?: string }>;
-    }) => void;
-    resetDeliveryLaunchExecutor: () => void;
-    whenDeliveryBound: (projectId: string, benchId: number) => Promise<void>;
-  };
-  crossCheck: {
-    DELIVERY_CROSS_CHECK_BACKSTOP_MS: number;
-    DELIVERY_CROSS_CHECK_THROTTLE_MS: number;
-    deliveryCrossCheckRunCount: (projectId: string, benchId: number) => number;
-    readDeliveryCrossCheck: (bench: Bench) => Promise<DeliveryCrossCheckResponse>;
-    whenDeliveryCrossCheckIdle: (projectId: string, benchId: number) => Promise<void>;
-    forgetDeliveryCrossCheck: (projectId?: string, benchId?: number) => void;
-  };
-  sse: {
-    addClient: (res: StreamResponse) => void;
-    broadcastBenchStatus: (bench: Bench) => void;
-    _resetClientsForTest: () => void;
-  };
-  testbenchStore: { computePlanHash: (plan: TestCasesPlan) => string };
-}
-
-const CORE: Record<keyof CoreModules, string> = {
-  benches: "routes/benches.js",
-  delivery: "routes/delivery.js",
-  deliveryHooks: "routes/delivery-hooks.js",
-  eventLog: "services/delivery-event-log.js",
-  controlOutbox: "services/delivery-control-outbox.js",
-  launcher: "services/delivery-session-launcher.js",
-  crossCheck: "services/delivery-cross-check-loader.js",
-  sse: "services/sse.js",
-  testbenchStore: "lib/testbench-store.js",
-};
-
-// The modules that only some journeys load.
-interface ExtraModules {
-  gatePin: {
-    forgetGateSittingWatches: () => void;
-    whenGateSittingPrepared: (bench: Bench) => Promise<void>;
-  };
-  gitHelpers: {
-    resolveWorktreeStartCommit: (
-      repoPath: string,
-      source: { branchFromDefault: boolean; pullLatest: boolean },
-    ) => Promise<string | null>;
-  };
-  specbenchSpecs: RouterModule;
-  specbenchTestbench: { registerSpecbenchTestbenchAdapter: () => void };
-  terminal: {
-    createSession: (
-      projectId: string,
-      benchId: number,
-      workspacePath: string,
-      projectName: string,
-    ) => TerminalSession;
-    getSession: (sessionId: string) => TerminalSession | undefined;
-    getSessions: (projectId: string, benchId: number) => TerminalSession[];
-    getSessionInputCount: (sessionId: string) => number | undefined;
-    destroyAllSessions: () => void;
-  };
-  testbench: RouterModule;
-  variantHost: { specbenchVariantHost: { componentRoot: (bench: Bench) => string } };
-}
-
-const EXTRA: Record<keyof ExtraModules, string> = {
-  gatePin: "services/gate-pin.js",
-  gitHelpers: "services/git-helpers.js",
-  specbenchSpecs: "routes/specbench-specs.js",
-  specbenchTestbench: "lib/specbench-testbench-adapter.js",
-  terminal: "services/terminal.js",
-  testbench: "routes/testbench.js",
-  variantHost: "lib/specbench-variant-host.js",
-};
-
-export type ServerModules<Extra extends keyof ExtraModules = never> = CoreModules &
-  Pick<ExtraModules, Extra>;
-
-async function loadServerModules<Extra extends keyof ExtraModules>(
-  extra: Extra[],
-): Promise<ServerModules<Extra>> {
-  const files = { ...CORE, ...Object.fromEntries(extra.map((name) => [name, EXTRA[name]])) };
-  const loaded: Record<string, unknown> = {};
-  for (const [name, file] of Object.entries(files)) {
-    loaded[name] = await import(/* @vite-ignore */ `${SERVER_ROOT}/${file}`);
-  }
-  return loaded as unknown as ServerModules<Extra>;
-}
+import { computePlanHash } from "../../../server/lib/testbench-store.js";
+import benchesRouter from "../../../server/routes/benches.js";
+import deliveryRouter from "../../../server/routes/delivery.js";
+import deliveryHooksRouter, {
+  deliveryEventBodyParser,
+} from "../../../server/routes/delivery-hooks.js";
+import { forgetDeliveryControlMemory } from "../../../server/services/delivery-control-outbox.js";
+import {
+  forgetDeliveryCrossCheck,
+  readDeliveryCrossCheck,
+  whenDeliveryCrossCheckIdle,
+} from "../../../server/services/delivery-cross-check-loader.js";
+import { forgetDeliveryEventLog } from "../../../server/services/delivery-event-log.js";
+import {
+  resetDeliveryLaunchExecutor,
+  setDeliveryLaunchExecutor,
+  whenDeliveryBound,
+  type DeliveryLaunchRequest,
+} from "../../../server/services/delivery-session-launcher.js";
+import {
+  _resetClientsForTest,
+  addClient,
+  broadcastBenchStatus,
+} from "../../../server/services/sse.js";
 
 // ── The server ──
 
-/** Where a server runs: its modules, and the checkout of the project in the folder of the test. */
-export interface ServerPlace<Extra extends keyof ExtraModules = never> {
-  modules: ServerModules<Extra>;
+/** Where a server runs: the folder of the test, and the checkout of the project in it. */
+export interface ServerPlace {
   scratch: string;
   checkout: string;
 }
@@ -380,6 +277,25 @@ interface RouboServerOptions {
 
 type SupertestMethod = (url: string) => request.Test;
 
+/** The part of a response that the notification stream of the server writes to. */
+function streamResponse(
+  write: (chunk: string) => void,
+  onClose: (listener: () => void) => void,
+): express.Response {
+  const response = {
+    setHeader: () => undefined,
+    flushHeaders: () => undefined,
+    write: (chunk: string) => {
+      write(chunk);
+      return true;
+    },
+    on: (name: string, listener: () => void) => {
+      if (name === "close") onClose(listener);
+    },
+  };
+  return response as unknown as express.Response;
+}
+
 export class RouboServer implements JourneyServer {
   unrouted: string[] = [];
   /** Each request of the client, as `<METHOD> <path>`. */
@@ -389,7 +305,7 @@ export class RouboServer implements JourneyServer {
   /** The body of each request to create a bench, as the client sent it. */
   createRequests: unknown[] = [];
   /** Each launch that the real launcher handed its executor. */
-  launches: LaunchRequest[] = [];
+  launches: DeliveryLaunchRequest[] = [];
   /** The answers to the reads that no step asserts, by path. */
   reads: Record<string, () => unknown> = {
     "/api/benches": () => this.benches,
@@ -404,20 +320,19 @@ export class RouboServer implements JourneyServer {
     protected readonly at: ServerPlace,
     private readonly options: RouboServerOptions = {},
   ) {
-    const { modules } = at;
     const { mount } = options;
     this.routes = mount ? [...REAL_ROUTES, mount.route] : REAL_ROUTES;
-    this.app.use(DELIVERY_EVENT_HOOK_PATH, modules.deliveryHooks.deliveryEventBodyParser);
+    this.app.use(DELIVERY_EVENT_HOOK_PATH, deliveryEventBodyParser);
     this.app.use(express.json({ limit: "210kb" }));
-    this.app.use("/api/projects", modules.benches.default);
-    this.app.use("/api/projects", modules.delivery.default);
+    this.app.use("/api/projects", benchesRouter);
+    this.app.use("/api/projects", deliveryRouter);
     if (mount) this.app.use("/api/projects", mount.router);
-    this.app.use("/api/hooks", modules.deliveryHooks.default);
+    this.app.use("/api/hooks", deliveryHooksRouter);
     routeServices.benches = [];
     routeServices.provisioned = new Map();
     routeServices.project = fixtureProject(at.checkout);
     routeServices.createBench = (projectId, create) => this.createBench(projectId, create);
-    modules.launcher.setDeliveryLaunchExecutor({
+    setDeliveryLaunchExecutor({
       launch: async (launch) => {
         this.launches.push(launch);
         const sessionId = this.openSession(launch);
@@ -441,7 +356,7 @@ export class RouboServer implements JourneyServer {
   }
 
   /** Open the terminal session of a launch, and give its id. */
-  protected openSession(launch: LaunchRequest): string {
+  protected openSession(launch: DeliveryLaunchRequest): string {
     return `delivery-session-${launch.benchId}-${this.launches.length}`;
   }
 
@@ -460,28 +375,25 @@ export class RouboServer implements JourneyServer {
     const source = openEventSource(() => {
       for (const listener of closed) listener();
     });
-    this.at.modules.sse.addClient({
-      setHeader: () => undefined,
-      flushHeaders: () => undefined,
-      write: (chunk) => {
-        for (const line of chunk.split("\n")) {
-          if (line.startsWith("data: ") && source.readyState === 1) {
-            source.onmessage?.({ data: line.slice("data: ".length) } as MessageEvent);
+    addClient(
+      streamResponse(
+        (chunk) => {
+          for (const line of chunk.split("\n")) {
+            if (line.startsWith("data: ") && source.readyState === 1) {
+              source.onmessage?.({ data: line.slice("data: ".length) } as MessageEvent);
+            }
           }
-        }
-        return true;
-      },
-      on: (name, listener) => {
-        if (name === "close") closed.push(listener);
-      },
-    });
+        },
+        (listener) => closed.push(listener),
+      ),
+    );
     this.streams.push(source);
     return source;
   }
 
   close(): void | Promise<void> {
     for (const stream of this.streams) stream.close();
-    this.at.modules.launcher.resetDeliveryLaunchExecutor();
+    resetDeliveryLaunchExecutor();
   }
 
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<ServerAnswer | Response> {
@@ -563,50 +475,40 @@ export class RouboServer implements JourneyServer {
 
   protected async provision(bench: Bench): Promise<void> {
     await (this.options.workspace ?? worktreeOf(this.at.checkout))(bench);
-    this.at.modules.sse.broadcastBenchStatus(bench);
+    broadcastBenchStatus(bench);
   }
 }
 
 // ── The journey ──
 
-export interface ServerJourney<
-  Server extends RouboServer,
-  Extra extends keyof ExtraModules,
-> extends ServerPlace<Extra> {
+export interface ServerJourney<Server extends RouboServer> extends ServerPlace {
   server: Server;
   bridge: DesktopBridge;
 }
 
-interface ServerJourneyOptions<Server extends RouboServer, Extra extends keyof ExtraModules> {
-  /** The modules of the server that the journey uses beside the core ones. */
-  modules?: Extra[];
+interface ServerJourneyOptions<Server extends RouboServer> {
   /** Put the client in the desktop shell. */
   desktop?: boolean;
   /** Fill the checkout, which has an empty spec folder. The default is `initUnitRepository`. */
   checkout?: (checkout: string) => void;
   /** Make the server of one test. */
-  server?: (at: ServerPlace<Extra>) => Server | Promise<Server>;
+  server?: (at: ServerPlace) => Server | Promise<Server>;
 }
 
 /**
  * Give each test of the file a server of its own and a client that talks to it.
  * The fields of the result are those of the test that runs.
  */
-export function declareServerJourney<
-  Server extends RouboServer = RouboServer,
-  Extra extends keyof ExtraModules = never,
->(options: ServerJourneyOptions<Server, Extra> = {}): ServerJourney<Server, Extra> {
-  const journey = {} as ServerJourney<Server, Extra>;
-
-  beforeAll(async () => {
-    journey.modules = await loadServerModules(options.modules ?? []);
-  });
+export function declareServerJourney<Server extends RouboServer = RouboServer>(
+  options: ServerJourneyOptions<Server> = {},
+): ServerJourney<Server> {
+  const journey = {} as ServerJourney<Server>;
 
   beforeEach(async () => {
     localStorage.clear();
-    journey.modules.eventLog.forgetDeliveryEventLog();
-    journey.modules.controlOutbox.forgetDeliveryControlMemory();
-    journey.modules.crossCheck.forgetDeliveryCrossCheck();
+    forgetDeliveryEventLog();
+    forgetDeliveryControlMemory();
+    forgetDeliveryCrossCheck();
     journey.scratch = realpathSync(mkdtempSync(join(tmpdir(), "spec-bench-journey-")));
     journey.checkout = join(journey.scratch, "checkout");
     mkdirSync(join(journey.checkout, SPEC_FOLDER), { recursive: true });
@@ -623,12 +525,10 @@ export function declareServerJourney<
   afterEach(async () => {
     cleanup();
     vi.useRealTimers();
-    const { bridge, modules, scratch, server } = journey;
+    const { bridge, scratch, server } = journey;
     // Each bench starts its cross-check again, so that the read holds the last
     // events and files of the test. The folder of the test goes at the end, and no
     // refresh may run git in a folder that is gone.
-    const { forgetDeliveryCrossCheck, readDeliveryCrossCheck, whenDeliveryCrossCheckIdle } =
-      modules.crossCheck;
     const crossChecks = await Promise.all(
       server.benches.map(async (bench) => {
         await whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
@@ -640,11 +540,11 @@ export function declareServerJourney<
     );
     forgetDeliveryCrossCheck();
     await server.close();
-    modules.sse._resetClientsForTest();
+    _resetClientsForTest();
     if (options.desktop) bridge.uninstall();
     vi.unstubAllGlobals();
-    modules.eventLog.forgetDeliveryEventLog();
-    modules.controlOutbox.forgetDeliveryControlMemory();
+    forgetDeliveryEventLog();
+    forgetDeliveryControlMemory();
     rmSync(scratch, { recursive: true, force: true });
     // A record that disagrees with its workspace sends a notification, at a time
     // that depends on the speed of the machine.
@@ -710,17 +610,17 @@ interface SetUpOptions {
  * gives no files gets those of `withPlan`.
  */
 export async function setUpSpecBench(
-  { modules, server }: { modules: ServerModules; server: RouboServer },
+  { server }: { server: RouboServer },
   tooling: WorkspaceTooling,
   record: DeliveryRecord,
   { decisionMode, files }: SetUpOptions = {},
 ): Promise<Bench> {
   const id = await createSpecBench(decisionMode);
-  await modules.launcher.whenDeliveryBound(PROJECT_ID, id);
+  await whenDeliveryBound(PROJECT_ID, id);
   const bench = server.benches.find((b) => b.id === id);
   if (bench === undefined) throw new Error(`the bench manager holds no bench ${id}`);
   expect(server.launches, "the launch-mode bench launched no session").toHaveLength(1);
-  const written = files === undefined ? withPlan(modules, record) : { record, files };
+  const written = files === undefined ? withPlan(record) : { record, files };
   tooling.start(bench, written.record, written.files);
   await readSnapshot(id);
   return bench;
@@ -852,15 +752,15 @@ export function verifyFiles(
  * `record`, and the plan and the results of its spec that agree with it: each
  * case of a passed gate has passed, and no other case has a result.
  */
-export function withPlan(
-  { testbenchStore }: ServerModules,
-  record: DeliveryRecord,
-): { record: DeliveryRecord; files: Record<string, unknown> } {
+export function withPlan(record: DeliveryRecord): {
+  record: DeliveryRecord;
+  files: Record<string, unknown>;
+} {
   const { gates } = record.stack;
   const plan = fixturePlan(
     Object.fromEntries(gates.flatMap((gate) => gate.cases.map((id) => [id, "FX-FR-001"]))),
   );
-  const planHash = testbenchStore.computePlanHash(plan);
+  const planHash = computePlanHash(plan);
   const passed = gates
     .filter((gate) => gate.status === "passed")
     .flatMap((gate) => gate.cases.map((id) => [id, caseResult("passed")]));

@@ -70,6 +70,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   journeyRecord,
   WorkspaceTooling,
@@ -86,7 +87,14 @@ import {
   type ServerPlace,
   type UnitId,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import { registerSpecbenchTestbenchAdapter } from "../../../../server/lib/specbench-testbench-adapter.js";
+import { specbenchVariantHost } from "../../../../server/lib/specbench-variant-host.js";
+import { computePlanHash } from "../../../../server/lib/testbench-store.js";
+import testbenchRouter from "../../../../server/routes/testbench.js";
+import {
+  forgetGateSittingWatches,
+  whenGateSittingPrepared,
+} from "../../../../server/services/gate-pin.js";
 import {
   SPEC_FOLDER,
   SPEC_SLUG,
@@ -305,7 +313,7 @@ async function readBuild(url: string): Promise<string> {
 // session launched with the token, its record written and conformant, and its
 // live build up from the workspace on the bench's port.
 async function setUpWithLiveBuild(tooling: WorkspaceTooling): Promise<Bench> {
-  const planHash = journey.modules.testbenchStore.computePlanHash(plan);
+  const planHash = computePlanHash(plan);
   const bench = await setUpSpecBench(journey, tooling, initialRecord(planHash), {
     files: { ...verifyFiles(plan, planHash), "work-units.json": workUnits },
   });
@@ -366,9 +374,9 @@ class GateSittingServer extends RouboServer {
   private readonly build = new BuildServer();
   buildPort = 0;
 
-  constructor(private readonly place: ServerPlace<"testbench" | "variantHost">) {
+  constructor(private readonly place: ServerPlace) {
     super(place, {
-      mount: { router: place.modules.testbench.default, route: TESTBENCH_ROUTE },
+      mount: { router: testbenchRouter, route: TESTBENCH_ROUTE },
     });
     routeServices.stopComponents = (projectId, benchId) => this.stopComponents(projectId, benchId);
     routeServices.startComponents = (projectId, benchId, names) =>
@@ -432,7 +440,7 @@ class GateSittingServer extends RouboServer {
 
   private stopComponents(projectId: string, benchId: number): void {
     const bench = this.benchOf(projectId, benchId);
-    const root = this.place.modules.variantHost.specbenchVariantHost.componentRoot(bench);
+    const root = specbenchVariantHost.componentRoot(bench);
     this.componentCalls.push({ action: "stop", root, names: Object.keys(bench.components) });
     for (const status of Object.values(bench.components)) {
       status.status = "stopped";
@@ -445,7 +453,7 @@ class GateSittingServer extends RouboServer {
   // names, on the port of the bench.
   private startComponents(projectId: string, benchId: number, names: string[]): Bench {
     const bench = this.benchOf(projectId, benchId);
-    const root = this.place.modules.variantHost.specbenchVariantHost.componentRoot(bench);
+    const root = specbenchVariantHost.componentRoot(bench);
     this.componentCalls.push({ action: "start", root, names: [...names] });
     for (const name of names) {
       const status = bench.components[name];
@@ -462,7 +470,6 @@ class GateSittingServer extends RouboServer {
 const plan = fixturePlan(Object.fromEntries(CASES.map((id) => [id, "FX-FR-001"])));
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["gatePin", "specbenchTestbench", "testbench", "variantHost"],
   desktop: true,
   checkout: (checkout) => {
     heads = initUnitRepository(checkout, { operator: OPERATOR, build: UNIT_BUILD });
@@ -471,9 +478,9 @@ const journey = declareServerJourney({
 });
 const step = journeySteps("SB-TC-068", () => journey.server.unrouted);
 
-beforeAll(() => journey.modules.specbenchTestbench.registerSpecbenchTestbenchAdapter());
-beforeEach(() => journey.modules.gatePin.forgetGateSittingWatches());
-afterEach(() => journey.modules.gatePin.forgetGateSittingWatches());
+beforeAll(() => registerSpecbenchTestbenchAdapter());
+beforeEach(() => forgetGateSittingWatches());
+afterEach(() => forgetGateSittingWatches());
 
 declareIntegrationTest();
 
@@ -511,7 +518,7 @@ describe("Spec Bench gate sitting journey", () => {
           }),
           tooling.event("gate.reached", { gate_id: GATE }, "B"),
         ]);
-        await journey.modules.gatePin.whenGateSittingPrepared(bench);
+        await whenGateSittingPrepared(bench);
         // The tooling records the first case's recipe at the gate commit, in
         // the pin.
         recordRecipe(pinPath, firstCaseRecipe(journey.server.buildUrl));

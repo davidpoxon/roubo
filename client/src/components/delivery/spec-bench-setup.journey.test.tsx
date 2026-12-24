@@ -39,6 +39,7 @@
 // divergence reports the step that diverged, the expected versus the actual at
 // that step, and the owning slice(s) from this journey's blocked-by set.
 
+import "../../test/server-terminal-stub";
 import {
   RouboServer,
   SPEC_SUMMARY_ROUTE,
@@ -49,7 +50,8 @@ import {
   withPlan,
   worktreeOf,
 } from "../../test/spec-bench-server";
-import "../../test/server-terminal-stub";
+import specbenchSpecsRouter from "../../../../server/routes/specbench-specs.js";
+import { whenDeliveryBound } from "../../../../server/services/delivery-session-launcher.js";
 import {
   BASE,
   PROJECT_ID,
@@ -129,7 +131,7 @@ async function expectPreparingSpecBenchCard(benchId: number): Promise<void> {
 async function finishProvisioning(): Promise<Bench> {
   const bench = journey.server.benches[0];
   workspaceReady();
-  await journey.modules.launcher.whenDeliveryBound(PROJECT_ID, bench.id);
+  await whenDeliveryBound(PROJECT_ID, bench.id);
   expect(journey.server.launches).toHaveLength(1);
   return bench;
 }
@@ -137,7 +139,6 @@ async function finishProvisioning(): Promise<Bench> {
 let workspaceReady: () => void;
 
 const journey = declareServerJourney({
-  modules: ["specbenchSpecs"],
   checkout: (checkout) => {
     writeFileSync(join(checkout, SPEC_FOLDER, "work-units.json"), JSON.stringify(workUnits));
     initUnitRepository(checkout);
@@ -147,7 +148,7 @@ const journey = declareServerJourney({
       workspaceReady = resolve;
     });
     const server = new RouboServer(at, {
-      mount: { router: at.modules.specbenchSpecs.default, route: SPEC_SUMMARY_ROUTE },
+      mount: { router: specbenchSpecsRouter, route: SPEC_SUMMARY_ROUTE },
       workspace: async (bench) => {
         await ready;
         worktreeOf(at.checkout)(bench);
@@ -235,7 +236,7 @@ describe("Spec Bench setup journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
       "the launch handed the tooling a token, and the event endpoint accepted its event with it",
       OWNERS.launch,
       async () => {
-        const { record, files } = withPlan(journey.modules, journeyRecord());
+        const { record, files } = withPlan(journeyRecord());
         tooling.start(await finishProvisioning(), record, files);
         await tooling.post([tooling.event("unit.changed", { status: "running" }, "A")]);
       },
