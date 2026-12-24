@@ -356,9 +356,12 @@ function assertStateWipeAllowed(): string {
 
 function wipePersistedTestState(): void {
   const rouboDir = assertStateWipeAllowed();
+  // #1861: written empty, and not removed. The watch of the state directory takes
+  // these for writes of the app. A removed file is a change from outside, and the
+  // watch shows a notice of it on each open page, over what the next spec clicks.
+  state.saveProjects({ projects: [] });
+  state.saveState({ benches: [] });
   for (const name of [
-    "projects.json",
-    "state.json",
     // #990 (CPHMTP-TC-011): the third-party marketplace registry and the plugin
     // provenance ledger the marketplace-removal journey seeds. Wiped alongside the
     // rest so a seeded source / orphan stamp never leaks into a later spec (NFR-018).

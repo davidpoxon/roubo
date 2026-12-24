@@ -283,15 +283,13 @@ test("AP-TC-057: adding a rule and re-syncing writes the mapped rules into every
   const toast = page.getByRole("status").filter({ hasText: RESYNC_TOAST });
   await toast.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   const toastCount = await toast.count();
-  const anyToast = page.getByRole("status");
-  const anyToastText =
-    (await anyToast.count()) > 0 ? ((await anyToast.first().textContent()) ?? "").trim() : "none";
+  const statusTexts = (await page.getByRole("status").allTextContents()).map((text) => text.trim());
   observe(
     STEPS.S003,
     "S003-O01",
     toastCount === 1,
     `a confirmation toast reports the permissions reaching both bench workspaces ("${RESYNC_TOAST}")`,
-    `matching toasts=${toastCount}, toast on screen=${JSON.stringify(anyToastText)}`,
+    `matching toasts=${toastCount}, status messages=${JSON.stringify(statusTexts)}`,
   );
 
   // --- S004: what each bench workspace's settings file actually contains ----

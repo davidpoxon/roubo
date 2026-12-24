@@ -51,8 +51,8 @@ function isAtOrBelow(dir: string, target: string): boolean {
 /**
  * Why `/test/__reset` must not wipe this state directory, or null when it may.
  *
- * The reset removes `projects.json`, `state.json` and more from the state
- * directory of the server. So it runs only on a directory that an e2e run made
+ * The reset empties `projects.json` and `state.json`, and removes more from the
+ * state directory of the server. So it runs only on a directory that an e2e run made
  * for itself: never with `ROUBO_PRODUCTION`, never on a path that is not a dev
  * state directory, and never on a state directory of the account, which a
  * local e2e run used before #1839.
