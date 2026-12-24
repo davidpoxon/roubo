@@ -36,6 +36,9 @@ const TEST_FOLDER = /(?:^|\/)(?:test|_support)\/[^/]+\.tsx?$/;
  * @property {number} line
  * @property {string} name
  * @property {string[]} code the nodes of its syntax tree, with each text and number as one mark
+ * @property {string[]} keys its code as one string. The first has a mark at each use of its own
+ *   name, for a helper that calls itself. The second has one at its declaration only, for a helper
+ *   that calls a method of the same name.
  */
 
 const isText = (node) =>
@@ -49,13 +52,14 @@ const isText = (node) =>
 const isExport = (node) =>
   node.kind === ts.SyntaxKind.ExportKeyword || node.kind === ts.SyntaxKind.DefaultKeyword;
 
-/** The nodes of the tree of `root`, in order. `name` is the name of the helper itself. */
-function codeOf(root, name) {
+/** The nodes of the tree of `root`, in order. `isOwnName` finds the name of the helper itself. */
+function codeOf(root, isOwnName) {
   const code = [];
   const walk = (node) => {
     if (isExport(node)) return;
     if (isText(node)) code.push("text");
-    else if (ts.isIdentifier(node)) code.push(node.text === name ? "itself" : `'${node.text}`);
+    else if (ts.isIdentifier(node)) code.push(isOwnName(node) ? "itself" : `'${node.text}`);
+    else if (ts.isRegularExpressionLiteral(node)) code.push(node.text);
     else {
       code.push(`${node.kind}:${node.operator ?? ""}`);
       const before = code.length;
@@ -67,16 +71,16 @@ function codeOf(root, name) {
   return code;
 }
 
-/** The name of the helper that `node` declares, or undefined. */
+/** The identifier with the name of the helper that `node` declares, or undefined. */
 function helperName(node) {
-  if (ts.isFunctionDeclaration(node) && node.body) return node.name?.text;
-  if (ts.isClassDeclaration(node)) return node.name?.text;
+  if (ts.isFunctionDeclaration(node) && node.body) return node.name;
+  if (ts.isClassDeclaration(node)) return node.name;
   if (!ts.isVariableStatement(node)) return undefined;
   const [{ name, initializer }] = node.declarationList.declarations;
   const isFunction =
     initializer !== undefined &&
     (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer));
-  return isFunction && ts.isIdentifier(name) ? name.text : undefined;
+  return isFunction && ts.isIdentifier(name) ? name : undefined;
 }
 
 /**
@@ -96,7 +100,10 @@ export function helpersOf(file, text) {
       const first = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
       const last = source.getLineAndCharacterOfPosition(node.end).line;
       if (last - first + 1 >= MIN_LINES) {
-        helpers.push({ file, line: first + 1, name, code: codeOf(node, name) });
+        const code = codeOf(node, ({ text }) => text === name.text);
+        const declared = codeOf(node, (identifier) => identifier === name);
+        const keys = [code.join(" "), declared.join(" ")];
+        helpers.push({ file, line: first + 1, name: name.text, code, keys });
       }
     }
     ts.forEachChild(node, visit);
@@ -131,14 +138,15 @@ export function copiesIn(helpers) {
   const byCode = new Map();
   const byName = new Map();
   for (const helper of helpers) {
-    const key = helper.code.join(" ");
-    const twin = byCode.get(key)?.find((other) => other.file !== helper.file);
+    const twin = helper.keys
+      .flatMap((key) => byCode.get(key) ?? [])
+      .find((other) => other.file !== helper.file);
     const near = byName
       .get(helper.name)
       ?.find((other) => other.file !== helper.file && likeness(other.code, helper.code) >= NEAR);
     if (twin !== undefined) copies.push({ copy: helper, of: twin, same: true });
     else if (near !== undefined) copies.push({ copy: helper, of: near, same: false });
-    byCode.set(key, [...(byCode.get(key) ?? []), helper]);
+    for (const key of helper.keys) byCode.set(key, [...(byCode.get(key) ?? []), helper]);
     byName.set(helper.name, [...(byName.get(helper.name) ?? []), helper]);
   }
   return copies;
