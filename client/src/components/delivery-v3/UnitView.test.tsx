@@ -19,6 +19,7 @@ const FETCH_DELIVERY_V3_TIMELINE = "GET /projects/:projectId/benches/:benchId/de
 const NOT_V3 = refusal(409, {
   error: "The delivery of this bench is not of contract 3",
   code: "NOT_V3_DELIVERY",
+  contract: "old",
 });
 
 const HEAD = { contract: "3.0.0", delivery_id: "demo-delivery-3" };

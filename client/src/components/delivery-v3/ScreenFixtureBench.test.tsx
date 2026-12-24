@@ -113,7 +113,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {
-    server.answer(FETCH_SCREEN_FIXTURE, refusal(404, { error: "Not Found" }));
+    server.answer(FETCH_SCREEN_FIXTURE, refusal(404, "Not Found"));
     openScreenBench("delivery");
     expect(await screen.findByTestId("bench-page")).toBeInTheDocument();
     expect(screen.queryByTestId("screen-fixture-bench")).toBeNull();

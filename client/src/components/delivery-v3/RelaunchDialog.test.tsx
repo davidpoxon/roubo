@@ -292,12 +292,20 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
   });
 });
 
-describe("DCB-TC-107: a kept model that the agent plugin no longer declares", () => {
-  const ERROR =
-    "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
+const UNDECLARED_ERROR =
+  "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
+const UNDECLARED = refusal(409, {
+  error: UNDECLARED_ERROR,
+  code: "AGENT_PARAM_UNDECLARED",
+  agentPluginId: "agent-x",
+  field: "model",
+  value: "model-gone",
+  declared: ["model-a", "model-b"],
+});
 
+describe("DCB-TC-107: a kept model that the agent plugin no longer declares", () => {
   it("dcb_tc_107 the relaunch shows the error of the plugin, starts no session with another model, and opens the choice of the model", async () => {
-    server.answer(RESUME_DELIVERY, refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }));
+    server.answer(RESUME_DELIVERY, UNDECLARED);
     renderTab(viewOf(121, ENDED), { agentParams: { model: "model-gone" } });
 
     await userEvent
@@ -305,7 +313,7 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
       .click(within(strip()).getByRole("button", { name: "Start the host again" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
+    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(UNDECLARED_ERROR);
     expect(server.requests(RESUME_DELIVERY)).toHaveLength(1);
     expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toEqual([]);
     // The menu does not offer the model that the plugin no longer declares.
@@ -316,15 +324,8 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
 });
 
 describe("a wound-down resume that the plugin refuses", () => {
-  const ERROR =
-    "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
-
   it("dcb_wu_012 the refused resume opens the model dialog, which writes the choice and then sends the resume again", async () => {
-    server.answer(
-      SEND_DELIVERY_V3_CONTROL,
-      refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }),
-      { control_seq: 2 },
-    );
+    server.answer(SEND_DELIVERY_V3_CONTROL, UNDECLARED, { control_seq: 2 });
     const view = viewOf(0, NONE);
     view.record.phase = "wound_down";
     renderTab(view, { agentParams: { model: "model-gone" } });
@@ -332,7 +333,7 @@ describe("a wound-down resume that the plugin refuses", () => {
     // The strip offers the resume of a wound-down delivery.
     await user.click(within(strip()).getByRole("button", { name: "Resume and start the host" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
+    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(UNDECLARED_ERROR);
     // The dialog shows the error, so the strip does not.
     expect(within(strip()).queryByTestId("needs-you-resume-error")).toBeNull();
 
@@ -529,12 +530,7 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
   });
 
   it("dcb_wu_012 a resume from the panel Delivery control of the steer screen opens the model dialog too", async () => {
-    const ERROR =
-      "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
-    server.answer(
-      SEND_DELIVERY_V3_CONTROL,
-      refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }),
-    );
+    server.answer(SEND_DELIVERY_V3_CONTROL, UNDECLARED);
     const view = viewOf(0, NONE);
     view.record.phase = "wound_down";
     renderTab(view, { agentParams: { model: "model-gone" } });
@@ -544,7 +540,7 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
     await user.click(within(panel).getByRole("button", { name: "Resume" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
+    expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(UNDECLARED_ERROR);
     // The dialog shows the error, so the panel does not.
     expect(screen.queryByTestId("lifecycle-error")).toBeNull();
     expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([

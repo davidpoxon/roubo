@@ -591,6 +591,7 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
       refusal(409, {
         error: "The plan changed after the view showed it. Read the new plan, then confirm it.",
         code: "PLAN_CHANGED",
+        plan_hash: "plan-B",
       }),
     );
     renderWithProviders(plan(v3View(record())));

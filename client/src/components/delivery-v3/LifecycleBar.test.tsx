@@ -233,6 +233,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
       refusal(409, {
         error: "The delivery is wound_down and the delivery session of this bench is still running",
         code: "DELIVERY_SESSION_LIVE",
+        state: "wound_down",
       }),
     );
     renderWithProviders(

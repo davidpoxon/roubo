@@ -242,6 +242,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
       refusal(409, {
         error: "The ledger changed after the view showed it. Read the new change, then accept it.",
         code: "LEDGER_CHANGED",
+        digest: "digest-of-a-later-change",
       }),
     );
     const user = userEvent.setup();

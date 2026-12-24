@@ -675,6 +675,7 @@ describe("the decisions in the rail", () => {
       refusal(409, {
         error: "The delivery of this bench is not of contract 3",
         code: "NOT_V3_DELIVERY",
+        contract: "old",
       }),
     );
     railOf(recordWith([v3Decision()]));
