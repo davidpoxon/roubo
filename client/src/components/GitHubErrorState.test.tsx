@@ -231,25 +231,26 @@ describe("GitHubErrorState", () => {
 
   // #1884: none of these plugins is one to enable.
   it.each([
-    ["is incompatible", "plugin-not-enabled", { pluginStatus: "incompatible" }, /cannot run/],
-    ["is invalid", "plugin-not-enabled", { pluginStatus: "invalid" }, /cannot run/],
-    ["is not installed", "unknown-plugin", {}, /not installed/],
-  ])("points to the Plugins page for a plugin that %s", (_, code, params, title) => {
+    ["is incompatible", { pluginStatus: "incompatible" }, "Plugins"],
+    ["is invalid", { pluginStatus: "invalid" }, "Plugins"],
+    ["is not installed", {}, "Marketplace"],
+  ])("points to the right page for a plugin that %s", (state, params, page) => {
+    const missing = page === "Marketplace";
     render(
       <MemoryRouter>
         <GitHubErrorState
-          error={makeApiError(code, "no plugin", params)}
+          error={makeApiError(missing ? "unknown-plugin" : "plugin-not-enabled", state, params)}
           onReconnect={() => {}}
           onRetry={() => {}}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText(missing ? /is not installed$/ : /cannot run$/)).toBeInTheDocument();
     expect(screen.queryByText(/enable/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Plugins" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: `Open ${page}` })).toHaveAttribute(
       "href",
-      "/settings#plugins",
+      `/settings#${page.toLowerCase()}`,
     );
     expect(screen.queryByRole("button", { name: /configure/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();

@@ -8,7 +8,7 @@ import type {
 } from "@roubo/shared";
 import * as pluginManager from "../services/plugin-manager.js";
 import { awaitPendingIntegrationSetup } from "../services/integration-migrations.js";
-import { resolveSources } from "../services/plugin-activation.js";
+import { resolveSort, resolveSources } from "../services/plugin-activation.js";
 import * as issueAssignment from "../services/issue-assignment.js";
 import { assertGateOpen, fetchIssueForStart } from "../services/start-gate.js";
 import { getSnapshot, recordSnapshot } from "../services/issue-snapshot-cache.js";
@@ -74,12 +74,15 @@ router.get("/:projectId/issues", async (req, res) => {
   // params the query service builds for the live RPC. Only the fallback path
   // (no live `sortBy`) consults it; when the request carries a sort the picker's
   // live selection wins and the persisted value is irrelevant to the key.
-  const persistedSort =
-    sortBy === undefined
-      ? await cutListQueryService.resolvePersistedSort(req.params.projectId, active.pluginId)
-      : undefined;
+  let persistedSort: ReturnType<typeof resolveSort> | undefined;
 
   try {
+    if (sortBy === undefined) {
+      persistedSort = await cutListQueryService.resolvePersistedSort(
+        req.params.projectId,
+        active.pluginId,
+      );
+    }
     await awaitPendingIntegrationSetup(req.params.projectId);
     const result = await cutListQueryService.queryFirstOrPage(
       req.params.projectId,
@@ -131,10 +134,12 @@ router.get("/:projectId/issues", async (req, res) => {
     // does not yet supersede it.
     const record = pluginManager.getRecord(active.pluginId);
     if (isFirstPage && (record?.status === "errored" || record?.status === "disabled")) {
+      // A plugin that does not run cannot say if it has the saved sort. It had it
+      // when the last good page came, unless the sort is of another plugin (#1884).
       const params = cutListQueryService.buildListParams(
         req.params.projectId,
         queryInput,
-        persistedSort,
+        persistedSort ?? resolveSort(req.params.projectId),
       );
       const cached = getSnapshot(active.pluginId, req.params.projectId, params);
       if (cached) {

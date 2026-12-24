@@ -304,9 +304,24 @@ describe("GET /:projectId/issues", () => {
       const configured = await read("issues?search=other");
       expect([configured.status, configured.body]).toEqual([503, notRunning]);
     });
+
+    // The plugin is the one that knows if it has the saved sort (#1884).
+    it("answers the same in a project with a saved sort", async () => {
+      addProject({ integration: { ...integration, sortBy: "updated", sortDir: "desc" } });
+      tracker.answer("getSortFields", [{ id: "updated", label: "Updated", defaultDir: "desc" }]);
+      list(["1", "2"]);
+      const { body: good } = await read("issues").expect(200);
+      await tracker.stop(pluginStatus);
+
+      const first = await read("issues").expect(200);
+      const filtered = await read("issues?search=other").expect(503);
+
+      expect(first.body).toMatchObject({ items: good.items, stale: true });
+      expect(filtered.body).toMatchObject({ code: "plugin-not-enabled", params: { pluginStatus } });
+    });
   });
 
-  it.each([{}, { instance: "https://a.example" }])(
+  it.each([{}, { instance: "https://a.example" }, { sortBy: "updated" }])(
     "answers that the plugin is not installed, with a config of %o (#1884)",
     async (config) => {
       addProject();

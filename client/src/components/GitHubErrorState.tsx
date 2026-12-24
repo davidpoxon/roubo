@@ -14,8 +14,8 @@ interface ErrorCopy {
   code: GitHubErrorCode | PluginErrorCode | "GENERIC";
   title: string;
   description: string;
-  // "plugins" is a link to the Plugins page of the app.
-  primaryKind?: "connect" | "reconnect" | "link" | "plugins";
+  // "page" is a link to `primaryHref` in the app, and "link" opens another site.
+  primaryKind?: "connect" | "reconnect" | "link" | "page";
   primaryLabel?: string;
   primaryHref?: string;
   showSecondaryRetry?: boolean;
@@ -118,9 +118,10 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
       return {
         code,
         title: "Integration plugin is not installed",
-        description: "Roubo cannot load issues without the plugin. Open Plugins to install it.",
-        primaryKind: "plugins",
-        primaryLabel: "Open Plugins",
+        description: "Roubo cannot load issues without the plugin. Open Marketplace to install it.",
+        primaryKind: "page",
+        primaryLabel: "Open Marketplace",
+        primaryHref: "/settings#marketplace",
         showSecondaryRetry: true,
       };
     case "plugin-not-enabled":
@@ -135,8 +136,9 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
             title: "Integration plugin has an error",
             description:
               "Roubo cannot load issues until the plugin runs again. Open Plugins to see the error and to restart the plugin.",
-            primaryKind: "plugins",
+            primaryKind: "page",
             primaryLabel: "Open Plugins",
+            primaryHref: "/settings#plugins",
             showSecondaryRetry: true,
           };
         case "incompatible":
@@ -145,8 +147,9 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
             code,
             title: "Integration plugin cannot run",
             description: "Roubo cannot load issues with this plugin. Open Plugins to see why.",
-            primaryKind: "plugins",
+            primaryKind: "page",
             primaryLabel: "Open Plugins",
+            primaryHref: "/settings#plugins",
             showSecondaryRetry: true,
           };
         case "enabled":
@@ -218,8 +221,8 @@ export default function GitHubErrorState({
       >
         {copy.primaryLabel}
       </Link>
-    ) : copy.primaryKind === "plugins" ? (
-      <RouterLink to="/settings#plugins" className={primaryActionClass}>
+    ) : copy.primaryKind === "page" && copy.primaryHref ? (
+      <RouterLink to={copy.primaryHref} className={primaryActionClass}>
         {copy.primaryLabel}
       </RouterLink>
     ) : null;
