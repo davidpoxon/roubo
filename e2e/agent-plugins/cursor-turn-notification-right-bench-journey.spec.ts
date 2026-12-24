@@ -115,14 +115,14 @@ const OBSERVATIONS: Record<string, Record<string, string>> = {
   },
 };
 
+/** One bench of the project. */
+const benchOf = (benchId: number) => ({ projectId: PROJECT_ID, benchId });
+
 /**
  * Drop every terminal session on both benches. Live PTY sessions are NOT
  * cleared by `/test/__reset`, so a session from an earlier run would shadow the
  * one under test and leave a heartbeating stub behind.
  */
-/** One bench of the project. */
-const benchOf = (benchId: number) => ({ projectId: PROJECT_ID, benchId });
-
 const endAllSessions = async (request: APIRequestContext) => {
   for (const benchId of [FIRST_BENCH, SECOND_BENCH]) {
     await destroyAllSessions(request, benchOf(benchId));

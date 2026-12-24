@@ -13,7 +13,7 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
-import { listSessions, liveSessions } from "./_support/benches.js";
+import { liveSessions, destroyAllSessions } from "./_support/benches.js";
 import type { TerminalSession } from "@roubo/shared";
 
 // The host session of a delivery of contract 3 and its relaunch, in the BUILT
@@ -93,14 +93,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
   test.afterEach(async ({ request }) => {
     // The stub idles: end its sessions so they do not outlive the run.
     if (benchId === undefined) return;
-    for (const session of await listSessions(request, {
-      projectId: PROJECT_ID,
-      benchId,
-    })) {
-      await request.delete(
-        `/api/projects/${PROJECT_ID}/benches/${benchId}/terminals/${session.id}`,
-      );
-    }
+    await destroyAllSessions(request, { projectId: PROJECT_ID, benchId });
   });
 
   test("DCB-TC-097 dcb_tc_097 start a stopped host again from the bench", async ({

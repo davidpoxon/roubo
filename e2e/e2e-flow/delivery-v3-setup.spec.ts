@@ -7,7 +7,7 @@ import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/a
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { KERNEL_SPEC_SLUG, screenFixtureRecord } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
-import { listSessions, findSpecBench } from "./_support/benches.js";
+import { findSpecBench, destroyAllSessions, liveSessions } from "./_support/benches.js";
 import type { Bench } from "@roubo/shared";
 
 // DCB-TC-109: set up a delivery on the new delivery core with a model and an
@@ -50,14 +50,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // The stub idles: end its session so it does not outlive the run.
   if (createdBenchId === undefined) return;
-  for (const session of await listSessions(request, {
-    projectId: PROJECT_ID,
-    benchId: createdBenchId,
-  })) {
-    await request.delete(
-      `/api/projects/${PROJECT_ID}/benches/${createdBenchId}/terminals/${session.id}`,
-    );
-  }
+  await destroyAllSessions(request, { projectId: PROJECT_ID, benchId: createdBenchId });
 });
 
 // The first record that the new core writes: the record of the `plan` screen
@@ -161,9 +154,7 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
     expect(argv, `${SETUP}: the session runs the effort high`).toContain("--effort");
     expect(flag("--effort")).toBe("high");
     // A session that an earlier run ended stays in the list as ended.
-    const live = (await listSessions(request, { projectId: PROJECT_ID, benchId: bench.id })).filter(
-      (s) => s.status === "live",
-    );
+    const live = await liveSessions(request, { projectId: PROJECT_ID, benchId: bench.id });
     expect(live, `${SETUP}: one live session`).toHaveLength(1);
 
     const specFolder = path.join(bench.workspacePath, ".specifications", KERNEL_SPEC_SLUG);

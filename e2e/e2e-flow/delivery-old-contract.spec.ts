@@ -9,7 +9,7 @@ import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/a
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { KERNEL_SPEC_SLUG } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
-import { listSessions, findSpecBench } from "./_support/benches.js";
+import { findSpecBench, destroyAllSessions } from "./_support/benches.js";
 import type { Bench } from "@roubo/shared";
 
 // DCB-TC-115: a delivery with the old contract, as before the kernel choice
@@ -59,14 +59,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // The stub idles: end its session so it does not outlive the run.
   if (createdBenchId === undefined) return;
-  for (const session of await listSessions(request, {
-    projectId: PROJECT_ID,
-    benchId: createdBenchId,
-  })) {
-    await request.delete(
-      `/api/projects/${PROJECT_ID}/benches/${createdBenchId}/terminals/${session.id}`,
-    );
-  }
+  await destroyAllSessions(request, { projectId: PROJECT_ID, benchId: createdBenchId });
 });
 
 // The record of the old contract that the scripted kernel writes, from the

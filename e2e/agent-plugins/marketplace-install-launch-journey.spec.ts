@@ -1,10 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import type {
-  MarketplaceListing,
-  PluginRecord,
-  TerminalSession,
-  PluginPermissions,
-} from "@roubo/shared";
+import type { MarketplaceListing, PluginRecord, PluginPermissions } from "@roubo/shared";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   clearAgentConfig,
@@ -13,8 +8,14 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
-import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
-import { openLaunchMenu, allAgentsRow, ALL_AGENTS_SECTION } from "./_support/agent-launch.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  ALL_AGENTS_SECTION,
+  allAgentsRow,
+  describeSessions,
+  openLaunchMenu,
+  waitForLiveSession,
+} from "./_support/agent-launch.js";
 import { selectSettingsTab, selectChoice, summarisePrivileges } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -544,27 +545,12 @@ test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, confi
   // --- S007: launching it opens a PTY session for this agent -----------------
   if (rowCount === 1) await row.click();
 
-  let sessions: TerminalSession[] = [];
-  let live: TerminalSession | undefined;
-  for (let attempt = 0; attempt < 40 && live === undefined; attempt += 1) {
-    sessions = await listSessions(request, BENCH);
-    live = sessions.find(
-      (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
-    );
-    if (live === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  const { live, seen } = await waitForLiveSession(request, BENCH, PLUGIN_ID);
   observe(
     STEPS.S007,
     "S007-O01",
     live !== undefined && live.command === AGENT_COMMAND,
     `a PTY terminal session for ${AGENT_NAME} opens in the bench (status=live, agentPluginId=${PLUGIN_ID}), running the CLI the overlay's descriptor names, "${AGENT_COMMAND}"`,
-    sessions.length === 0
-      ? "no terminal session was created"
-      : sessions
-          .map(
-            (session) =>
-              `${session.id}: status=${session.status}, agent=${session.agentPluginId}, command=${session.command}`,
-          )
-          .join("; "),
+    describeSessions(seen),
   );
 });

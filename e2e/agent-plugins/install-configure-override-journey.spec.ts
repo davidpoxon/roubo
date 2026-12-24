@@ -1,10 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type {
-  MarketplaceListing,
-  PluginRecord,
-  TerminalSession,
-  PluginPermissions,
-} from "@roubo/shared";
+import type { MarketplaceListing, PluginRecord, PluginPermissions } from "@roubo/shared";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   CLAUDE_AGENT_NAME,
@@ -14,8 +9,9 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
-import { AGENT_ARGV_LOG_PATH, clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
-import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { AGENT_ARGV_LOG_PATH, clearCapturedArgv } from "./_support/argv-log.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { waitForCapturedArgv, waitForLiveSession } from "./_support/agent-launch.js";
 import { selectChoice, summarisePrivileges } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -205,6 +201,9 @@ const STEPS: Record<string, JourneyStep> = {
 };
 
 test.beforeEach(async ({ request }) => {
+  // The waits of the launch take up to 15 seconds each. The limit lets a launch
+  // that starts nothing reach the report of its step.
+  test.setTimeout(90_000);
   await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
@@ -602,20 +601,8 @@ test("AP-TC-002: install, configure app defaults, override in a project, verify 
   clearCapturedArgv();
   if (launchCount === 1) await launchButton.click();
 
-  let live: TerminalSession | undefined;
-  for (let attempt = 0; attempt < 40 && live === undefined; attempt += 1) {
-    live = (await listSessions(request, BENCH)).find(
-      (session) => session.agentPluginId === CLAUDE_PLUGIN_ID && session.status === "live",
-    );
-    if (live === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-
-  let argv: string[] | null = null;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    argv = readCapturedArgv();
-    if (argv !== null) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  await waitForLiveSession(request, BENCH, CLAUDE_PLUGIN_ID);
+  const argv = await waitForCapturedArgv();
   const captured = argv ?? [];
   // `--session-id <uuid>` is the descriptor's stable argv tail, and the host
   // appends any initial prompt after it, so everything before it is exactly the

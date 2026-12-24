@@ -12,7 +12,7 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
-import { listSessions, liveSessions } from "./_support/benches.js";
+import { liveSessions, destroyAllSessions } from "./_support/benches.js";
 import type { TerminalSession } from "@roubo/shared";
 
 // The resume of a wound-down delivery of contract 3, in the BUILT app
@@ -77,14 +77,7 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
   test.afterEach(async ({ request }) => {
     // The stub idles: end its sessions so they do not outlive the run.
     if (benchId === undefined) return;
-    for (const session of await listSessions(request, {
-      projectId: PROJECT_ID,
-      benchId,
-    })) {
-      await request.delete(
-        `/api/projects/${PROJECT_ID}/benches/${benchId}/terminals/${session.id}`,
-      );
-    }
+    await destroyAllSessions(request, { projectId: PROJECT_ID, benchId });
   });
 
   test("DCB-TC-105 dcb_tc_105 resume a delivery after a wind-down", async ({ page, request }) => {

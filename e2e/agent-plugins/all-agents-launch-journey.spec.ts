@@ -125,6 +125,9 @@ async function readAgentTabLabels(page: Page, count: number): Promise<string[]> 
 }
 
 test.beforeEach(async ({ request }) => {
+  // The waits of the launch take up to 15 seconds each. The limit lets a launch
+  // that starts nothing reach the report of its step.
+  test.setTimeout(90_000);
   await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });

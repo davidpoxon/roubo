@@ -1,8 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { AGENT_ARGV_LOG_PATH, clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
-import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
-import type { TerminalSession } from "@roubo/shared";
+import { AGENT_ARGV_LOG_PATH, clearCapturedArgv } from "./_support/argv-log.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  describeSessions,
+  waitForCapturedArgv,
+  waitForLiveSession,
+} from "./_support/agent-launch.js";
 import { selectChoice } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -123,6 +127,9 @@ const STEPS: Record<string, JourneyStep> = {
 };
 
 test.beforeEach(async ({ request }) => {
+  // The waits of the launch take up to 15 seconds each. The limit lets a launch
+  // that starts nothing reach the report of its step.
+  test.setTimeout(90_000);
   await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
@@ -309,36 +316,17 @@ test("AP-TC-087: configure Claude defaults, launch, and verify the assembled arg
   clearCapturedArgv();
   await launchButton.click();
 
-  let sessions: TerminalSession[] = [];
-  let live: TerminalSession | undefined;
-  for (let attempt = 0; attempt < 40 && live === undefined; attempt += 1) {
-    sessions = await listSessions(request, BENCH);
-    live = sessions.find(
-      (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
-    );
-    if (live === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  const { live, seen } = await waitForLiveSession(request, BENCH, PLUGIN_ID);
   observe(
     STEPS.S007,
     "S007-O01",
     live !== undefined,
     `a new ${AGENT_NAME} PTY session opens (status=live, agentPluginId=${PLUGIN_ID})`,
-    sessions.length === 0
-      ? "no terminal session was created"
-      : sessions
-          .map(
-            (session) => `${session.id}: status=${session.status}, agent=${session.agentPluginId}`,
-          )
-          .join("; "),
+    describeSessions(seen),
   );
 
   // --- S008: the argv the spawned CLI actually received ----------------------
-  let argv: string[] | null = null;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    argv = readCapturedArgv();
-    if (argv !== null) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  const argv = await waitForCapturedArgv();
   observe(
     STEPS.S008,
     "S008-O01",

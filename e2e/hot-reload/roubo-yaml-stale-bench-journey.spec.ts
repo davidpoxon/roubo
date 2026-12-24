@@ -6,7 +6,7 @@ import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
 import { enableProcessPlugin, noticeTexts } from "./_support/input-changes.js";
-import { readBenches } from "../e2e-flow/_support/benches.js";
+import { destroyAllSessions, listSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import type { Bench, ComponentStatus } from "@roubo/shared";
 
 // HR-TC-002 (HR-US-002): the integration-level drift guard for the hot-reload
@@ -151,20 +151,6 @@ async function waitForBench(
   return bench;
 }
 
-interface TerminalSessionWire {
-  id: string;
-  status: string;
-}
-
-async function listSessions(
-  request: APIRequestContext,
-  benchId: number,
-): Promise<TerminalSessionWire[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${benchId}/terminals`);
-  if (!res.ok()) return [];
-  return (await res.json()) as TerminalSessionWire[];
-}
-
 /** Send keystrokes to a terminal session over the socket the pane itself uses. */
 async function sendTerminalInput(page: Page, sessionId: string, data: string): Promise<void> {
   await page.evaluate(
@@ -259,16 +245,9 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   // End the terminal and stop the bench, so neither outlives the test.
-  const benches = await request.get(`/api/projects/${PROJECT_ID}/benches`);
-  if (benches.ok()) {
-    for (const bench of (await benches.json()) as Bench[]) {
-      for (const session of await listSessions(request, bench.id)) {
-        await request.delete(
-          `/api/projects/${PROJECT_ID}/benches/${bench.id}/terminals/${session.id}`,
-        );
-      }
-      await request.post(`/api/projects/${PROJECT_ID}/benches/${bench.id}/stop`, { data: {} });
-    }
+  for (const { id: benchId } of await readBenches(request, PROJECT_ID)) {
+    await destroyAllSessions(request, { projectId: PROJECT_ID, benchId });
+    await request.post(`/api/projects/${PROJECT_ID}/benches/${benchId}/stop`, { data: {} });
   }
   if (runLogDir !== null) {
     fs.rmSync(runLogDir, { recursive: true, force: true });
@@ -422,7 +401,9 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
       `${describeWeb(after)}, alive=${String(processAlive(after?.pid))}; run log: ${JSON.stringify(runs)}`,
     );
 
-    const session = (await listSessions(request, benchId)).find((s) => s.id === sessionId);
+    const session = (await listSessions(request, { projectId: PROJECT_ID, benchId })).find(
+      (s) => s.id === sessionId,
+    );
     const scrollback = await readScrollback(page, sessionId);
     const paneShows = await shows(page.getByText(SCROLLBACK_MARKER), 5_000);
     observe(
