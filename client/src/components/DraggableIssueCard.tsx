@@ -184,7 +184,7 @@ export default function DraggableIssueCard({
         <div onPointerDown={(e) => e.stopPropagation()}>
           <Button
             onPress={() => window.open(issue.externalUrl, "_blank")}
-            className="shrink-0 p-1 text-text-secondary hover:text-text-primary transition-colors outline-none opacity-0 group-hover:opacity-100 focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="shrink-0 p-1 text-text-secondary hover:text-text-primary transition-colors outline-none opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label={`Open ${issue.externalId} in browser`}
           >
             <ExternalLink size={12} />
