@@ -1,11 +1,34 @@
-// AP-TC-118 S001, AP-TC-119 (#1890): the types of the agent contract that the
-// SDK reference in docs/plugin-sdk.md promises to an agent author are exports
-// of the SDK barrel.
+// AP-TC-118 S001, AP-TC-119 (#1890), #1977: each name that a plugin author can
+// import from the SDK is an export of the SDK barrel.
 //
 // A type export is erased when the SDK is built, so a test cannot observe it at
 // run time. The compiler can: `npm run lint:sdk-types` compiles this file, and
 // a name that the barrel does not export is an error here. Until #1890 a test
 // searched the text of the barrel for each name.
+//
+// Remove a name here only with a version of the SDK that breaks the plugins that
+// import it, and add a new export here.
+import {
+  SUPPORTED_AGENT_CONTRACT_VERSION,
+  SUPPORTED_CONTRACT_VERSION,
+  componentHost,
+  defineAgentPlugin,
+  defineComponentPlugin,
+  definePlugin,
+  host,
+} from "../../plugin-sdk/src/index.js";
+
+// The use of each value is an error when the barrel exports only its type.
+export const values = [
+  SUPPORTED_AGENT_CONTRACT_VERSION,
+  SUPPORTED_CONTRACT_VERSION,
+  componentHost,
+  defineAgentPlugin,
+  defineComponentPlugin,
+  definePlugin,
+  host,
+];
+
 export type {
   AgentCapabilities,
   AgentContract,
@@ -14,8 +37,73 @@ export type {
   AgentLaunchDescriptor,
   AgentPermissionsModel,
   AgentPluginHandle,
+  AgentPosture,
+  BenchContext,
+  CapabilityQueryResult,
+  ComponentContract,
+  ComponentContractMethodName,
+  ComponentHostClient,
+  ComponentPluginHandle,
+  ComponentStatus,
+  ConfiguredSource,
+  ConnectionStatus,
+  ContractMethodName,
+  CreateIssueResult,
+  CurrentUser,
   DeclarativeAgentContract,
+  DeclarativeComponentContract,
   DefineAgentPluginOptions,
+  DefineComponentPluginOptions,
+  DefinePluginOptions,
+  DescriptorShell,
+  DescriptorUrl,
+  DockerProvisionDescriptor,
+  FetchInit,
+  FetchResult,
+  FilterFacet,
+  FilterFacetOption,
+  GetFacetOptionsParams,
+  GetSourceOptionsParams,
+  HostClient,
+  ImperativeComponentContract,
+  IssueTypeOption,
+  ListIssueTypesParams,
+  ListIssuesParams,
+  ListIssuesResult,
+  ListIssuesWarning,
+  ListIssuesWarningCode,
+  ListLabelsParams,
+  LogPayload,
+  NormalizedComment,
+  NormalizedIssue,
+  NotificationWiring,
+  OneshotProvisionDescriptor,
+  PermissionsCapability,
+  PluginContract,
+  PluginHandle,
+  ProbeAlertCategoriesParams,
+  ProbeAlertCategoriesResult,
+  ProbeAlertCategory,
+  ProbeAlertCategoryReport,
+  ProbeAlertCategoryStatus,
+  ProbeRepoAccessResult,
+  ProcessProvisionDescriptor,
+  ProcessRunResult,
+  ProcessStatusResult,
+  ProvisionDescriptor,
+  SearchableSourceCategory,
+  SetActiveConfigResult,
+  SortField,
+  SourceCandidateCategory,
+  SourceCandidateIcon,
+  SourceCandidateItem,
+  SourceCandidatesResponse,
+  SourceCandidatesShape,
+  SourceCategoryOption,
+  SourceOptionsResult,
+  ValidateConfigResult,
   VersionProbeSpec,
+  WaitingDetectionSpec,
   WorkspaceWriteSpec,
+  WriteOp,
 } from "../../plugin-sdk/src/index.js";
