@@ -11,8 +11,8 @@ const INTEGRATION = `${ROOTS}/**/*.{int,journey}.test.ts`;
 // The libraries that take the most time to load in the `dom` project, each with
 // the libraries that must be the same copy as its own (docs/development.md).
 // Two stay out: `vitest-axe` finds axe-core from the place of its own file, and
-// the tests that mock `@dnd-kit/core` name its exports, which a bundle hides
-// behind a default export.
+// three tests mock `@dnd-kit/core`, a CommonJS library, by its named exports. The
+// code under test reads a bundled CommonJS library from its default export.
 const BUNDLED = [
   "react-aria-components",
   "lucide-react",
