@@ -115,7 +115,7 @@ function installPreview(version: string): InstallPreview {
 
 // ── Mutable catalog state, so S006 can flip the registry to the update-available
 // shape and the real confirm-mutation cache invalidation re-fetches it. The
-// fetch mock honours the `q` param exactly as the real server does (server-side
+// fake server honours the `q` param exactly as the real server does (server-side
 // search), so typing "redis" filters the grid to the Redis card. ──
 
 let redisState: MarketplaceListing;
@@ -355,7 +355,7 @@ describe("Marketplace journey E2E (CP-TC-101): consumer browses, installs (integ
       },
     );
 
-    // S006: simulate the registry publishing v1.4.0 by flipping the mocked
+    // S006: simulate the registry publishing v1.4.0 by flipping the served
     // catalog to the update-available shape and invalidating the marketplace
     // query (the real reload seam). The card flips to Update and shows the old
     // version struck through alongside the new version (#688).
