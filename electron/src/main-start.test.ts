@@ -248,6 +248,31 @@ describe("a link that arrives before the page listens (#1981)", () => {
     expect(opened.mock.calls).toEqual([[LINK]]);
   });
 
+  it("reaches the page that listens next, when it comes from a click on a notification", async () => {
+    await launch();
+    await openWindow();
+    const page = await loadPage();
+    page.onDeepLink(vi.fn());
+    page.showNotification({ title: "Ready", body: "The bench waits", routeTo: LINK });
+    const roubo = await loadPage();
+    electron.notifications[0].click?.();
+    const opened = vi.fn();
+    roubo.onDeepLink(opened);
+    expect(opened.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("waits while the page has stopped listening", async () => {
+    await launch();
+    await openWindow();
+    const roubo = await loadPage();
+    const stop = roubo.onDeepLink(vi.fn());
+    stop();
+    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    const opened = vi.fn();
+    roubo.onDeepLink(opened);
+    expect(opened.mock.calls).toEqual([[LINK]]);
+  });
+
   it("opens once, also when the page listens again", async () => {
     await launch();
     electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);

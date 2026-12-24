@@ -66,7 +66,7 @@ export function handleShowNotification(req: unknown): void {
   notification.on("click", () => {
     win?.restore();
     win?.focus();
-    if (routeTo) win?.webContents.send("deep-link", routeTo);
+    if (routeTo) dispatchDeepLink(routeTo);
   });
   notification.show();
 }
@@ -151,10 +151,11 @@ if (!app.requestSingleInstanceLock()) {
   const startUrl = process.argv.find((arg) => arg.startsWith("roubo://"));
   if (startUrl) dispatchDeepLink(startUrl);
 
-  // The preload script sends this each time that the page starts to listen.
-  ipcMain.on("deep-link-ready", () => {
-    isReady = true;
-    if (pendingDeepLinkUrl) {
+  // The preload script sends this when the page starts to listen, and when it
+  // stops.
+  ipcMain.on("deep-link-listening", (_event, listening: boolean) => {
+    isReady = listening;
+    if (isReady && pendingDeepLinkUrl) {
       handleDeepLink(pendingDeepLinkUrl);
       pendingDeepLinkUrl = null;
     }
