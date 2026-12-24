@@ -8,7 +8,6 @@ import {
   declareLiveDelivery,
   event,
   live,
-  makeQueryClient,
   openStream,
   operator,
   post,
@@ -32,6 +31,7 @@ import { openCostView } from "../../test/delivery-views";
 import { declareIntegrationTest } from "../../test/integration-test";
 import VariantBadge from "../VariantBadge";
 import DeliveryTabPanel from "./DeliveryTabPanel";
+import { makeQueryClient } from "../../test/renderWithProviders";
 
 // In attended mode, with nothing pending and no review waiting.
 const attended = () => quietRecord({ mode: { value: "attended", pending: null } });

@@ -194,9 +194,7 @@ function initialRecord(planHash: string): DeliveryRecord {
 
 let terminalTabSelected: { step: string; selected: boolean }[];
 
-function terminalTab(): HTMLElement {
-  return screen.getByRole("tab", { name: /terminal/i });
-}
+const terminalTab = () => screen.getByRole("tab", { name: /terminal/i });
 
 // The precondition: a Spec Bench set up from fixture-spec in launch mode in
 // auto mode, its session launched with the token and running as the bench's

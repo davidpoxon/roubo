@@ -88,6 +88,7 @@ import { makeBench } from "../../../server/test/fixtures.js";
 import { deliveryEventNow, deliveryRecord } from "../../../shared/test/delivery";
 import DeliveryTabPanel from "../components/delivery/DeliveryTabPanel";
 import { StreamListener } from "./app-listeners";
+import { makeQueryClient } from "./renderWithProviders";
 
 export const PROJECT_ID = "demo";
 export const BENCH_ID = 1;
@@ -242,10 +243,6 @@ export function renderLive(ui: ReactNode, queryClient = makeQueryClient()): Quer
     </QueryClientProvider>,
   );
   return queryClient;
-}
-
-export function makeQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
 /** Render the Delivery tab of the bench. */

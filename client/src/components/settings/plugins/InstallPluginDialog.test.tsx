@@ -14,7 +14,7 @@ vi.mock("../../../hooks/usePlugins", () => ({
 }));
 
 import InstallPluginDialog from "./InstallPluginDialog";
-import { pasteInto } from "../../../test/paste";
+import { pasteInto } from "../../../test/fields";
 import {
   makeInstallPreview,
   makeManifest,

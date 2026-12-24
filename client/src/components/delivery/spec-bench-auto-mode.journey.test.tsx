@@ -143,9 +143,7 @@ function modeSegment(scope: HTMLElement, name: "Attended" | "Auto"): HTMLElement
 }
 
 // What the delivery shell names as the mode in effect.
-function shellMode(): string {
-  return screen.getByTestId("delivery-mode-label").textContent ?? "";
-}
+const shellMode = () => screen.getByTestId("delivery-mode-label").textContent ?? "";
 
 function modeControl(): HTMLElement {
   return screen.getByTestId("delivery-mode-control");

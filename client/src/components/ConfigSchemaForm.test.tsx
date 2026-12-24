@@ -7,13 +7,7 @@ import ConfigSchemaForm from "./ConfigSchemaForm";
 import { passwordFieldKeys } from "./config-schema-utils";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../test/axe";
-
-function inputIn(testId: string): HTMLInputElement {
-  const wrapper = screen.getByTestId(testId);
-  const input = wrapper.querySelector("input");
-  if (!input) throw new Error(`No <input> inside ${testId}`);
-  return input as HTMLInputElement;
-}
+import { inputIn } from "../test/fields";
 
 function triggerIn(testId: string): HTMLButtonElement {
   const wrapper = screen.getByTestId(testId);

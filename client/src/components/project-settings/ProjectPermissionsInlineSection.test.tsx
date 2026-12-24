@@ -5,26 +5,14 @@ import { MemoryRouter } from "react-router";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { ProjectPermissionsInlineSection } from "./ProjectPermissionsInlineSection";
 import { useProjectPermissions } from "../../hooks/useProjectPermissions";
+import { permissionsResult } from "../../test/permissions";
+import type { AgentPermissionsCapabilities } from "@roubo/shared";
 
 vi.mock("../../hooks/useProjectPermissions", () => ({
   useProjectPermissions: vi.fn(),
 }));
 
 const mockedUseProjectPermissions = vi.mocked(useProjectPermissions);
-
-function makeDefaultHook(overrides = {}) {
-  return {
-    permissions: { allow: [], deny: [], ask: [] },
-    isLoading: false,
-    updatePermissions: vi.fn(),
-    isError: false,
-    error: null,
-    resyncBenches: vi.fn(),
-    isResyncing: false,
-    capabilities: undefined,
-    ...overrides,
-  };
-}
 
 function renderSection(projectId = "my-app") {
   return renderWithProviders(
@@ -36,7 +24,7 @@ function renderSection(projectId = "my-app") {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockedUseProjectPermissions.mockReturnValue(makeDefaultHook());
+  mockedUseProjectPermissions.mockReturnValue(permissionsResult());
 });
 
 describe("ProjectPermissionsInlineSection", () => {
@@ -47,7 +35,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("shows loading spinner while loading", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ permissions: undefined, isLoading: true }),
+      permissionsResult({ permissions: undefined, isLoading: true }),
     );
     renderSection();
     expect(screen.getByText(/Loading/)).toBeInTheDocument();
@@ -55,7 +43,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("renders all allow rules", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: {
           allow: ["Bash(npm test:*)", "Bash(git push:*)"],
           deny: [],
@@ -70,7 +58,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("renders all deny rules alongside allow rules", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: {
           allow: ["Bash(npm test:*)"],
           deny: ["Bash(rm:*)"],
@@ -85,7 +73,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("renders ask rules", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: {
           allow: [],
           deny: [],
@@ -100,7 +88,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("shows error message when fetch fails instead of empty state", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: undefined,
         isLoading: false,
         isError: true,
@@ -114,7 +102,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("shows deny chip when only deny rules exist", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: [], deny: ["Bash(rm:*)"], ask: [] },
       }),
     );
@@ -125,7 +113,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("does not show empty state when rules exist", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: { allow: ["Bash(npm test:*)"], deny: [], ask: [] },
       }),
     );
@@ -136,7 +124,7 @@ describe("ProjectPermissionsInlineSection", () => {
   it("paginates when there are more than 10 rules", async () => {
     const allow = Array.from({ length: 11 }, (_, i) => `Bash(tool-${i}:*)`);
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({ permissions: { allow, deny: [], ask: [] } }),
+      permissionsResult({ permissions: { allow, deny: [], ask: [] } }),
     );
     renderSection();
     expect(screen.getByText("Bash(tool-0:*)")).toBeInTheDocument();
@@ -149,7 +137,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("shows type filter pills and filters by type", async () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: {
           allow: ["Bash(npm test:*)"],
           deny: ["Bash(rm:*)"],
@@ -170,7 +158,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("shows rule count summary when rules exist", () => {
     mockedUseProjectPermissions.mockReturnValue(
-      makeDefaultHook({
+      permissionsResult({
         permissions: {
           allow: ["Bash(npm test:*)"],
           deny: ["Bash(rm:*)"],
@@ -188,7 +176,7 @@ describe("ProjectPermissionsInlineSection", () => {
   // #1345: the overview summary is read-only, but it still must not present a
   // rule the project's agent drops as though it applied.
   describe("rule tiers the agent does not carry", () => {
-    const TWO_TIER = {
+    const TWO_TIER: AgentPermissionsCapabilities = {
       agentPluginId: "two-tier",
       agentName: "Two Tier Agent",
       postures: ["guarded"],
@@ -199,7 +187,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
     it("labels an un-carried tier in the summary and marks its row", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: ["Read(src/**)"], deny: [], ask: ["Edit(.env*)"] },
           capabilities: TWO_TIER,
         }),
@@ -211,7 +199,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
     it("leaves an un-carried tier out of the summary when nothing is stored in it", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: ["Read(src/**)"], deny: [], ask: [] },
           capabilities: TWO_TIER,
         }),
@@ -223,7 +211,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
     it("keeps every tier in the summary when the agent declares none", () => {
       mockedUseProjectPermissions.mockReturnValue(
-        makeDefaultHook({
+        permissionsResult({
           permissions: { allow: ["Read(src/**)"], deny: [], ask: [] },
         }),
       );

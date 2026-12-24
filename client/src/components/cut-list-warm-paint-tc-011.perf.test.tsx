@@ -14,7 +14,7 @@
  * measures mount -> first visible populated row.
  *
  * The budget assertion is gated behind RUN_PERF_HARNESS=1 (mirrors IP-TC-098 /
- * IP-TC-151): warmup + measured iterations, inline p95, structured perf-evidence
+ * IP-TC-151): warmup + measured iterations, shared p95, structured perf-evidence
  * log. The non-gated structural test pins that a warm snapshot
  * paints populated rows without a loading skeleton (no "Loading..." flash).
  */

@@ -8,56 +8,15 @@ import {
   deriveSpecSummary,
   deriveArchivedLabel,
 } from "./useTestbenchSpecs";
-import type {
-  DiscoveredSpec,
-  InvalidSpec,
-  ManualPathValidation,
-  SpecLifecycleState,
-  SpecStatusCounts,
-  SpecVerification,
-} from "../lib/api";
-
-// A live lifecycle payload (no record on disk), plus the archived variants each
-// test names explicitly (#1162).
-function lifecycle(over: Partial<SpecLifecycleState> = {}): SpecLifecycleState {
-  return { archived: false, reason: null, supersededBy: null, recordError: null, ...over };
-}
-
-// Build a verification payload with sensible defaults so each test states only
-// the fields it cares about (#936/#937).
-function verification(
-  over: Partial<Omit<SpecVerification, "statusCounts">> & {
-    statusCounts?: Partial<SpecStatusCounts>;
-  } = {},
-): SpecVerification {
-  const { statusCounts, ...rest } = over;
-  const counts: SpecStatusCounts = {
-    not_started: 0,
-    in_progress: 0,
-    passed: 0,
-    failed: 0,
-    blocked: 0,
-    ...(statusCounts ?? {}),
-  };
-  return {
-    classification: "needs-attention",
-    resultsPresent: true,
-    resultsValid: true,
-    planHashMatch: true,
-    recoveryReason: null,
-    aggregationError: false,
-    ...rest,
-    statusCounts: counts,
-  };
-}
+import type { DiscoveredSpec, InvalidSpec, ManualPathValidation } from "../lib/api";
 
 function spec(over: Partial<DiscoveredSpec> = {}): DiscoveredSpec {
   return {
     slug: "s",
     path: `/repo/.specifications/${over.slug ?? "s"}/test-cases.json`,
     caseCount: 0,
-    verification: verification(),
-    lifecycle: lifecycle(),
+    verification: specVerification(),
+    lifecycle: specLifecycle(),
     ...over,
   };
 }
@@ -67,6 +26,7 @@ vi.mock("../lib/api", async () => {
   return { ...actual, fetchSpecs: vi.fn(), validateSpecPath: vi.fn() };
 });
 import * as api from "../lib/api";
+import { specLifecycle, specVerification } from "../test/testbench-specs";
 
 const mockedApi = vi.mocked(api);
 
@@ -81,8 +41,8 @@ describe("useTestbenchSpecs", () => {
         slug: "testbench",
         path: "/repo/.specifications/testbench/test-cases.json",
         caseCount: 3,
-        verification: verification({ statusCounts: { passed: 3 } }),
-        lifecycle: lifecycle(),
+        verification: specVerification({ statusCounts: { passed: 3 } }),
+        lifecycle: specLifecycle(),
       },
     ];
     mockedApi.fetchSpecs.mockResolvedValue({ specs, invalid: [] });
@@ -213,10 +173,10 @@ describe("useManualPathValidation", () => {
 describe("partitionSpecs", () => {
   it("splits live specs by verification.classification only", () => {
     const specs = [
-      spec({ slug: "a", verification: verification({ classification: "needs-attention" }) }),
-      spec({ slug: "b", verification: verification({ classification: "all-passed" }) }),
-      spec({ slug: "c", verification: verification({ classification: "needs-attention" }) }),
-      spec({ slug: "d", verification: verification({ classification: "all-passed" }) }),
+      spec({ slug: "a", verification: specVerification({ classification: "needs-attention" }) }),
+      spec({ slug: "b", verification: specVerification({ classification: "all-passed" }) }),
+      spec({ slug: "c", verification: specVerification({ classification: "needs-attention" }) }),
+      spec({ slug: "d", verification: specVerification({ classification: "all-passed" }) }),
     ];
     const { needsAttention, allPassed, archived } = partitionSpecs(specs);
     expect(needsAttention.map((s) => s.slug)).toEqual(["a", "c"]);
@@ -226,11 +186,11 @@ describe("partitionSpecs", () => {
 
   it("preserves input order within each group", () => {
     const specs = [
-      spec({ slug: "z", verification: verification({ classification: "all-passed" }) }),
-      spec({ slug: "y", verification: verification({ classification: "all-passed" }) }),
-      spec({ slug: "x", verification: verification({ classification: "needs-attention" }) }),
-      spec({ slug: "w", lifecycle: lifecycle({ archived: true }) }),
-      spec({ slug: "v", lifecycle: lifecycle({ archived: true }) }),
+      spec({ slug: "z", verification: specVerification({ classification: "all-passed" }) }),
+      spec({ slug: "y", verification: specVerification({ classification: "all-passed" }) }),
+      spec({ slug: "x", verification: specVerification({ classification: "needs-attention" }) }),
+      spec({ slug: "w", lifecycle: specLifecycle({ archived: true }) }),
+      spec({ slug: "v", lifecycle: specLifecycle({ archived: true }) }),
     ];
     const { needsAttention, allPassed, archived } = partitionSpecs(specs);
     expect(allPassed.map((s) => s.slug)).toEqual(["z", "y"]);
@@ -249,15 +209,15 @@ describe("partitionSpecs", () => {
     const specs = [
       spec({
         slug: "archived-all-passed",
-        verification: verification({ classification: "all-passed" }),
-        lifecycle: lifecycle({ archived: true }),
+        verification: specVerification({ classification: "all-passed" }),
+        lifecycle: specLifecycle({ archived: true }),
       }),
       spec({
         slug: "archived-needs-attention",
-        verification: verification({ classification: "needs-attention" }),
-        lifecycle: lifecycle({ archived: true, supersededBy: "replacement" }),
+        verification: specVerification({ classification: "needs-attention" }),
+        lifecycle: specLifecycle({ archived: true, supersededBy: "replacement" }),
       }),
-      spec({ slug: "live", verification: verification({ classification: "needs-attention" }) }),
+      spec({ slug: "live", verification: specVerification({ classification: "needs-attention" }) }),
     ];
     const { needsAttention, allPassed, archived } = partitionSpecs(specs);
     expect(archived.map((s) => s.slug)).toEqual([
@@ -274,7 +234,7 @@ describe("partitionSpecs", () => {
     const specs = [
       spec({
         slug: "unreadable",
-        lifecycle: lifecycle({ recordError: "archived: Invalid input" }),
+        lifecycle: specLifecycle({ recordError: "archived: Invalid input" }),
       }),
     ];
     const { needsAttention, archived } = partitionSpecs(specs);
@@ -285,7 +245,7 @@ describe("partitionSpecs", () => {
 
 describe("deriveArchivedLabel", () => {
   it("labels a spec with no supersession pointer as merely Archived", () => {
-    const s = spec({ lifecycle: lifecycle({ archived: true, reason: "Shipped in #212" }) });
+    const s = spec({ lifecycle: specLifecycle({ archived: true, reason: "Shipped in #212" }) });
     expect(deriveArchivedLabel(s)).toEqual({
       label: "Archived",
       supersededBy: null,
@@ -295,7 +255,7 @@ describe("deriveArchivedLabel", () => {
 
   // "Superseded" is derived, not persisted: archived + a supersededBy slug.
   it("labels a spec that names a replacement as Superseded and carries the slug", () => {
-    const s = spec({ lifecycle: lifecycle({ archived: true, supersededBy: "billing-v2" }) });
+    const s = spec({ lifecycle: specLifecycle({ archived: true, supersededBy: "billing-v2" }) });
     expect(deriveArchivedLabel(s)).toEqual({
       label: "Superseded",
       supersededBy: "billing-v2",
@@ -306,14 +266,14 @@ describe("deriveArchivedLabel", () => {
 
 describe("deriveSpecSummary", () => {
   it("reports 'no results yet' with a hollow marker when no sidecar is present", () => {
-    const s = spec({ caseCount: 4, verification: verification({ resultsPresent: false }) });
+    const s = spec({ caseCount: 4, verification: specVerification({ resultsPresent: false }) });
     expect(deriveSpecSummary(s)).toEqual({ marker: "none", text: "no results yet", failed: 0 });
   });
 
   it("reports 'results stale' with a stale marker when a valid sidecar mismatches the plan hash", () => {
     const s = spec({
       caseCount: 29,
-      verification: verification({
+      verification: specVerification({
         resultsPresent: true,
         resultsValid: true,
         planHashMatch: false,
@@ -326,7 +286,10 @@ describe("deriveSpecSummary", () => {
   it("reports 'All M passed' with a passed marker for an all-passed spec", () => {
     const s = spec({
       caseCount: 81,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 81 } }),
+      verification: specVerification({
+        classification: "all-passed",
+        statusCounts: { passed: 81 },
+      }),
     });
     expect(deriveSpecSummary(s)).toEqual({ marker: "passed", text: "All 81 passed", failed: 0 });
   });
@@ -334,7 +297,9 @@ describe("deriveSpecSummary", () => {
   it("reports 'P of M passed' with a progress marker when nothing has failed", () => {
     const s = spec({
       caseCount: 63,
-      verification: verification({ statusCounts: { passed: 58, in_progress: 2, not_started: 3 } }),
+      verification: specVerification({
+        statusCounts: { passed: 58, in_progress: 2, not_started: 3 },
+      }),
     });
     expect(deriveSpecSummary(s)).toEqual({
       marker: "progress",
@@ -346,7 +311,7 @@ describe("deriveSpecSummary", () => {
   it("uses the failed marker and carries the failure count when cases have failed", () => {
     const s = spec({
       caseCount: 52,
-      verification: verification({ statusCounts: { passed: 41, failed: 3, not_started: 8 } }),
+      verification: specVerification({ statusCounts: { passed: 41, failed: 3, not_started: 8 } }),
     });
     expect(deriveSpecSummary(s)).toEqual({ marker: "failed", text: "41 of 52 passed", failed: 3 });
   });
@@ -354,7 +319,7 @@ describe("deriveSpecSummary", () => {
   it("prefers the no-results state over a stale hash when the sidecar is absent", () => {
     const s = spec({
       caseCount: 5,
-      verification: verification({
+      verification: specVerification({
         resultsPresent: false,
         resultsValid: false,
         planHashMatch: false,

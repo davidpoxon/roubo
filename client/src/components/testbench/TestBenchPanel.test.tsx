@@ -5,8 +5,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
-import type { TestCasesPlan, BenchResults, Case } from "@roubo/shared/testbench-contracts";
-import type { TestbenchPlanResponse } from "../../lib/api";
 import { expectNoAxeFindings } from "../../test/axe";
 
 vi.mock("../../hooks/useTestbenchPlan", () => ({
@@ -27,45 +25,10 @@ vi.mock("../../hooks/useReconcile", () => ({
 }));
 import { useTestbenchPlan } from "../../hooks/useTestbenchPlan";
 import TestBenchPanel from "./TestBenchPanel";
+import { benchResults, testCase } from "../../../../shared/test/testbench";
+import { planQuery } from "../../test/testbench-plan";
 
 const mockUseTestbenchPlan = vi.mocked(useTestbenchPlan);
-
-function makeCase(id: string, level: number, priority: string, title: string): Case {
-  return {
-    id,
-    title,
-    area: "test-area",
-    level,
-    type: "functional",
-    priority,
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return {
-    $schema: "https://roubo.dev/schema/testbench/test-cases/v1.0.0.json",
-    schemaVersion: "1.0.0",
-    specSlug: "demo",
-    cases,
-  };
-}
-
-function results(caseResults: BenchResults["caseResults"]): BenchResults {
-  return { caseResults, updatedAt: "2026-01-01T00:00:00.000Z" };
-}
-
-function setData(data: Partial<TestbenchPlanResponse> & { plan: TestCasesPlan }): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: { results: null, stale: false, planHash: "h", recovered: false, ...data },
-    isLoading: false,
-    isError: false,
-    error: null,
-  } as ReturnType<typeof useTestbenchPlan>);
-}
 
 // jsdom reports zero layout; give the virtualiser a real viewport + row height
 // so the windowed case rows actually mount.
@@ -104,17 +67,21 @@ afterEach(() => {
 
 describe("TestBenchPanel", () => {
   it("renders grouped cases with status indicators and no axe violations", async () => {
-    setData({
-      plan: plan([
-        makeCase("c1", 1, "P0", "Sign in flow"),
-        makeCase("c2", 1, "P1", "Sign out flow"),
-        makeCase("c3", 2, "P0", "Token parser"),
-      ]),
-      results: results({
-        c1: { observationMarks: {}, derivedStatus: "passed", notes: [] },
-        c2: { observationMarks: {}, derivedStatus: "failed", notes: [] },
-      }),
-    });
+    mockUseTestbenchPlan.mockReturnValue(
+      planQuery(
+        [
+          testCase("c1", { title: "Sign in flow" }),
+          testCase("c2", { priority: "P1", title: "Sign out flow" }),
+          testCase("c3", { level: 2, title: "Token parser" }),
+        ],
+        {
+          results: benchResults({
+            c1: { observationMarks: {}, derivedStatus: "passed", notes: [] },
+            c2: { observationMarks: {}, derivedStatus: "failed", notes: [] },
+          }),
+        },
+      ) as ReturnType<typeof useTestbenchPlan>,
+    );
 
     const { container } = render(<TestBenchPanel projectId="p1" benchId={1} />);
 
@@ -128,18 +95,19 @@ describe("TestBenchPanel", () => {
   });
 
   it("never serialises raw plan/result JSON into the DOM", () => {
-    setData({
-      plan: plan([makeCase("c1", 1, "P0", "Sign in flow")]),
-      results: results({
-        c1: {
-          observationMarks: {
-            o1: { result: "pass", author: { name: "a", email: "a@b.c" }, timestamp: "t" },
+    mockUseTestbenchPlan.mockReturnValue(
+      planQuery([testCase("c1", { title: "Sign in flow" })], {
+        results: benchResults({
+          c1: {
+            observationMarks: {
+              o1: { result: "pass", author: { name: "a", email: "a@b.c" }, timestamp: "t" },
+            },
+            derivedStatus: "passed",
+            notes: [],
           },
-          derivedStatus: "passed",
-          notes: [],
-        },
-      }),
-    });
+        }),
+      }) as ReturnType<typeof useTestbenchPlan>,
+    );
 
     const { container } = render(<TestBenchPanel projectId="p1" benchId={1} />);
     const html = container.innerHTML;
@@ -162,7 +130,7 @@ describe("TestBenchPanel", () => {
   });
 
   it("shows an empty state when the plan has no cases", () => {
-    setData({ plan: plan([]) });
+    mockUseTestbenchPlan.mockReturnValue(planQuery([]) as ReturnType<typeof useTestbenchPlan>);
     render(<TestBenchPanel projectId="p1" benchId={1} />);
     expect(screen.getByText(/no test cases yet/i)).toBeTruthy();
   });

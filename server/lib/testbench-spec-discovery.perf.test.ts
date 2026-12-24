@@ -10,7 +10,7 @@
  * times exactly that delta rather than diffing two full-discovery runs: one pass
  * over the whole fixture is what discovery does per call. The budget assertion is
  * gated behind RUN_PERF_HARNESS=1 (the repo's perf convention, mirroring
- * CLI-TC-011 / TC-012): warmup + measured iterations, inline p95, a structured
+ * CLI-TC-011 / TC-012): warmup + measured iterations, shared p95, a structured
  * perf-evidence log. A non-gated structural test pins that the
  * real discoverSpecs aggregates the fixture correctly (so the measured delta is
  * the real work, not a stub).

@@ -36,7 +36,7 @@ import { useRegisterMarketplaceSource as _useRegister } from "../../../hooks/use
 import { usePlugins as _usePlugins } from "../../../hooks/usePlugins";
 import { useToast as _useToast } from "../../../hooks/useToast";
 import MarketplacesTabPanel from "./MarketplacesTabPanel";
-import { pasteInto } from "../../../test/paste";
+import { pasteInto } from "../../../test/fields";
 import {
   ACME_SUMMARY as ACME,
   FIRST_PARTY_SUMMARY as FIRST_PARTY,

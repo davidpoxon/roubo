@@ -13,6 +13,7 @@ import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract"
 import { TEST_CASES_SCHEMA_ID, type TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import { DesktopListeners, StreamListener } from "./app-listeners";
 import { stepsOf } from "../../../shared/test/journey";
+import { stubEventSource, type FakeEventSource } from "./event-source";
 import BenchDashboard from "../components/BenchDashboard";
 import BenchDetail from "../components/BenchDetail";
 import BenchesTab from "../components/BenchesTab";
@@ -61,29 +62,6 @@ export function respond(status: number, body: unknown): ServerAnswer {
   };
 }
 
-export interface FakeEventSource {
-  onmessage: ((event: MessageEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onopen: ((event: Event) => void) | null;
-  readyState: number;
-  close: () => void;
-}
-
-/** An open EventSource. `onClose` runs when the client closes it. */
-export function openEventSource(onClose: () => void = () => undefined): FakeEventSource {
-  const source: FakeEventSource = {
-    onmessage: null,
-    onerror: null,
-    onopen: null,
-    readyState: 1,
-    close: () => {
-      source.readyState = 2;
-      onClose();
-    },
-  };
-  return source;
-}
-
 /** The server that a journey talks to. */
 export interface JourneyServer {
   /** Each request that nothing served, for the text of a step that fails. */
@@ -98,12 +76,7 @@ export function connectClient(server: JourneyServer, project: RegisteredProject)
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => server.fetch(input, init)),
   );
-  vi.stubGlobal(
-    "EventSource",
-    vi.fn(function FakeEventSourceCtor() {
-      return server.openStream();
-    }),
-  );
+  stubEventSource(() => server.openStream());
   vi.mocked(useProjects).mockReturnValue({
     data: [project],
     isLoading: false,

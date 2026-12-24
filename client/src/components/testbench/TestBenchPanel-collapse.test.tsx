@@ -5,8 +5,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { TestCasesPlan, Case } from "@roubo/shared/testbench-contracts";
-import type { TestbenchPlanResponse } from "../../lib/api";
 
 const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 
@@ -35,34 +33,11 @@ vi.mock("../../hooks/useTestbenchNotes", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
+import { testCase } from "../../../../shared/test/testbench";
+import { planQuery } from "../../test/testbench-plan";
 
-function makeCase(id: string): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return { $schema: "x", schemaVersion: "1.0.0", specSlug: "checkout", cases };
-}
-
-function setPlan(data: Partial<TestbenchPlanResponse> & { plan: TestCasesPlan }): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: { results: null, stale: false, planHash: "h", recovered: false, ...data },
-    isLoading: false,
-    isError: false,
-    error: null,
-  });
-}
+const setPlan = (...args: Parameters<typeof planQuery>) =>
+  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -73,7 +48,7 @@ beforeEach(() => {
     "roubo-bench-view-state",
     JSON.stringify({ "p1:1": { testbenchViewMode: "cases" } }),
   );
-  setPlan({ plan: plan([makeCase("c1"), makeCase("c2")]) });
+  setPlan([testCase("c1"), testCase("c2")]);
 });
 
 describe("TestBenchPanel case-list collapse (#525)", () => {
@@ -119,7 +94,7 @@ describe("TestBenchPanel case-list collapse (#525)", () => {
     await user.click(screen.getByRole("button", { name: "Collapse list" }));
     unmount();
 
-    setPlan({ plan: plan([makeCase("c1"), makeCase("c2")]) });
+    setPlan([testCase("c1"), testCase("c2")]);
     render(<TestBenchPanel projectId="p1" benchId={1} />);
     await user.click(screen.getByText("case c1"));
     // The persisted collapse applies immediately on the next selection.

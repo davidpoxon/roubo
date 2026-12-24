@@ -10,7 +10,7 @@ import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Talk from "./V3Talk";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View } from "../../test/delivery-v3";
 

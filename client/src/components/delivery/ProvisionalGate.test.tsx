@@ -18,7 +18,7 @@ import {
   type CaseStatus,
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
-import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
+import { unitEvent, autoModeRecord } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -43,10 +43,11 @@ vi.mock("../../lib/api", async (importOriginal) => {
   };
 });
 import * as api from "../../lib/api";
-import { useNotificationStream } from "../../hooks/useNotificationStream";
-import DeliveryTabPanel from "./DeliveryTabPanel";
 import ReviewPile from "./ReviewPile";
 import SpecBenchTestBench from "./SpecBenchTestBench";
+import { stubDeliveryStream } from "../../test/event-source";
+import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
+import { openCase } from "../../test/delivery-views";
 
 const bench = {
   id: 3,
@@ -66,7 +67,7 @@ const PROVISIONAL_AT = "2026-10-16T09:45:00Z";
 
 // The four-unit record in auto mode, with the gate after B judging `cases`.
 function autoRecord(cases: string[]) {
-  const record = { ...fourUnitRecord(), mode: { value: "auto" as const, pending: null } };
+  const record = autoModeRecord();
   record.stack.gates[0] = { ...record.stack.gates[0], cases };
   return record;
 }
@@ -90,48 +91,8 @@ function confirmed(seq: number, cases: string[]): DeliveryEvent {
 
 // ── The notification stream, so a test can post the frame of an event ──
 
-interface FakeSource {
-  onmessage: ((event: MessageEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onopen: ((event: Event) => void) | null;
-  readyState: number;
-  close: () => void;
-}
-let source: FakeSource;
-const FakeEventSource = vi.fn(function FakeEventSourceCtor() {
-  source = { onmessage: null, onerror: null, onopen: null, readyState: 1, close: vi.fn() };
-  return source;
-});
-
-function postFrame(seq: number) {
-  source.onmessage?.({
-    data: JSON.stringify({
-      type: "delivery",
-      projectId: "demo",
-      benchId: 3,
-      change: "snapshot",
-      seq,
-    }),
-  } as MessageEvent);
-}
-
-// Chooses a case in the sitting's Cases list and returns the Case panel that
-// shows it.
-async function openCase(
-  user: ReturnType<typeof userEvent.setup>,
-  list: HTMLElement,
-  caseId: string,
-): Promise<HTMLElement> {
-  await user.click(within(list).getByRole("button", { name: new RegExp(`^${caseId} ·`) }));
-  return screen.getByRole("region", { name: `Case ${caseId}` });
-}
-
-function Harness() {
-  useNotificationStream();
-  return <DeliveryTabPanel bench={bench} />;
-}
-
 // Posts events: the server folds them and sends a frame at the last seq.
+let postFrame: ReturnType<typeof stubDeliveryStream>;
 function post(record: ReturnType<typeof autoRecord>, events: DeliveryEvent[]) {
   vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events }));
   act(() => postFrame(events[events.length - 1].seq));
@@ -170,7 +131,7 @@ function planOf(cases: string[]): TestCasesPlan {
 beforeEach(() => {
   localStorage.clear();
   results = {};
-  vi.stubGlobal("EventSource", FakeEventSource);
+  postFrame = stubDeliveryStream();
   vi.mocked(api.fetchTerminals).mockResolvedValue([]);
   vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => ({
     plan: planOf([X, Y]),
@@ -207,7 +168,7 @@ describe("A provisional gate", () => {
   it("SB-TC-093 shows on the map with the preparing dot and the count to confirm, gains a review card, and holds the draft of the unit above it", async () => {
     const record = autoRecord([X, Y, Z]);
     vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [] }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await screen.findByTestId("delivery-graph");
     expect(screen.queryByTestId(`review-card-${GATE}`)).not.toBeInTheDocument();
     expect(screen.queryByTestId("unit-pr-C")).not.toBeInTheDocument();
@@ -252,7 +213,7 @@ describe("A provisional gate", () => {
       ]),
     ];
     vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await screen.findByRole("group", { name: "Delivery graph" });
 
     // Step 3: in the list view the gate badge reads the count still to confirm.
@@ -660,7 +621,7 @@ describe("A provisional gate", () => {
       [Y, "not_met"],
     ]);
     vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [marked] }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     const marker = await screen.findByTestId(`gate-marker-${GATE}`);
     expect(marker).toHaveAttribute("data-gate-kind", "provisional");
     expect(await screen.findByTestId(`review-card-${GATE}`)).toBeInTheDocument();

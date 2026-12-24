@@ -14,7 +14,7 @@
  * visibility check. The
  * budget assertion is gated behind RUN_PERF_HARNESS=1, the repo's perf
  * convention (`npm run test:perf`), like the other perf files: WARMUP_ITERATIONS
- * unmeasured renders, then measured iterations, inline median and p95, a
+ * unmeasured renders, then measured iterations, shared median and p95, a
  * structured perf-evidence log. Under the default run, where the measured test is
  * skipped, a non-gated structural test pins that the 50-unit record paints every
  * node and that a folded event reaches its node. The structural test asserts no

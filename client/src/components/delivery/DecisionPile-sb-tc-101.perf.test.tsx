@@ -13,7 +13,7 @@
  * The clock stops when render() returns (it is act()-wrapped, so the commit is
  * complete); the check that every card painted runs after the sample, by
  * role and without the visibility check. WARMUP_ITERATIONS unmeasured renders come first, then the
- * measured iterations, an inline median and p95, and the budget assertion.
+ * measured iterations, the shared median and p95, and the budget assertion.
  *
  * Unlike the repo's other budget harnesses, the budget assertion runs in the
  * default suite, not behind RUN_PERF_HARNESS=1: the case's verify gate reads the

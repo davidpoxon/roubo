@@ -30,7 +30,7 @@ vi.mock("../../hooks/useBenches", () => ({
 import { useProjects, useUnregisterProject } from "../../hooks/useProjects";
 import { useToast } from "../../hooks/useToast";
 import { useProjectBenches } from "../../hooks/useBenches";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { makeProject, makeBench } from "../../test/projects";
 
 function setupMocks({

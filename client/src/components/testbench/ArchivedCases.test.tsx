@@ -26,6 +26,7 @@ vi.mock("../../hooks/useTestbenchPlan", () => ({
   caseLifecycleErrorMessage: (error: unknown) => (error ? (error as Error).message : null),
 }));
 import { useSetCaseLifecycle } from "../../hooks/useTestbenchPlan";
+import { benchResults } from "../../../../shared/test/testbench";
 
 const mockSetLifecycle = vi.mocked(useSetCaseLifecycle);
 const restoreMutate = vi.fn();
@@ -40,10 +41,6 @@ beforeEach(() => {
 });
 
 const AUTHOR = { name: "Reviewer", email: "r@example.com" };
-
-function results(caseResults: BenchResults["caseResults"]): BenchResults {
-  return { caseResults, updatedAt: "2026-06-08T09:00:00.000Z" };
-}
 
 // Omitting the lifecycle block yields a live case, which is what a revealable
 // replacement pointer has to name (#1165).
@@ -64,8 +61,8 @@ function lifecycleCase(id: string, lifecycle?: CaseLifecycle): Case {
 
 // The archived entries the panel passes down are the rollup's own output, so the
 // component tests build them the same way the panel does rather than by hand.
-function archivedFor(cases: Case[], benchResults: BenchResults | null = null): ArchivedCaseModel[] {
-  return buildRollup(cases, benchResults, "spec-and-test-case-archival").archived;
+function archivedFor(cases: Case[], recorded: BenchResults | null = null): ArchivedCaseModel[] {
+  return buildRollup(cases, recorded, "spec-and-test-case-archival").archived;
 }
 
 describe("ArchivedCases", () => {
@@ -77,7 +74,7 @@ describe("ArchivedCases", () => {
   it("renders nothing when no result is orphaned", () => {
     const { container } = render(
       <ArchivedCases
-        results={results({
+        results={benchResults({
           "TC-A": { observationMarks: {}, derivedStatus: "passed", notes: [] },
         })}
       />,
@@ -88,7 +85,7 @@ describe("ArchivedCases", () => {
   it("surfaces an orphaned case with its fail mark and note retained", () => {
     render(
       <ArchivedCases
-        results={results({
+        results={benchResults({
           "TC-A": { observationMarks: {}, derivedStatus: "passed", notes: [] },
           "TC-B": {
             observationMarks: {
@@ -125,7 +122,7 @@ describe("ArchivedCases", () => {
   it("shows an override status in preference to the derived status", () => {
     render(
       <ArchivedCases
-        results={results({
+        results={benchResults({
           "TC-B": {
             observationMarks: {},
             derivedStatus: "failed",
@@ -265,7 +262,7 @@ describe("ArchivedCases lifecycle entries (#1161)", () => {
   });
 
   it("SATCA-TC-017: retains marks, notes, and the status override on a retired case", () => {
-    const benchResults = results({
+    const recorded = benchResults({
       "TC-A": {
         observationMarks: {
           "S001-O01": { result: "pass", author: AUTHOR, timestamp: "2026-06-08T09:00:00Z" },
@@ -293,7 +290,7 @@ describe("ArchivedCases lifecycle entries (#1161)", () => {
     });
     const cases = [lifecycleCase("TC-A", { state: "retired", reason: "obsolete" })];
 
-    render(<ArchivedCases results={benchResults} archived={archivedFor(cases, benchResults)} />);
+    render(<ArchivedCases results={recorded} archived={archivedFor(cases, recorded)} />);
 
     const entry = screen.getByTestId("archived-case-TC-A");
     expect(within(entry).getByText("S001-O01")).toBeInTheDocument();
@@ -307,12 +304,12 @@ describe("ArchivedCases lifecycle entries (#1161)", () => {
   });
 
   it("SATCA-TC-021: lifecycle-archived cases and orphaned results coexist, each saying which", () => {
-    const benchResults = results({
+    const recorded = benchResults({
       "TC-GONE": { observationMarks: {}, derivedStatus: "passed", notes: [], orphaned: true },
     });
     const cases = [lifecycleCase("TC-A", { state: "retired", reason: "obsolete" })];
 
-    render(<ArchivedCases results={benchResults} archived={archivedFor(cases, benchResults)} />);
+    render(<ArchivedCases results={recorded} archived={archivedFor(cases, recorded)} />);
 
     const lifecycleEntry = screen.getByTestId("archived-case-TC-A");
     const orphanEntry = screen.getByTestId("archived-case-TC-GONE");
@@ -328,7 +325,7 @@ describe("ArchivedCases lifecycle entries (#1161)", () => {
     // Both are counted in the section header, and neither is in the rollup.
     const section = screen.getByTestId("archived-cases");
     expect(within(section).getByText("2")).toBeInTheDocument();
-    expect(buildRollup(cases, benchResults, "spec").overall.total).toBe(0);
+    expect(buildRollup(cases, recorded, "spec").overall.total).toBe(0);
   });
 
   it("renders the section for a lifecycle entry even with no orphaned results", () => {
@@ -347,11 +344,11 @@ describe("ArchivedCases lifecycle entries (#1161)", () => {
 // the reversal lives on the archived entry, because retiring a case removes it
 // from the live list that the retiring surface belongs to.
 describe("ArchivedCases restore (#1167)", () => {
-  function renderWithBench(cases: Case[], benchResults: BenchResults | null = null) {
+  function renderWithBench(cases: Case[], recorded: BenchResults | null = null) {
     return render(
       <ArchivedCases
-        results={benchResults}
-        archived={archivedFor(cases, benchResults)}
+        results={recorded}
+        archived={archivedFor(cases, recorded)}
         projectId="p1"
         benchId={7}
       />,
@@ -387,10 +384,10 @@ describe("ArchivedCases restore (#1167)", () => {
   });
 
   it("offers no restore on an orphaned result, which carries no record to clear", () => {
-    const benchResults = results({
+    const recorded = benchResults({
       "TC-GONE": { observationMarks: {}, derivedStatus: "passed", notes: [], orphaned: true },
     });
-    renderWithBench([], benchResults);
+    renderWithBench([], recorded);
 
     expect(screen.getByTestId("archived-case-TC-GONE")).toBeInTheDocument();
     expect(screen.queryByTestId("archived-restore-TC-GONE")).not.toBeInTheDocument();
@@ -473,7 +470,7 @@ describe("ArchivedCases: accessibility", () => {
 
     it("states each entry's lifecycle state in words, not by colour alone", () => {
       renderSection({
-        results: results({
+        results: benchResults({
           "TC-GONE": { observationMarks: {}, derivedStatus: "passed", notes: [], orphaned: true },
         }),
       });
@@ -553,7 +550,7 @@ describe("ArchivedCases: accessibility", () => {
       const user = userEvent.setup();
       render(
         <ArchivedCases
-          results={results({
+          results={benchResults({
             "TC-GONE": { observationMarks: {}, derivedStatus: "passed", notes: [], orphaned: true },
           })}
           archived={[]}
@@ -602,7 +599,7 @@ describe("ArchivedCases: accessibility", () => {
 
   describe("ArchivedCases a11y: axe (SATCA-TC-019 S002-O02)", () => {
     it("has no axe violations for lifecycle entries with marks, notes, and Restore", async () => {
-      const benchResults = results({
+      const recorded = benchResults({
         "TC-A": {
           observationMarks: {
             "S001-O01": { result: "pass", author: AUTHOR, timestamp: "2026-06-08T09:00:00Z" },
@@ -622,8 +619,8 @@ describe("ArchivedCases: accessibility", () => {
       });
       const { container } = render(
         <ArchivedCases
-          results={benchResults}
-          archived={archivedFor([RETIRED, SUPERSEDED, LIVE_TARGET], benchResults)}
+          results={recorded}
+          archived={archivedFor([RETIRED, SUPERSEDED, LIVE_TARGET], recorded)}
           onSelectCase={vi.fn()}
           projectId="p1"
           benchId={7}
@@ -633,13 +630,13 @@ describe("ArchivedCases: accessibility", () => {
     });
 
     it("has no axe violations when a lifecycle entry and an orphaned result coexist", async () => {
-      const benchResults = results({
+      const recorded = benchResults({
         "TC-GONE": { observationMarks: {}, derivedStatus: "passed", notes: [], orphaned: true },
       });
       const { container } = render(
         <ArchivedCases
-          results={benchResults}
-          archived={archivedFor([RETIRED], benchResults)}
+          results={recorded}
+          archived={archivedFor([RETIRED], recorded)}
           projectId="p1"
           benchId={7}
         />,

@@ -119,9 +119,7 @@ function initialRecord(): DeliveryRecord {
   };
 }
 
-function controlsView(): HTMLElement {
-  return screen.getByRole("region", { name: "Cost, health and controls" });
-}
+const controlsView = () => screen.getByRole("region", { name: "Cost, health and controls" });
 
 function roleRow(): HTMLElement {
   return within(controlsView()).getByTestId(`role-row-${ROLE}`);

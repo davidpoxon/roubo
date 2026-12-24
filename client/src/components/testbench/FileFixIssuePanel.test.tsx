@@ -16,18 +16,10 @@ import { expectNoAxeFindings } from "../../test/axe";
 
 vi.mock("../../hooks/useGates");
 import { useFileFixIssue } from "../../hooks/useGates";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
+import { idleMutation } from "../../test/mutations";
 
 const mockUseFileFixIssue = vi.mocked(useFileFixIssue);
-
-function makeMutationMock(overrides: Record<string, unknown> = {}) {
-  return {
-    mutate: vi.fn(),
-    isPending: false,
-    error: null,
-    ...overrides,
-  } as unknown as ReturnType<typeof useFileFixIssue>;
-}
 
 const RECORD = {
   fixIssueRef: "acme/app#452",
@@ -50,7 +42,7 @@ function renderPanel(onFiled?: () => void) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mockUseFileFixIssue.mockReturnValue(makeMutationMock());
+  mockUseFileFixIssue.mockReturnValue(idleMutation());
 });
 
 describe("FileFixIssuePanel (VG-TC-045: file a fix issue that blocks the gate)", () => {
@@ -64,7 +56,7 @@ describe("FileFixIssuePanel (VG-TC-045: file a fix issue that blocks the gate)",
       },
     );
     const onFiled = vi.fn();
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ mutate }));
 
     renderPanel(onFiled);
     await user.type(screen.getByRole("textbox", { name: /notes/i }), "Retry loops forever");
@@ -103,7 +95,7 @@ describe("FileFixIssuePanel (VG-TC-052: link_pending partial failure + link-only
         opts.onSettled?.();
       },
     );
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ mutate }));
 
     renderPanel();
     await pasteInto(
@@ -137,7 +129,7 @@ describe("FileFixIssuePanel (VG-TC-053: empty notes rejected client-side)", () =
   it("blocks submission with an inline required message and makes no tracker call", async () => {
     const user = userEvent.setup();
     const mutate = vi.fn();
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ mutate }));
 
     renderPanel();
     await user.click(screen.getByRole("button", { name: /File fix issue & block gate/ }));
@@ -149,7 +141,7 @@ describe("FileFixIssuePanel (VG-TC-053: empty notes rejected client-side)", () =
   it("also rejects whitespace-only notes without a call", async () => {
     const user = userEvent.setup();
     const mutate = vi.fn();
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ mutate }));
 
     renderPanel();
     await user.type(screen.getByRole("textbox", { name: /notes/i }), "   ");
@@ -161,7 +153,7 @@ describe("FileFixIssuePanel (VG-TC-053: empty notes rejected client-side)", () =
 
   it("clears the required message once notes are entered", async () => {
     const user = userEvent.setup();
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ mutate: vi.fn() }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ mutate: vi.fn() }));
 
     renderPanel();
     await user.click(screen.getByRole("button", { name: /File fix issue & block gate/ }));
@@ -175,7 +167,7 @@ describe("FileFixIssuePanel (VG-TC-053: empty notes rejected client-side)", () =
 describe("FileFixIssuePanel (VG-FR-011: degrade loudly)", () => {
   it("surfaces a server failure inline and keeps the form", () => {
     mockUseFileFixIssue.mockReturnValue(
-      makeMutationMock({
+      idleMutation({
         error: new ApiError(
           "Gate 'WU-040' has no tracker issue, so a fix issue cannot be wired to block it.",
           409,
@@ -190,7 +182,7 @@ describe("FileFixIssuePanel (VG-FR-011: degrade loudly)", () => {
   });
 
   it("disables the submit and shows a pending label while filing", () => {
-    mockUseFileFixIssue.mockReturnValue(makeMutationMock({ isPending: true }));
+    mockUseFileFixIssue.mockReturnValue(idleMutation({ isPending: true }));
 
     renderPanel();
     expect(screen.getByRole("button", { name: /Filing/ })).toBeDisabled();

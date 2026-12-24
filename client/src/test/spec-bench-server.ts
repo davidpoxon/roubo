@@ -27,10 +27,8 @@ import {
   createSpecBench,
   fixturePlan,
   fixtureProject,
-  openEventSource,
   requestJson,
   respond,
-  type FakeEventSource,
   type JourneyServer,
   type ServerAnswer,
 } from "./spec-bench-journey";
@@ -223,6 +221,7 @@ import {
   addClient,
   broadcastBenchStatus,
 } from "../../../server/services/sse.js";
+import { openEventSource, type FakeEventSource } from "./event-source";
 
 // ── The server ──
 

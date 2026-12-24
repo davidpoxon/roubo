@@ -29,9 +29,10 @@ vi.mock("../../lib/api", async (importOriginal) => {
   };
 });
 import * as api from "../../lib/api";
-import { useNotificationStream } from "../../hooks/useNotificationStream";
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { openCostView, returnToMap } from "../../test/delivery-views";
+import { stubDeliveryStream } from "../../test/event-source";
+import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
 
 const bench = {
   id: 3,
@@ -42,37 +43,7 @@ const bench = {
   deliveryBindMode: "launch",
 } as unknown as Bench;
 
-// A stand-in for the notification stream, so a test can post the delivery
-// frame that the server sends when it accepts an event.
-interface FakeSource {
-  onmessage: ((event: MessageEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onopen: ((event: Event) => void) | null;
-  readyState: number;
-  close: () => void;
-}
-let source: FakeSource;
-const FakeEventSource = vi.fn(function FakeEventSourceCtor() {
-  source = { onmessage: null, onerror: null, onopen: null, readyState: 1, close: vi.fn() };
-  return source;
-});
-
-function postFrame(seq: number) {
-  source.onmessage?.({
-    data: JSON.stringify({
-      type: "delivery",
-      projectId: "demo",
-      benchId: 3,
-      change: "snapshot",
-      seq,
-    }),
-  } as MessageEvent);
-}
-
-function Harness() {
-  useNotificationStream();
-  return <DeliveryTabPanel bench={bench} />;
-}
+let postFrame: ReturnType<typeof stubDeliveryStream>;
 
 function nodeIds(): string[] {
   return screen.getAllByTestId(/^unit-node-/).map((node) => node.dataset.testid?.slice(10) ?? "");
@@ -84,7 +55,7 @@ function rowIds(): string[] {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal("EventSource", FakeEventSource);
+  postFrame = stubDeliveryStream();
   vi.mocked(api.fetchDelivery).mockReset();
   vi.mocked(api.resumeDelivery).mockReset();
   vi.mocked(api.fetchTerminals).mockReset();
@@ -109,7 +80,7 @@ describe("Delivery map", () => {
   it("SB-TC-020 shows units, edges, stack layers, gate state and unit status, and moves A to done within 2 seconds of the event", async () => {
     const record = fourUnitRecord();
     vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [] }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: the Delivery tab in graph view.
     const graph = await screen.findByTestId("delivery-graph");
@@ -363,7 +334,7 @@ describe("Delivery map", () => {
     const record = fourUnitRecord();
     const jam = unitChanged(8, "B", "held");
     vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [jam] }));
-    renderWithProviders(<Harness />);
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: the unit.changed that jams B.
     const node = await screen.findByTestId("unit-node-B");
@@ -394,7 +365,7 @@ describe("Delivery map", () => {
     vi.mocked(api.fetchDelivery).mockResolvedValue(
       foldDelivery({ record: fourUnitRecord(), events: [] }),
     );
-    const first = renderWithProviders(<Harness />);
+    const first = renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     const node = await screen.findByTestId("unit-node-B");
     const left = parseFloat(node.style.left);
     expect(screen.getByRole("button", { name: "Reset layout" })).toHaveAttribute(
@@ -430,7 +401,7 @@ describe("Delivery map", () => {
 
     // A reload lays the graph out from the kept places.
     first.unmount();
-    renderWithProviders(<Harness />, { queryClient: makeQueryClient() });
+    renderWithProviders(<StreamedDeliveryTab bench={bench} />, { queryClient: makeQueryClient() });
     await screen.findByTestId("unit-node-B");
     expect(relativeLeft()).toBeCloseTo(moved, 0);
 

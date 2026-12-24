@@ -1,3 +1,4 @@
+import { screen } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 
 /**
@@ -11,4 +12,11 @@ export async function pasteInto(
 ): Promise<void> {
   await user.click(field);
   await user.paste(text);
+}
+
+/** The input inside the field `testId` of a form. */
+export function inputIn(testId: string): HTMLInputElement {
+  const input = screen.getByTestId(testId).querySelector("input");
+  if (input === null) throw new Error(`no input in ${testId}`);
+  return input;
 }

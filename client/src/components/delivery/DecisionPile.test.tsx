@@ -9,7 +9,7 @@ import {
 } from "@roubo/shared/delivery-control-contract";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
+import { fourUnitRecord, unitEvent, secondUnitEvent } from "../../test/delivery-fixtures";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
@@ -42,10 +42,6 @@ function raised(seq: number, id: string, ts: string, unitId = "B"): DeliveryEven
     },
     ts,
   );
-}
-
-function decisionEvent(seq: number, type: string, payload: Record<string, unknown>): DeliveryEvent {
-  return unitEvent(seq, "B", type, payload, "2026-10-16T10:30:00Z");
 }
 
 function control(
@@ -107,7 +103,7 @@ describe("DecisionPile", () => {
     renderPile([
       FIRST,
       SECOND,
-      decisionEvent(10, "decision.defaulted", { decision_id: "decision-a" }),
+      secondUnitEvent(10, "decision.defaulted", { decision_id: "decision-a" }),
     ]);
     const panel = screen.getByRole("region", { name: "Decisions" });
     expect(within(panel).getByRole("heading", { name: "Decisions" })).toBeInTheDocument();
@@ -119,7 +115,7 @@ describe("DecisionPile", () => {
 
   it("counts the agent decisions to review and leaves an overturned decision out of the counts (#1622)", () => {
     const agentDecided = (seq: number, id: string) =>
-      decisionEvent(seq, "decision.decided", {
+      secondUnitEvent(seq, "decision.decided", {
         decision_id: id,
         question: `Which layout for ${id}?`,
         options: OPTIONS,
@@ -132,8 +128,8 @@ describe("DecisionPile", () => {
     renderPile([
       FIRST,
       SECOND,
-      decisionEvent(10, "decision.defaulted", { decision_id: "decision-b" }),
-      decisionEvent(11, "decision.overturned", { decision_id: "decision-b", option: OPTIONS[1] }),
+      secondUnitEvent(10, "decision.defaulted", { decision_id: "decision-b" }),
+      secondUnitEvent(11, "decision.overturned", { decision_id: "decision-b", option: OPTIONS[1] }),
       agentDecided(12, "decision-x"),
       agentDecided(13, "decision-y"),
     ]);
@@ -246,7 +242,7 @@ describe("DecisionPile", () => {
         snapshot={snapshotOf(
           [
             FIRST,
-            decisionEvent(9, "decision.answered", {
+            secondUnitEvent(9, "decision.answered", {
               decision_id: "decision-a",
               answer: OPTIONS[1],
             }),
@@ -270,7 +266,7 @@ describe("DecisionPile", () => {
     const user = userEvent.setup();
     const defaulted = [
       FIRST,
-      decisionEvent(9, "decision.defaulted", { decision_id: "decision-a" }),
+      secondUnitEvent(9, "decision.defaulted", { decision_id: "decision-a" }),
     ];
     const { rerender } = renderPile([FIRST]);
     rerender(<DecisionPile projectId="demo" benchId={3} snapshot={snapshotOf(defaulted)} />);
@@ -323,7 +319,7 @@ describe("DecisionPile", () => {
         snapshot={snapshotOf(
           [
             ...defaulted,
-            decisionEvent(10, "decision.overturned", {
+            secondUnitEvent(10, "decision.overturned", {
               decision_id: "decision-a",
               option: OPTIONS[1],
             }),
@@ -366,8 +362,8 @@ describe("DecisionPile", () => {
         benchId={3}
         snapshot={snapshotOf([
           ...open,
-          decisionEvent(11, "decision.defaulted", { decision_id: "decision-b" }),
-          decisionEvent(12, "decision.overturned", {
+          secondUnitEvent(11, "decision.defaulted", { decision_id: "decision-b" }),
+          secondUnitEvent(12, "decision.overturned", {
             decision_id: "decision-b",
             option: OPTIONS[1],
           }),
@@ -388,9 +384,9 @@ describe("DecisionPile", () => {
     renderPile([
       FIRST,
       SECOND,
-      decisionEvent(10, "decision.defaulted", { decision_id: "decision-b" }),
-      decisionEvent(11, "decision.overturned", { decision_id: "decision-b", option: OPTIONS[1] }),
-      decisionEvent(12, "decision.decided", {
+      secondUnitEvent(10, "decision.defaulted", { decision_id: "decision-b" }),
+      secondUnitEvent(11, "decision.overturned", { decision_id: "decision-b", option: OPTIONS[1] }),
+      secondUnitEvent(12, "decision.decided", {
         decision_id: "decision-x",
         question: "Which layout for decision-x?",
         options: OPTIONS,
@@ -400,7 +396,7 @@ describe("DecisionPile", () => {
         affected_units: ["B"],
         decided_at: "2026-10-16T10:10:00Z",
       }),
-      decisionEvent(13, "review.outcome", { decision_id: "decision-x", status: "accepted" }),
+      secondUnitEvent(13, "review.outcome", { decision_id: "decision-x", status: "accepted" }),
     ]);
     const reviewed = screen.getByRole("list", { name: "Reviewed agent decisions" });
     const applied = screen.getByRole("list", { name: "Applied decisions" });

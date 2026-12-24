@@ -7,6 +7,7 @@ import {
   useInstallPluginConfirm,
   useInstallPluginPreview,
 } from "../hooks/usePlugins";
+import { idleMutation } from "./mutations";
 
 /** What an action does with the callbacks of its caller. */
 export type Action<Vars, Data> = (
@@ -20,18 +21,13 @@ export interface InstallActions {
   cancelMutate?: (token: string) => void;
 }
 
-/** The result of a hook whose action is `mutate` and does not run. */
-export function idleAction<T>(mutate: unknown): T {
-  return { mutate, isPending: false } as T;
-}
-
 /** The three install actions do what `actions` says, and nothing by default. */
 export function mockInstallActions(actions: InstallActions = {}) {
   const previewMutate = vi.fn(actions.previewMutate);
   const confirmMutate = vi.fn(actions.confirmMutate);
   const cancelMutate = vi.fn(actions.cancelMutate);
-  vi.mocked(useInstallPluginPreview).mockReturnValue(idleAction(previewMutate));
-  vi.mocked(useInstallPluginConfirm).mockReturnValue(idleAction(confirmMutate));
-  vi.mocked(useInstallPluginCancel).mockReturnValue(idleAction(cancelMutate));
+  vi.mocked(useInstallPluginPreview).mockReturnValue(idleMutation({ mutate: previewMutate }));
+  vi.mocked(useInstallPluginConfirm).mockReturnValue(idleMutation({ mutate: confirmMutate }));
+  vi.mocked(useInstallPluginCancel).mockReturnValue(idleMutation({ mutate: cancelMutate }));
   return { previewMutate, confirmMutate, cancelMutate };
 }

@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import MarketplaceSourceConsentModal from "./MarketplaceSourceConsentModal";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { modalBackdrop } from "../../test/regions";
 
 const CANDIDATE_URL = "https://marketplace.acme.example/catalog.json?ref=main";

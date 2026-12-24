@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders as render } from "../../test/renderWithProviders";
-import type { Case, TestCasesPlan } from "@roubo/shared/testbench-contracts";
+import type { TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import type { TestbenchPlanResponse } from "../../lib/api";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -24,40 +24,19 @@ vi.mock("../../lib/api", async (importOriginal) => {
 
 import * as api from "../../lib/api";
 import TestBenchPanel from "./TestBenchPanel";
+import { oneStepCase, retired } from "../../../../shared/test/testbench";
 
 const FOCUSED = "/repo/.specifications/fixture-spec/test-cases.json";
 const STORAGE_KEY = "roubo-bench-view-state";
-
-function makeCase(id: string, over: Partial<Case> = {}): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [
-      {
-        id: "S1",
-        instruction: "Do the only thing",
-        observations: [{ id: "O1", expected: "The only observation holds" }],
-      },
-    ],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-    ...over,
-  };
-}
 
 const plan: TestCasesPlan = {
   $schema: "x",
   schemaVersion: "1.2.0",
   specSlug: "fixture-spec",
   cases: [
-    makeCase("TC-A"),
-    makeCase("TC-B"),
-    makeCase("TC-OLD", { lifecycle: { state: "retired", reason: "covered by TC-A" } }),
+    oneStepCase("TC-A"),
+    oneStepCase("TC-B"),
+    retired(oneStepCase("TC-OLD"), "covered by TC-A"),
   ],
 };
 

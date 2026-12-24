@@ -1,8 +1,6 @@
 // Delivery record fixtures for the Delivery tab suites (SB-FR-010). Each is a
 // conformant record at the contract version the shared module names.
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   DELIVERY_RECORD_SCHEMA_ID,
   DELIVERY_RECORD_SCHEMA_VERSION,
   type DeliveryEvent,
@@ -14,6 +12,7 @@ import type {
   DeliveryTimeResponse,
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
+import { deliveryEvent } from "../../../shared/test/delivery";
 
 type Units = DeliveryRecord["units"];
 type Gates = DeliveryRecord["stack"]["gates"];
@@ -65,6 +64,26 @@ export function fourUnitRecord(): DeliveryRecord {
       { id: "gate-after-c", after: ["C"], status: "passed", cases: ["FX-TC-002"] },
     ],
   );
+}
+
+/** The four units in auto mode. */
+export function autoModeRecord(): DeliveryRecord {
+  return { ...fourUnitRecord(), mode: { value: "auto", pending: null } };
+}
+
+/** The four units with A done and B running, and two pending gates with no case. */
+export function secondUnitRecord(patch: Partial<DeliveryRecord> = {}): DeliveryRecord {
+  const { units, stack, ...record } = fourUnitRecord();
+  const status = (id: string) => (id === "A" ? "done" : id === "B" ? "running" : "pending");
+  return {
+    ...record,
+    units: units.map((unit) => ({ ...unit, status: status(unit.id) })),
+    stack: {
+      ...stack,
+      gates: stack.gates.map((gate) => ({ ...gate, status: "pending", cases: [] })),
+    },
+    ...patch,
+  };
 }
 
 /** A record where A depends on C and C depends on A. */
@@ -124,38 +143,47 @@ export function fiftyUnitRecord(): DeliveryRecord {
 }
 
 /** An event of one unit, of any type, at a given time. */
-export function unitEvent(
+export const unitEvent = (
   seq: number,
   unitId: string,
   type: string,
   payload: Record<string, unknown>,
   ts: string,
-): DeliveryEvent {
+): DeliveryEvent => deliveryEvent(seq, type, payload, unitId, { ts });
+
+/** An event of the unit B, half an hour after 10:00. */
+export const secondUnitEvent = (
+  seq: number,
+  type: string,
+  payload: Record<string, unknown>,
+): DeliveryEvent => unitEvent(seq, "B", type, payload, "2026-10-16T10:30:00Z");
+
+/** A `unit.changed` event that sets a unit's status. */
+export const unitChanged = (seq: number, unitId: string, status: string): DeliveryEvent =>
+  deliveryEvent(seq, "unit.changed", { status }, unitId);
+
+/**
+ * The payload of the decision `id`, which the session took on its own `second`
+ * seconds after 10:00: the second of its options, where the first is the default.
+ */
+export function decidedPayload(id: string, second: number, over: Record<string, unknown> = {}) {
+  const options = ["one file per unit", "one file per stack"];
   return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts,
-    unit_id: unitId,
-    payload,
+    decision_id: id,
+    question: `Which layout for ${id}?`,
+    options,
+    default: options[0],
+    chosen: options[1],
+    rationale: `Rationale of ${id}.`,
+    affected_units: ["B", "C"],
+    decided_at: new Date(Date.UTC(2026, 9, 16, 10, 0, second)).toISOString(),
+    ...over,
   };
 }
 
-/** A `unit.changed` event that sets a unit's status. */
-export function unitChanged(seq: number, unitId: string, status: string): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type: "unit.changed",
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    unit_id: unitId,
-    payload: { status },
-  };
-}
+/** The event of `decidedPayload` for the unit B. */
+export const decided = (...[seq, ...decision]: [number, ...Parameters<typeof decidedPayload>]) =>
+  secondUnitEvent(seq, "decision.decided", decidedPayload(...decision));
 
 // ── Reads that a suite does not look at (#1840) ──
 //

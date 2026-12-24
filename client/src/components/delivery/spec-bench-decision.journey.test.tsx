@@ -59,7 +59,6 @@ import { deliveryEventNow } from "../../../../shared/test/delivery";
 import { describe, it, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 
 import { JOURNEY_TIMEOUT_MS } from "../../test/journey-timeout";
 import { openDecisionsView } from "../../test/delivery-views";
@@ -101,15 +100,11 @@ const CONTINUING_UNITS = "B, D";
 // The conformant record fixture of four units A, B, C and D, a stack of A, B and
 // C, and gates after B and after C, as the session writes it while B and D run:
 // A is done and C waits on B.
-function initialRecord(): DeliveryRecord {
-  return journeyRecord({ units: { A: "done", B: "running", D: "running" } });
-}
+const initialRecord = () => journeyRecord({ units: { A: "done", B: "running", D: "running" } });
 
 const FIRST_SEQ = initialRecord().last_event_seq + 1;
 
-function decisionsRegion(): HTMLElement {
-  return screen.getByRole("region", { name: "Decisions" });
-}
+const decisionsRegion = () => screen.getByRole("region", { name: "Decisions" });
 
 function topCard(): HTMLElement {
   const card = within(decisionsRegion()).getByRole("article", {

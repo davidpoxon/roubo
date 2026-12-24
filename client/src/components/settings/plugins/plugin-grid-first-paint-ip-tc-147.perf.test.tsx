@@ -11,7 +11,7 @@
  *   - First contentful paint of the grid < 100ms (IP-NFR-017)
  *
  * Pattern mirrors IP-TC-151 / IP-TC-145 / IP-TC-098: RUN_PERF_HARNESS=1 gates the latency
- * assertion, an inline p95 helper, warmup renders plus measured iterations, and
+ * assertion, the shared p95 helper, warmup renders plus measured iterations, and
  * a structured perf-evidence JSON log.
  *
  * The grid is the real PluginCard component rendered five-up (the shape

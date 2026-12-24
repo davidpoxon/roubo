@@ -12,7 +12,7 @@
  *
  * Pattern mirrors IP-TC-151 (cut-list-filter-recompute-ip-tc-151.perf.test.tsx) and
  * IP-TC-098 (roubo-plugins plugins/github-com/.../list-issues.perf.ip-tc-098.test.ts):
- * RUN_PERF_HARNESS=1 gates the latency assertion, an inline p95 helper, warmup
+ * RUN_PERF_HARNESS=1 gates the latency assertion, the shared p95 helper, warmup
  * mounts plus measured iterations, and a structured perf-evidence JSON log.
  *
  * ConnectionStatusPill renders synchronously from an already-resolved

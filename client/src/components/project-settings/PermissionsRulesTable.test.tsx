@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { PermissionsRulesTable } from "./PermissionsRulesTable";
 import type { PermissionRule, SelectionState } from "./permissionsTable";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 
 function renderTable(
   rules: PermissionRule[] = [],

@@ -140,9 +140,8 @@ function journeyEvents(seq: number): DeliveryEvent[] {
   ];
 }
 
-function costHealthControlsView(): HTMLElement {
-  return screen.getByRole("region", { name: "Cost, health and controls" });
-}
+const costHealthControlsView = () =>
+  screen.getByRole("region", { name: "Cost, health and controls" });
 
 function newDriftRow(): HTMLElement {
   return within(costHealthControlsView()).getByTestId("delivery-drift-row-1");

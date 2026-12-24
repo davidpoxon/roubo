@@ -12,7 +12,7 @@
  *   - No additional server fetches triggered by toggle (IP-FR-065)
  *
  * Pattern mirrors IP-TC-098 in roubo-plugins plugins/github-com/src/__tests__/list-issues.perf.ip-tc-098.test.ts:
- * RUN_PERF_HARNESS=1 gating for the latency assertion, inline p95 helper,
+ * RUN_PERF_HARNESS=1 gating for the latency assertion, shared p95 helper,
  * warmup + measured iterations, and a structured perf-evidence JSON log.
  *
  * The fetch-invariant test is NOT gated; it is a fast structural check that

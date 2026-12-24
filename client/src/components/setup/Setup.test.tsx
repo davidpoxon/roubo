@@ -52,6 +52,7 @@ import {
   useRawConfig,
   useSaveRawConfig,
 } from "../../hooks/useSetup";
+import { idleMutation } from "../../test/mutations";
 
 const mockUseProjects = vi.mocked(useProjects);
 const mockUseRegisterProject = vi.mocked(useRegisterProject);
@@ -62,28 +63,19 @@ const mockUseEnvKeys = vi.mocked(useEnvKeys);
 const mockUseRawConfig = vi.mocked(useRawConfig);
 const mockUseSaveRawConfig = vi.mocked(useSaveRawConfig);
 
-function makeMutationMock(overrides = {}) {
-  return {
-    mutate: vi.fn(),
-    isPending: false,
-    error: null,
-    ...overrides,
-  } as never;
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
   mockUseProjects.mockReturnValue({ data: [] } as never);
-  mockUseRegisterProject.mockReturnValue(makeMutationMock());
+  mockUseRegisterProject.mockReturnValue(idleMutation());
   mockUseScanRepo.mockReturnValue({
     data: undefined,
     isLoading: false,
   } as never);
-  mockUseValidateConfig.mockReturnValue(makeMutationMock());
-  mockUseSaveConfig.mockReturnValue(makeMutationMock());
+  mockUseValidateConfig.mockReturnValue(idleMutation());
+  mockUseSaveConfig.mockReturnValue(idleMutation());
   mockUseEnvKeys.mockReturnValue({ data: undefined } as never);
   mockUseRawConfig.mockReturnValue({ data: undefined } as never);
-  mockUseSaveRawConfig.mockReturnValue(makeMutationMock());
+  mockUseSaveRawConfig.mockReturnValue(idleMutation());
 });
 
 function renderSetup(path = "/setup") {
@@ -131,14 +123,14 @@ describe("Setup", () => {
   });
 
   it("passes isSaving=true while mutation is pending", () => {
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ isPending: true }));
+    mockUseSaveConfig.mockReturnValue(idleMutation({ isPending: true }));
     renderSetup();
     expect(screen.getByTestId("is-saving")).toHaveTextContent("true");
   });
 
   it("calls saveConfig.mutate when save button is clicked", async () => {
     const mutateFn = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: mutateFn }));
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: mutateFn }));
     renderSetup();
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
     expect(mutateFn).toHaveBeenCalled();
@@ -149,8 +141,8 @@ describe("Setup", () => {
       opts?.onSuccess?.();
     });
     const registerMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }));
-    mockUseRegisterProject.mockReturnValue(makeMutationMock({ mutate: registerMutate }));
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }));
+    mockUseRegisterProject.mockReturnValue(idleMutation({ mutate: registerMutate }));
     renderSetup();
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
     expect(registerMutate).toHaveBeenCalled();
@@ -172,7 +164,7 @@ describe("Setup", () => {
     const mutateFn = vi.fn((_args: unknown, opts?: MutateOpts) => {
       opts?.onSuccess?.(validationResult);
     });
-    mockUseValidateConfig.mockReturnValue(makeMutationMock({ mutate: mutateFn }));
+    mockUseValidateConfig.mockReturnValue(idleMutation({ mutate: mutateFn }));
     renderSetup();
 
     await userEvent.click(screen.getByRole("button", { name: /validate/i }));
@@ -204,8 +196,8 @@ describe("Setup", () => {
       },
     };
     mockUseProjects.mockReturnValue({ data: [editProject] } as never);
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }));
-    mockUseRegisterProject.mockReturnValue(makeMutationMock({ mutate: registerMutate }));
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }));
+    mockUseRegisterProject.mockReturnValue(idleMutation({ mutate: registerMutate }));
     renderSetup("/projects/proj-1/settings/setup");
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
     expect(registerMutate).not.toHaveBeenCalled();

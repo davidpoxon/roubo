@@ -14,8 +14,6 @@ import { act, screen, within } from "@testing-library/react";
 // panel must render inside a QueryClientProvider.
 import { renderWithProviders as render } from "../../test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
-import type { Case, TestCasesPlan } from "@roubo/shared/testbench-contracts";
-import type { SpecLifecycleState, TestbenchPlanResponse } from "../../lib/api";
 
 const mockUseTestbenchPlan = vi.hoisted(() => vi.fn());
 const mockMarkObservation = vi.hoisted(() => vi.fn());
@@ -53,53 +51,14 @@ vi.mock("../../hooks/useTestbenchMarks", () => ({
 }));
 
 import TestBenchPanel from "./TestBenchPanel";
+import { oneStepCase, retired } from "../../../../shared/test/testbench";
+import { planQuery } from "../../test/testbench-plan";
+import { specLifecycle } from "../../test/testbench-specs";
 
 const FOCUSED = "/repo/.specifications/retired-flow/test-cases.json";
 
-function makeCase(id: string): Case {
-  return {
-    id,
-    title: `case ${id}`,
-    area: "test-area",
-    level: 1,
-    type: "functional",
-    priority: "P0",
-    steps: [
-      {
-        id: "S1",
-        instruction: "Do the only thing",
-        observations: [{ id: "O1", expected: "The only observation holds" }],
-      },
-    ],
-    tags: [],
-    linked_requirement_ids: ["FR-001"],
-    linked_user_story_ids: [],
-  };
-}
-
-function plan(cases: Case[]): TestCasesPlan {
-  return { $schema: "x", schemaVersion: "1.0.0", specSlug: "retired-flow", cases };
-}
-
-function lifecycle(over: Partial<SpecLifecycleState> = {}): SpecLifecycleState {
-  return { archived: false, reason: null, supersededBy: null, recordError: null, ...over };
-}
-
-function setPlan(data: Partial<TestbenchPlanResponse> = {}): void {
-  mockUseTestbenchPlan.mockReturnValue({
-    data: {
-      plan: plan([makeCase("TC-A")]),
-      results: null,
-      stale: false,
-      planHash: "h",
-      recovered: false,
-      ...data,
-    },
-    isLoading: false,
-    isError: false,
-    error: null,
-  });
-}
+const setPlan = (...args: Parameters<typeof planQuery>) =>
+  mockUseTestbenchPlan.mockReturnValue(planQuery(...args));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -114,27 +73,31 @@ beforeEach(() => {
 
 describe("TestBenchPanel archived focused spec (#1162)", () => {
   it("shows no archived label for a live spec", () => {
-    setPlan({ lifecycle: lifecycle() });
+    setPlan([oneStepCase("TC-A")], { lifecycle: specLifecycle() });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.queryByTestId("focused-spec-archived")).not.toBeInTheDocument();
   });
 
   it("shows no archived label when the server omits the lifecycle field entirely", () => {
-    setPlan();
+    setPlan([oneStepCase("TC-A")]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.queryByTestId("focused-spec-archived")).not.toBeInTheDocument();
   });
 
   // SATCA-TC-038 S001-O01/O02: the spec loads AND the panel says it is archived.
   it("labels the focused spec archived while still listing its cases", () => {
-    setPlan({ lifecycle: lifecycle({ archived: true, reason: "Shipped in #212" }) });
+    setPlan([oneStepCase("TC-A")], {
+      lifecycle: specLifecycle({ archived: true, reason: "Shipped in #212" }),
+    });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("focused-spec-archived")).toHaveTextContent("Archived");
     expect(screen.getAllByTestId("case-row").length).toBeGreaterThan(0);
   });
 
   it("labels a superseded focused spec distinctly and names its replacement", () => {
-    setPlan({ lifecycle: lifecycle({ archived: true, supersededBy: "billing-v2" }) });
+    setPlan([oneStepCase("TC-A")], {
+      lifecycle: specLifecycle({ archived: true, supersededBy: "billing-v2" }),
+    });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("focused-spec-archived")).toHaveTextContent("Superseded");
     expect(screen.getByText("billing-v2")).toBeInTheDocument();
@@ -144,7 +107,7 @@ describe("TestBenchPanel archived focused spec (#1162)", () => {
   // spec is archived, marking observations included.
   it("still marks observations with the spec archived", async () => {
     const user = userEvent.setup();
-    setPlan({ lifecycle: lifecycle({ archived: true }) });
+    setPlan([oneStepCase("TC-A")], { lifecycle: specLifecycle({ archived: true }) });
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("focused-spec-archived")).toBeInTheDocument();
 
@@ -172,10 +135,6 @@ describe("TestBenchPanel archived focused spec (#1162)", () => {
 // Archived section so the entry takes focus. Each half is covered against its own
 // component; this exercises the join, which is what a reviewer actually relies on.
 describe("TestBenchPanel focus and announcement after a case is archived (#1173)", () => {
-  function retiredCase(id: string): Case {
-    return { ...makeCase(id), lifecycle: { state: "retired", reason: "covered by TC-B" } };
-  }
-
   async function retireTheFirstCase(): Promise<void> {
     const user = userEvent.setup();
     // A mutation that actually succeeds, so CaseDetail runs its onSuccess and
@@ -192,7 +151,7 @@ describe("TestBenchPanel focus and announcement after a case is archived (#1173)
   }
 
   it("announces the outcome and focuses the archived entry once the refetched plan lists it", async () => {
-    setPlan({ plan: plan([makeCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([oneStepCase("TC-A"), oneStepCase("TC-B")]);
     const { rerender } = render(
       <TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />,
     );
@@ -207,7 +166,7 @@ describe("TestBenchPanel focus and announcement after a case is archived (#1173)
 
     // The refetched plan now carries the lifecycle record, which is what moves
     // the case out of the live list and into the Archived section.
-    setPlan({ plan: plan([retiredCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([retired(oneStepCase("TC-A"), "covered by TC-B"), oneStepCase("TC-B")]);
     rerender(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     expect(live).toHaveTextContent(
@@ -217,7 +176,7 @@ describe("TestBenchPanel focus and announcement after a case is archived (#1173)
   });
 
   it("stays silent until the refetched plan actually reports the case archived", async () => {
-    setPlan({ plan: plan([makeCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([oneStepCase("TC-A"), oneStepCase("TC-B")]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     await retireTheFirstCase();
@@ -231,13 +190,13 @@ describe("TestBenchPanel focus and announcement after a case is archived (#1173)
 
   it("clears the notice and the focus target when another case is selected", async () => {
     const user = userEvent.setup();
-    setPlan({ plan: plan([makeCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([oneStepCase("TC-A"), oneStepCase("TC-B")]);
     const { rerender } = render(
       <TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />,
     );
 
     await retireTheFirstCase();
-    setPlan({ plan: plan([retiredCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([retired(oneStepCase("TC-A"), "covered by TC-B"), oneStepCase("TC-B")]);
     rerender(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
     expect(screen.getByTestId("testbench-lifecycle-live")).not.toHaveTextContent("");
 
@@ -271,12 +230,8 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
     "Kept archived rather than deleted so the audit trail survives a reconcile.",
   ].join("\n\n");
 
-  function retired(id: string, reason: string): Case {
-    return { ...makeCase(id), lifecycle: { state: "retired", reason } };
-  }
-
   it("bounds the archived section's height and scrolls it internally", () => {
-    setPlan({ plan: plan([retired("TC-A", LONG_REASON), makeCase("TC-B"), makeCase("TC-C")]) });
+    setPlan([retired(oneStepCase("TC-A"), LONG_REASON), oneStepCase("TC-B"), oneStepCase("TC-C")]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     const section = screen.getByTestId("archived-cases");
@@ -295,7 +250,7 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
   });
 
   it("keeps the live list's roving tab stop and arrow keys working alongside it", async () => {
-    setPlan({ plan: plan([retired("TC-A", LONG_REASON), makeCase("TC-B"), makeCase("TC-C")]) });
+    setPlan([retired(oneStepCase("TC-A"), LONG_REASON), oneStepCase("TC-B"), oneStepCase("TC-C")]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     const list = screen.getByRole("group", { name: /Test cases grouped/ });
@@ -329,7 +284,7 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
   });
 
   it("renders no archived section at all when nothing is archived", () => {
-    setPlan({ plan: plan([makeCase("TC-A"), makeCase("TC-B")]) });
+    setPlan([oneStepCase("TC-A"), oneStepCase("TC-B")]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     expect(screen.queryByTestId("archived-cases")).not.toBeInTheDocument();
@@ -337,14 +292,12 @@ describe("TestBenchPanel archived section does not starve the live case list (#1
   });
 
   it("stays bounded with several archived entries", () => {
-    setPlan({
-      plan: plan([
-        retired("TC-A", LONG_REASON),
-        retired("TC-B", LONG_REASON),
-        retired("TC-C", LONG_REASON),
-        makeCase("TC-D"),
-      ]),
-    });
+    setPlan([
+      retired(oneStepCase("TC-A"), LONG_REASON),
+      retired(oneStepCase("TC-B"), LONG_REASON),
+      retired(oneStepCase("TC-C"), LONG_REASON),
+      oneStepCase("TC-D"),
+    ]);
     render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
 
     const section = screen.getByTestId("archived-cases");

@@ -36,21 +36,13 @@ import { useRegisterProject } from "../hooks/useProjects";
 import { useScanRepo, useValidateConfig, useSaveConfig, useEnvKeys } from "../hooks/useSetup";
 import { ApiError } from "../lib/api";
 import { makeProject } from "../test/projects";
+import { idleMutation } from "../test/mutations";
 
 const mockUseRegisterProject = vi.mocked(useRegisterProject);
 const mockUseScanRepo = vi.mocked(useScanRepo);
 const mockUseValidateConfig = vi.mocked(useValidateConfig);
 const mockUseSaveConfig = vi.mocked(useSaveConfig);
 const mockUseEnvKeys = vi.mocked(useEnvKeys);
-
-function makeMutationMock(overrides: Record<string, unknown> = {}) {
-  return {
-    mutate: vi.fn(),
-    isPending: false,
-    error: null,
-    ...overrides,
-  } as never;
-}
 
 function makeScan(
   overrides: {
@@ -97,9 +89,9 @@ beforeEach(() => {
     data: undefined,
     isLoading: false,
   } as never);
-  mockUseValidateConfig.mockReturnValue(makeMutationMock());
-  mockUseSaveConfig.mockReturnValue(makeMutationMock());
-  mockUseRegisterProject.mockReturnValue(makeMutationMock());
+  mockUseValidateConfig.mockReturnValue(idleMutation());
+  mockUseSaveConfig.mockReturnValue(idleMutation());
+  mockUseRegisterProject.mockReturnValue(idleMutation());
   mockUseEnvKeys.mockReturnValue({ data: undefined } as never);
 });
 
@@ -124,7 +116,7 @@ describe("EmbeddedGuidedSetup", () => {
 
   it("handleSave calls saveConfig.mutate with repoPath and config", () => {
     const mutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate }) as never);
     const onReady = vi.fn();
     renderComponent(onReady);
 
@@ -143,8 +135,8 @@ describe("EmbeddedGuidedSetup", () => {
   it("calls registerProject.mutate on save success", () => {
     const saveMutate = vi.fn();
     const registerMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }) as never);
-    mockUseRegisterProject.mockReturnValue(makeMutationMock({ mutate: registerMutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }) as never);
+    mockUseRegisterProject.mockReturnValue(idleMutation({ mutate: registerMutate }) as never);
     const onReady = vi.fn();
     renderComponent(onReady);
 
@@ -167,8 +159,8 @@ describe("EmbeddedGuidedSetup", () => {
   it("calls onSaved with project after register success", () => {
     const saveMutate = vi.fn();
     const registerMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }) as never);
-    mockUseRegisterProject.mockReturnValue(makeMutationMock({ mutate: registerMutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }) as never);
+    mockUseRegisterProject.mockReturnValue(idleMutation({ mutate: registerMutate }) as never);
     const onReady = vi.fn();
     const onSaved = vi.fn();
     renderComponent(onReady, onSaved);
@@ -198,7 +190,7 @@ describe("EmbeddedGuidedSetup", () => {
 
   it("surfaces save error via onReady and does not call onSaved", () => {
     const saveMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }) as never);
     const onReady = vi.fn();
     const onSaved = vi.fn();
     renderComponent(onReady, onSaved);
@@ -224,8 +216,8 @@ describe("EmbeddedGuidedSetup", () => {
   it("surfaces register-after-save error with combined message and does not call onSaved", () => {
     const saveMutate = vi.fn();
     const registerMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }) as never);
-    mockUseRegisterProject.mockReturnValue(makeMutationMock({ mutate: registerMutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }) as never);
+    mockUseRegisterProject.mockReturnValue(idleMutation({ mutate: registerMutate }) as never);
     const onReady = vi.fn();
     const onSaved = vi.fn();
     renderComponent(onReady, onSaved);
@@ -284,7 +276,7 @@ describe("EmbeddedGuidedSetup", () => {
 
   it("maps server field errors into an actionable message instead of the generic one", () => {
     const saveMutate = vi.fn();
-    mockUseSaveConfig.mockReturnValue(makeMutationMock({ mutate: saveMutate }) as never);
+    mockUseSaveConfig.mockReturnValue(idleMutation({ mutate: saveMutate }) as never);
     const onReady = vi.fn();
     const onSaved = vi.fn();
     renderComponent(onReady, onSaved);

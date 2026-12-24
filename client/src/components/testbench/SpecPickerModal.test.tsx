@@ -2,48 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import type {
-  DiscoveredSpec,
-  InvalidSpec,
-  SpecLifecycleState,
-  SpecVerification,
-} from "../../lib/api";
+import type { DiscoveredSpec, InvalidSpec } from "../../lib/api";
 import type { ManualPathState } from "../../hooks/useTestbenchSpecs";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
-
-// Lifecycle defaults to live (no record on disk); archived fixtures state only
-// the fields they need (#1162).
-function lifecycle(over: Partial<SpecLifecycleState> = {}): SpecLifecycleState {
-  return { archived: false, reason: null, supersededBy: null, recordError: null, ...over };
-}
-
-// Build a verification payload with sensible defaults; each fixture states only
-// the fields it needs (#936/#937).
-function verification(
-  over: Partial<Omit<SpecVerification, "statusCounts">> & {
-    statusCounts?: Partial<SpecVerification["statusCounts"]>;
-  } = {},
-): SpecVerification {
-  const { statusCounts, ...rest } = over;
-  return {
-    classification: "needs-attention",
-    resultsPresent: true,
-    resultsValid: true,
-    planHashMatch: true,
-    recoveryReason: null,
-    aggregationError: false,
-    ...rest,
-    statusCounts: {
-      not_started: 0,
-      in_progress: 0,
-      passed: 0,
-      failed: 0,
-      blocked: 0,
-      ...(statusCounts ?? {}),
-    },
-  };
-}
 
 const mockUseTestbenchSpecs = vi.hoisted(() => vi.fn());
 const mockUseManualPathValidation = vi.hoisted(() => vi.fn());
@@ -74,7 +36,8 @@ vi.mock("../../hooks/useTestbenchSpecs", async (importOriginal) => {
 });
 
 import SpecPickerModal from "./SpecPickerModal";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
+import { specLifecycle, specsQuery, specVerification } from "../../test/testbench-specs";
 
 const SPECS: DiscoveredSpec[] = [
   // Needs-attention: some passed, some in-progress -> "1 of 3 passed".
@@ -82,31 +45,31 @@ const SPECS: DiscoveredSpec[] = [
     slug: "testbench",
     path: "/repo/.specifications/testbench/test-cases.json",
     caseCount: 3,
-    verification: verification({ statusCounts: { passed: 1, in_progress: 2 } }),
-    lifecycle: lifecycle(),
+    verification: specVerification({ statusCounts: { passed: 1, in_progress: 2 } }),
+    lifecycle: specLifecycle(),
   },
   // Needs-attention with a failure -> "0 of 1 passed" + "· 1 failed".
   {
     slug: "billing",
     path: "/repo/.specifications/billing/test-cases.json",
     caseCount: 1,
-    verification: verification({ statusCounts: { failed: 1 } }),
-    lifecycle: lifecycle(),
+    verification: specVerification({ statusCounts: { failed: 1 } }),
+    lifecycle: specLifecycle(),
   },
   // All-passed: relegated to the collapsed tail disclosure.
   {
     slug: "shipped-alpha",
     path: "/repo/.specifications/shipped-alpha/test-cases.json",
     caseCount: 5,
-    verification: verification({ classification: "all-passed", statusCounts: { passed: 5 } }),
-    lifecycle: lifecycle(),
+    verification: specVerification({ classification: "all-passed", statusCounts: { passed: 5 } }),
+    lifecycle: specLifecycle(),
   },
   {
     slug: "shipped-beta",
     path: "/repo/.specifications/shipped-beta/test-cases.json",
     caseCount: 8,
-    verification: verification({ classification: "all-passed", statusCounts: { passed: 8 } }),
-    lifecycle: lifecycle(),
+    verification: specVerification({ classification: "all-passed", statusCounts: { passed: 8 } }),
+    lifecycle: specLifecycle(),
   },
 ];
 
@@ -116,33 +79,23 @@ const ARCHIVED: DiscoveredSpec = {
   slug: "retired-flow",
   path: "/repo/.specifications/retired-flow/test-cases.json",
   caseCount: 4,
-  verification: verification({ statusCounts: { passed: 2, not_started: 2 } }),
-  lifecycle: lifecycle({ archived: true, reason: "Shipped in #212" }),
+  verification: specVerification({ statusCounts: { passed: 2, not_started: 2 } }),
+  lifecycle: specLifecycle({ archived: true, reason: "Shipped in #212" }),
 };
 
 const SUPERSEDED: DiscoveredSpec = {
   slug: "billing-v1",
   path: "/repo/.specifications/billing-v1/test-cases.json",
   caseCount: 2,
-  verification: verification({ classification: "all-passed", statusCounts: { passed: 2 } }),
-  lifecycle: lifecycle({ archived: true, supersededBy: "billing-v2" }),
+  verification: specVerification({ classification: "all-passed", statusCounts: { passed: 2 } }),
+  lifecycle: specLifecycle({ archived: true, supersededBy: "billing-v2" }),
 };
 
 const SPECS_WITH_ARCHIVED: DiscoveredSpec[] = [...SPECS, ARCHIVED, SUPERSEDED];
 
-function specsQuery(over: Partial<ReturnType<typeof mockUseTestbenchSpecs>> = {}) {
-  return {
-    data: { specs: SPECS, invalid: [] },
-    isLoading: false,
-    isError: false,
-    error: null,
-    ...over,
-  };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUseTestbenchSpecs.mockReturnValue(specsQuery());
+  mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS));
   mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
   mockSetSpecLifecycle.mockResolvedValue({
     archived: true,
@@ -168,7 +121,7 @@ describe("SpecPickerModal", () => {
   });
 
   it("shows the empty discovery state when no specs are found", () => {
-    mockUseTestbenchSpecs.mockReturnValue(specsQuery({ data: { specs: [], invalid: [] } }));
+    mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS, { data: { specs: [], invalid: [] } }));
     renderModal();
     expect(screen.getByText("No specs found in this project.")).toBeInTheDocument();
   });
@@ -181,7 +134,7 @@ describe("SpecPickerModal", () => {
         errors: ["cases.0.level: Invalid input: expected number, received string"],
       },
     ];
-    mockUseTestbenchSpecs.mockReturnValue(specsQuery({ data: { specs: [], invalid } }));
+    mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS, { data: { specs: [], invalid } }));
     renderModal();
     expect(screen.queryByText("No specs found in this project.")).not.toBeInTheDocument();
     expect(
@@ -194,14 +147,14 @@ describe("SpecPickerModal", () => {
   });
 
   it("shows a loading state while discovering", () => {
-    mockUseTestbenchSpecs.mockReturnValue(specsQuery({ data: undefined, isLoading: true }));
+    mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS, { data: undefined, isLoading: true }));
     renderModal();
     expect(screen.getByText("Discovering specs...")).toBeInTheDocument();
   });
 
   it("surfaces a discovery error", () => {
     mockUseTestbenchSpecs.mockReturnValue(
-      specsQuery({ data: undefined, isError: true, error: new Error("boom") }),
+      specsQuery(SPECS, { data: undefined, isError: true, error: new Error("boom") }),
     );
     renderModal();
     expect(screen.getByText("boom")).toBeInTheDocument();
@@ -320,20 +273,20 @@ describe("SpecPickerModal", () => {
 
     it("renders the 'no results yet' summary when a spec has no sidecar", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({
+        specsQuery(SPECS, {
           data: {
             specs: [
               {
                 slug: "fresh",
                 path: "/repo/.specifications/fresh/test-cases.json",
                 caseCount: 4,
-                verification: verification({
+                verification: specVerification({
                   resultsPresent: false,
                   resultsValid: false,
                   planHashMatch: false,
                   statusCounts: { not_started: 4 },
                 }),
-                lifecycle: lifecycle(),
+                lifecycle: specLifecycle(),
               },
             ],
             invalid: [],
@@ -346,20 +299,20 @@ describe("SpecPickerModal", () => {
 
     it("renders the 'results stale' summary when a valid sidecar mismatches the plan hash", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({
+        specsQuery(SPECS, {
           data: {
             specs: [
               {
                 slug: "moved-on",
                 path: "/repo/.specifications/moved-on/test-cases.json",
                 caseCount: 29,
-                verification: verification({
+                verification: specVerification({
                   resultsPresent: true,
                   resultsValid: true,
                   planHashMatch: false,
                   statusCounts: { passed: 29 },
                 }),
-                lifecycle: lifecycle(),
+                lifecycle: specLifecycle(),
               },
             ],
             invalid: [],
@@ -496,7 +449,7 @@ describe("SpecPickerModal", () => {
 
     it("shows the empty-state heading and body when every discovered spec is all-passed", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       renderModal();
       expect(
@@ -511,7 +464,7 @@ describe("SpecPickerModal", () => {
 
     it("places the collapsed all-passed disclosure beneath the empty state (AC1)", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       renderModal();
       const message = screen.getByText("Every discovered spec has all test cases passed");
@@ -533,7 +486,7 @@ describe("SpecPickerModal", () => {
 
     it("keeps the empty state when invalid specs are also present (separate messaging)", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({
+        specsQuery(SPECS, {
           data: {
             specs: ALL_PASSED_ONLY,
             invalid: [
@@ -559,7 +512,7 @@ describe("SpecPickerModal", () => {
     it("disclosure is keyboard operable: Enter and Space both flip aria-expanded (AC3)", async () => {
       const user = userEvent.setup();
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       renderModal();
       const disclosure = screen.getByRole("button", { name: /All passed/ });
@@ -581,7 +534,7 @@ describe("SpecPickerModal", () => {
     it("disclosure shows a visible focus ring under keyboard focus (AC3)", async () => {
       const user = userEvent.setup();
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       renderModal();
       const disclosure = screen.getByRole("button", { name: /All passed/ });
@@ -598,7 +551,7 @@ describe("SpecPickerModal", () => {
       const user = userEvent.setup();
       const onCreate = vi.fn();
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       renderModal({ onCreate });
       // Expand the disclosure with the keyboard.
@@ -624,7 +577,7 @@ describe("SpecPickerModal", () => {
 
     it("manual-path escape hatch still validates and binds in the empty state (AC2)", async () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED_ONLY, invalid: [] } }),
       );
       mockUseManualPathValidation.mockReturnValue({
         status: "valid",
@@ -649,7 +602,7 @@ describe("SpecPickerModal", () => {
   describe("archived specs (#1162, SATCA-FR-015/FR-016)", () => {
     beforeEach(() => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: SPECS_WITH_ARCHIVED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: SPECS_WITH_ARCHIVED, invalid: [] } }),
       );
     });
 
@@ -677,7 +630,9 @@ describe("SpecPickerModal", () => {
     });
 
     it("renders no reveal control when nothing is archived", () => {
-      mockUseTestbenchSpecs.mockReturnValue(specsQuery({ data: { specs: SPECS, invalid: [] } }));
+      mockUseTestbenchSpecs.mockReturnValue(
+        specsQuery(SPECS, { data: { specs: SPECS, invalid: [] } }),
+      );
       renderModal();
       expect(screen.queryByRole("button", { name: /Show archived/ })).not.toBeInTheDocument();
     });
@@ -752,7 +707,7 @@ describe("SpecPickerModal", () => {
       // Live needs-attention specs remain, so the all-passed empty state (which
       // keys on the LIVE groups) must stay away.
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: [SPECS[0], ARCHIVED], invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: [SPECS[0], ARCHIVED], invalid: [] } }),
       );
       renderModal();
       expect(
@@ -762,7 +717,7 @@ describe("SpecPickerModal", () => {
 
     it("does not show the all-passed empty state for an archived-only project", () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: [ARCHIVED, SUPERSEDED], invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: [ARCHIVED, SUPERSEDED], invalid: [] } }),
       );
       renderModal();
       expect(
@@ -776,7 +731,7 @@ describe("SpecPickerModal", () => {
   describe("spec lifecycle actions (#1166)", () => {
     beforeEach(() => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: SPECS_WITH_ARCHIVED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: SPECS_WITH_ARCHIVED, invalid: [] } }),
       );
     });
 
@@ -973,29 +928,29 @@ describe("SpecPickerModal a11y (#939)", () => {
       slug: "testbench",
       path: "/repo/.specifications/testbench/test-cases.json",
       caseCount: 3,
-      verification: verification({ statusCounts: { passed: 1, in_progress: 2 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ statusCounts: { passed: 1, in_progress: 2 } }),
+      lifecycle: specLifecycle(),
     },
     {
       slug: "billing",
       path: "/repo/.specifications/billing/test-cases.json",
       caseCount: 1,
-      verification: verification({ statusCounts: { failed: 1 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ statusCounts: { failed: 1 } }),
+      lifecycle: specLifecycle(),
     },
     {
       slug: "shipped-alpha",
       path: "/repo/.specifications/shipped-alpha/test-cases.json",
       caseCount: 5,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 5 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ classification: "all-passed", statusCounts: { passed: 5 } }),
+      lifecycle: specLifecycle(),
     },
     {
       slug: "shipped-beta",
       path: "/repo/.specifications/shipped-beta/test-cases.json",
       caseCount: 8,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 8 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ classification: "all-passed", statusCounts: { passed: 8 } }),
+      lifecycle: specLifecycle(),
     },
   ];
 
@@ -1006,15 +961,15 @@ describe("SpecPickerModal a11y (#939)", () => {
       slug: "shipped-alpha",
       path: "/repo/.specifications/shipped-alpha/test-cases.json",
       caseCount: 5,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 5 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ classification: "all-passed", statusCounts: { passed: 5 } }),
+      lifecycle: specLifecycle(),
     },
     {
       slug: "shipped-beta",
       path: "/repo/.specifications/shipped-beta/test-cases.json",
       caseCount: 8,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 8 } }),
-      lifecycle: lifecycle(),
+      verification: specVerification({ classification: "all-passed", statusCounts: { passed: 8 } }),
+      lifecycle: specLifecycle(),
     },
   ];
 
@@ -1026,21 +981,23 @@ describe("SpecPickerModal a11y (#939)", () => {
       slug: "retired-flow",
       path: "/repo/.specifications/retired-flow/test-cases.json",
       caseCount: 4,
-      verification: verification({ statusCounts: { passed: 2, not_started: 2 } }),
-      lifecycle: lifecycle({ archived: true, reason: "Shipped in #212" }),
+      verification: specVerification({ statusCounts: { passed: 2, not_started: 2 } }),
+      lifecycle: specLifecycle({ archived: true, reason: "Shipped in #212" }),
     },
     {
       slug: "billing-v1",
       path: "/repo/.specifications/billing-v1/test-cases.json",
       caseCount: 2,
-      verification: verification({ classification: "all-passed", statusCounts: { passed: 2 } }),
-      lifecycle: lifecycle({ archived: true, supersededBy: "billing-v2" }),
+      verification: specVerification({ classification: "all-passed", statusCounts: { passed: 2 } }),
+      lifecycle: specLifecycle({ archived: true, supersededBy: "billing-v2" }),
     },
   ];
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseTestbenchSpecs.mockReturnValue(specsQuery({ data: { specs: MIXED, invalid: [] } }));
+    mockUseTestbenchSpecs.mockReturnValue(
+      specsQuery(SPECS, { data: { specs: MIXED, invalid: [] } }),
+    );
     mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
   });
 
@@ -1074,7 +1031,7 @@ describe("SpecPickerModal a11y (#939)", () => {
 
     it("has no axe violations for the all-passed-only empty state", async () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED, invalid: [] } }),
       );
       renderModal();
       expect(
@@ -1085,7 +1042,7 @@ describe("SpecPickerModal a11y (#939)", () => {
 
     it("has no axe violations for the empty state with the disclosure expanded", async () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED, invalid: [] } }),
       );
       renderModal();
       await userEvent.click(screen.getByRole("button", { name: /All passed/ }));
@@ -1098,7 +1055,7 @@ describe("SpecPickerModal a11y (#939)", () => {
   describe("archived reveal", () => {
     beforeEach(() => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: WITH_ARCHIVED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: WITH_ARCHIVED, invalid: [] } }),
       );
     });
 
@@ -1179,7 +1136,7 @@ describe("SpecPickerModal a11y (#939)", () => {
   describe("lifecycle actions menu", () => {
     beforeEach(() => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: WITH_ARCHIVED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: WITH_ARCHIVED, invalid: [] } }),
       );
     });
 
@@ -1261,7 +1218,7 @@ describe("SpecPickerModal a11y (#939)", () => {
       // The shared menu is keyed to the row's path and looked up in the live list,
       // so a payload without that spec leaves nothing for it to act on.
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({
+        specsQuery(SPECS, {
           data: { specs: WITH_ARCHIVED.filter((spec) => spec.slug !== "testbench"), invalid: [] },
         }),
       );
@@ -1328,7 +1285,7 @@ describe("SpecPickerModal a11y (#939)", () => {
 
     it("has no axe violations for the all-passed-only empty state", async () => {
       mockUseTestbenchSpecs.mockReturnValue(
-        specsQuery({ data: { specs: ALL_PASSED, invalid: [] } }),
+        specsQuery(SPECS, { data: { specs: ALL_PASSED, invalid: [] } }),
       );
       renderModal({ mode: "repoint" });
       expect(

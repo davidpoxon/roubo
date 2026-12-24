@@ -25,14 +25,10 @@ vi.mock("react-router", async (importOriginal) => ({
 
 import MissingPluginDialog from "./MissingPluginDialog";
 import { useMarketplaceInstallPreview } from "../hooks/useMarketplace";
-import { pasteInto } from "../test/paste";
+import { pasteInto } from "../test/fields";
 import { makeInstallPreview, makeManifest, makePluginRecord } from "../../../shared/test/plugins";
-import {
-  type Action,
-  idleAction,
-  type InstallActions,
-  mockInstallActions,
-} from "../test/plugin-install";
+import { type Action, type InstallActions, mockInstallActions } from "../test/plugin-install";
+import { idleMutation } from "../test/mutations";
 
 const mockMarketplacePreview = vi.mocked(useMarketplaceInstallPreview);
 
@@ -70,7 +66,7 @@ function setupMutations({
   marketplacePreviewMutate?: Action<{ id: string; sourceId?: string }, InstallPreview>;
 } = {}) {
   const marketplacePreview = vi.fn(marketplacePreviewMutate);
-  mockMarketplacePreview.mockReturnValue(idleAction(marketplacePreview));
+  mockMarketplacePreview.mockReturnValue(idleMutation({ mutate: marketplacePreview }));
   return { ...mockInstallActions(actions), marketplacePreviewMutate: marketplacePreview };
 }
 

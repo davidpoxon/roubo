@@ -5,15 +5,10 @@ import type {
   DeliveryCrossCheckResponse,
 } from "@roubo/shared/delivery-bench";
 import { foldDelivery, createDeliveryReducer } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { fourUnitRecord, secondUnitRecord } from "../../test/delivery-fixtures";
 import DeliveryRail from "./DeliveryHealth";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
-import {
-  DELIVERY_RECORD_SCHEMA_ID,
-  DELIVERY_RECORD_SCHEMA_VERSION,
-  type DeliveryRecord,
-} from "@roubo/shared/delivery-observation-contract";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import * as api from "../../lib/api";
 import DeliveryTabPanel from "./DeliveryTabPanel";
@@ -189,43 +184,6 @@ describe("The cross-check rail by keyboard and screen reader", () => {
     deliveryBindMode: "attach",
   } as unknown as Bench;
 
-  // Four units A, B, C and D, a stack of A, B and C, and gates after B and after
-  // C, running, with no review and no gating case.
-  function record(): DeliveryRecord {
-    return {
-      $schema: DELIVERY_RECORD_SCHEMA_ID,
-      schemaVersion: DELIVERY_RECORD_SCHEMA_VERSION,
-      delivery_id: "demo-delivery-1",
-      spec_slug: "fixture-spec",
-      plan_hash: "hash",
-      mode: { value: "attended", pending: null },
-      review: { status: "none", unreviewed: [] },
-      stack: {
-        stacks: { A: ["A", "B", "C"], D: ["D"] },
-        gates: [
-          { id: "gate-after-b", after: ["B"], status: "pending", cases: [] },
-          { id: "gate-after-c", after: ["C"], status: "pending", cases: [] },
-        ],
-      },
-      units: [
-        { id: "A", title: "Base", status: "done", stack: "A", layer: 0, depends_on: [] },
-        { id: "B", title: "Second", status: "running", stack: "A", layer: 1, depends_on: ["A"] },
-        { id: "C", title: "Third", status: "pending", stack: "A", layer: 2, depends_on: ["B"] },
-        { id: "D", title: "Own", status: "pending", stack: "D", layer: 0, depends_on: [] },
-      ],
-      decisions: [],
-      steering: [],
-      budget: { estimate_usd: 3.2, soft_budget_usd: 5, spent_usd: 0.42 },
-      roles: { main: { tier: "balanced" } },
-      health: { status: "ok", checked_at: "2026-10-16T09:30:00Z" },
-      drift: [],
-      seams: {},
-      lifecycle: { state: "running", armed: true, started_at: "2026-10-16T09:00:00Z" },
-      last_event_seq: 7,
-      updated_at: "2026-10-16T09:30:00Z",
-    };
-  }
-
   const HEAD_MOVED: DeliveryCrossCheckDisagreement = {
     class: "head-commit-differs",
     blocking: true,
@@ -294,7 +252,7 @@ describe("The cross-check rail by keyboard and screen reader", () => {
   beforeEach(() => {
     vi.mocked(api.fetchDelivery).mockReset();
     vi.mocked(api.fetchDelivery).mockResolvedValue(
-      createDeliveryReducer().fold({ record: record(), events: [] }),
+      createDeliveryReducer().fold({ record: secondUnitRecord(), events: [] }),
     );
     vi.mocked(api.fetchDeliveryCrossCheck).mockReset();
     vi.mocked(api.approveDelivery).mockReset();

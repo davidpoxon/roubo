@@ -396,7 +396,7 @@
   },
   "client/src/components/marketplace/MarketplaceSourceConsentModal.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 15
+      "count": 13
     }
   },
   "client/src/components/marketplace/MarketplaceSourceRemoveDialog.test.tsx": {
@@ -486,7 +486,7 @@
   },
   "client/src/components/settings/plugins/MarketplacesTabPanel.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 37
+      "count": 36
     }
   },
   "client/src/components/settings/plugins/PluginCard.test.tsx": {

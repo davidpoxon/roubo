@@ -12,14 +12,7 @@ import type {
   NotificationType,
   NotificationPriority,
 } from "@roubo/shared";
-
-function makeNotification(
-  priority: BenchNotification["priority"],
-  type: BenchNotification["type"] = "agent-waiting",
-  id = "1",
-): BenchNotification {
-  return { id, type, priority, createdAt: new Date().toISOString() };
-}
+import { makeNotification } from "../../../shared/test/notifications";
 
 function makeBench(notifications: BenchNotification[]): Bench {
   return {

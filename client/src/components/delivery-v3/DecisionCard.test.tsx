@@ -18,12 +18,13 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import * as api from "../../lib/api";
 import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { planCase, testbenchPlan } from "../../test/testbench-plan";
+import { testCase } from "../../../../shared/test/testbench";
+import { testbenchPlan } from "../../test/testbench-plan";
 import DecisionCard from "./DecisionCard";
 import V3DecisionsView from "./V3DecisionsView";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
-import { pasteInto } from "../../test/paste";
+import { pasteInto } from "../../test/fields";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { sentV3Controls, v3View, v3Tab, screenTab } from "../../test/delivery-v3";
 import { v3Decision, v3ControlsOf, screenView } from "../../../../shared/test/delivery-v3";
@@ -331,7 +332,9 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
       testbenchPlan([
         {
-          ...planCase("DCB-TC-013", "Find what needs the operator and act on it from the strip"),
+          ...testCase("DCB-TC-013", {
+            title: "Find what needs the operator and act on it from the strip",
+          }),
           steps: [
             {
               id: "S1",

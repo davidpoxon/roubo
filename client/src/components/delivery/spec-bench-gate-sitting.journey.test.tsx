@@ -334,9 +334,7 @@ function worktreePaths(): string[] {
     .map((line) => line.slice("worktree ".length));
 }
 
-function testBenchTab(): HTMLElement {
-  return screen.getByRole("tab", { name: /test bench/i });
-}
+const testBenchTab = () => screen.getByRole("tab", { name: /test bench/i });
 
 // The phase the sitting's banner reads.
 function sittingPhase(): string | undefined {

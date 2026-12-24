@@ -24,10 +24,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { BenchNotification } from "@roubo/shared";
-import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import { getNotifications } from "../../../../server/services/notification.js";
 import { openCostView, openDecisionsView } from "../../test/delivery-views";
 import { declareIntegrationTest } from "../../test/integration-test";
+import { decidedPayload } from "../../test/delivery-fixtures";
 
 const OPTIONS = ["one file per unit", "one file per stack"];
 
@@ -36,22 +36,8 @@ const autoRecord = (met: readonly string[] = []) =>
   quietRecord({ mode: { value: "auto", pending: null } }, met);
 
 // The session decides a decision on its own, `index` seconds after 10:00.
-function decided(id: string, index: number, rationale = `Rationale of ${id}.`): DeliveryEvent {
-  return event(
-    "decision.decided",
-    {
-      decision_id: id,
-      question: `Which layout for ${id}?`,
-      options: OPTIONS,
-      default: OPTIONS[0],
-      chosen: OPTIONS[1],
-      rationale,
-      affected_units: ["B", "C"],
-      decided_at: new Date(Date.UTC(2026, 9, 16, 10, 0, index)).toISOString(),
-    },
-    "B",
-  );
-}
+const decided = (...decision: Parameters<typeof decidedPayload>) =>
+  event("decision.decided", decidedPayload(...decision), "B");
 
 const ofDecisions = (list: BenchNotification[]) =>
   list.filter((n) => n.type === "delivery-decision");
@@ -68,7 +54,7 @@ describe("Agent decisions and the review call over the live path", () => {
 
     // Step 1: the session decides D-1 with a choice, a rationale and two
     // affected units.
-    await post([decided("D-1", 1, "The fixture files carry none.")]);
+    await post([decided("D-1", 1, { rationale: "The fixture files carry none." })]);
     await waitFor(() => expect(reviewCard("D-1")).toBeInTheDocument(), { timeout: 3000 });
     const card = reviewCard("D-1") as HTMLElement;
     expect(within(card).getByTestId("review-choice")).toHaveTextContent(`chose${OPTIONS[1]}`);
@@ -187,7 +173,7 @@ describe("Agent decisions and the review call over the live path", () => {
     const rationale =
       '<script>window.__sbPwned = 1</script><img src="x" onerror="window.__sbPwned = 2">';
     await post([
-      decided("D-1", 1, rationale),
+      decided("D-1", 1, { rationale }),
       decided("D-2", 2),
       event("review.opened", { trigger: "boundary", unreviewed: ["D-1", "D-2"] }),
     ]);

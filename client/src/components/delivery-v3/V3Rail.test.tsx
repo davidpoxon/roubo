@@ -11,7 +11,8 @@ import type { CaseStatus } from "@roubo/shared/testbench-contracts";
 import * as api from "../../lib/api";
 import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { caseResult, planCase, testbenchPlan } from "../../test/testbench-plan";
+import { caseResult, testCase } from "../../../../shared/test/testbench";
+import { testbenchPlan } from "../../test/testbench-plan";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { shownRegions } from "../../test/regions";
@@ -64,11 +65,11 @@ function servePlan(more: Record<string, CaseStatus> = {}): void {
   vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
     testbenchPlan(
       [
-        planCase("DCB-TC-017", "Show the digest, the cases and the time split"),
-        planCase("DCB-TC-018", "Show the cost with no soft budget"),
-        planCase("DCB-TC-019", "Leave out the old views"),
+        testCase("DCB-TC-017", { title: "Show the digest, the cases and the time split" }),
+        testCase("DCB-TC-018", { title: "Show the cost with no soft budget" }),
+        testCase("DCB-TC-019", { title: "Leave out the old views" }),
         {
-          ...planCase("DCB-TC-900", "A retired case"),
+          ...testCase("DCB-TC-900", { title: "A retired case" }),
           lifecycle: { state: "retired", reason: "gone" },
         },
       ],
@@ -745,7 +746,7 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     // The items of the screen are the cases of the fixture, as the fixture
     // bench serves them for the test plan.
     vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
-      testbenchPlan(fixture.cases.map((item) => planCase(item.id, item.title))),
+      testbenchPlan(fixture.cases.map((item) => testCase(item.id, { title: item.title }))),
     );
     await act(async () => {
       renderWithProviders(
