@@ -258,7 +258,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
       "S006 the database logs include migration initService lines and docker compose startup lines",
     processLogs: "S007 the first process component's logs include stdout/stderr lines",
     teardown:
-      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager.test.ts)",
+      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC033_SEQUENCE = [
     TC033_STEPS.createBench,
@@ -568,7 +568,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
     connectionTemplated:
       "S004 the database connection string contains the allocated port, not a placeholder",
     teardown:
-      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager.test.ts)",
+      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC034_SEQUENCE = [
     TC034_STEPS.createBench,

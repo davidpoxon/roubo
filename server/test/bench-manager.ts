@@ -9,8 +9,9 @@ import type { ResolvedTemplateContext } from "../services/config-parser.js";
  * the processes, the terminals and the plugins.
  *
  * Import this module before any server module, so that each one loads over the stand-ins, and call
- * `useBenchManager()` once at the top of the test file. The module variables then hold a new
- * bench manager, with its stand-ins, for each test.
+ * `useBenchManager()` once at the top of the test file. Each test then gets a new bench manager.
+ * The tests of a file share the stand-ins, and only the results that `useBenchManager()` sets come
+ * back for each test, so a test sets every other result that it needs.
  */
 
 vi.mock("../services/project-registry.js", () => ({
