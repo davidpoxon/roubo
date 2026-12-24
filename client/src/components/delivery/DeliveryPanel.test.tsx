@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import DeliveryBurn from "./DeliveryBurn";
 import { DeliveryPanel, DeliveryStatStrip } from "./DeliveryPanel";
 import { DeliveryStat } from "./DeliveryProgress";
+import { expectConsole } from "../../../../shared/test/console.js";
 
 afterEach(cleanup);
 
@@ -99,7 +100,7 @@ describe("DeliveryStatStrip", () => {
   });
 
   it("holds at most four cells and warns when given more", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expectConsole("warn", "at most 4 cells; 5 were given");
     render(
       <DeliveryStatStrip testId="strip">
         {["a", "b", "c", "d", "e"].map((id) => (
@@ -110,8 +111,6 @@ describe("DeliveryStatStrip", () => {
     const strip = screen.getByTestId("strip");
     expect(strip.className).toContain("grid-cols-4");
     expect(strip.children).toHaveLength(4);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("at most 4 cells; 5 were given"));
-    warn.mockRestore();
   });
 });
 

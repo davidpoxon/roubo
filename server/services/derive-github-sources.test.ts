@@ -14,6 +14,7 @@ import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as activePlugin from "./active-plugin.js";
 import { makeDemoConfig as baseConfig, makeProject } from "../test/fixtures.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const projectFor = (config: RouboConfig) =>
   makeProject({ id: "demo", repoPath: tmpDir, config: structuredClone(config) });
@@ -36,7 +37,6 @@ function activePluginFor(pluginId: string): activePlugin.ActivePlugin {
 }
 
 let tmpDir: string;
-let consoleWarn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -44,13 +44,9 @@ beforeEach(() => {
   // Default the active plugin to github-com so the existing derivation tests
   // exercise the happy path; family-specific tests override per case.
   vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue(activePluginFor("github-com"));
-  // Derivation logs warnings on every fallback path; silence by default and
-  // re-spy in the specific tests that need to assert on the message.
-  consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  consoleWarn.mockRestore();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -416,6 +412,7 @@ describe("deriveAndPersistGithubSources", () => {
   });
 
   it("swallows derivation errors and still returns null without writing", async () => {
+    expectConsole("warn", "derivation failed for project demo: plugin offline");
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(baseConfig()));
     vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("plugin offline"));
 

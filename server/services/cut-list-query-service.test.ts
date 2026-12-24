@@ -28,6 +28,7 @@ import {
 } from "./cut-list-query-service.js";
 import { DiskSnapshotStore } from "./disk-snapshot-store.js";
 import { makeIssue } from "../../shared/test/issues.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 /**
  * Drain pending microtasks/macrotasks so the fire-and-forget background
@@ -636,12 +637,12 @@ describe("stale-while-revalidate background revalidation", () => {
 });
 
 // CLI-NFR-009: the default observability sink logs without leaking secrets. The
-// source intentionally calls console.* here, so spy + assert (per repo rules)
-// rather than letting it emit into test stdout.
+// source calls console.* here on purpose.
 describe("default observability sink", () => {
   it("logs cache state via console.info and revalidation failures via console.warn, with no credential material", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const miss = expectConsole("info", "cache miss plugin=github-com");
+    const revalidating = expectConsole("info", "cache revalidating");
+    const failed = expectConsole("warn", "background revalidation failed");
     const defaulted = new CutListQueryService({
       disk: new DiskSnapshotStore({ baseDir }),
       bypassDisk: false,
@@ -651,22 +652,17 @@ describe("default observability sink", () => {
       nextCursor: null,
     });
     await defaulted.queryFirstOrPage("p1", active, { cursor: null, pageSize: 50, filters: {} });
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("cache miss"));
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("plugin=github-com"));
+    expect(miss).toHaveLength(1);
 
     // Warm serve + failing revalidation drives the console.warn path.
     vi.mocked(pluginManager.invoke).mockRejectedValueOnce(new Error("nope"));
     await defaulted.queryFirstOrPage("p1", active, { cursor: null, pageSize: 50, filters: {} });
     await flushBackground();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("background revalidation failed"));
 
     // No credential/token material in any logged line.
-    const lines = [...info.mock.calls, ...warn.mock.calls].map((c) => String(c[0]));
-    for (const line of lines) {
+    for (const line of [...miss, ...revalidating, ...failed]) {
       expect(line).not.toMatch(/token|secret|credential|password/i);
     }
-    info.mockRestore();
-    warn.mockRestore();
   });
 
   // CLI-NFR-009 / CLI-TC-006: a corrupt cache file is discarded as a cold miss
@@ -717,25 +713,18 @@ describe("default observability sink", () => {
 
   // CLI-NFR-009: defaultDiscard (the singleton's store sink) logs the discard
   // trigger + plugin/project identity only, never credentials. A `corrupt`
-  // discard logs at warn; routine evictions at info. The source intentionally
-  // calls console.*, so spy + assert rather than emit into test stdout.
+  // discard logs at warn; routine evictions at info.
   it("defaultDiscard logs corrupt at warn and evictions at info, with no credential material", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const corrupt = expectConsole("warn", "discard corrupt plugin=github-com");
+    const pluginEvicted = expectConsole("info", "discard plugin-evicted");
+    const projectEvicted = expectConsole("info", "discard project-evicted");
     defaultDiscard({ trigger: "corrupt", pluginId: "github-com", projectId: "p1" });
     defaultDiscard({ trigger: "plugin-evicted", pluginId: "github-com", projectId: "p1" });
     defaultDiscard({ trigger: "project-evicted", pluginId: "unknown", projectId: "p1" });
 
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("discard corrupt plugin=github-com"));
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("discard plugin-evicted"));
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("discard project-evicted"));
-
-    const lines = [...info.mock.calls, ...warn.mock.calls].map((c) => String(c[0]));
-    for (const line of lines) {
+    for (const line of [...corrupt, ...pluginEvicted, ...projectEvicted]) {
       expect(line).not.toMatch(/token|secret|credential|password/i);
     }
-    warn.mockRestore();
-    info.mockRestore();
   });
 });
 

@@ -62,6 +62,7 @@ import * as terminal from "./terminal.js";
 import * as registry from "./project-registry.js";
 import * as benchManager from "./bench-manager.js";
 import { git } from "../../shared/test/git.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 function persisted(id: number, workspacePath: string, branch: string): PersistedBench {
   return {
@@ -155,15 +156,9 @@ describe("forced unregister (#1435)", () => {
     vi.mocked(state.getPersistedBenches).mockReturnValue(benches);
     const movedRepo = path.join(tmp, "moved");
     fs.renameSync(repo, movedRepo);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnings = expectConsole("warn", "Force unregister of 'test-project': repository");
 
-    let warnings: string[];
-    try {
-      await registry.unregisterProject("test-project", { force: true });
-    } finally {
-      warnings = warn.mock.calls.map((c) => String(c[0]));
-      warn.mockRestore();
-    }
+    await registry.unregisterProject("test-project", { force: true });
 
     expect(registry.getProject("test-project")).toBeUndefined();
     for (const b of benches) {

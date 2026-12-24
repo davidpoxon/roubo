@@ -12,6 +12,7 @@ import { createCatalogClient } from "./catalog-client.js";
 import { FIRST_PARTY_URL } from "./marketplace-sources-state.js";
 import { oversizedEntries, spkiPem, catalogEntry } from "../test/catalog.js";
 import { buildCatalog, buildKeyRing, makeKeys } from "../test/signed-catalog.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const sampleEntries = () => [catalogEntry("ghe", { kind: "integration", verified: true })];
 
@@ -416,31 +417,26 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
   // fetch the real catalog: here the fetch fails, so the listing is empty.
   it("fetches the catalog from the network outside an e2e run", async () => {
     delete process.env.ROUBO_E2E;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const mod = await import("./catalog-client.js");
+    expectConsole("warn", "marketplace: catalog fetch failed, falling back to the on-disk cache");
+    const mod = await import("./catalog-client.js");
 
-      const result = await mod.getVerifiedCatalog({ forceRefresh: true });
+    const result = await mod.getVerifiedCatalog({ forceRefresh: true });
 
-      expect(requests).toContain(FIRST_PARTY_URL);
-      expect(result.entries).toEqual([]);
-      expect(result.source).toBe("cache");
-    } finally {
-      warn.mockRestore();
-    }
+    expect(requests).toContain(FIRST_PARTY_URL);
+    expect(result.entries).toEqual([]);
+    expect(result.source).toBe("cache");
   });
 
   it("sends no request to a host whose name leads to the metadata address of a cloud (#956)", async () => {
     delete process.env.ROUBO_E2E;
     resolveTo(new URL(FIRST_PARTY_URL).hostname, "169.254.169.254");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "marketplace: catalog fetch failed, falling back to the on-disk cache");
     const mod = await import("./catalog-client.js");
 
     const result = await mod.getVerifiedCatalog({ forceRefresh: true });
 
     expect(requests).toEqual([]);
     expect(result.entries).toEqual([]);
-    expect(warn).toHaveBeenCalled();
   });
 });
 

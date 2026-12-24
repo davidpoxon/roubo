@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PersistedState, PersistedProjects } from "@roubo/shared";
 import { keychain } from "../test/live-keychain.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const fsMocks = {
   existsSync: vi.fn(),
@@ -176,8 +177,8 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       return { valid: true, config: { project: { github: { project: 7 } } } };
     });
     // Warning the user about the skipped project IS the observable behavior
-    // here. Mock console.warn to keep test output clean and assert it fired.
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // here.
+    expectConsole("warn", 'migrate: skipping project "broken"');
 
     const outcome = await mod.run();
 
@@ -189,9 +190,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       schemaVersion: 1,
       integration: { plugin: "github-com", sources: { project: ["7"] } },
     });
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('migrate: skipping project "broken"'),
-    );
   });
 
   it("commits successfully even when post-commit auth.json delete fails", async () => {
@@ -203,15 +201,13 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       err.code = "EACCES";
       throw err;
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "auth.json delete failed (state remains migrated): EACCES");
 
     const outcome = await mod.run();
 
     expect(outcome.status).toBe("success");
     expect(stateMocks.saveState).toHaveBeenCalledTimes(1);
     expect(stateMocks.saveState.mock.calls[0][0]).toMatchObject({ schemaVersion: 1 });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("auth.json delete failed"), "EACCES");
-    warn.mockRestore();
   });
 });
 
@@ -289,7 +285,7 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
     overrideMocks.saveOverride.mockImplementation(() => {
       throw new Error("save boom");
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "rollback step 0 failed: rollback boom");
 
     const outcome = await mod.run();
 
@@ -297,8 +293,6 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
     expect(stateMocks.saveState).toHaveBeenCalledTimes(1);
     const written = stateMocks.saveState.mock.calls[0][0] as PersistedState;
     expect(written.schemaVersion).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("rollback step"), "rollback boom");
-    warn.mockRestore();
   });
 });
 

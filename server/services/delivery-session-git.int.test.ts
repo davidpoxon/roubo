@@ -142,6 +142,7 @@ import { git } from "../../shared/test/git.js";
 import { deliveryRecord, deliveryEvent } from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { cleared, lastPersisted } from "../test/benches.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const fixtureRecord = () => deliveryRecord() as Record<string, unknown>;
 
@@ -652,13 +653,10 @@ describe("Launching again without a record", () => {
 
   it("launches a launch-mode bench whose create-time launch failed, with no resume argument", async () => {
     failFirstLaunch();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logged = expectConsole("warn", "did not start: Error: no agent plugin is installed");
     const { bench } = await createSpecBench("launch");
     expect(launches).toHaveLength(0);
-    expect(warnSpy).toHaveBeenCalledWith(
-      `[delivery] the delivery session of bench ${bench.id} did not start:`,
-      expect.objectContaining({ message: "no agent plugin is installed" }),
-    );
+    expect(logged[0]).toContain(`the delivery session of bench ${bench.id} `);
     expect(notification.createNotification).toHaveBeenCalledWith(
       expect.objectContaining({ id: bench.id }),
       "agent-launch-failed",

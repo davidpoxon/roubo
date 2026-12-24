@@ -200,6 +200,7 @@ import {
   resolveWriteTemplates,
   validateDescriptor,
 } from "./services/agent-launch-executor.js";
+import { expectConsole } from "../shared/test/console.js";
 
 // The app under test mounts the REAL routers exactly as server/index.ts does.
 const app = express();
@@ -693,24 +694,21 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
   });
 
   it("CC-HOOK-03: an unknown session id returns 404", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const unknown = "00000000-0000-4000-8000-000000000000";
+    expectConsole("warn", `[hooks] rejected notification for unknown session ${unknown}`);
 
     const res = await request(app)
       .post("/api/hooks/claude-notification")
-      .send({ session_id: "00000000-0000-4000-8000-000000000000" });
+      .send({ session_id: unknown });
 
     expect(res.status).toBe(404);
-    expect(warnSpy).toHaveBeenCalledWith(
-      "[hooks] rejected notification for unknown session %s",
-      "00000000-0000-4000-8000-000000000000",
-    );
   });
 
   it("CC-HOOK-04: a session with no hook wiring returns 400 and records nothing", async () => {
     const { bench, benchId } = seedBench();
     const created = await createTerminal(benchId, {});
     expect(created.status).toBe(201);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "not a live hook-wired agent session");
 
     const res = await request(app)
       .post("/api/hooks/claude-notification")
@@ -722,8 +720,6 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
     expect(res.body.error).toMatch(/hook-wired/);
     expect(res.body.error).not.toMatch(/claude/i);
     expect(bench.notifications).toHaveLength(0);
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
   it("CC-HOOK-07: a hook POST quoting an already-exited session is rejected and records nothing", async () => {
@@ -733,7 +729,7 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
       waitingDetection: { kind: "hook-driven" },
     });
     expect(created.status).toBe(201);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "not a live hook-wired agent session");
 
     lastSpawn().pty._emit("exit", { exitCode: 0 });
     // Exit records agent-exited; the point of this row is that no *waiting*
@@ -746,8 +742,6 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
 
     expect(res.status).toBe(400);
     expect(bench.notifications).toHaveLength(0);
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
   it("CC-HOOK-05: a session whose bench no longer exists returns 404", async () => {
@@ -929,7 +923,7 @@ describe("descriptor-driven notification parity (CC-NOTIFY-PARITY)", () => {
   it("CC-NOTIFY-PARITY-02: an agent declaring no notification wiring is rejected by the hook endpoint", async () => {
     const { bench, benchId } = seedBench();
     const created = await createAgentTerminal(benchId, {});
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "not a live hook-wired agent session");
 
     const res = await request(app)
       .post("/api/hooks/claude-notification")
@@ -937,7 +931,6 @@ describe("descriptor-driven notification parity (CC-NOTIFY-PARITY)", () => {
 
     expect(res.status).toBe(400);
     expect(bench.notifications).toHaveLength(0);
-    warnSpy.mockRestore();
   });
 
   it("CC-NOTIFY-PARITY-03: the declared quiescence debounce replaces the default windows", async () => {

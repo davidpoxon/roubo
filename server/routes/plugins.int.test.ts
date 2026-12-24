@@ -18,8 +18,8 @@ import { appWith } from "../test/app.js";
 import { useLivePlugins, useShippedPlugins, writePlugin } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../../shared/test/plugins.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -305,13 +305,14 @@ describe("the settings of a plugin for all projects", () => {
 
   // #231: an earlier version left keys that the plugin does not have.
   it("lose each key that the manifest does not have", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", /dropping stale advanced keys.*source=persist-global$/);
     await save({ advanced: { allowSelfSignedTls: true, legacyToggle: "x" } }).expect(200);
     expect(saved()?.advanced).toEqual({ allowSelfSignedTls: true });
-    expect(lines).toEqual([expect.stringMatching(/advanced\.legacyToggle.*source=persist-global/)]);
+    expect(lines).toEqual([expect.stringContaining("(advanced.legacyToggle)")]);
 
     await save({ advanced: { sources: "" } }).expect(200);
     expect(saved()).toEqual({ plugin: "github-com" });
+    expect(lines.slice(1)).toEqual([expect.stringContaining("(advanced.sources)")]);
   });
 
   it.each([
@@ -409,7 +410,7 @@ describe("GET /:id/connection-status", () => {
     });
     tracker.answer("setActiveConfig", null);
     tracker.answer("getConnectionStatus", connected);
-    const lines = consoleLines();
+    const lines = expectConsole("info", "plugin.connection-state.changed");
     expect([await status(), await status()]).toEqual([connected, connected]);
     expect(tracker.callsOf("getConnectionStatus")).toHaveLength(2);
     expect(tracker.callsOf("setActiveConfig")[0]).toEqual({
@@ -420,7 +421,7 @@ describe("GET /:id/connection-status", () => {
 
   it("gives the reason of a plugin that fails", async () => {
     tracker.refuse("getConnectionStatus", "no route to host");
-    consoleLines();
+    expectConsole("info", '"newState":"errored","trigger":"ui-recheck"');
     expect(await status()).toEqual({
       state: "errored",
       detail: expect.stringContaining("no route to host"),

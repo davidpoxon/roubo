@@ -8,8 +8,8 @@ import router from "./plugins-github-oauth.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { appWith } from "../test/app.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../../shared/test/plugins.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const TOKEN = "ghp_secret";
 const DEVICE_CODE = "device-code-of-github";
@@ -59,7 +59,8 @@ beforeEach(() => {
   });
   plugin.acceptToken("github-token", TOKEN);
   plugin.answer("setActiveConfig", { ok: true });
-  lines = consoleLines();
+  // The structured lines of the sign-in, and each change of the connection.
+  lines = allowConsole("info", /^\{"(kind":"oauth-|event":"plugin\.connection-state\.)/);
 });
 
 afterEach(() => {
@@ -163,12 +164,13 @@ describe("POST /device/poll", () => {
 
   it("completes the sign-in when the plugin does not take the reset", async () => {
     plugin.refuse("setActiveConfig", "the plugin is busy");
+    const lines = expectConsole("warn", '"kind":"oauth-plugin-reset-failed"');
 
     const res = await signIn(approvedWith(["repo"]));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: "complete", username: "octocat" });
-    expect(logged("oauth-plugin-reset-failed")).toEqual([
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
       expect.objectContaining({
         pluginId: "github-com",
         error: expect.stringContaining("the plugin is busy"),

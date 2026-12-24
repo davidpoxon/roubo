@@ -78,6 +78,7 @@ import {
 import { useLiveProjects } from "../test/live-projects.js";
 import { useRepository } from "../test/repository.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const TOKEN = "delivery-token-for-the-gate-pin";
 
@@ -981,13 +982,11 @@ describe("the call to a gate sitting after gate.reached", () => {
     gitHead.B = recordHead.B;
     writeSpec();
     frames.length = 0;
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await reachGate();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `[gate-pin] Could not prepare the sitting of gate gate-after-b on bench ${bench.id}: The gate commit ${recordHead.B} of gate gate-after-b is unknown to git`,
-      ),
+    expectConsole(
+      "warn",
+      `[gate-pin] Could not prepare the sitting of gate gate-after-b on bench ${bench.id}: The gate commit ${recordHead.B} of gate gate-after-b is unknown to git`,
     );
+    await reachGate();
     expect(bench.deliverySitting).toBeUndefined();
     expect(bench.gatePin).toBeUndefined();
     expect(fs.existsSync(pin)).toBe(false);
@@ -1092,11 +1091,11 @@ describe("the call to a gate sitting after gate.reached", () => {
       vi.mocked(benchManager.startComponentsAndWait).mockImplementationOnce(async () => {
         throw unreadable;
       });
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      await reachGate();
-      expect(warnSpy).toHaveBeenCalledWith(
+      expectConsole(
+        "warn",
         `[gate-pin] Could not prepare the sitting of gate gate-after-b on bench ${bench.id}: the restart error cannot be read`,
       );
+      await reachGate();
 
       // The pin stands, so the gate waits for its build, not yet checked.
       expect(bench.gatePin).toMatchObject({ gateId: "gate-after-b", commit: commits[1] });

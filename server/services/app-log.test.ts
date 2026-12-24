@@ -1,19 +1,18 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { installAppLogging, __test } from "./app-log.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 let dir: string;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-app-log-"));
   process.env.ROUBO_APP_LOG_DIR = dir;
-  // Silence the console underneath before installAppLogging captures it: these
-  // tests assert on the log file, and the rotation test's 6MB line, printed as
-  // CI captures it, stalled the GitHub Actions log stream and hung the job.
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  // Each test writes these lines itself, and asserts on the log file.
+  allowConsole("warn", "");
+  allowConsole("error", "");
 });
 
 afterEach(() => {
@@ -41,12 +40,10 @@ describe("installAppLogging", () => {
   });
 
   it("still calls through to the real console method underneath", () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "still visible in the terminal");
     installAppLogging();
 
     console.warn("still visible in the terminal");
-
-    expect(warnSpy).toHaveBeenCalledWith("still visible in the terminal");
     expect(currentLog()).toContain("still visible in the terminal");
   });
 

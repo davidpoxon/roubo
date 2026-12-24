@@ -38,6 +38,7 @@ import * as projectRegistry from "./project-registry.js";
 import { assignIssue } from "./issue-assignment.js";
 import { git } from "../../shared/test/git.js";
 import { makeIssue } from "../../shared/test/issues.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const issue = () => makeIssue({ externalId: "org/meta#7", title: "Pin B", raw: { number: 7 } });
 
@@ -126,13 +127,9 @@ describe("assignIssue on a meta-repo bench (#1437)", () => {
     } as never);
     // No agent resolves in this test, so the bench has no session and the
     // server says so in its log.
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "so bench 1 was created without a session");
 
     const result = await assignIssue("meta", 1, issue(), []);
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("so bench 1 was created without a session"),
-    );
     expect(result.bench.branch).toBe(BRANCH);
     expect(git(workspace, "rev-parse", "--abbrev-ref", "HEAD")).toBe(BRANCH);
     expect(git(workspace, "ls-tree", "HEAD", "sub").split(/\s+/)[2]).toBe(pinB);

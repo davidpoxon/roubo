@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { writeClipboard } from "./clipboard";
+import { expectConsole } from "../../../shared/test/console.js";
 
 afterEach(() => {
   // Clean up window.roubo between tests.
@@ -44,7 +45,7 @@ describe("writeClipboard", () => {
   });
 
   it("returns false and warns when navigator.clipboard.writeText rejects because the document is not focused", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "[roubo] clipboard write failed");
     const writeText = vi
       .fn()
       .mockRejectedValue(new DOMException("Document is not focused.", "NotAllowedError"));
@@ -56,11 +57,10 @@ describe("writeClipboard", () => {
 
     const result = await writeClipboard("hello");
     expect(result).toBe(false);
-    expect(warnSpy).toHaveBeenCalled();
   });
 
   it("returns false and warns when the bridge rejects", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "[roubo] clipboard write failed");
     const bridge = vi.fn().mockRejectedValue(new Error("ipc failure"));
     Object.defineProperty(window, "roubo", {
       value: { writeClipboard: bridge },
@@ -69,7 +69,6 @@ describe("writeClipboard", () => {
 
     const result = await writeClipboard("hello");
     expect(result).toBe(false);
-    expect(warnSpy).toHaveBeenCalled();
   });
 
   it("returns false when navigator.clipboard is undefined and there is no bridge", async () => {

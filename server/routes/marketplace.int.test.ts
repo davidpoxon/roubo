@@ -22,8 +22,8 @@ import {
   whileStagingFails,
   type Artifact,
 } from "../test/marketplace-install.js";
-import { consoleLines } from "../test/output.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const ACME = "https://acme.example/catalog.json";
@@ -98,19 +98,19 @@ describe("GET /plugins", () => {
   it("lists the last catalog that it read, with its time, while the marketplace is offline", async () => {
     await publish([released("redis")]);
     const online = await list();
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "catalog fetch failed");
     await goOffline();
     expect(await list()).toMatchObject({
       listings: [{ id: "redis" }],
       source: "cache",
       fetchedAt: online.fetchedAt,
     });
-    expect(lines).toEqual([expect.stringContaining("catalog fetch failed")]);
+    expect(lines).toHaveLength(1);
   });
 
   // CPHM-FR-009 (#993): the app has no catalog of its own to fall back on.
   it("lists nothing, with no time, while it is offline and never read a catalog", async () => {
-    consoleLines();
+    expectConsole("warn", "catalog fetch failed");
     fs.rmSync(path.join(getRouboDir(), "marketplace"), { recursive: true, force: true });
     await goOffline();
     expect(await list()).toMatchObject({ listings: [], source: "cache", fetchedAt: null });
@@ -156,7 +156,8 @@ describe("GET /plugins", () => {
   it("names the source that cannot be read, and lists the other ones", async () => {
     await publish([catalogEntry("mysql")]);
     const { body: dead } = await request(app).post("/sources").send({ url: ACME }).expect(201);
-    const lines = consoleLines();
+    expectConsole("warn", `source ${dead.id} fetch failed`);
+    expectConsole("warn", `source ${dead.id} has no reachable catalog and no usable cache`);
     expect(await list()).toMatchObject({
       listings: [{ id: "mysql" }],
       source: "network",
@@ -165,7 +166,6 @@ describe("GET /plugins", () => {
         { id: dead.id, url: ACME, label: "acme.example", source: "cache", unavailable: true },
       ],
     });
-    expect(lines).toContainEqual(expect.stringContaining(dead.id));
   });
 
   it.each<[string, unknown]>([
@@ -249,7 +249,7 @@ describe.each([
   // CPHM-TC-045, CPHM-TC-050 and CPHM-TC-051
   it("refuses with 503 while the marketplace is offline", async () => {
     await publish([released(id)]);
-    consoleLines();
+    expectConsole("warn", "catalog fetch failed");
     await goOffline();
     const { body } = await post().expect(503);
     expect(body.code).toBe("marketplace-unreachable");
@@ -348,8 +348,9 @@ describe("/sources", () => {
   // #962: the app keeps the client of a source, with the credential that it had.
   it("reads a source with its new credential after the user adds it again", async () => {
     putOnline(ACME, unsignedCatalog([catalogEntry("redis")]), "new");
-    consoleLines();
     const { body: first } = await add({ credential: "old" }).expect(201);
+    expectConsole("warn", `source ${first.id} fetch failed`);
+    expectConsole("warn", `source ${first.id} has no reachable catalog and no usable cache`);
     expect(await listed()).toEqual([]);
 
     const again = await add({ credential: "new" }).expect(409);

@@ -41,9 +41,9 @@ import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
-import { consoleLines } from "../test/output.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 let base: string;
 let lanternDir: string;
@@ -104,7 +104,8 @@ beforeEach(async () => {
   configFile = path.join(lanternDir, ".roubo", "roubo.yaml");
   hoisted.projects = [{ id: "lantern", repoPath: lanternDir }];
   resetSelfWriteTokens();
-  lines = consoleLines();
+  // The log line of each apply.
+  lines = allowConsole("info", "[input-watcher] surface=");
 
   registry.__test.reset();
   registry.registerLiveBenchSource(null);

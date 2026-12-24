@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ForgeFacts } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import { ForgeFactRows, ForgeSummary } from "./ForgeFacts";
+import { unexpectedConsole } from "../../../../shared/test/console.js";
 
 const FACTS: ForgeFacts = {
   pr: 412,
@@ -41,7 +42,6 @@ describe("the forge facts", () => {
   });
 
   it("dcb_tc_125_shows_each_required_context_of_one_name_and_two_sources", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     render(
       <>
         <dl>
@@ -59,6 +59,6 @@ describe("the forge facts", () => {
       "failed",
     ]);
     // A duplicate React key would show as a console error.
-    expect(error).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 });

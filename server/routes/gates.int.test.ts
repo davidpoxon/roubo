@@ -34,9 +34,9 @@ import type { Unit } from "@roubo/shared/work-units-contract";
 import { gate, trackerOf, workUnit } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { specDir, writeCaseResults, writePlan, writeWorkUnits } from "../test/spec-folder.js";
 import { caseResult, oneStepCase } from "../../shared/test/testbench.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = express();
 app.use(express.json());
@@ -115,7 +115,7 @@ describe("GET /:projectId/gates", () => {
     gatesOf("alpha", gate("WU-100", ["TC-001"], { covers: ["WU-001"] }));
     verified(cases("TC-001"), { "TC-001": "passed" });
     gatesOf("broken", gate("WU-200", []));
-    const logged = consoleLines();
+    const logged = expectConsole("warn", 'Skipping spec "broken"');
 
     const res = await request(app).get("/p1/gates");
 
@@ -125,7 +125,7 @@ describe("GET /:projectId/gates", () => {
     expect(res.body.invalidSpecs).toEqual([
       { slug: "broken", errors: [expect.stringContaining("must list at least one test case id")] },
     ]);
-    expect(logged).toEqual([expect.stringContaining('Skipping spec "broken"')]);
+    expect(logged).toHaveLength(1);
   });
 
   // #952: the Batches overview must show only the bench's focused spec, the way the

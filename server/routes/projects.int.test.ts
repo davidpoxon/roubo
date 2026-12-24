@@ -15,10 +15,10 @@ import { makeConfig } from "../test/fixtures.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
 import { waitFor } from "../test/waits.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -319,13 +319,13 @@ describe("POST /save-config", () => {
   it("answers 200 when the config is saved and cannot be applied", async () => {
     live.addProject("p1");
     live.addProject("p2", NO_PORTS, inRepo());
-    const lines = consoleLines();
+    const lines = expectConsole("info", "outcome=rejected");
 
     // The ports of the other project.
     await save({ repoPath: inRepo(), config: named("p2") }).expect(200);
 
     expect(configOf("p2")?.ports).toEqual({});
-    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
+    expect(lines).toHaveLength(1);
   });
 });
 
@@ -334,12 +334,12 @@ describe("POST /:projectId/reload-config", () => {
 
   it("HR-TC-009: applies the file that did not change, and says so", async () => {
     live.addProject("p1");
-    const lines = consoleLines();
+    const lines = expectConsole("info", "outcome=applied");
 
     const res = await reload().expect(200);
 
     expect(res.body).toMatchObject({ id: "p1", configValid: true });
-    expect(lines).toEqual([expect.stringContaining("outcome=applied")]);
+    expect(lines).toHaveLength(1);
     expect(inputEventsOf(frames)).toMatchObject([{ outcome: "applied", projectId: "p1" }]);
   });
 
@@ -354,7 +354,7 @@ describe("DELETE /:projectId", () => {
 
   it("removes a project that has no bench", async () => {
     live.addProject("p1");
-    const lines = consoleLines();
+    const lines = expectConsole("info", "[cut-list-cache] discard");
     await remove().expect(204);
     expect(projectRegistry.getProjects()).toEqual([]);
     expect(state.loadProjects().projects).toEqual([]);
@@ -381,7 +381,7 @@ describe("DELETE /:projectId", () => {
       benchCount: 2,
       benchIds: [1, 4],
     });
-    consoleLines();
+    expectConsole("info", "[cut-list-cache] discard project-evicted");
     await remove("?force=true").expect(204);
     expect(projectRegistry.getProjects()).toEqual([]);
     expect(state.loadState().benches).toEqual([]);
@@ -483,12 +483,12 @@ describe("/:projectId/config/raw", () => {
 
   it("answers 200 when the text is saved and cannot be applied", async () => {
     live.addProject("p2", { components: {}, ports: { web: { base: 7000 } } });
-    const lines = consoleLines();
+    const lines = expectConsole("info", "outcome=rejected");
 
     await put(text({ ports: { backend: { base: 7000 } } })).expect(200);
 
     expect(configOf("p1")?.ports.backend.base).toBe(5000);
-    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
+    expect(lines).toHaveLength(1);
   });
 
   it("answers 500 when the file cannot be written", async () => {
@@ -498,9 +498,9 @@ describe("/:projectId/config/raw", () => {
   });
 
   it("warns that another route saves the fields of the plugin", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", /deprecated.*plugin-owned/);
     await put(stringify(named("p1"))).expect(200);
-    expect(lines).toEqual([expect.stringMatching(/deprecated.*plugin-owned/)]);
+    expect(lines).toHaveLength(1);
   });
 });
 
@@ -598,12 +598,11 @@ describe("/:projectId/integration/fields", () => {
   it("saves them when the plugin cannot give the sources", async () => {
     live.addProject("p1", { integration: { plugin: github.id } });
     github.refuse("listSourceCandidates", "plugin offline");
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "derivation failed for project p1");
 
     await put({ repo: "acme/new" }).expect(200);
 
     await waitFor(() => lines.length > 0);
-    expect(lines).toEqual([expect.stringContaining("derivation failed")]);
     expect(configOf("p1")?.project.repo).toBe("acme/new");
     expect(sources()).toBeUndefined();
   });

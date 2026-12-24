@@ -32,6 +32,7 @@ import * as projectRegistry from "./project-registry.js";
 import { loadOverride } from "./integration-overrides.js";
 import * as pluginManager from "./plugin-manager.js";
 import { getInstanceHost, clearInstanceRegistry } from "./plugin-instance-registry.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const PROJECT_ID = "proj-1";
 const GITHUB_PLUGIN = "github-com";
@@ -244,13 +245,10 @@ describe("ensurePluginActivated", () => {
       },
     } as never);
     vi.mocked(loadOverride).mockReturnValue(null);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", `${GITHUB_PLUGIN}: dropping stale advanced keys`);
 
     await expect(ensurePluginActivated(PROJECT_ID, GITHUB_PLUGIN)).resolves.toBeUndefined();
     expect(pluginManager.invoke).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(`${GITHUB_PLUGIN}: dropping stale advanced keys`),
-    );
   });
 
   it("swallows MethodNotFound when the plugin has plugin-wide config but no setActiveConfig handler, and caches the snapshot", async () => {
@@ -351,15 +349,11 @@ describe("resolveSources", () => {
       string,
       string[]
     >);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warned = expectConsole("warn", `ignoring unknown source category "Milestone"`);
 
     expect(resolveSources(PROJECT_ID)).toEqual([{ kind: "repo", externalId: "foo/bar" }]);
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(`ignoring unknown source category "Milestone"`),
-    );
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(GITHUB_PLUGIN));
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(PROJECT_ID));
+    expect(warned[0]).toContain(GITHUB_PLUGIN);
+    expect(warned[0]).toContain(PROJECT_ID);
   });
 });
 

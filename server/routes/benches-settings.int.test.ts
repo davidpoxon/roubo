@@ -7,8 +7,8 @@ import type { RouboConfig } from "@roubo/shared";
 import router from "./benches-settings.js";
 import { appWith } from "../test/app.js";
 import { useLiveProjects } from "../test/live-projects.js";
-import { consoleLines } from "../test/output.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const app = appWith("/", router);
@@ -95,11 +95,11 @@ describe("PUT /:projectId/benches/overrides", () => {
 
   it("saves over a file that holds no object, although the project does not load it", async () => {
     fs.writeFileSync(configPath, "just a string\n");
-    const lines = consoleLines();
+    const lines = expectConsole("info", "outcome=rejected");
     const res = await request(app).put(url).send({ enforceIssueDependencies: true }).expect(200);
     expect(res.body).toEqual({ enforceIssueDependencies: true });
     expect(saved()).toEqual({ benches: { enforceIssueDependencies: true } });
-    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
+    expect(lines).toHaveLength(1);
   });
 
   // The PUT handler reads and writes roubo.yaml, so it is rate-limited (CodeQL

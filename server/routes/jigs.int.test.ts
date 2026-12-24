@@ -12,8 +12,8 @@ import { APP_JIGS_DIR, JIG, useNoJigs } from "../test/jigs.js";
 import { useScriptedAgent } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const tracker = useLiveTracker("tracker");
@@ -355,11 +355,10 @@ describe("POST /:projectId/benches/:benchId/inject-jig", () => {
   it("writes what the bench knows of the issue when the tracker does not answer", async () => {
     live.saveConfig("project-1", { integration: { plugin: tracker.id } });
     tracker.refuse("getIssue", "the tracker is down");
-    const lines = consoleLines();
+    expectConsole("warn", "Failed to fetch owner/repo#42");
     expect(await injected({ ...ISSUE, externalUrl: ISSUE_URL })).toBe(
       `1|feature/test|Test Project|42||Fix the widget|${ISSUE_URL}||`,
     );
-    expect(lines.join("\n")).toContain("Failed to fetch owner/repo#42");
   });
 
   it("writes what the bench knows of an issue that has a key and no number", async () => {

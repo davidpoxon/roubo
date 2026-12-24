@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { RegisteredProject, RouboConfig } from "@roubo/shared";
 
 vi.mock("./project-registry.js", () => ({
@@ -36,15 +36,8 @@ function projectFixture(id = "demo"): RegisteredProject {
   };
 }
 
-let consoleWarn: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   vi.resetAllMocks();
-  consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
-});
-
-afterEach(() => {
-  consoleWarn.mockRestore();
 });
 
 describe("initializeIntegrationMigrations", () => {

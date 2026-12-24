@@ -17,7 +17,7 @@ import { JIG, useNoJigs } from "../test/jigs.js";
 import { useLiveAgents, useScriptedAgent } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const tracker = useLiveTracker("tracker");
@@ -91,10 +91,9 @@ describe("a terminal with no agent", () => {
     spawnMock.mockImplementationOnce(() => {
       throw new Error("no pty");
     });
-    const lines = consoleLines();
+    expectConsole("error", "[terminal] createSession failed for bench 1");
     const res = await open().expect(500);
     expect(res.body.error).toMatch(/^Terminal could not be started: .*no pty/s);
-    expect(lines[0]).toMatch(/createSession failed for bench 1/);
   });
 });
 
@@ -223,10 +222,9 @@ describe("a launch of an agent (AP-FR-011)", () => {
 
   it("answers 500 when the plugin fails, and logs the cause", async () => {
     agent.refuse("no model is set");
-    const lines = consoleLines();
+    expectConsole("error", "[terminal] createAgentSession failed for bench 1 (agent: acme-agent)");
     const res = await launch().expect(500);
     expect(res.body.error).toMatch(/^Agent session could not be started: .*no model is set/);
-    expect(lines[0]).toContain("[terminal] createAgentSession failed for bench");
   });
 
   // Both shapes: `error` for anything that reads the plain message, and the whole
@@ -457,7 +455,7 @@ describe("a launch with a jig", () => {
 
     // AP-TC-063: an agent that takes no prompt gets none by any route.
     it("AP-TC-063 gives nothing to an agent that takes no prompt", async () => {
-      const lines = consoleLines();
+      expectConsole("warn", "Jig file is large");
       addJig({ content: "x".repeat(60 * 1024) });
       agent.launchWith({});
       for (const autoExecute of [false, true]) {
@@ -472,7 +470,6 @@ describe("a launch with a jig", () => {
         expect(args).toEqual([]);
         expect(pty.write).not.toHaveBeenCalled();
       }
-      expect(new Set(lines)).toEqual(new Set([expect.stringContaining("Jig file is large")]));
     });
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 vi.mock("node:fs");
 vi.mock("node:child_process", () => ({ execFileSync: vi.fn() }));
@@ -663,27 +664,22 @@ describe("importLoginShellEnv", () => {
 
   it("logs a warn message when the import fails and ROUBO_QUIET is not set", async () => {
     delete process.env.ROUBO_QUIET;
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "could not import the login-shell environment: Error: spawn failed");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
     const { importLoginShellEnv } = await import("./env.js");
     importLoginShellEnv();
-    expect(warnSpy).toHaveBeenCalledWith(
-      "importLoginShellEnv: could not import the login-shell environment:",
-      expect.any(Error),
-    );
   });
 
   it("does not log when the import fails and ROUBO_QUIET is set", async () => {
     process.env.ROUBO_QUIET = "1";
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
     const { importLoginShellEnv } = await import("./env.js");
     importLoginShellEnv();
-    expect(warnSpy).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("does not throw and leaves PATH undefined when PATH is unset and shell throws", async () => {
@@ -748,7 +744,6 @@ describe("importLoginShellEnv on a slow login shell (#1487)", () => {
   });
 
   it("retries once after a timed-out first attempt and merges the login-shell PATH", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(execFileSync)
       .mockImplementationOnce(() => {
         throw timedOut();
@@ -764,11 +759,11 @@ describe("importLoginShellEnv on a slow login shell (#1487)", () => {
     ]);
     expect(getLoginShellImportStatus()).toEqual({ state: "ok" });
     // A failure that the retry recovered from is not worth a warning.
-    expect(warnSpy).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("reports a final timeout through the system status, after exactly two attempts", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warned = expectConsole("warn", "could not import the login-shell environment");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw timedOut();
     });
@@ -783,11 +778,11 @@ describe("importLoginShellEnv on a slow login shell (#1487)", () => {
       timeoutMs: 15_000,
       detail: "spawnSync /bin/zsh ETIMEDOUT",
     });
-    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warned).toHaveLength(1);
   });
 
   it("reports a shell that cannot be run as an error, not a timeout", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "could not import the login-shell environment");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw Object.assign(new Error("spawnSync /bin/zsh ENOENT"), { code: "ENOENT" });
     });
@@ -804,7 +799,7 @@ describe("importLoginShellEnv on a slow login shell (#1487)", () => {
   });
 
   it("clears an earlier failure once an import succeeds", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "could not import the login-shell environment");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw timedOut();
     });
@@ -1023,42 +1018,34 @@ describe("getContextWindow", () => {
 
   it("falls back to default and warns for a non-numeric value", async () => {
     process.env.ROUBO_CONTEXT_WINDOW = "abc";
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", 'ROUBO_CONTEXT_WINDOW "abc" is not a positive integer');
     const { getContextWindow } = await import("./env.js");
     const { DEFAULT_CONTEXT_WINDOW } = await import("@roubo/shared");
     expect(getContextWindow()).toBe(DEFAULT_CONTEXT_WINDOW);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("abc"));
-    warnSpy.mockRestore();
   });
 
   it("falls back to default and warns for zero", async () => {
     process.env.ROUBO_CONTEXT_WINDOW = "0";
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", 'ROUBO_CONTEXT_WINDOW "0" is not a positive integer');
     const { getContextWindow } = await import("./env.js");
     const { DEFAULT_CONTEXT_WINDOW } = await import("@roubo/shared");
     expect(getContextWindow()).toBe(DEFAULT_CONTEXT_WINDOW);
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
   it("falls back to default and warns for a negative integer", async () => {
     process.env.ROUBO_CONTEXT_WINDOW = "-5";
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", 'ROUBO_CONTEXT_WINDOW "-5" is not a positive integer');
     const { getContextWindow } = await import("./env.js");
     const { DEFAULT_CONTEXT_WINDOW } = await import("@roubo/shared");
     expect(getContextWindow()).toBe(DEFAULT_CONTEXT_WINDOW);
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
   it("parses float string as integer (parseInt truncates): no warning expected", async () => {
     process.env.ROUBO_CONTEXT_WINDOW = "1.5";
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { getContextWindow } = await import("./env.js");
     // parseInt('1.5') === 1 which is a positive integer: treated as valid
     expect(getContextWindow()).toBe(1);
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
+    expect(unexpectedConsole()).toEqual([]);
   });
 });
 

@@ -105,13 +105,15 @@ vi.mock("./services/migrate.js", () => ({
 
 import * as benchManager from "./services/bench-manager.js";
 import { startServer } from "./index.js";
+import { allowConsole } from "../shared/test/console.js";
 
 describe("startServer", { concurrent: false }, () => {
   beforeEach(() => {
-    // startServer's bootstrap log/warn/error lines are noise during tests.
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The server names each step of its start.
+    allowConsole(
+      "log",
+      /^(Initializing|Running migration check|Sweeping|Reconciling|Loading persisted|Starting|Roubo running on)/,
+    );
   });
 
   it("HR-FR-008 starts the plugin manager with the launch consent hold", async () => {

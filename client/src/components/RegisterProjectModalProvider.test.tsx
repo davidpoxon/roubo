@@ -69,7 +69,6 @@ describe("RegisterProjectModalProvider", () => {
   });
 
   it("throws when useRegisterProjectModal used outside provider", () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() =>
       render(
         <MemoryRouter>
@@ -77,7 +76,6 @@ describe("RegisterProjectModalProvider", () => {
         </MemoryRouter>,
       ),
     ).toThrow("useRegisterProjectModal must be used within RegisterProjectModalProvider");
-    spy.mockRestore();
   });
 
   it("resets modal state when opened a second time", async () => {

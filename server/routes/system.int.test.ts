@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import router from "./system.js";
 import { importLoginShellEnv } from "../services/env.js";
 import { appWith } from "../test/app.js";
-import { consoleLines } from "../test/output.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 let dir: string;
@@ -38,7 +38,7 @@ describe("GET /status", () => {
   });
 
   it("reports a failed login-shell import with its cause", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "could not import the login-shell environment");
     const shell = startWithShell("exit 3");
     const res = await request(app).get("/status").expect(200);
     expect(res.body.loginShellImport).toEqual({
@@ -48,8 +48,6 @@ describe("GET /status", () => {
       timeoutMs: 15_000,
       detail: expect.stringContaining("Command failed"),
     });
-    expect(lines).toEqual([
-      expect.stringContaining("could not import the login-shell environment"),
-    ]);
+    expect(lines).toHaveLength(1);
   });
 });

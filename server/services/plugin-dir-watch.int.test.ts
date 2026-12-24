@@ -127,7 +127,7 @@ import {
 } from "./plugin-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { isAlive } from "../test/process.js";
-import { consoleLines } from "../test/output.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -291,7 +291,9 @@ beforeEach(async () => {
   hoisted.consented = new Set();
   hoisted.events = [];
   hoisted.enableState = null;
-  lines = consoleLines();
+  // The log line of each apply.
+  lines = allowConsole("info", "[input-watcher] surface=");
+  allowConsole("log", "[plugin-manager] held for consent at launch");
   setChanges = [];
   stopSetListener = onPluginSetChanged((change) => setChanges.push(change));
   pluginManager.__test.reset();
