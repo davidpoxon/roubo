@@ -590,7 +590,7 @@ export function registerBrokerHandlers(
       const projectName = requireString(method, "projectName", params?.projectName);
       const composeFile = requireString(method, "composeFile", params?.composeFile);
       const cwd = requireString(method, "cwd", params?.cwd);
-      // service is optional; when absent the docker facade stops the whole project.
+      // service is optional; when absent the docker facade stops each service of the file.
       const service =
         params?.service === undefined
           ? undefined

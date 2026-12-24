@@ -91,25 +91,29 @@ export async function composeStop(
   cwd: string,
   service?: string,
 ): Promise<void> {
-  // Compose finds the containers of a service by their labels. With the file, it
-  // would also ask for each variable that the file needs, and end with an error
-  // when one is missing (#2049).
-  if (service) {
-    await runCommand("docker", ["compose", "-p", projectName, "stop", service], process.cwd());
-    return;
-  }
   const composeDir = path.dirname(path.resolve(cwd, composeFile));
   const composeFileName = path.basename(composeFile);
-  await runCommand(
-    "docker",
-    ["compose", "-f", composeFileName, "-p", projectName, "stop"],
-    composeDir,
-  );
+
+  // Omit the service arg entirely when none is given: `docker compose stop`
+  // with no service stops each service of the file, whereas passing an
+  // empty-string positional arg would be treated as a service filter matching
+  // nothing.
+  const args = ["compose", "-f", composeFileName, "-p", projectName, "stop"];
+  if (service) args.push(service);
+
+  const { code } = await runCommand("docker", args, composeDir);
+  // Compose needs the file only for the `pre_stop` hooks of the service. It ends
+  // with an error when the file asks for a variable, so stop the service without
+  // the file then (#2049).
+  if (code !== 0 && service) {
+    await runCommand("docker", ["compose", "-p", projectName, "stop", service], process.cwd());
+  }
 }
 
 /**
- * Takes down the services of one compose file, for a plugin that asks for it.
- * To take down all that a bench started, use `composeDownByProject`.
+ * Takes down the services of one compose file, and runs their `pre_stop` hooks.
+ * It does nothing when the file asks for a variable (#2049), and the services of
+ * another file of the project stay. `composeDownByProject` takes down all.
  */
 export async function composeDown(
   projectName: string,
@@ -132,8 +136,9 @@ export async function composeDown(
  * `docker compose -p <name> down -v` finds the containers, the volumes and the
  * networks by the `com.docker.compose.project` label that `composeUp` gave them.
  * So it takes down what each compose file of a bench started, and a file that
- * needs a variable does not stop it (#2048, #2049). Runs from `process.cwd()`:
- * the directory is irrelevant when the project is selected by name.
+ * asks for a variable does not stop it (#2048, #2049). It runs no `pre_stop`
+ * hook, because only the file has them. Runs from `process.cwd()`: the directory
+ * is irrelevant when the project is selected by name.
  */
 export async function composeDownByProject(projectName: string): Promise<void> {
   await endStartingCommands(projectName);

@@ -614,10 +614,12 @@ describe("the components of a bench", () => {
   });
 
   // The stand-in for `docker` selects containers as Compose does: by the services
-  // of a file, or by the project.
+  // of a file, or by the project. It runs a hook only when it has the file.
   describe("with containers", () => {
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
-    const containers = () => fs.readdirSync(inDocker("containers")).sort();
+    const containers = (project = getComposeProjectName("p1", 1)) =>
+      fs.readdirSync(inDocker(project)).sort();
+    const hooks = () => fs.readFileSync(inDocker("hooks"), "utf-8").split("\n").filter(Boolean);
     const docker = (service: string) => ({
       plugin: { id: "runner" },
       config: {
@@ -631,18 +633,21 @@ describe("the components of a bench", () => {
     beforeEach(() => {
       const script = [
         "#!/bin/sh",
-        `cd "${inDocker("containers")}" || exit 1`,
+        `cd "${inDocker("")}"`,
         "file=",
         'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
-        'if [ -n "$file" ] && [ -z "${NEEDED_PORT-$(cat ../default-port)}" ]; then exit 1; fi',
-        "shift 3",
+        'if [ -n "$file" ] && [ -z "${NEEDED_PORT-$(cat default-port)}" ]; then exit 1; fi',
+        'mkdir -p "$3"; cd "$3"; shift 3',
+        'hook() { if [ -e "$file" ]; then echo "$file" >> ../hooks; fi; }',
         'case "$1" in',
         'up) touch "$3" ;;',
-        'stop) rm -f "$2" ;;',
-        'down) if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
+        'stop) hook; rm -f "$2" ;;',
+        'down) hook; if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
         "esac",
       ];
-      fs.mkdirSync(inDocker("containers"), { recursive: true });
+      fs.mkdirSync(inDocker("other"), { recursive: true });
+      fs.writeFileSync(inDocker("other/db-1"), "");
+      fs.writeFileSync(inDocker("hooks"), "");
       fs.writeFileSync(inDocker("docker"), script.join("\n"), { mode: 0o755 });
       fs.writeFileSync(inDocker("default-port"), "5432");
       vi.stubEnv("PATH", `${inDocker("")}${path.delimiter}${process.env.PATH}`);
@@ -685,8 +690,26 @@ describe("the components of a bench", () => {
 
         await takeDown(bench);
         expect(containers()).toEqual([]);
+        expect(containers("other")).toEqual(["db-1"]);
       },
     );
+
+    it("run the hooks of a file when they stop (#2049)", async () => {
+      addWorktree({ db: docker("db") });
+      await start("db").expect(200);
+
+      await request(app).post(`${url}/components/db/stop`).expect(200);
+      expect(hooks()).toEqual(["db"]);
+    });
+
+    it.each(takedowns)("run the hooks of a file when the bench %s (#2049)", async (_, takeDown) => {
+      const bench = addWorktree({ db: docker("db"), cache: docker("cache") });
+      await start("db").expect(200);
+      await start("cache").expect(200);
+
+      await takeDown(bench);
+      expect(hooks().sort()).toEqual(["cache", "db"]);
+    });
   });
 
   it("show as stopped when they end while their plugin is disabled", async () => {

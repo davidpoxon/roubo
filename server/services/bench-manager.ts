@@ -1332,15 +1332,15 @@ async function removeWorkspacesOf(
   }
   await Promise.all(provisioning);
 
-  // Stop what runs in each bench while its workspace, which it can use, is still
-  // there (#1441). Once the records are dropped nothing stops it.
+  // Stop what runs in each bench while its workspace, which holds the compose
+  // file, is still there (#1441). Once the records are dropped nothing stops it.
   // A bench with only a persisted record has no component map, so the project's
   // configured component names cover it.
   const configured = Object.keys(projectRegistry.getProject(projectId)?.config?.components ?? {});
-  for (const benchId of targets.keys()) {
+  for (const [benchId, workspacePath] of targets) {
     const live = benches.get(benchKey(projectId, benchId));
     const names = new Set([...configured, ...Object.keys(live?.components ?? {})]);
-    await stopBenchForUnregister(projectId, benchId, [...names]);
+    await stopBenchForUnregister(projectId, benchId, workspacePath, [...names]);
   }
 
   const leftovers: string[] = [];
@@ -1384,6 +1384,7 @@ async function removeWorkspacesOf(
 async function stopBenchForUnregister(
   projectId: string,
   benchId: number,
+  workspacePath: string,
   componentNames: string[],
 ): Promise<void> {
   const attempt = async (what: string, step: () => unknown): Promise<boolean> => {
@@ -1436,7 +1437,7 @@ async function stopBenchForUnregister(
   }
   if (canBeUp) {
     composeDownFailed = !(await attempt(`composeDown(${composeProject})`, () =>
-      dockerService.composeDownByProject(composeProject),
+      takeContainersDown(projectId, benchId, componentNames, workspacePath),
     ));
   }
 
@@ -2436,11 +2437,14 @@ async function runTeardownBackground(
     }
 
     // Step 3: Docker compose down. All components of a bench share one compose
-    // project, so one `down` by its name takes down what each of them started.
+    // project, and it goes once.
     if (bench.teardownSteps.some((s) => s.id === "docker-down")) {
       updateStep(bench.teardownSteps, "docker-down", "running");
-      await dockerService.composeDownByProject(
-        dockerService.getComposeProjectName(projectId, benchId),
+      await takeContainersDown(
+        projectId,
+        benchId,
+        Object.keys(bench.components),
+        bench.workspacePath,
       );
       for (const [name, component] of Object.entries(bench.components)) {
         if (!isDockerComponent(projectId, benchId, name)) continue;
@@ -3097,15 +3101,12 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
     }
 
     // As in Clear: a project can be up with no descriptor that names it.
+    const names = Object.keys(priorConfig.components);
     if (
       canComposeProjectBeUp(projectId, benchId) ||
-      Object.keys(priorConfig.components).some((name) =>
-        isDockerComponent(projectId, benchId, name),
-      )
+      names.some((name) => isDockerComponent(projectId, benchId, name))
     ) {
-      await dockerService
-        .composeDownByProject(dockerService.getComposeProjectName(projectId, benchId))
-        .catch(() => {});
+      await takeContainersDown(projectId, benchId, names, bench.workspacePath).catch(() => {});
     }
 
     extractWorkspacePermissions(projectId, bench.workspacePath);
@@ -3286,6 +3287,33 @@ function descriptorKindKey(projectId: string, benchId: number, componentName: st
 /** Whether a component runs in a container, by the descriptor that its plugin gave. */
 function isDockerComponent(projectId: string, benchId: number, name: string): boolean {
   return componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker";
+}
+
+/**
+ * Takes down all that a bench started in Docker. Each compose file goes first,
+ * because Compose runs the `pre_stop` hooks of a file only when it has the file.
+ * Then the project goes by its name, for what the files left: a file that asks for
+ * a variable takes nothing down (#2049), and the file of a component with an
+ * assigned container is not known here (#2048).
+ */
+async function takeContainersDown(
+  projectId: string,
+  benchId: number,
+  componentNames: string[],
+  workspacePath: string,
+): Promise<void> {
+  const projectName = dockerService.getComposeProjectName(projectId, benchId);
+  const composeFiles = new Set<string>();
+  for (const name of componentNames) {
+    const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
+    if (descriptor?.kind === "docker") composeFiles.add(descriptor.composeFile);
+  }
+  if (fs.existsSync(workspacePath)) {
+    for (const composeFile of composeFiles) {
+      await dockerService.composeDown(projectName, composeFile, workspacePath);
+    }
+  }
+  await dockerService.composeDownByProject(projectName);
 }
 
 /**
