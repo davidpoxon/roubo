@@ -1,43 +1,20 @@
 // The stage route of a gate sitting (SB-FR-025, SB-US-009): POST
 // /testbench/cases/:caseId/stage reads the case's state recipe from the pin
 // checkout, guards it against the pin commit, and replays it there. The pin
-// checkout is a real folder and the steps run for real; only the project, the
-// bench and the focused spec's slug are faked.
+// checkout is a real folder and the steps run for real.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Bench } from "@roubo/shared";
 import {
   STATE_RECIPE_SCHEMA_ID,
   STATE_RECIPE_SCHEMA_VERSION,
   type StateRecipe,
 } from "@roubo/shared/state-recipe-contract";
-
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-vi.mock("../services/bench-manager.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/bench-manager.js")>(
-    "../services/bench-manager.js",
-  );
-  return { BenchError: actual.BenchError, getBench: vi.fn() };
-});
-
-vi.mock("../lib/testbench-spec-discovery.js", () => ({
-  discoverSpecs: vi.fn(),
-  validateManualPath: vi.fn(),
-  resolveFocusedSpec: vi.fn(),
-  computeLifecycle: vi.fn(),
-}));
-
 import router from "./testbench.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as benchManager from "../services/bench-manager.js";
-import * as discovery from "../lib/testbench-spec-discovery.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 const app = express();
 app.use(express.json());
@@ -49,7 +26,7 @@ const PIN_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 const STAGE = `/demo/benches/1/testbench/cases/${CASE_ID}/stage`;
 
-let tmp: string;
+const live = useLiveProjects();
 let pin: string;
 let bench: Bench;
 
@@ -78,36 +55,21 @@ function writeRecipe(content: unknown): void {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roubo-stage-")));
-  pin = path.join(tmp, "bench-1-pin");
-  fs.mkdirSync(pin, { recursive: true });
-  bench = {
-    id: 1,
+  const { repoPath } = live.addProject("demo");
+  pin = path.join(live.dir, "bench-1-pin");
+  fs.mkdirSync(pin);
+  bench = live.addBench({
     projectId: "demo",
     variant: "testbench",
-    focusedSpecPath: `/repo/.specifications/${SLUG}/test-cases.json`,
-    workspacePath: path.join(tmp, "bench-1"),
+    focusedSpecPath: path.join(repoPath, ".specifications", SLUG, "test-cases.json"),
+    workspacePath: path.join(live.dir, "bench-1"),
     gatePin: {
       gateId: "gate-after-b",
       workspacePath: pin,
       commit: PIN_COMMIT,
       createdAt: "2026-10-16T09:00:00Z",
     },
-  } as unknown as Bench;
-  vi.mocked(projectRegistry.getProject).mockReturnValue({
-    repoPath: "/repo",
-    config: {},
-  } as never);
-  vi.mocked(benchManager.getBench).mockImplementation(() => bench);
-  vi.mocked(discovery.resolveFocusedSpec).mockReturnValue({
-    slug: SLUG,
-    resolvedPath: `/repo/.specifications/${SLUG}/test-cases.json`,
   });
-});
-
-afterEach(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("POST /:projectId/benches/:id/testbench/cases/:caseId/stage", () => {
@@ -183,7 +145,7 @@ describe("POST /:projectId/benches/:id/testbench/cases/:caseId/stage", () => {
   });
 
   it("answers 409 NO_GATE_PIN when the bench has no gate pin to replay in", async () => {
-    bench = { ...bench, gatePin: undefined } as Bench;
+    bench.gatePin = undefined;
     const res = await request(app).post(STAGE);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("NO_GATE_PIN");
@@ -223,8 +185,7 @@ describe("POST /:projectId/benches/:id/testbench/cases/:caseId/stage", () => {
   });
 
   it("answers 404 for a bench that does not exist", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue(undefined);
-    const res = await request(app).post(STAGE);
+    const res = await request(app).post(STAGE.replace("/benches/1/", "/benches/2/"));
     expect(res.status).toBe(404);
     expect(res.body.code).toBeUndefined();
   });
