@@ -9,22 +9,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { usdText } from "@roubo/shared/delivery-v3/selectors/cost-time";
 import { isOpenDecision } from "@roubo/shared/delivery-v3/selectors/decisions";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { v3View } from "../../test/delivery-v3";
-
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchTestbenchPlan: vi.fn(),
-}));
+import { refusal, server } from "../../test/fake-server";
 
 beforeEach(() => {
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
 });
 
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -7,18 +7,22 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentPluginState, DeliveryAgentParams } from "@roubo/shared";
 import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
-import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { RelaunchLiveDialog, RelaunchModelDialog } from "./RelaunchDialog";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View } from "../../test/delivery-v3";
 import { region } from "../../test/regions";
+import { refusal, server } from "../../test/fake-server";
+import { makeSettings } from "../../test/settings";
+
+const SET_DELIVERY_AGENT_PARAMS = "PUT /projects/:projectId/benches/:benchId/delivery/agent-params";
+const RESUME_DELIVERY = "POST /projects/:projectId/benches/:benchId/delivery/resume";
+const SEND_DELIVERY_V3_CONTROL = "POST /projects/:projectId/benches/:benchId/delivery/v3/controls";
 
 // The delivery agent of the bench, which declares the models A and B and the
 // efforts medium and high.
-const AGENT = {
+const AGENT: AgentPluginState = {
   id: "agent-x",
   name: "Agent X",
   unavailable: null,
@@ -36,21 +40,7 @@ const AGENT = {
       effort: { type: "string", enum: ["medium", "high"] },
     },
   },
-} as unknown as AgentPluginState;
-
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  resumeDelivery: vi.fn(),
-  sendDeliveryV3Control: vi.fn(),
-  setDeliveryAgentParams: vi.fn(),
-  fetchAgentPlugins: vi.fn(),
-  fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
-  fetchSettings: vi.fn(async () => ({ jigs: {} })),
-  fetchDeliveryView: vi.fn(),
-  // Not under test here: each of these queries stays loading (#1840).
-  fetchDeliveryV3Digest: vi.fn(() => new Promise(() => undefined)),
-  fetchTestbenchPlan: vi.fn(() => new Promise(() => undefined)),
-}));
+};
 
 const NOW = "2026-12-15T09:40:00.000Z";
 
@@ -104,16 +94,16 @@ function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>
 }
 
 beforeEach(() => {
-  vi.mocked(api.resumeDelivery).mockReset();
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.resumeDelivery).mockResolvedValue({ resume: "delivery-1", sessionId: "s-2" });
-  vi.mocked(api.setDeliveryAgentParams).mockReset();
-  vi.mocked(api.setDeliveryAgentParams).mockImplementation(async (_p, _b, agentParams) => ({
-    agentParams,
+  server.answer("GET /projects/:projectId/agents", { agents: [], orphanedOverrides: [] });
+  server.answer("GET /settings", makeSettings());
+  // Not under test here: each of these two reads stays open.
+  server.hold("GET /projects/:projectId/benches/:benchId/delivery/v3/digest");
+  server.hold("GET /projects/:projectId/benches/:benchId/testbench/plan");
+  server.answer(RESUME_DELIVERY, { resume: "delivery-1", sessionId: "s-2" });
+  server.answer(SET_DELIVERY_AGENT_PARAMS, ({ body }) => ({
+    agentParams: body as Record<string, string>,
   }));
-  vi.mocked(api.fetchAgentPlugins).mockResolvedValue({ agents: [AGENT] } as Awaited<
-    ReturnType<typeof api.fetchAgentPlugins>
-  >);
+  server.answer("GET /agents", { agents: [AGENT] });
 });
 
 describe("DCB-TC-097: start a stopped host again from the bench", () => {
@@ -133,10 +123,12 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
       .setup()
       .click(within(strip()).getByRole("button", { name: "Start the host again" }));
 
-    await waitFor(() => expect(api.resumeDelivery).toHaveBeenCalledTimes(1));
-    expect(api.resumeDelivery).toHaveBeenCalledWith("demo", 4);
+    await waitFor(() => expect(server.requests(RESUME_DELIVERY)).toHaveLength(1));
+    expect(server.requests(RESUME_DELIVERY)).toEqual([
+      { path: "/projects/demo/benches/4/delivery/resume", body: {} },
+    ]);
     // A relaunch with no change keeps the model of the bench: it writes nothing.
-    expect(api.setDeliveryAgentParams).not.toHaveBeenCalled();
+    expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -149,7 +141,7 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
     await userEvent
       .setup()
       .click(within(line()).getByRole("button", { name: "Start the host again" }));
-    await waitFor(() => expect(api.resumeDelivery).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(RESUME_DELIVERY)).toHaveLength(1));
   });
 
   it("dcb_tc_097 once the new host beats, the line shows a live session and the strip has no stopped host", () => {
@@ -180,21 +172,21 @@ describe("DCB-TC-103: run one host session for each bench", () => {
     expect(dialog).toHaveTextContent("A second host session is not possible on this bench.");
     // What the operator must do before a new start.
     expect(dialog).toHaveTextContent("To start again, end that session in the terminal.");
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.requests(RESUME_DELIVERY)).toEqual([]);
 
     await user.click(within(dialog).getByRole("button", { name: "Open the terminal" }));
     expect(onOpenTerminal).toHaveBeenCalledTimes(1);
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.requests(RESUME_DELIVERY)).toEqual([]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("dcb_tc_103 a refusal of the API for a live session opens the same dialog", async () => {
-    vi.mocked(api.resumeDelivery).mockRejectedValue(
-      new ApiError(
-        "The delivery session of this bench is still running",
-        409,
-        "DELIVERY_SESSION_LIVE",
-      ),
+    server.answer(
+      RESUME_DELIVERY,
+      refusal(409, {
+        error: "The delivery session of this bench is still running",
+        code: "DELIVERY_SESSION_LIVE",
+      }),
     );
     renderTab(viewOf(130, ENDED));
 
@@ -205,7 +197,7 @@ describe("DCB-TC-103: run one host session for each bench", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "A session of this delivery is still open",
     );
-    expect(api.resumeDelivery).toHaveBeenCalledTimes(1);
+    expect(server.requests(RESUME_DELIVERY)).toHaveLength(1);
   });
 });
 
@@ -260,21 +252,28 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     await user.click(await screen.findByRole("option", { name: "high" }));
     await user.click(within(dialog).getByRole("button", { name: "Start the host" }));
 
-    await waitFor(() => expect(api.resumeDelivery).toHaveBeenCalledTimes(1));
-    expect(api.setDeliveryAgentParams).toHaveBeenCalledWith("demo", 4, {
-      model: "model-b",
-      effort: "high",
-    });
+    await waitFor(() => expect(server.requests(RESUME_DELIVERY)).toHaveLength(1));
+    expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toEqual([
+      {
+        path: "/projects/demo/benches/4/delivery/agent-params",
+        body: { model: "model-b", effort: "high" },
+      },
+    ]);
     // PUT /agent-params first, then the launch.
-    const put = vi.mocked(api.setDeliveryAgentParams).mock.invocationCallOrder[0] ?? Infinity;
-    const resume = vi.mocked(api.resumeDelivery).mock.invocationCallOrder[0] ?? -Infinity;
-    expect(put).toBeLessThan(resume);
+    expect(server.order(SET_DELIVERY_AGENT_PARAMS, RESUME_DELIVERY)).toEqual([
+      SET_DELIVERY_AGENT_PARAMS,
+      RESUME_DELIVERY,
+    ]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("dcb_tc_106 a failed write of the choice starts no session", async () => {
-    vi.mocked(api.setDeliveryAgentParams).mockRejectedValue(
-      new ApiError("The delivery agent does not declare the model", 400, "INVALID_AGENT_PARAMS"),
+    server.answer(
+      SET_DELIVERY_AGENT_PARAMS,
+      refusal(400, {
+        error: "The delivery agent does not declare the model",
+        code: "INVALID_AGENT_PARAMS",
+      }),
     );
     renderTab(viewOf(121, ENDED), { agentParams: { model: "model-a" } });
     const user = userEvent.setup();
@@ -287,7 +286,7 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "The delivery agent does not declare the model",
     );
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.requests(RESUME_DELIVERY)).toEqual([]);
   });
 });
 
@@ -296,9 +295,7 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
     "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
 
   it("dcb_tc_107 the relaunch shows the error of the plugin, starts no session with another model, and opens the choice of the model", async () => {
-    vi.mocked(api.resumeDelivery).mockRejectedValue(
-      new ApiError(ERROR, 409, "AGENT_PARAM_UNDECLARED"),
-    );
+    server.answer(RESUME_DELIVERY, refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }));
     renderTab(viewOf(121, ENDED), { agentParams: { model: "model-gone" } });
 
     await userEvent
@@ -307,8 +304,8 @@ describe("DCB-TC-107: a kept model that the agent plugin no longer declares", ()
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
-    expect(api.resumeDelivery).toHaveBeenCalledTimes(1);
-    expect(api.setDeliveryAgentParams).not.toHaveBeenCalled();
+    expect(server.requests(RESUME_DELIVERY)).toHaveLength(1);
+    expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toEqual([]);
     // The menu does not offer the model that the plugin no longer declares.
     const model = await within(dialog).findByRole("button", { name: /Model$/ });
     expect(model).toHaveTextContent("Agent default");
@@ -321,9 +318,11 @@ describe("a wound-down resume that the plugin refuses", () => {
     "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
 
   it("dcb_wu_012 the refused resume opens the model dialog, which writes the choice and then sends the resume again", async () => {
-    vi.mocked(api.sendDeliveryV3Control)
-      .mockRejectedValueOnce(new ApiError(ERROR, 409, "AGENT_PARAM_UNDECLARED"))
-      .mockResolvedValueOnce({ control_seq: 2 });
+    server.answer(
+      SEND_DELIVERY_V3_CONTROL,
+      refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }),
+      { control_seq: 2 },
+    );
     const view = viewOf(0, NONE);
     view.record.phase = "wound_down";
     renderTab(view, { agentParams: { model: "model-gone" } });
@@ -339,19 +338,25 @@ describe("a wound-down resume that the plugin refuses", () => {
     await user.click(await screen.findByRole("option", { name: "Model B" }));
     await user.click(within(dialog).getByRole("button", { name: "Start the host" }));
 
-    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toHaveLength(2));
     const resume = { kind: "resume", target: null, data: {} };
-    expect(vi.mocked(api.sendDeliveryV3Control).mock.calls[1]).toEqual(["demo", 4, resume]);
-    expect(api.setDeliveryAgentParams).toHaveBeenCalledWith(
-      "demo",
-      4,
-      expect.objectContaining({ model: "model-b" }),
-    );
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)[1]).toEqual({
+      path: "/projects/demo/benches/4/delivery/v3/controls",
+      body: resume,
+    });
+    expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toEqual([
+      {
+        path: "/projects/demo/benches/4/delivery/agent-params",
+        body: expect.objectContaining({ model: "model-b" }),
+      },
+    ]);
     // PUT /agent-params first, then the resume; POST /delivery/resume never.
-    const put = vi.mocked(api.setDeliveryAgentParams).mock.invocationCallOrder[0] ?? Infinity;
-    const again = vi.mocked(api.sendDeliveryV3Control).mock.invocationCallOrder[1] ?? -Infinity;
-    expect(put).toBeLessThan(again);
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.order(SEND_DELIVERY_V3_CONTROL, SET_DELIVERY_AGENT_PARAMS)).toEqual([
+      SEND_DELIVERY_V3_CONTROL,
+      SET_DELIVERY_AGENT_PARAMS,
+      SEND_DELIVERY_V3_CONTROL,
+    ]);
+    expect(server.requests(RESUME_DELIVERY)).toEqual([]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
@@ -367,9 +372,9 @@ describe("the dialogs of the relaunch", () => {
   });
 
   it("dcb_wu_011 the model dialog of an agent that declares no choice says so, and starts with no choice", async () => {
-    vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
+    server.answer("GET /agents", {
       agents: [{ ...AGENT, configSchema: { type: "object", properties: {} } }],
-    } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
+    });
     const onStart = renderModelDialog();
     const dialog = screen.getByRole("dialog");
     expect(
@@ -386,7 +391,7 @@ describe("the dialogs of the relaunch", () => {
 
 describe("the agent and the setting that a relaunch starts with", () => {
   it("names the one agent that can run when the bench chose none", async () => {
-    vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
+    server.answer("GET /agents", {
       agents: [
         {
           ...AGENT,
@@ -396,17 +401,27 @@ describe("the agent and the setting that a relaunch starts with", () => {
         },
         AGENT,
       ],
-    } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
+    });
     renderModelDialog({ agentPluginId: undefined });
     expect(await screen.findByRole("button", { name: /Model$/ })).toBeInTheDocument();
     expect(screen.getByTestId("relaunch-agent")).toHaveTextContent("Delivery agent: Agent X");
   });
 
   it("drops the kept model once the operator goes back to the setting of the project", async () => {
-    vi.mocked(api.fetchProjectAgents).mockResolvedValueOnce({
-      agents: [{ id: "agent-x", overrides: { model: "model-b" }, appDefaults: {} }],
+    server.answer("GET /projects/:projectId/agents", {
+      agents: [
+        {
+          id: "agent-x",
+          name: "Agent X",
+          appDefaults: {},
+          overrides: { model: "model-b" },
+          effective: { model: "model-b" },
+          unavailable: null,
+          misconfigured: null,
+        },
+      ],
       orphanedOverrides: [],
-    } as unknown as Awaited<ReturnType<typeof api.fetchProjectAgents>>);
+    });
     const onStart = renderModelDialog({ savedParams: { model: "model-a", effort: "high" } });
     const user = userEvent.setup();
     const model = await screen.findByRole("button", { name: /Model$/ });
@@ -429,13 +444,11 @@ describe("the choice of the model while a choice probe has no answer", () => {
         properties: { effort: { type: "string", enum: ["medium", "high"] } },
       },
       choiceProbes: { model: { state } },
-    } as unknown as AgentPluginState;
+    };
   }
 
   it("dcb_tc_106 the start keeps the kept model of a field whose probe failed", async () => {
-    vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
-      agents: [probedAgent("failed")],
-    } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
+    server.answer("GET /agents", { agents: [probedAgent("failed")] });
     const onStart = renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
@@ -446,9 +459,7 @@ describe("the choice of the model while a choice probe has no answer", () => {
   });
 
   it("dcb_tc_106 the start waits while a probe of the model still runs", async () => {
-    vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
-      agents: [probedAgent("loading")],
-    } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
+    server.answer("GET /agents", { agents: [probedAgent("loading")] });
     renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
@@ -458,8 +469,9 @@ describe("the choice of the model while a choice probe has no answer", () => {
 
 describe("the error of a relaunch while the strip is not on the tab", () => {
   it("dcb_tc_097 the line shows the error of a relaunch while the plan waits for its confirmation", async () => {
-    vi.mocked(api.resumeDelivery).mockRejectedValue(
-      new ApiError("The workspace of the bench is missing", 409, "WORKSPACE_MISSING"),
+    server.answer(
+      RESUME_DELIVERY,
+      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
     );
     const view = viewOf(121, ENDED);
     view.record.phase = "awaiting_confirmation";
@@ -476,8 +488,9 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
   });
 
   it("dcb_tc_097 the line shows the error of a relaunch while the digest takes the place of the board", async () => {
-    vi.mocked(api.resumeDelivery).mockRejectedValue(
-      new ApiError("The workspace of the bench is missing", 409, "WORKSPACE_MISSING"),
+    server.answer(
+      RESUME_DELIVERY,
+      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
     );
     renderWithProviders(
       <V3DeliveryTab
@@ -501,8 +514,9 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
   });
 
   it("dcb_tc_097 the line shows no error of a relaunch while the strip shows it", async () => {
-    vi.mocked(api.resumeDelivery).mockRejectedValue(
-      new ApiError("The workspace of the bench is missing", 409, "WORKSPACE_MISSING"),
+    server.answer(
+      RESUME_DELIVERY,
+      refusal(409, { error: "The workspace of the bench is missing", code: "WORKSPACE_MISSING" }),
     );
     renderTab(viewOf(121, ENDED));
 
@@ -519,8 +533,9 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
   it("dcb_wu_012 a resume from the panel Delivery control of the steer screen opens the model dialog too", async () => {
     const ERROR =
       "The agent plugin Agent X no longer declares the model 'model-gone'. Choose one of model-a, model-b.";
-    vi.mocked(api.sendDeliveryV3Control).mockRejectedValueOnce(
-      new ApiError(ERROR, 409, "AGENT_PARAM_UNDECLARED"),
+    server.answer(
+      SEND_DELIVERY_V3_CONTROL,
+      refusal(409, { error: ERROR, code: "AGENT_PARAM_UNDECLARED" }),
     );
     const view = viewOf(0, NONE);
     view.record.phase = "wound_down";
@@ -534,10 +549,11 @@ describe("the error of a relaunch while the strip is not on the tab", () => {
     expect(within(dialog).getByTestId("relaunch-plugin-error")).toHaveTextContent(ERROR);
     // The dialog shows the error, so the panel does not.
     expect(screen.queryByTestId("lifecycle-error")).toBeNull();
-    expect(api.sendDeliveryV3Control).toHaveBeenCalledWith("demo", 4, {
-      kind: "resume",
-      target: null,
-      data: {},
-    });
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([
+      {
+        path: "/projects/demo/benches/4/delivery/v3/controls",
+        body: { kind: "resume", target: null, data: {} },
+      },
+    ]);
   });
 });

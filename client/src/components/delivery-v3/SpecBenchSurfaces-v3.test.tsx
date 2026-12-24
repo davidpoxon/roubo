@@ -2,20 +2,16 @@
 // a view (DCB-FR-002): a record of contract 3 never reaches the old reads.
 import { screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import * as api from "../../lib/api";
 import SpecBenchCardSummary from "../delivery/SpecBenchCardSummary";
 import SpecBenchTestBench, { UNREAD_SITTING_NOTICE } from "../delivery/SpecBenchTestBench";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { serveDeliveryView } from "../../test/delivery-v3";
+import { server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchDeliveryView: vi.fn(),
-  fetchDelivery: vi.fn(),
-}));
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 vi.mock("../testbench/TestBenchPanel", () => ({
   default: () => <div data-testid="testbench-panel" />,
 }));
@@ -28,11 +24,6 @@ const bench = {
   focusedSpecPath: "/repos/demo/.specifications/demo-spec",
   deliveryBindMode: "launch",
 } as Bench;
-
-beforeEach(() => {
-  vi.mocked(api.fetchDeliveryView).mockReset();
-  vi.mocked(api.fetchDelivery).mockReset();
-});
 
 describe("SpecBenchCardSummary", () => {
   it("shows the phase and the open layers of a record of contract 3, with no old read", async () => {
@@ -54,7 +45,7 @@ describe("SpecBenchCardSummary", () => {
     );
     expect(screen.getByTestId("specbench-card-phase")).toHaveTextContent("running");
     expect(screen.getByRole("button", { name: "Open delivery" })).toBeInTheDocument();
-    expect(api.fetchDelivery).not.toHaveBeenCalled();
+    expect(server.requests(FETCH_DELIVERY)).toEqual([]);
   });
 
   it("names a record of a major Roubo does not read and offers Open bench only", async () => {
@@ -68,7 +59,7 @@ describe("SpecBenchCardSummary", () => {
       "Contract version 4.0.0 is not read here",
     );
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open bench"]);
-    expect(api.fetchDelivery).not.toHaveBeenCalled();
+    expect(server.requests(FETCH_DELIVERY)).toEqual([]);
   });
 });
 
@@ -87,6 +78,6 @@ describe("SpecBenchTestBench", () => {
       UNREAD_SITTING_NOTICE,
     );
     expect(screen.getByTestId("testbench-panel")).toBeInTheDocument();
-    expect(api.fetchDelivery).not.toHaveBeenCalled();
+    expect(server.requests(FETCH_DELIVERY)).toEqual([]);
   });
 });

@@ -5,23 +5,20 @@
 // DCB-TC-042, DCB-TC-044, DCB-TC-045, DCB-TC-046, DCB-TC-132, DCB-TC-133).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
-import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import PlanConfirmation from "./PlanConfirmation";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, unitElement } from "../../test/delivery-v3";
 import { screenView } from "../../../../shared/test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  confirmDeliveryV3Plan: vi.fn(),
-  sendDeliveryV3Control: vi.fn(),
-}));
+const SEND_DELIVERY_V3_CONTROL = "POST /projects/:projectId/benches/:benchId/delivery/v3/controls";
+const CONFIRM_DELIVERY_V3_PLAN =
+  "POST /projects/:projectId/benches/:benchId/delivery/v3/plan-confirm";
 
 // The record of a delivery that waits for the confirmation of the plan `hash`.
 function record(patch: Partial<DeliveryV3Record> = {}, hash = "plan-A"): DeliveryV3Record {
@@ -58,10 +55,8 @@ const unitRow = (unit: string) => unitElement(unit, "plan-unit");
 const confirmButton = () => screen.getByTestId("plan-confirm");
 
 beforeEach(() => {
-  vi.mocked(api.confirmDeliveryV3Plan).mockReset();
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.confirmDeliveryV3Plan).mockResolvedValue({ control_seq: 1 });
-  vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+  server.answer(CONFIRM_DELIVERY_V3_PLAN, { control_seq: 1 });
+  server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
 });
 
 describe("the plan in full (the demonstration)", () => {
@@ -184,13 +179,18 @@ describe("DCB-TC-038: confirm with a changed model, a budget and a mode", () => 
     await userEvent.type(screen.getByLabelText("Soft budget in USD"), "60");
     await userEvent.selectOptions(screen.getByLabelText("Mode"), "auto");
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(api.confirmDeliveryV3Plan).toHaveBeenCalledWith("demo", 1, {
-      plan_hash: "plan-A",
-      overrides: [{ unit: "WU-003", model: "model-b", effort: "medium" }],
-      soft_budget_usd: 60,
-      mode: "auto",
-    });
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([
+      {
+        path: "/projects/demo/benches/1/delivery/v3/plan-confirm",
+        body: {
+          plan_hash: "plan-A",
+          overrides: [{ unit: "WU-003", model: "model-b", effort: "medium" }],
+          soft_budget_usd: 60,
+          mode: "auto",
+        },
+      },
+    ]);
   });
 });
 
@@ -198,13 +198,13 @@ describe("DCB-TC-044: confirm with no change and no budget", () => {
   it("test_dcb_tc_044_sends_empty_overrides_and_no_soft_budget", async () => {
     renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(api.confirmDeliveryV3Plan).toHaveBeenCalledWith("demo", 1, {
-      plan_hash: "plan-A",
-      overrides: [],
-      soft_budget_usd: null,
-      mode: "attended",
-    });
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([
+      {
+        path: "/projects/demo/benches/1/delivery/v3/plan-confirm",
+        body: { plan_hash: "plan-A", overrides: [], soft_budget_usd: null, mode: "attended" },
+      },
+    ]);
   });
 
   it("test_dcb_tc_044_a_budget_of_minus_5_names_the_error_and_sends_no_control", async () => {
@@ -216,7 +216,7 @@ describe("DCB-TC-044: confirm with no change and no budget", () => {
       "The soft budget is an amount in USD of 0 or more",
     );
     expect(screen.getByLabelText("Soft budget in USD").getAttribute("aria-invalid")).toBe("true");
-    expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
   });
 });
 
@@ -227,14 +227,19 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
     const coder = coderRow();
     await userEvent.selectOptions(within(coder).getByLabelText("Effort of the role coder"), "high");
     await userEvent.click(within(coder).getByTestId("plan-role-change"));
-    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
-    expect(api.sendDeliveryV3Control).toHaveBeenCalledWith("demo", 1, {
-      kind: "plan.edit",
-      target: null,
-      data: { role: "coder", model: "model-a", effort: "high" },
-    });
+    await waitFor(() => expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toHaveLength(1));
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([
+      {
+        path: "/projects/demo/benches/1/delivery/v3/controls",
+        body: {
+          kind: "plan.edit",
+          target: null,
+          data: { role: "coder", model: "model-a", effort: "high" },
+        },
+      },
+    ]);
     // The edit waits for the kernel: no confirmation.
-    const edit = {
+    const edit: DeliveryV3Control = {
       contract: "3.0.0",
       control_seq: 1,
       at: "2026-12-15T09:00:00Z",
@@ -242,7 +247,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       kind: "plan.edit",
       target: null,
       data: { role: "coder", model: "model-a", effort: "high" },
-    } as DeliveryV3Control;
+    };
     rerender(plan(v3View(before, { controls: [edit], history: [edit] })));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
     // The kernel applies the edit and writes the plan with a new hash.
@@ -267,8 +272,10 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       expect(within(row).getByLabelText<HTMLSelectElement>(/^Effort of /).value).toBe("high");
     }
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A2");
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
+      plan_hash: "plan-A2",
+    });
   });
 });
 
@@ -278,16 +285,15 @@ describe("what the kernel gets from the plan", () => {
     await userEvent.selectOptions(screen.getByLabelText("Model of the role coder"), "model-b");
     await userEvent.click(within(coderRow()).getByRole("button"));
     await waitFor(() =>
-      expect(vi.mocked(api.sendDeliveryV3Control).mock.calls).toEqual([
-        [
-          "demo",
-          1,
-          {
+      expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([
+        {
+          path: "/projects/demo/benches/1/delivery/v3/controls",
+          body: {
             kind: "plan.edit",
             target: null,
             data: { role: "coder", model: "model-b", effort: "medium" },
           },
-        ],
+        },
       ]),
     );
   });
@@ -297,27 +303,26 @@ describe("what the kernel gets from the plan", () => {
     await userEvent.click(confirmButton());
     expect(await screen.findByText(/^The confirmation is sent\./)).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
-    expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1);
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1);
   });
 });
 
 describe("DCB-WU-009: the review fixes of the plan edits", () => {
-  const editOf = (seq: number) =>
-    ({
-      contract: "3.0.0",
-      control_seq: seq,
-      at: "2026-12-15T09:00:00Z",
-      author: "Ada",
-      kind: "plan.edit",
-      target: null,
-      data: { role: "coder", model: "model-a", effort: "high" },
-    }) as DeliveryV3Control;
+  const editOf = (seq: number): DeliveryV3Control => ({
+    contract: "3.0.0",
+    control_seq: seq,
+    at: "2026-12-15T09:00:00Z",
+    author: "Ada",
+    kind: "plan.edit",
+    target: null,
+    data: { role: "coder", model: "model-a", effort: "high" },
+  });
 
   async function sendCoderEdit() {
     const coder = coderRow();
     await userEvent.selectOptions(within(coder).getByLabelText("Effort of the role coder"), "high");
     await userEvent.click(within(coder).getByTestId("plan-role-change"));
-    await waitFor(() => expect(api.sendDeliveryV3Control).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toHaveLength(1));
   }
 
   it("dcb_wu_009_a_unit_with_no_model_shows_the_model_of_its_role_and_keeps_it_in_an_override", async () => {
@@ -336,8 +341,8 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     expect(screen.getByLabelText<HTMLSelectElement>("Effort of WU-003").value).toBe("medium");
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "low");
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].overrides).toEqual([
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toHaveProperty("overrides", [
       { unit: "WU-003", model: "model-b", effort: "low" },
     ]);
   });
@@ -367,8 +372,8 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-a");
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].overrides).toEqual([
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toHaveProperty("overrides", [
       { unit: "WU-003", model: "model-a", effort: "high" },
     ]);
   });
@@ -381,7 +386,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     rerender(plan(v3View(before)));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
     await userEvent.click(confirmButton());
-    expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
   });
 
   it("test_dcb_tc_041_a_plan_with_more_than_the_own_role_edit_gets_its_marks", async () => {
@@ -417,8 +422,10 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     await userEvent.click(screen.getByTestId("plan-accept-new"));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A2");
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
+      plan_hash: "plan-A2",
+    });
   });
 });
 
@@ -527,13 +534,15 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
       "The confirmation is available after you take the new plan. Your budget, your mode and your model changes stay.",
     );
     await userEvent.type(screen.getByLabelText("Soft budget in USD"), "{Enter}");
-    expect(api.confirmDeliveryV3Plan).not.toHaveBeenCalled();
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
     expect(screen.getByTestId("plan-accept-new").textContent).toBe("Use the new plan");
     await userEvent.click(screen.getByTestId("plan-accept-new"));
     await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-B");
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
+      plan_hash: "plan-B",
+    });
   });
 });
 
@@ -542,8 +551,10 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
     const before = record();
     const { rerender } = renderWithProviders(plan(v3View(before)));
     await userEvent.click(confirmButton());
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.confirmDeliveryV3Plan).mock.calls[0]?.[2].plan_hash).toBe("plan-A");
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
+      plan_hash: "plan-A",
+    });
     const reason = "The plan hash plan-A is not the hash of the plan of now, plan-B";
     rerender(
       plan(
@@ -575,8 +586,9 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
   });
 
   it("dcb_wu_009_names_a_409_plan_changed_of_the_server", async () => {
-    vi.mocked(api.confirmDeliveryV3Plan).mockRejectedValue(
-      new ApiError("The plan changed after the view showed it.", 409, "PLAN_CHANGED"),
+    server.answer(
+      CONFIRM_DELIVERY_V3_PLAN,
+      refusal(409, { error: "The plan changed after the view showed it.", code: "PLAN_CHANGED" }),
     );
     renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
@@ -608,7 +620,7 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
     const budget = screen.getByLabelText("Soft budget in USD");
     await userEvent.clear(budget);
     await userEvent.type(budget, "60{Enter}");
-    await waitFor(() => expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
   });
 });
 

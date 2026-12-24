@@ -5,21 +5,16 @@
 // The old tab and the start-up are stand-ins here: their own suites cover
 // them, and DCB-TC-114 runs those suites unchanged.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import * as api from "../../lib/api";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import DeliveryTabSwitch from "./DeliveryTabSwitch";
 import { shownRegions } from "../../test/regions";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, serveDeliveryView, unitElement } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
-
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchDeliveryView: vi.fn(),
-}));
+import { refusal, server } from "../../test/fake-server";
 vi.mock("../delivery/DeliveryTabPanel", () => ({
   default: () => <div data-testid="old-delivery-tab">old tab</div>,
 }));
@@ -38,10 +33,6 @@ const bench = {
   focusedSpecPath: "/repos/demo/.specifications/demo-spec",
   deliveryBindMode: "launch",
 } as Bench;
-
-beforeEach(() => {
-  vi.mocked(api.fetchDeliveryView).mockReset();
-});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -80,7 +71,10 @@ describe("the Delivery tab switch", () => {
   });
 
   it("shows the old tab when the view cannot be read, so the old tab names its own error", async () => {
-    vi.mocked(api.fetchDeliveryView).mockRejectedValue(new Error("Not found"));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/delivery/view",
+      refusal(404, { error: "Bench not found", code: "NOT_FOUND" }),
+    );
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     expect(await screen.findByTestId("old-delivery-tab")).toBeInTheDocument();
   });
@@ -91,7 +85,10 @@ describe("the Delivery tab switch", () => {
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
     await screen.findByTestId("v3-delivery-tab");
 
-    vi.mocked(api.fetchDeliveryView).mockRejectedValue(new Error("Too many requests"));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/delivery/view",
+      refusal(429, { error: "Too Many Requests" }),
+    );
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await waitFor(() =>
       expect(queryClient.getQueryState(deliveryViewQueryKey("demo", 4))?.status).toBe("error"),

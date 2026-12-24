@@ -5,22 +5,20 @@
 import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as api from "../../lib/api";
+import { beforeEach, describe, expect, it } from "vitest";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, v3Tab, sentV3Controls, unitElement } from "../../test/delivery-v3";
 import { v3Control } from "../../../../shared/test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  sendDeliveryV3Control: vi.fn(),
-  fetchTestbenchPlan: vi.fn(),
-}));
+const SEND_DELIVERY_V3_CONTROL = "POST /projects/:projectId/benches/:benchId/delivery/v3/controls";
 
 beforeEach(() => {
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
 });
 
 const AT = "2026-12-15T09:40:00Z";
@@ -91,7 +89,7 @@ describe("the directive of a note of another day", () => {
 
 describe("the steer view (the demonstration)", () => {
   it("dcb_wu_012_the_steer_view_of_a_running_record_sends_a_note_to_wu_003_and_shows_the_directive_with_its_note", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const { rerender } = renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
     const region = document.querySelector('[data-region="steer"]');
@@ -194,7 +192,7 @@ describe("the names of the units of a note", () => {
 
 describe("a chosen unit that a note cannot reach any more", () => {
   it("drops a chosen unit once it merges: Each unit is on again, and the note goes to each unit", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const before = deliveryV3Record();
     const { rerender } = renderWithProviders(v3Tab(v3View(before)));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
@@ -232,9 +230,7 @@ describe("a chosen unit that a note cannot reach any more", () => {
 
 describe("DCB-TC-086: send a steering note to chosen units and to each unit", () => {
   it("test_dcb_tc_086_a_note_to_two_units_and_a_note_to_each_unit_each_show_their_directive", async () => {
-    vi.mocked(api.sendDeliveryV3Control)
-      .mockResolvedValueOnce({ control_seq: 1 })
-      .mockResolvedValueOnce({ control_seq: 2 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 }, { control_seq: 2 });
     const { rerender } = renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
 
@@ -322,7 +318,7 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     await userEvent.type(screen.getByLabelText("Note"), "   ");
     await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
     expect(await screen.findByTestId("steer-error")).toHaveTextContent("Write a note first.");
-    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([]);
   });
 
   it("dcb_wu_012_a_refused_note_shows_the_reason_of_the_kernel", async () => {

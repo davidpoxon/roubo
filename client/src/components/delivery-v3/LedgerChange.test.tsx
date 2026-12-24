@@ -8,19 +8,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Header from "./V3Header";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, v3Tab } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  acceptDeliveryV3Ledger: vi.fn(),
-  sendDeliveryV3Control: vi.fn(),
-  fetchTestbenchPlan: vi.fn(),
-}));
+const ACCEPT_DELIVERY_V3_LEDGER =
+  "POST /projects/:projectId/benches/:benchId/delivery/v3/ledger-accept";
 
 type Pending = NonNullable<DeliveryV3Record["ledger"]["pending"]>;
 
@@ -67,9 +63,10 @@ async function openChange(user: ReturnType<typeof userEvent.setup>): Promise<HTM
 }
 
 beforeEach(() => {
-  vi.mocked(api.acceptDeliveryV3Ledger).mockReset();
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
 });
 
 afterEach(() => {
@@ -146,13 +143,15 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   });
 
   it("test_dcb_tc_129_the_accept_sends_the_digest_that_the_view_showed_and_shows_it_as_sent", async () => {
-    vi.mocked(api.acceptDeliveryV3Ledger).mockResolvedValue({ control_seq: 5 });
+    server.answer(ACCEPT_DELIVERY_V3_LEDGER, { control_seq: 5 });
     const user = userEvent.setup();
     renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByTestId("ledger-accept"));
-    expect(api.acceptDeliveryV3Ledger).toHaveBeenCalledTimes(1);
-    expect(api.acceptDeliveryV3Ledger).toHaveBeenCalledWith("demo", 4, { digest: "b81d07c" });
+    expect(server.requests(ACCEPT_DELIVERY_V3_LEDGER)).toHaveLength(1);
+    expect(server.requests(ACCEPT_DELIVERY_V3_LEDGER)).toEqual([
+      { path: "/projects/demo/benches/4/delivery/v3/ledger-accept", body: { digest: "b81d07c" } },
+    ]);
     const state = await within(dialog).findByTestId("ledger-accept-state");
     expect(state).toHaveAttribute("data-control-status", "sent");
     expect(state).toHaveAttribute("data-control-kind", "ledger.accept");
@@ -161,7 +160,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   });
 
   it("test_dcb_tc_129_once_the_kernel_applies_the_accept_the_strip_and_the_dialog_go_and_the_header_counts_three", async () => {
-    vi.mocked(api.acceptDeliveryV3Ledger).mockResolvedValue({ control_seq: 1 });
+    server.answer(ACCEPT_DELIVERY_V3_LEDGER, { control_seq: 1 });
     const user = userEvent.setup();
     const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
@@ -238,12 +237,12 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
   });
 
   it("dcb_wu_030_a_refused_accept_shows_the_reason_of_the_bench", async () => {
-    vi.mocked(api.acceptDeliveryV3Ledger).mockRejectedValue(
-      new api.ApiError(
-        "The ledger changed after the view showed it. Read the new change, then accept it.",
-        409,
-        "LEDGER_CHANGED",
-      ),
+    server.answer(
+      ACCEPT_DELIVERY_V3_LEDGER,
+      refusal(409, {
+        error: "The ledger changed after the view showed it. Read the new change, then accept it.",
+        code: "LEDGER_CHANGED",
+      }),
     );
     const user = userEvent.setup();
     renderWithProviders(v3Tab(v3View(recordOf(changed()))));
@@ -261,7 +260,7 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     renderWithProviders(v3Tab(v3View(recordOf(changed()))));
     const dialog = await openChange(user);
     await user.click(within(dialog).getByRole("button", { name: "Not now" }));
-    expect(api.acceptDeliveryV3Ledger).not.toHaveBeenCalled();
+    expect(server.requests(ACCEPT_DELIVERY_V3_LEDGER)).toEqual([]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(ledgerItem()).toBeInTheDocument();
   });

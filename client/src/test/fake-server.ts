@@ -334,4 +334,9 @@ export const server = {
   requests(route: Route): ServerRequest[] {
     return received.filter((entry) => entry.route === route).map((entry) => entry.request);
   },
+
+  /** `routes` in the order in which their requests came in, one entry for each request. */
+  order(...routes: Route[]): Route[] {
+    return received.map((entry) => entry.route).filter((route) => routes.includes(route));
+  },
 };

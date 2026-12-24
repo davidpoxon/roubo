@@ -2,7 +2,6 @@
 // screens of `shared/delivery-v3/fixtures/screens`. The records and their parts
 // are in `shared/test/delivery.ts` and `shared/test/delivery-v3.ts`.
 import type { ComponentProps } from "react";
-import { vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import {
@@ -15,7 +14,7 @@ import { DeliveryViewTab } from "../components/delivery-v3/DeliveryTabSwitch";
 import ScreenFixtureBench from "../components/delivery-v3/ScreenFixtureBench";
 import { screenFixtureBench } from "../components/delivery-v3/screen-fixture-bench";
 import V3DeliveryTab from "../components/delivery-v3/V3DeliveryTab";
-import * as api from "../lib/api";
+import { server } from "./fake-server";
 import { renderWithProviders } from "./renderWithProviders";
 import { screenFixture } from "../../../shared/test/delivery-v3";
 
@@ -54,14 +53,16 @@ export function unitElement(unit: string, testId?: string): HTMLElement {
   return found;
 }
 
-/** Answer each read of the delivery with `view`, in a test that mocks `lib/api`. */
+/** Answer each read of the delivery with `view`. */
 export function serveDeliveryView(view: DeliveryView): void {
-  vi.mocked(api.fetchDeliveryView).mockResolvedValue(view);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", view);
 }
 
-/** Each control that the page sent, in a test that mocks `lib/api`. */
+/** Each control that the page sent. */
 export function sentV3Controls() {
-  return vi.mocked(api.sendDeliveryV3Control).mock.calls.map(([, , request]) => request);
+  return server
+    .requests("POST /projects/:projectId/benches/:benchId/delivery/v3/controls")
+    .map(({ body }) => body);
 }
 
 /** What the server answers for the screen fixture `name`. */
