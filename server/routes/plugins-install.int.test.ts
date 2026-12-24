@@ -1,7 +1,8 @@
 // The routes that install, update and remove a plugin, over the real installer
 // and plugin manager: a plugin that is installed runs as a process. The internet
 // is the stand-in. `plugins.int.test.ts` has the routes of an installed plugin.
-import { addCatalog, publish, putOnline } from "../test/live-catalogs.js";
+import { putOnline } from "../test/fake-network.js";
+import { addCatalog, publish } from "../test/live-catalogs.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";

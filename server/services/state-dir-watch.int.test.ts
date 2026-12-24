@@ -62,10 +62,6 @@ vi.mock("./project-registry.js", () => ({
   applyProjectsFileEdit: vi.fn(() => []),
 }));
 
-vi.mock("./credential-store.js", () => ({
-  set: vi.fn(() => Promise.resolve()),
-}));
-
 vi.mock("./plugin-consent-state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./plugin-consent-state.js")>();
   return {
@@ -76,9 +72,9 @@ vi.mock("./plugin-consent-state.js", async (importOriginal) => {
   };
 });
 
+import { keychain } from "../test/live-keychain.js";
 import * as benchManager from "./bench-manager.js";
 import { hasConsent } from "./plugin-consent-state.js";
-import * as credentialStore from "./credential-store.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as projectRegistry from "./project-registry.js";
 import * as state from "./state.js";
@@ -959,7 +955,7 @@ describe("state dir watch", () => {
 
     await waitFor(() => hoisted.events.length === 1);
 
-    expect(credentialStore.set).toHaveBeenCalledWith("github-com", "github-token", "ghp_example");
+    expect(keychain.secrets()).toEqual({ "github-com/github-token": "ghp_example" });
     expect(fs.existsSync(path.join(dir, "auth.json"))).toBe(true);
     expect(hoisted.events[0]).toMatchObject({
       surface: "github",

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { lastSpawn, spawnMock } from "../test/fake-pty.js";
 
 // A bench session whose login-shell import failed started without Homebrew's
 // bin, so `gh` was not found. This drives the real chain end to end: the boot
@@ -56,23 +57,6 @@ vi.mock("./notification.js", () => ({
 
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn() }));
 
-const mockSpawn = vi.fn();
-vi.mock("node-pty", () => ({
-  spawn: (...args: unknown[]) => mockSpawn(...args),
-}));
-
-function createMockPty() {
-  return {
-    cols: 80,
-    rows: 24,
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: () => ({ dispose: () => {} }),
-    onExit: () => ({ dispose: () => {} }),
-  };
-}
-
 // The first import compiles the module and all that it imports, which is not the time
 // of one test.
 beforeAll(async () => {
@@ -84,7 +68,7 @@ describe("bench terminal PATH after a failed login-shell import", () => {
 
   beforeEach(() => {
     vi.resetModules();
-    mockSpawn.mockReset().mockReturnValue(createMockPty());
+    spawnMock.mockReset();
     tree.dirs.clear();
     tree.files.clear();
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
@@ -111,7 +95,7 @@ describe("bench terminal PATH after a failed login-shell import", () => {
       expect(getLoginShellImportStatus().state).toBe("failed");
       createSession("project1", 1, "/workspace", "My Project");
 
-      const spawnEnv = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env;
+      const spawnEnv = lastSpawn().env;
       expect(spawnEnv.PATH).toBe(`/usr/bin:/bin:${prefix}`);
       expect(resolveAgentCommand("gh", spawnEnv.PATH)).toBe("gh");
     },
@@ -125,7 +109,7 @@ describe("bench terminal PATH after a failed login-shell import", () => {
     importLoginShellEnv();
     createSession("project1", 1, "/workspace", "My Project");
 
-    const spawnEnv = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env;
+    const spawnEnv = lastSpawn().env;
     expect(spawnEnv.PATH).toBe("/usr/bin:/bin");
     expect(() => resolveAgentCommand("gh", spawnEnv.PATH)).toThrow(AgentCommandNotFoundError);
   });

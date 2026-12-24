@@ -2,15 +2,28 @@
 import { EventEmitter } from "node:events";
 import { vi, type Mock } from "vitest";
 
+type Subscribe<T> = Mock<(listener: (value: T) => void) => { dispose: () => void }>;
+
 /** A `node-pty` process. `_emit("data", ...)` is its output, and `_emit("exit", ...)` its end. */
-export function createMockPty() {
+export interface MockPty {
+  cols: number;
+  rows: number;
+  write: Mock<(data: string) => void>;
+  resize: Mock<(cols: number, rows: number) => void>;
+  kill: Mock<() => void>;
+  onData: Subscribe<string>;
+  onExit: Subscribe<{ exitCode: number; signal?: number }>;
+  _emit: (event: string, data: unknown) => void;
+}
+
+export function createMockPty(): MockPty {
   const emitter = new EventEmitter();
-  const on = <T>(event: string) =>
+  const on = <T>(event: string): Subscribe<T> =>
     vi.fn((listener: (value: T) => void) => {
       emitter.on(event, listener);
       return { dispose: () => emitter.removeListener(event, listener) };
     });
-  const pty = {
+  const pty: MockPty = {
     // node-pty spawns at 80x24, and tells its size on cols and rows.
     cols: 80,
     rows: 24,
@@ -20,22 +33,24 @@ export function createMockPty() {
       pty.rows = rows;
     }),
     kill: vi.fn(),
-    onData: on<string>("data"),
-    onExit: on<{ exitCode: number; signal?: number }>("exit"),
+    onData: on("data"),
+    onExit: on("exit"),
     _emit: (event: string, data: unknown) => emitter.emit(event, data),
   };
   return pty;
 }
 
-/** The process that `spawn` gave last. */
-export function lastPtyOf(spawn: Mock): ReturnType<typeof createMockPty> {
-  const last = spawn.mock.results.at(-1);
-  if (!last) throw new Error("nothing was spawned");
-  return last.value as ReturnType<typeof createMockPty>;
+/** An open socket of a browser. `_trigger("message", ...)` is what the browser sends. */
+export interface MockWs {
+  readyState: number;
+  OPEN: number;
+  send: Mock<(data: string) => void>;
+  close: Mock<() => void>;
+  on: (event: string, handler: (...args: unknown[]) => void) => void;
+  _trigger: (event: string, ...args: unknown[]) => void;
 }
 
-/** An open socket of a browser. `_trigger("message", ...)` is what the browser sends. */
-export function createMockWs() {
+export function createMockWs(): MockWs {
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   return {
     readyState: 1,

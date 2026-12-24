@@ -62,75 +62,6 @@ vi.mock("node:os", async () => {
   };
 });
 
-// ── S3: the agent process boundary (node-pty spawn recorder + fake PTY) ──
-
-interface FakePty {
-  writes: string[];
-  write: (data: string) => void;
-  resize: (cols: number, rows: number) => void;
-  kill: () => void;
-  onData: (fn: (data: string) => void) => { dispose: () => void };
-  onExit: (fn: (e: { exitCode: number }) => void) => { dispose: () => void };
-  emitData: (data: string) => void;
-  emitExit: (exitCode: number) => void;
-}
-
-interface SpawnRecord {
-  file: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  settingsFileExistedAtSpawn: boolean;
-  pty: FakePty;
-}
-
-const spawnState = vi.hoisted(() => ({ records: [] as unknown[] }));
-const spawnRecords = spawnState.records as SpawnRecord[];
-
-vi.mock("node-pty", async () => {
-  const { EventEmitter } = await vi.importActual<typeof import("node:events")>("node:events");
-  const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
-  const path = await vi.importActual<typeof import("node:path")>("node:path");
-  return {
-    spawn: (
-      file: string,
-      args: string[],
-      opts: { cwd: string; env: Record<string, string> },
-    ): FakePty => {
-      const emitter = new EventEmitter();
-      const pty: FakePty = {
-        writes: [],
-        write: (data: string) => {
-          pty.writes.push(data);
-        },
-        resize: () => {},
-        kill: () => {},
-        onData: (fn: (data: string) => void) => {
-          emitter.on("data", fn);
-          return { dispose: () => emitter.removeListener("data", fn) };
-        },
-        onExit: (fn: (e: { exitCode: number }) => void) => {
-          emitter.on("exit", fn);
-          return { dispose: () => emitter.removeListener("exit", fn) };
-        },
-        emitData: (data: string) => emitter.emit("data", data),
-        emitExit: (exitCode: number) => emitter.emit("exit", { exitCode }),
-      };
-      spawnState.records.push({
-        file,
-        args,
-        cwd: opts.cwd,
-        env: opts.env,
-        settingsFileExistedAtSpawn: fs.existsSync(
-          path.join(opts.cwd, ".claude", "settings.local.json"),
-        ),
-        pty,
-      });
-      return pty;
-    },
-  };
-});
-
 // ── S3: the `claude --version` probe boundary (exec recorder) ──
 
 const execState = vi.hoisted(() => ({
@@ -258,6 +189,7 @@ vi.mock("./services/plugin-manager.js", () => ({
 }));
 vi.mock("./services/plugin-consent-state.js", () => ({ hasConsent: () => true }));
 
+import { lastSpawn, spawnMock } from "./test/fake-pty.js";
 import terminalRouter from "./routes/terminal.js";
 import hooksRouter from "./routes/hooks.js";
 import permissionsRouter from "./routes/permissions.js";
@@ -430,13 +362,10 @@ async function createAgentTerminal(
   return createTerminal(benchId, { agentPluginId: agentFixture.pluginId }, projectId);
 }
 
-function lastSpawn(): SpawnRecord {
-  const record = spawnRecords[spawnRecords.length - 1];
-  expect(record).toBeDefined();
-  return record;
-}
+/** What the app typed in the terminal of the agent, in order. */
+const typed = ({ pty }: ReturnType<typeof lastSpawn>) => pty.write.mock.calls.flat();
 
-function sessionIdArg(record: SpawnRecord): string {
+function sessionIdArg(record: ReturnType<typeof lastSpawn>): string {
   const idx = record.args.indexOf("--session-id");
   expect(idx).toBeGreaterThanOrEqual(0);
   return record.args[idx + 1];
@@ -455,7 +384,7 @@ async function setProjectRules(
 }
 
 beforeEach(() => {
-  spawnState.records.length = 0;
+  spawnMock.mockClear();
   execState.calls.length = 0;
   execState.script.length = 0;
   benchFixtures.benches.clear();
@@ -504,7 +433,7 @@ describe("jig injection route contract (CC-JIG)", () => {
     // permitted: the launch fails with guidance instead.
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/no ai coding agent is available/i);
-    expect(spawnRecords).toHaveLength(0);
+    expect(spawnMock).not.toHaveBeenCalled();
     expect(existsSync(workspaceSettingsPath(workspacePath))).toBe(false);
   });
 
@@ -533,7 +462,7 @@ describe("jig injection route contract (CC-JIG)", () => {
     expect(malformed.status).toBe(400);
     expect(malformed.body.error).toMatch(/invalid jig id/i);
 
-    expect(spawnRecords).toHaveLength(0);
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 });
 
@@ -603,9 +532,9 @@ describe("jig injection through the agent plugin (AP-TC-096)", () => {
     expect(spawn.args).toEqual(["--session-id", res.body.sessionId]);
 
     vi.advanceTimersByTime(1499);
-    expect(spawn.pty.writes).toEqual([]);
+    expect(typed(spawn)).toEqual([]);
     vi.advanceTimersByTime(1);
-    expect(spawn.pty.writes).toEqual(["Push my branch to GitHub"]);
+    expect(typed(spawn)).toEqual(["Push my branch to GitHub"]);
   });
 
   it("CC-JIG-03 (plugin): the positional prompt argument is truncated to the declared 100,000 characters", async () => {
@@ -632,7 +561,7 @@ describe("jig injection through the agent plugin (AP-TC-096)", () => {
     expect(res.status).toBe(201);
     const spawn = lastSpawn();
     vi.advanceTimersByTime(1500);
-    expect(spawn.pty.writes[0]).toHaveLength(150_000);
+    expect(typed(spawn)[0]).toHaveLength(150_000);
   });
 
   it("CC-JIG-07 (plugin): a jig flagged sizeWarning propagates sizeWarning: true in the response", async () => {
@@ -698,7 +627,7 @@ describe("jig injection through the agent plugin (AP-TC-096)", () => {
     expect(spawn.args).toEqual(["--session-id", res.body.sessionId]);
 
     vi.advanceTimersByTime(10_000);
-    expect(spawn.pty.writes).toEqual([]);
+    expect(typed(spawn)).toEqual([]);
   });
 
   it("AP-TC-063: the same agent with autoExecute off gets no scheduled PTY write either", async () => {
@@ -715,7 +644,7 @@ describe("jig injection through the agent plugin (AP-TC-096)", () => {
     const spawn = lastSpawn();
 
     vi.advanceTimersByTime(10_000);
-    expect(spawn.pty.writes).toEqual([]);
+    expect(typed(spawn)).toEqual([]);
   });
 });
 
@@ -806,7 +735,7 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
     expect(created.status).toBe(201);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    lastSpawn().pty.emitExit(0);
+    lastSpawn().pty._emit("exit", { exitCode: 0 });
     // Exit records agent-exited; the point of this row is that no *waiting*
     // record follows the stale token.
     bench.notifications.length = 0;
@@ -871,7 +800,7 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     const sessionId = created.body.sessionId as string;
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("thinking...");
+    spawn.pty._emit("data", "thinking...");
     vi.advanceTimersByTime(7999);
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(0);
 
@@ -888,7 +817,7 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     const created = await createTerminal(benchId, {});
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("$ ");
+    spawn.pty._emit("data", "$ ");
     vi.advanceTimersByTime(1999);
     expect(notificationsOfType(bench, "terminal-waiting")).toHaveLength(0);
 
@@ -907,9 +836,9 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("chunk 1");
+    spawn.pty._emit("data", "chunk 1");
     vi.advanceTimersByTime(5000);
-    spawn.pty.emitData("chunk 2");
+    spawn.pty._emit("data", "chunk 2");
     vi.advanceTimersByTime(5000);
     // 10s since the first chunk, but only 5s since the last: no notification.
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(0);
@@ -927,11 +856,11 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("idle now");
+    spawn.pty._emit("data", "idle now");
     vi.advanceTimersByTime(8000);
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(1);
 
-    spawn.pty.emitData("working again");
+    spawn.pty._emit("data", "working again");
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(0);
   });
 
@@ -947,7 +876,7 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitExit(0);
+    spawn.pty._emit("exit", { exitCode: 0 });
 
     const exited = notificationsOfType(bench, "agent-exited");
     expect(exited).toHaveLength(1);
@@ -963,7 +892,7 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("idle");
+    spawn.pty._emit("data", "idle");
     vi.advanceTimersByTime(8000);
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(1);
 
@@ -1019,7 +948,7 @@ describe("descriptor-driven notification parity (CC-NOTIFY-PARITY)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("working");
+    spawn.pty._emit("data", "working");
     // Neither the 2000ms terminal window nor the 8000ms hook fallback applies.
     vi.advanceTimersByTime(3999);
     expect(bench.notifications).toHaveLength(0);
@@ -1039,11 +968,11 @@ describe("descriptor-driven notification parity (CC-NOTIFY-PARITY)", () => {
     });
     const spawn = lastSpawn();
 
-    spawn.pty.emitData("idle now");
+    spawn.pty._emit("data", "idle now");
     vi.advanceTimersByTime(1000);
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(1);
 
-    spawn.pty.emitData("working again");
+    spawn.pty._emit("data", "working again");
     expect(notificationsOfType(bench, "agent-waiting")).toHaveLength(0);
   });
 });

@@ -1,8 +1,8 @@
-import { lastSpawn, useLiveTerminal } from "../test/live-terminal.js";
+import { lastSpawn, spawnMock } from "../test/fake-pty.js";
+import { useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { spawn } from "node-pty";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssignedIssue, Bench, JigCreateRequest, UserPreferences } from "@roubo/shared";
 import { AGENT_STARTUP_DELAY_MS } from "@roubo/shared";
@@ -32,7 +32,7 @@ const url = "/project-1/benches/1/terminals";
 const NO_AGENT = /no ai coding agent is available.*ai agents/i;
 
 const open = (body: object = {}) => request(app).post(url).send(body);
-const started = () => vi.mocked(spawn).mock.calls.length;
+const started = () => spawnMock.mock.calls.length;
 const alerts = () => live.persisted("project-1", 1)?.notifications ?? [];
 
 function addBench(record: { assignedIssue?: AssignedIssue } = {}, runtime?: Partial<Bench>): Bench {
@@ -76,7 +76,7 @@ describe("a terminal with no agent", () => {
       label: "Terminal 1 - Test Project #1",
       wsUrl: `/ws/terminal/${sessionId}`,
     });
-    expect(lastSpawn()).toMatchObject({ args: ["-l"], options: { cwd: live.dir } });
+    expect(lastSpawn()).toMatchObject({ args: ["-l"], cwd: live.dir });
 
     const listed = await request(app).get(url).expect(200);
     expect(listed.body).toMatchObject([{ id: sessionId, label: res.body.label, status: "live" }]);
@@ -88,7 +88,7 @@ describe("a terminal with no agent", () => {
   });
 
   it("answers 500 with the cause when the shell cannot start", async () => {
-    vi.mocked(spawn).mockImplementationOnce(() => {
+    spawnMock.mockImplementationOnce(() => {
       throw new Error("no pty");
     });
     const lines = consoleLines();
@@ -163,7 +163,7 @@ describe("a launch of an agent (AP-FR-011)", () => {
     ]);
     expect(lastSpawn()).toMatchObject({
       args: ["--session", sessionId],
-      options: { cwd: live.dir },
+      cwd: live.dir,
     });
   });
 
@@ -241,7 +241,7 @@ describe("a launch of an agent (AP-FR-011)", () => {
     });
 
     it("500 when no program can start in a terminal", async () => {
-      vi.mocked(spawn).mockImplementationOnce(() => {
+      spawnMock.mockImplementationOnce(() => {
         throw new Error("posix_spawnp failed.");
       });
       const { error, launchFailure } = (await launch().expect(500)).body;
@@ -314,10 +314,10 @@ describe("the theme of a terminal (#1383)", () => {
     vi.stubEnv("COLORFGBG", undefined);
     saveSettings({ theme });
     await open(body).expect(201);
-    expect(lastSpawn().options?.env?.COLORFGBG).toBe(hint);
+    expect(lastSpawn().env.COLORFGBG).toBe(hint);
 
     await open({ agentPluginId: agent.id, ...body }).expect(201);
-    expect(lastSpawn().options?.env?.COLORFGBG).toBe(hint);
+    expect(lastSpawn().env.COLORFGBG).toBe(hint);
     expect(agent.requests()[0].context.appTheme).toBe(appTheme);
   });
 });
@@ -331,7 +331,7 @@ describe("a launch with a jig", () => {
   };
   const launch = (body: object = {}) => open({ jigId: "my-jig", ...body });
   /** The first prompt of the agent that started last, without the line end of the jig file. */
-  const prompt = () => String(lastSpawn().args?.at(-1)).trimEnd();
+  const prompt = () => String(lastSpawn().args.at(-1)).trimEnd();
 
   beforeEach(() => {
     setDefaultAgent(agent.id);

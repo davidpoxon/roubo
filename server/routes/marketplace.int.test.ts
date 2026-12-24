@@ -1,14 +1,8 @@
 // The marketplace routes over the real catalogs, source registry and installer,
 // with one plugin installed. The internet and the keychain are the stand-ins.
 import { keychain } from "../test/live-keychain.js";
-import {
-  addCatalog,
-  goOffline,
-  publish,
-  putOnline,
-  requests,
-  unsignedCatalog,
-} from "../test/live-catalogs.js";
+import { putOnline, requests } from "../test/fake-network.js";
+import { addCatalog, goOffline, publish, unsignedCatalog } from "../test/live-catalogs.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";

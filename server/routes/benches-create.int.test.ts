@@ -1,10 +1,10 @@
 // How a bench comes to be: a real git worktree of the repository of a project, and
 // an issue of a tracker plugin that runs as a process. Only the terminal of the
 // agent is a stand-in. `benches.int.test.ts` has the routes of a bench that is there.
-import { lastSpawn, useLiveTerminal } from "../test/live-terminal.js";
+import { lastSpawn, spawnMock } from "../test/fake-pty.js";
+import { useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node-pty";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_BENCH_SETTINGS } from "@roubo/shared";
@@ -162,7 +162,7 @@ describe("a bench for an issue", () => {
 
   const createFor = ({ externalId }: Partial<NormalizedIssue>, rest: CreateBenchRequest = {}) =>
     create({ externalId, ...rest });
-  const prompt = () => String(lastSpawn().args?.at(-1));
+  const prompt = () => String(lastSpawn().args.at(-1));
 
   beforeEach(() => {
     agent.launchWith({ initialPrompt: { mode: "argv-positional" } });
@@ -322,7 +322,7 @@ describe("a bench for an issue", () => {
       expect(res.body).toEqual(body);
       expect(benchCount()).toBe(0);
       expect(branches()).toEqual(["main"]);
-      expect(spawn).not.toHaveBeenCalled();
+      expect(spawnMock).not.toHaveBeenCalled();
     });
   });
 });

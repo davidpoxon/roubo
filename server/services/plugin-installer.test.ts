@@ -19,13 +19,6 @@ vi.mock("./plugin-manager.js", () => ({
   updateRefusal: vi.fn(() => null),
 }));
 
-vi.mock("undici", () => ({
-  fetch: vi.fn(),
-  // guarded-fetch builds a connect-pinning Agent (#960); the mocked fetch
-  // ignores the dispatcher, so a constructable stub is all this mock needs.
-  Agent: vi.fn(),
-}));
-
 // #966: the ledger is real-filesystem state under ~/.roubo. Mock it so the
 // commit paths can be asserted without writing the developer's own state dir.
 vi.mock("./plugin-provenance-state.js", () => ({
@@ -34,6 +27,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
 }));
 
+import "../test/fake-network.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as exec from "./exec.js";
 import * as pluginManager from "./plugin-manager.js";

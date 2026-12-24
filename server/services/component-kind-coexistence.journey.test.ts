@@ -48,6 +48,7 @@ import request from "supertest";
 import semver from "semver";
 import { parseManifest } from "@roubo/shared";
 import { stepAssertionsOf } from "../../shared/test/journey.js";
+import "../test/live-keychain.js";
 import { mountPluginRoots, type PluginRoots } from "../test/plugin-roots.js";
 import { waitFor } from "../test/waits.js";
 
@@ -115,7 +116,6 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
     vi.doUnmock("./plugin-sort-fields.js");
     vi.doUnmock("./issue-assignment.js");
     vi.doUnmock("./github-oauth.js");
-    vi.doUnmock("./credential-store.js");
     vi.resetModules();
     vi.restoreAllMocks();
   });
@@ -326,11 +326,9 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
       REQUIRED_SCOPES: ["repo", "read:org", "read:project", "security_events"],
     };
     const pluginManagerMocks = { invalidateConnectionStatus: vi.fn(), invoke: vi.fn() };
-    const credentialStoreMocks = { deleteSlot: vi.fn(), set: vi.fn(), get: vi.fn() };
 
     vi.doMock("./github-oauth.js", () => githubOauthMocks);
     vi.doMock("./plugin-manager.js", () => pluginManagerMocks);
-    vi.doMock("./credential-store.js", () => credentialStoreMocks);
 
     const { default: oauthRouter } = await import("../routes/plugins-github-oauth.js");
 

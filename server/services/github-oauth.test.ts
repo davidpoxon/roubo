@@ -2,11 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-const credentialMocks = {
-  set: vi.fn<(p: string, s: string, v: string) => Promise<void>>(),
-};
-vi.mock("./credential-store.js", () => credentialMocks);
+import { keychain } from "../test/live-keychain.js";
 
 // The client id is read from $ROUBO_DIR/.env per call, so the state dir is a
 // temp one rather than the developer's own.
@@ -39,7 +35,6 @@ const DEVICE_CODE_RESPONSE = {
 };
 
 beforeEach(async () => {
-  credentialMocks.set.mockReset();
   vi.resetModules();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -317,9 +312,8 @@ describe("pollDeviceFlow", () => {
 
 describe("saveToken", () => {
   it("writes to the github-com plugin keychain slot only", async () => {
-    credentialMocks.set.mockResolvedValue();
     await mod.saveToken("ghp_x");
-    expect(credentialMocks.set).toHaveBeenCalledWith("github-com", "github-token", "ghp_x");
+    expect(keychain.secrets()).toEqual({ "github-com/github-token": "ghp_x" });
   });
 });
 

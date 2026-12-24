@@ -33,22 +33,13 @@
 // the atomic commit, and the provenance stamping call. Stood in, at the process
 // boundaries only: the catalog fetch (catalog-client is mocked so the first-party and
 // workplace catalogs serve their entries without a network round-trip), the network
-// download (undici.fetch streams a REAL gzipped tarball built on disk), the plugin
+// (undici.fetch streams a REAL gzipped tarball built on disk, and no host name has an
+// address), the plugin
 // registry/runtime (plugin-manager), the provenance ledger's file IO
 // (plugin-provenance-state, whose write is covered by its own unit tests and asserted
 // here via the recordProvenance call), the OS keyring (credential-store), and the
 // state directory (state.getRouboDir is redirected to a sandbox tmpdir so the journey
 // NEVER writes the developer's real ~/.roubo).
-//
-// One boundary is NOT stood in, and it is the one exception to "no network":
-// guarded-fetch resolves the asset host and rechecks the resolved addresses BEFORE it
-// calls fetchImpl, and plugin-installer injects no lookup seam, so the DNS lookup for
-// the workplace host runs against the real resolver on every install run. No artifact
-// bytes cross the network (those come from the mocked undici.fetch); only the lookup
-// does. It is harmless here because the host lives under `.invalid` (RFC 2606 reserves
-// it, so it cannot resolve) and recheckResolvedAddresses swallows a resolution
-// failure, adding no block and no connect pin. This mirrors the CPHMTP-TC-049
-// journey's precedent exactly.
 //
 // Why this is a service-altitude journey, not a Playwright DOM spec. The
 // authoritative CPHMTP-TC-027 observations split into two kinds. The INTEGRATED
@@ -150,13 +141,6 @@ vi.mock("./plugin-manager.js", () => ({
   uninstallForUpdate: vi.fn(),
 }));
 
-vi.mock("undici", () => ({
-  fetch: vi.fn(),
-  // guarded-fetch builds a connect-pinning Agent (#960); the mocked fetch
-  // ignores the dispatcher, so a constructable stub is all this mock needs.
-  Agent: vi.fn(),
-}));
-
 // The provenance ledger's persistence boundary: commit records the chosen source to
 // ~/.roubo/plugins-provenance.json (#966/#968). Mocked so the journey cannot
 // write the developer's own state dir; its file IO is covered by
@@ -168,16 +152,6 @@ vi.mock("./plugin-provenance-state.js", () => ({
   removeProvenance: vi.fn(),
   getProvenance: vi.fn(() => null),
   markOrphanedBySource: vi.fn(),
-}));
-
-// The OS keyring boundary (TC-027 precondition 2: the workplace source "has an
-// attached credential"). Stubbed so no code path can spawn a real keyring process
-// (`security find-generic-password`). `get` returns the attached credential so the
-// install path's origin-scoped credential read is exercised end to end.
-vi.mock("./credential-store.js", () => ({
-  set: vi.fn(async () => {}),
-  get: vi.fn(async () => WORKPLACE_CREDENTIAL),
-  deleteSlot: vi.fn(async () => {}),
 }));
 
 // Redirect ONLY the state-directory resolution, keeping atomicWrite and the rest of
@@ -195,6 +169,8 @@ vi.mock("./state.js", async (importActual) => {
   };
 });
 
+import "../test/fake-network.js";
+import "../test/live-keychain.js";
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";

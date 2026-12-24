@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PersistedState, PersistedProjects } from "@roubo/shared";
+import { keychain } from "../test/live-keychain.js";
 
 const fsMocks = {
   existsSync: vi.fn(),
@@ -22,12 +23,6 @@ vi.mock("./config-parser.js", () => configParserMocks);
 const overrideMocks = { saveOverride: vi.fn() };
 vi.mock("./integration-overrides.js", () => overrideMocks);
 
-const credentialMocks = {
-  set: vi.fn<(p: string, s: string, v: string) => Promise<void>>(),
-  deleteSlot: vi.fn<(p: string, s: string) => Promise<void>>(),
-};
-vi.mock("./credential-store.js", () => credentialMocks);
-
 const enableStateMocks = { saveEnableState: vi.fn() };
 vi.mock("./plugin-enable-state.js", () => enableStateMocks);
 
@@ -39,8 +34,6 @@ beforeEach(async () => {
   stateMocks.getRouboDir.mockReturnValue("/mock-home/.roubo");
   configParserMocks.parseConfig.mockReset();
   overrideMocks.saveOverride.mockReset();
-  credentialMocks.set.mockReset();
-  credentialMocks.deleteSlot.mockReset();
   enableStateMocks.saveEnableState.mockReset();
 
   vi.resetModules();
@@ -82,7 +75,7 @@ describe("migrate.run: idempotency (IP-TC-068)", () => {
     expect(outcome).toEqual({ status: "noop" });
     expect(stateMocks.loadProjects).not.toHaveBeenCalled();
     expect(stateMocks.saveState).not.toHaveBeenCalled();
-    expect(credentialMocks.set).not.toHaveBeenCalled();
+    expect(keychain.secrets()).toEqual({});
     expect(overrideMocks.saveOverride).not.toHaveBeenCalled();
     expect(fsMocks.unlinkSync).not.toHaveBeenCalled();
   });
@@ -103,7 +96,7 @@ describe("migrate.run: empty migration", () => {
       schemaVersion: 1,
     });
     expect(stateMocks.saveState.mock.calls[0][0].migration).toBeUndefined();
-    expect(credentialMocks.set).not.toHaveBeenCalled();
+    expect(keychain.secrets()).toEqual({});
     expect(overrideMocks.saveOverride).not.toHaveBeenCalled();
   });
 });
@@ -119,7 +112,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       valid: true,
       config: { project: { github: { project: 42 } } },
     });
-    credentialMocks.set.mockResolvedValue();
 
     const outcome = await mod.run();
 
@@ -128,12 +120,9 @@ describe("migrate.run: success path (IP-TC-031)", () => {
     expect(outcome.migratedProjectIds).toEqual(["alpha"]);
     expect(outcome.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
-    // Keyring write happened before the commit.
-    expect(credentialMocks.set).toHaveBeenCalledWith(
-      "github-com",
-      "github-token",
-      "ghp_secret_token",
-    );
+    // The keychain holds the token, and no rollback took it out again: that would
+    // lock the user out.
+    expect(keychain.secrets()).toEqual({ "github-com/github-token": "ghp_secret_token" });
 
     // Override file written with the right payload.
     expect(overrideMocks.saveOverride).toHaveBeenCalledWith("alpha", {
@@ -153,10 +142,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
 
     // Post-commit auth.json delete (idempotent fs.unlink).
     expect(fsMocks.unlinkSync).toHaveBeenCalledWith("/mock-home/.roubo/auth.json");
-
-    // No rollback ran; keychain slot must NOT be deleted (the migration just
-    // populated it, deleting it would lock the user out).
-    expect(credentialMocks.deleteSlot).not.toHaveBeenCalled();
   });
 
   it("writes a plugin-only override when the project has no github.project field", async () => {
@@ -167,7 +152,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       valid: true,
       config: { project: {} },
     });
-    credentialMocks.set.mockResolvedValue();
 
     const outcome = await mod.run();
 
@@ -191,7 +175,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
       if (p === "/repo/broken") return { valid: false, errors: ["missing field"] };
       return { valid: true, config: { project: { github: { project: 7 } } } };
     });
-    credentialMocks.set.mockResolvedValue();
     // Warning the user about the skipped project IS the observable behavior
     // here. Mock console.warn to keep test output clean and assert it fired.
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -215,7 +198,6 @@ describe("migrate.run: success path (IP-TC-031)", () => {
     mockState({ benches: [] });
     mockProjects({ projects: [] });
     mockAuth("ghp_secret_token");
-    credentialMocks.set.mockResolvedValue();
     fsMocks.unlinkSync.mockImplementation(() => {
       const err = new Error("EACCES") as NodeJS.ErrnoException;
       err.code = "EACCES";
@@ -247,8 +229,6 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
       valid: true,
       config: { project: { github: { project: 1 } } },
     });
-    credentialMocks.set.mockResolvedValue();
-    credentialMocks.deleteSlot.mockResolvedValue();
     overrideMocks.saveOverride
       .mockImplementationOnce(() => {})
       .mockImplementationOnce(() => {
@@ -262,7 +242,7 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
     expect(outcome.reason).toContain("disk full");
 
     // Keyring rolled back.
-    expect(credentialMocks.deleteSlot).toHaveBeenCalledWith("github-com", "github-token");
+    expect(keychain.secrets()).toEqual({});
     // First override file rolled back via fs.unlinkSync.
     expect(fsMocks.unlinkSync).toHaveBeenCalledWith("/mock-home/.roubo/integrations/alpha.yaml");
 
@@ -284,7 +264,7 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
       valid: true,
       config: { project: { github: { project: 1 } } },
     });
-    credentialMocks.set.mockRejectedValue(new Error("keyring-unavailable"));
+    keychain.refuse("keyring-unavailable");
 
     const outcome = await mod.run();
 
@@ -305,8 +285,7 @@ describe("migrate.run: rollback path (IP-TC-069)", () => {
       valid: true,
       config: { project: { github: { project: 1 } } },
     });
-    credentialMocks.set.mockResolvedValue();
-    credentialMocks.deleteSlot.mockRejectedValue(new Error("rollback boom"));
+    keychain.refuse("rollback boom", ["deleteSlot"]);
     overrideMocks.saveOverride.mockImplementation(() => {
       throw new Error("save boom");
     });
@@ -349,7 +328,6 @@ describe("migrate.run: plugins-state.json seed (IP-WU-046 / IP-WU-047)", () => {
     mockState({ benches: [] });
     mockProjects({ projects: [] });
     mockAuth("ghp_secret_token");
-    credentialMocks.set.mockResolvedValue();
 
     const outcome = await mod.run();
 
@@ -379,7 +357,7 @@ describe("migrate.run: plugins-state.json seed (IP-WU-046 / IP-WU-047)", () => {
       valid: true,
       config: { project: { github: { project: 1 } } },
     });
-    credentialMocks.set.mockRejectedValue(new Error("keyring-unavailable"));
+    keychain.refuse("keyring-unavailable");
 
     const outcome = await mod.run();
 
@@ -502,7 +480,6 @@ describe("migrate.run: a migration that fails at each start (IP-FR-027)", () => 
       valid: true,
       config: { project: { github: { project: 1 } } },
     });
-    credentialMocks.deleteSlot.mockResolvedValue();
   }
 
   it("keeps the key of the banner, so a dismissed banner does not come back", async () => {
@@ -517,7 +494,7 @@ describe("migrate.run: a migration that fails at each start (IP-FR-027)", () => 
       migrationBannerDismissed: firstFailure,
     });
     mockOneProjectWithToken();
-    credentialMocks.set.mockRejectedValue(new Error("keyring-unavailable"));
+    keychain.refuse("keyring-unavailable");
 
     const outcome = await mod.run();
 
@@ -540,7 +517,6 @@ describe("migrate.run: a migration that fails at each start (IP-FR-027)", () => 
       migrationBannerDismissed: firstFailure,
     });
     mockOneProjectWithToken();
-    credentialMocks.set.mockResolvedValue();
 
     const outcome = await mod.run();
 

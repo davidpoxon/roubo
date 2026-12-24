@@ -4,11 +4,7 @@ import type { IntegrationConfig, PluginRecord } from "@roubo/shared";
 vi.mock("./plugin-manager.js", () => ({
   invoke: vi.fn(),
 }));
-vi.mock("./credential-store.js", () => ({
-  set: vi.fn(),
-  get: vi.fn(),
-}));
-
+import "../test/live-keychain.js";
 import { runIntegrationTest, classifyError, errorMessage } from "./integration-test.js";
 import * as pluginManager from "./plugin-manager.js";
 

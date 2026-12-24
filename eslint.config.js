@@ -94,11 +94,25 @@ const testRetry = [
     "A retry hides the defect that a flaky test shows. File an issue and correct the cause (docs/testing.md).",
 }));
 
+// One shared fake stands in for each of these at the edge of the server (#1976). A
+// test that makes its own can differ from the module, and nobody corrects both. The
+// key is the end of the module path, as a regular expression with no slash.
+const SHARED_FAKES = {
+  "credential-store(\\.js)?$": "`keychain` of server/test/live-keychain.ts",
+  "^(undici|node:dns.promises|dns.promises)$": "server/test/fake-network.ts",
+  "^node-pty$": "`spawnMock` of server/test/fake-pty.ts",
+};
+const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({
+  selector: `CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?[mM]ock$/] > Literal:first-child[value=/${module}/]`,
+  message: `This module has a shared fake: use ${fake} (docs/testing.md).`,
+}));
+
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
 const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...testRetry];
-const vitestFileSyntax = [...testFileSyntax, ...supportCodeImport];
+const measuredFileSyntax = [...testFileSyntax, ...supportCodeImport];
+const vitestFileSyntax = [...measuredFileSyntax, ...sharedFake];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
 // HTML.
@@ -198,6 +212,13 @@ export default tseslint.config(
         },
       ],
     },
+  },
+
+  // The time to start a terminal is measured on a real process, so this file has a
+  // `spawn` that goes on to the real one (AP-TC-047).
+  {
+    files: ["server/services/terminal-agent-launch-tc-047.perf.int.test.ts"],
+    rules: { "no-restricted-syntax": ["error", ...measuredFileSyntax] },
   },
 
   // A test checks more than a class name, and one that is disabled names an issue, at

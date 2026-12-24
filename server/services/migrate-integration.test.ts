@@ -4,18 +4,12 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as YAML from "yaml";
+import { keychain } from "../test/live-keychain.js";
 import type { IntegrationOverride, PersistedState, PluginEnableState } from "@roubo/shared";
 
 // TC-031 / TC-049: integration coverage that runs the migration against a
 // real-on-disk pre-plugin ~/.roubo fixture. Only the credential-store boundary
 // is stubbed: every other side-effect hits the temp filesystem.
-
-const credentialMocks = {
-  set: vi.fn<(p: string, s: string, v: string) => Promise<void>>(),
-  deleteSlot: vi.fn<(p: string, s: string) => Promise<void>>(),
-  get: vi.fn<(p: string, s: string) => Promise<string | null>>(),
-};
-vi.mock("./credential-store.js", () => credentialMocks);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.join(__dirname, "__fixtures__", "pre-plugin-roubo");
@@ -92,10 +86,6 @@ beforeEach(async () => {
   process.env.HOME = homeDir;
   process.env.ROUBO_PRODUCTION = "1";
 
-  credentialMocks.set.mockReset().mockResolvedValue(undefined);
-  credentialMocks.deleteSlot.mockReset().mockResolvedValue(undefined);
-  credentialMocks.get.mockReset().mockResolvedValue(null);
-
   vi.resetModules();
   mod = await import("./migrate.js");
 });
@@ -141,13 +131,8 @@ describe("migrate.run: integration (TC-031, TC-049)", () => {
       integration: { plugin: "github-com" },
     });
 
-    // Credential store called once with the right args (mocked boundary).
-    expect(credentialMocks.set).toHaveBeenCalledTimes(1);
-    expect(credentialMocks.set).toHaveBeenCalledWith(
-      "github-com",
-      "github-token",
-      "ghp_fixture_token",
-    );
+    // The keychain holds the token, and nothing else.
+    expect(keychain.secrets()).toEqual({ "github-com/github-token": "ghp_fixture_token" });
 
     // WU-047 / FR-059: existing installs are not modified: migrate must
     // leave plugins-state.json absent (downstream readers default missing
@@ -155,14 +140,13 @@ describe("migrate.run: integration (TC-031, TC-049)", () => {
     const enableStatePath = path.join(fx.rouboDir, "plugins-state.json");
     expect(fs.existsSync(enableStatePath)).toBe(false);
 
-    // Re-run is a no-op (TC-068): no further fs mutation, no new credential calls.
+    // Re-run is a no-op (TC-068): no further fs mutation, and no request to the keychain.
     const alphaBefore = fs.statSync(path.join(fx.rouboDir, "integrations", "alpha.yaml")).mtimeMs;
     const stateBefore = fs.statSync(fx.statePath).mtimeMs;
-    credentialMocks.set.mockClear();
+    keychain.refuse("the second run asked the keychain");
 
     const second = await mod.run();
     expect(second).toEqual({ status: "noop" });
-    expect(credentialMocks.set).not.toHaveBeenCalled();
     expect(fs.statSync(path.join(fx.rouboDir, "integrations", "alpha.yaml")).mtimeMs).toBe(
       alphaBefore,
     );
@@ -171,7 +155,7 @@ describe("migrate.run: integration (TC-031, TC-049)", () => {
 
   it("rolls back when the keyring is unavailable: auth.json kept, schemaVersion not bumped (TC-069)", async () => {
     const fx = scaffoldFixture();
-    credentialMocks.set.mockRejectedValueOnce(new Error("keyring-unavailable: dbus not running"));
+    keychain.refuse("keyring-unavailable: dbus not running");
 
     const outcome = await mod.run();
 
@@ -206,7 +190,7 @@ describe("migrate.run: integration (TC-031, TC-049)", () => {
     const outcome = await mod.run();
 
     expect(outcome).toEqual({ status: "noop" });
-    expect(credentialMocks.set).not.toHaveBeenCalled();
+    expect(keychain.secrets()).toEqual({});
 
     const enableStatePath = path.join(rouboDir, "plugins-state.json");
     expect(fs.existsSync(enableStatePath)).toBe(true);

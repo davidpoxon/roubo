@@ -85,9 +85,21 @@ A route test sends a request, and the services behind the route run as in the ap
 - `useLiveProjects()` of `server/test/live-projects.ts` gives each test a temp directory, and registers projects and benches there. Assert on the answer, and on what `persisted()` reads from the state file, not on a call of `state.ts`.
 - Use a stand-in only for what leaves the server: a process, git, Docker, a terminal, the network. Put it as far out as you can. `live-terminal.ts` replaces the process of a terminal and not the terminal service, `live-keychain.ts` replaces the keychain of the machine and not the routes that use it, and `useDeliveryLaunches()` replaces the start of an agent and not the launcher.
 - `useLiveAgents()` installs agent plugins from their manifests, so a manifest that the app refuses also fails the test. With `useScriptedAgent()`, the test also writes the launch that the plugin answers, and reads what the server asked for. `useLiveTracker()` does the same for an integration plugin whose issues are in a file: put an issue there, send the request, and read the issue again.
-- `server/test/live-catalogs.ts` replaces the network of the marketplace: a test puts a catalog or a release at an address, and each other address is out of reach. The signature check and the installer are the real ones, with a key of the test.
+- `server/test/live-catalogs.ts` puts the catalogs of the marketplace and their releases on the fake network. The signature check and the installer are the real ones, with a key of the test.
 - `useRepository()` of `server/test/repository.ts` makes a git repository one time for the file, and each test gets a copy. To make one takes longer than the rest of most tests.
 - `server/test/spec-folder.ts` writes the files of a spec: the plan, the results, the work units and the manifest.
+
+### The shared fakes
+
+Three things at the edge of the server have one shared fake each. A second fake of the same module can differ from it, and nobody corrects both. So `npm run lint` refuses a Vitest file that replaces one of these modules with its own `vi.mock` or `vi.doMock`:
+
+| Module                        | Shared fake                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential-store.js`         | `keychain` of `server/test/live-keychain.ts`, a keychain in memory. Assert on what it holds, `keychain.secrets()`, not on a call. `keychain.refuse()` makes it fail |
+| `undici`, `node:dns/promises` | `server/test/fake-network.ts`. `putOnline()` puts a page at an address, `requests` is what the server asked for, and each other address is out of reach             |
+| `node-pty`                    | `server/test/fake-pty.ts`. `lastSpawn()` is the program that started last, with its arguments and its process                                                       |
+
+A test imports the fake before any module of the server. A module that gets a shared fake later also goes in the `SHARED_FAKES` list of `eslint.config.js` and in this table. The one exception, a test that measures the start of a real terminal, is in the same file.
 
 ## Wait on a condition, not for a time
 

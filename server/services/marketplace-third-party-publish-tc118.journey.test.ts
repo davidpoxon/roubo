@@ -106,13 +106,6 @@ vi.mock("./plugin-manager.js", () => ({
   uninstallForUpdate: vi.fn(),
 }));
 
-vi.mock("undici", () => ({
-  fetch: vi.fn(),
-  // guarded-fetch builds a connect-pinning Agent (#960); the mocked fetch
-  // ignores the dispatcher, so a constructable stub is all this mock needs.
-  Agent: vi.fn(),
-}));
-
 vi.mock("./plugin-provenance-state.js", () => ({
   recordProvenance: vi.fn(),
   removeProvenance: vi.fn(),
@@ -141,6 +134,7 @@ vi.mock("./state.js", async (importActual) => {
   };
 });
 
+import "../test/fake-network.js";
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";
