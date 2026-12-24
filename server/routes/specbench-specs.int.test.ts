@@ -19,6 +19,7 @@ import {
 import router from "./specbench-specs.js";
 import { gate, workUnit } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { initRepository, useRepository } from "../test/repository.js";
 import { specDir, writeWorkUnits } from "../test/spec-folder.js";
 import { git } from "../../shared/test/git.js";
 
@@ -78,6 +79,7 @@ function withOrigin(): string {
 const SUMMARY = "/api/projects/demo/specbench/specs/fixture-spec/summary";
 
 const live = useLiveProjects();
+const copyRepository = useRepository(initRepository);
 let scratch: string;
 let repo: string;
 
@@ -87,9 +89,7 @@ app.use("/api/projects", router);
 beforeEach(() => {
   scratch = live.dir;
   repo = path.join(scratch, "repo");
-  fs.mkdirSync(repo);
-  git(repo, "init", "-q", "-b", "main");
-  git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+  copyRepository(repo);
   live.addProject("demo", {}, repo);
   useWorktreeSource(false, false);
 });

@@ -76,6 +76,7 @@ import {
   writeCrossCheckSpec,
 } from "../test/delivery-crosscheck-fixture.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { useRepository } from "../test/repository.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
 
 const TOKEN = "delivery-token-for-the-gate-pin";
@@ -157,6 +158,11 @@ function commitBuild(content: string, cwd = workspace): string {
   return run(cwd, "rev-parse", "HEAD");
 }
 
+const copyWorkspace = useRepository((repository) => {
+  run(repository, "init", "-q", "-b", "main", "--template=");
+  return ["one", "two", "three"].map((content) => commitBuild(content, repository));
+});
+
 function writeSpec(): void {
   writeCrossCheckSpec(specFolder, { gates: GATES, heads: recordHead });
 }
@@ -201,9 +207,7 @@ beforeEach(async () => {
   tmp = live.dir;
   workspace = path.join(tmp, "workspace");
   pin = `${workspace}-pin`;
-  fs.mkdirSync(workspace);
-  run(workspace, "init", "-q", "-b", "main");
-  commits = ["one", "two", "three"].map((content) => commitBuild(content));
+  commits = [...copyWorkspace(workspace)];
   specFolder = path.join(workspace, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
   // A, B and C on one stack at the first three commits; the gate after B runs

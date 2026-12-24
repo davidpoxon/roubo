@@ -32,6 +32,7 @@ import { deliveryRecord as fixtureRecord, deliveryEvent } from "../../shared/tes
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { useDeliveryLaunches } from "../test/delivery-launches.js";
 import { useLiveProjects } from "../test/live-projects.js";
+import { useRepository } from "../test/repository.js";
 
 function recordWithout(section: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fixtureRecord()).filter(([key]) => key !== section));
@@ -567,16 +568,16 @@ function commitFile(name: string, content: string, repo = bench.workspacePath): 
   return gitIn(repo, "rev-parse", "HEAD");
 }
 
-function stackRepo(repo = bench.workspacePath): { trunk: string; layerA: string; layerB: string } {
-  fs.mkdirSync(repo, { recursive: true });
-  gitIn(repo, "init", "-q", "-b", "main");
+const copyStack = useRepository((repo) => {
+  gitIn(repo, "init", "-q", "-b", "main", "--template=");
   const trunk = commitFile("trunk.txt", "trunk\n", repo);
   gitIn(repo, "checkout", "-q", "-b", "stack");
   const layerA = commitFile("layer-a.txt", "the base layer\n", repo);
   const layerB = commitFile("layer-b.txt", "the second layer\n", repo);
   gitIn(repo, "checkout", "-q", "main");
   return { trunk, layerA, layerB };
-}
+});
+const stackRepo = (repo = bench.workspacePath) => copyStack(repo);
 
 // A meta-repo workspace: its own repository, and the stack in the repository of
 // the mapped submodule `app` inside it, as a delivery's units commit there.
