@@ -280,7 +280,7 @@ function findControl(
 const plan = fixturePlan(Object.fromEntries(CASES.map((id) => [id, "FX-FR-001"])));
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["gatePin", "specbenchTestbench", "terminal", "testbench", "testbenchStore"],
+  modules: ["gatePin", "specbenchTestbench", "terminal", "testbench"],
   desktop: true,
   checkout: (checkout) => {
     heads = initUnitRepository(checkout, { operator: OPERATOR });

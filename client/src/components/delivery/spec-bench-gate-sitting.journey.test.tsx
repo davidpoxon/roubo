@@ -462,7 +462,7 @@ class GateSittingServer extends RouboServer {
 const plan = fixturePlan(Object.fromEntries(CASES.map((id) => [id, "FX-FR-001"])));
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["gatePin", "specbenchTestbench", "testbench", "testbenchStore", "variantHost"],
+  modules: ["gatePin", "specbenchTestbench", "testbench", "variantHost"],
   desktop: true,
   checkout: (checkout) => {
     heads = initUnitRepository(checkout, { operator: OPERATOR, build: UNIT_BUILD });

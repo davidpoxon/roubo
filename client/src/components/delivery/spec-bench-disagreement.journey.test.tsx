@@ -174,7 +174,6 @@ function shortCommit(sha: string): string {
 const plan = fixturePlan(Object.fromEntries(CASES.map((id) => [id, "FX-FR-001"])));
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["testbenchStore"],
   desktop: true,
   checkout: (checkout) => {
     heads = initUnitRepository(checkout);

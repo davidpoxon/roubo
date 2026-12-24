@@ -46,6 +46,7 @@ import {
   declareServerJourney,
   initUnitRepository,
   journeyRecord,
+  withPlan,
   worktreeOf,
 } from "../../test/spec-bench-server";
 import "../../test/server-terminal-stub";
@@ -234,7 +235,8 @@ describe("Spec Bench setup journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
       "the launch handed the tooling a token, and the event endpoint accepted its event with it",
       OWNERS.launch,
       async () => {
-        tooling.start(await finishProvisioning(), journeyRecord());
+        const { record, files } = withPlan(journey.modules, journeyRecord());
+        tooling.start(await finishProvisioning(), record, files);
         await tooling.post([tooling.event("unit.changed", { status: "running" }, "A")]);
       },
     );

@@ -23,6 +23,7 @@ import {
   SPEC_FOLDER,
   connectClient,
   createSpecBench,
+  fixturePlan,
   fixtureProject,
   openEventSource,
   requestJson,
@@ -52,6 +53,7 @@ import {
   DELIVERY_CONTROLS_HOOK_PATH,
   DELIVERY_EVENT_HOOK_PATH,
   DELIVERY_RECORD_FILE,
+  type DeliveryCrossCheckResponse,
   type DeliveryLaunchDescriptor,
   type DeliverySnapshotResponse,
 } from "@roubo/shared/delivery-bench";
@@ -68,6 +70,7 @@ import {
 } from "@roubo/shared/testbench-contracts";
 import { deliveryEventNow } from "../../../shared/test/delivery";
 import { git, gitAt } from "../../../shared/test/git";
+import { caseResult } from "../../../shared/test/testbench";
 
 interface CreateBenchOptions {
   variant?: string;
@@ -245,6 +248,7 @@ interface CoreModules {
     DELIVERY_CROSS_CHECK_BACKSTOP_MS: number;
     DELIVERY_CROSS_CHECK_THROTTLE_MS: number;
     deliveryCrossCheckRunCount: (projectId: string, benchId: number) => number;
+    readDeliveryCrossCheck: (bench: Bench) => Promise<DeliveryCrossCheckResponse>;
     whenDeliveryCrossCheckIdle: (projectId: string, benchId: number) => Promise<void>;
     forgetDeliveryCrossCheck: (projectId?: string, benchId?: number) => void;
   };
@@ -253,6 +257,7 @@ interface CoreModules {
     broadcastBenchStatus: (bench: Bench) => void;
     _resetClientsForTest: () => void;
   };
+  testbenchStore: { computePlanHash: (plan: TestCasesPlan) => string };
 }
 
 const CORE: Record<keyof CoreModules, string> = {
@@ -264,6 +269,7 @@ const CORE: Record<keyof CoreModules, string> = {
   launcher: "services/delivery-session-launcher.js",
   crossCheck: "services/delivery-cross-check-loader.js",
   sse: "services/sse.js",
+  testbenchStore: "lib/testbench-store.js",
 };
 
 // The modules that only some journeys load.
@@ -293,7 +299,6 @@ interface ExtraModules {
     destroyAllSessions: () => void;
   };
   testbench: RouterModule;
-  testbenchStore: { computePlanHash: (plan: TestCasesPlan) => string };
   variantHost: { specbenchVariantHost: { componentRoot: (bench: Bench) => string } };
 }
 
@@ -304,7 +309,6 @@ const EXTRA: Record<keyof ExtraModules, string> = {
   specbenchTestbench: "lib/specbench-testbench-adapter.js",
   terminal: "services/terminal.js",
   testbench: "routes/testbench.js",
-  testbenchStore: "lib/testbench-store.js",
   variantHost: "lib/specbench-variant-host.js",
 };
 
@@ -622,10 +626,12 @@ export function declareServerJourney<
     const { bridge, modules, scratch, server } = journey;
     // The folder of the test goes at the end, and no refresh of the cross-check
     // may run git in a folder that is gone.
-    await Promise.all(
-      server.benches.map((bench) =>
-        modules.crossCheck.whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id),
-      ),
+    const crossChecks = await Promise.all(
+      server.benches.map(async (bench) => {
+        const read = await modules.crossCheck.readDeliveryCrossCheck(bench);
+        await modules.crossCheck.whenDeliveryCrossCheckIdle(PROJECT_ID, bench.id);
+        return read;
+      }),
     );
     modules.crossCheck.forgetDeliveryCrossCheck();
     await server.close();
@@ -635,6 +641,12 @@ export function declareServerJourney<
     modules.eventLog.forgetDeliveryEventLog();
     modules.controlOutbox.forgetDeliveryControlMemory();
     rmSync(scratch, { recursive: true, force: true });
+    // A record that disagrees with its workspace sends a notification, at a time
+    // that depends on the speed of the machine.
+    expect(
+      crossChecks.flatMap((read) => read.disagreements),
+      "the record of the delivery disagrees with its workspace",
+    ).toEqual([]);
   });
 
   return journey;
@@ -680,7 +692,8 @@ interface SetUpOptions {
 
 /**
  * Set up the launch-mode Spec Bench of the fixture spec, and start `tooling` on
- * it with `record`. The snapshot of the bench is readable then.
+ * it with `record`. The snapshot of the bench is readable then. A journey that
+ * gives no files gets those of `withPlan`.
  */
 export async function setUpSpecBench(
   { modules, server }: { modules: ServerModules; server: RouboServer },
@@ -693,7 +706,8 @@ export async function setUpSpecBench(
   const bench = server.benches.find((b) => b.id === id);
   if (bench === undefined) throw new Error(`the bench manager holds no bench ${id}`);
   expect(server.launches, "the launch-mode bench launched no session").toHaveLength(1);
-  tooling.start(bench, record, files);
+  const written = files === undefined ? withPlan(modules, record) : { record, files };
+  tooling.start(bench, written.record, written.files);
   await readSnapshot(id);
   return bench;
 }
@@ -817,6 +831,28 @@ export function verifyFiles(
       caseResults,
       updatedAt: new Date().toISOString(),
     },
+  };
+}
+
+/**
+ * `record`, and the plan and the results of its spec that agree with it: each
+ * case of a passed gate has passed, and no other case has a result.
+ */
+export function withPlan(
+  { testbenchStore }: ServerModules,
+  record: DeliveryRecord,
+): { record: DeliveryRecord; files: Record<string, unknown> } {
+  const { gates } = record.stack;
+  const plan = fixturePlan(
+    Object.fromEntries(gates.flatMap((gate) => gate.cases.map((id) => [id, "FX-FR-001"]))),
+  );
+  const planHash = testbenchStore.computePlanHash(plan);
+  const passed = gates
+    .filter((gate) => gate.status === "passed")
+    .flatMap((gate) => gate.cases.map((id) => [id, caseResult("passed")]));
+  return {
+    record: { ...record, plan_hash: planHash },
+    files: verifyFiles(plan, planHash, Object.fromEntries(passed)),
   };
 }
 

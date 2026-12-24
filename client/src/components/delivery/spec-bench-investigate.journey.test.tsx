@@ -160,7 +160,6 @@ let heads: Record<UnitId, string>;
 
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
 const journey = declareServerJourney({
-  modules: ["testbenchStore"],
   checkout: (checkout) => {
     heads = initUnitRepository(checkout, { build: BUILD });
   },

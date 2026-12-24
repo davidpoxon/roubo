@@ -127,9 +127,7 @@ function graphReadings(): Map<string, UnitReading> {
 }
 
 const owners = ownersOf(OWNERS, OUTSIDE_BLOCKED_BY);
-const journey = declareServerJourney({
-  modules: ["testbenchStore"],
-});
+const journey = declareServerJourney({});
 const step = journeySteps("SB-TC-026", () => journey.server.unrouted);
 
 declareIntegrationTest();

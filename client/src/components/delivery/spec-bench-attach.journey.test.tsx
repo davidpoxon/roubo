@@ -48,6 +48,7 @@ import {
   declareServerJourney,
   RouboServer,
   SPEC_SUMMARY_ROUTE,
+  withPlan,
 } from "../../test/spec-bench-server";
 import "../../test/server-terminal-stub";
 import {
@@ -126,14 +127,19 @@ function twoUnitsInRecord(): DeliveryRecord {
 
 const CHECKOUT_RECORD = join(SPEC_FOLDER, DELIVERY_RECORD_FILE);
 
-// A copy of the record into the spec folder of the checkout's working tree.
-function copyIntoCheckout(record: DeliveryRecord): void {
-  writeFileSync(join(journey.checkout, CHECKOUT_RECORD), `${JSON.stringify(record, null, 2)}\n`);
+// A copy of the record, and of the plan and the results of the spec, into the
+// spec folder of the checkout's working tree.
+function copyIntoCheckout(copied: DeliveryRecord): void {
+  const { record, files } = withPlan(journey.modules, copied);
+  for (const [name, value] of Object.entries({ [DELIVERY_RECORD_FILE]: record, ...files })) {
+    const file = join(journey.checkout, SPEC_FOLDER, name);
+    writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+  }
 }
 
 // A commit of the working tree's record on the checked-out branch.
 function commitCheckoutRecord(): void {
-  git(journey.checkout, "add", "--", CHECKOUT_RECORD);
+  git(journey.checkout, "add", "--", SPEC_FOLDER);
   git(journey.checkout, "commit", "-q", "-m", "delivery record");
 }
 

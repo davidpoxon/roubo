@@ -49,6 +49,7 @@ import {
   declareServerJourney,
   readSnapshot,
   RouboServer,
+  withPlan,
 } from "../../test/spec-bench-server";
 import "../../test/server-terminal-stub";
 import {
@@ -228,7 +229,11 @@ describe("Spec Bench auto mode journey", { timeout: JOURNEY_TIMEOUT_MS }, () => 
         expect(tooling.descriptor?.decisionMode, "the session was not launched in auto").toBe(
           "auto",
         );
-        tooling.start(created, initialRecord(tooling.descriptor?.decisionMode));
+        const { record, files } = withPlan(
+          journey.modules,
+          initialRecord(tooling.descriptor?.decisionMode),
+        );
+        tooling.start(created, record, files);
 
         await user.click(
           await screen.findByRole(
