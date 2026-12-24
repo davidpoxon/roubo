@@ -3,10 +3,10 @@
 // stand-ins: the one is another machine, the other belongs to the user.
 import { keychain } from "../test/live-keychain.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
 import request from "supertest";
 import router from "./plugins-github-oauth.js";
 import * as pluginManager from "../services/plugin-manager.js";
+import { appWith } from "../test/app.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../test/plugins.js";
@@ -16,9 +16,7 @@ const DEVICE_CODE = "device-code-of-github";
 const USER_CODE = "ABCD-1234";
 const SCOPES = ["repo", "read:org", "read:project", "security_events"];
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const app = appWith("/", router);
 
 const plugin = useLiveTracker("github-com", {
   permissions: makePermissions({

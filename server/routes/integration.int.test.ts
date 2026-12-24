@@ -4,23 +4,22 @@
 import { keychain } from "../test/live-keychain.js";
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
-import express from "express";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import request from "supertest";
 import type { IntegrationConfig, RegisteredProject } from "@roubo/shared";
 import router from "./integration.js";
 import * as overrides from "../services/integration-overrides.js";
 import { parseConfig } from "../services/config-parser.js";
 import { getRouboDir } from "../services/state.js";
+import { appWith } from "../test/app.js";
 import { useLivePlugins } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../test/plugins.js";
+import { oneTurn } from "../test/waits.js";
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const app = appWith("/", router);
 
 const live = useLiveProjects();
 const configSchema = {
@@ -478,11 +477,18 @@ describe("POST /:projectId/integration/test", () => {
     ]);
   });
 
-  it.each([
-    ["no category is on", { externalId: "octo/widget" }],
-    ["the plugin has no such request", widget],
-  ])("answers with the issues only when %s", async (_what, source) => {
-    given({ plugin: "github-com", sources: { Repository: [source] } });
+  it("asks for no alert category when no source has one on", async () => {
+    given({ plugin: "github-com", sources: { Repository: [{ externalId: "octo/widget" }] } });
+    plugin.answer("probeAlertCategories", { reports: [] });
+
+    const res = await requests.test({ token });
+
+    expect(res.body).toEqual({ ok: true, identity: JANE, categories: [issuesRow] });
+    expect(plugin.callsOf("probeAlertCategories")).toEqual([]);
+  });
+
+  it("answers with the issues only when the plugin has no such request", async () => {
+    given({ plugin: "github-com", sources: { Repository: [widget] } });
 
     const res = await requests.test({ token });
 
@@ -877,6 +883,22 @@ describe("GET /:projectId/integration/source-options", () => {
         config: { plugin: "github-com" },
       },
     ]);
+  });
+
+  // The user waits for this list with the search field open.
+  it("gives up after 5 seconds when the plugin does not answer", async () => {
+    given({ plugin: "github-com" });
+    plugin.hang("getSourceOptions");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+
+    const answer = requests.read("source-options?category=board").then((res) => res);
+    while (plugin.callsOf("getSourceOptions").length === 0) await oneTurn();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const res = await answer;
+    expect(res.status).toBe(502);
+    expect(res.body.error).toContain("timed out after 5000ms");
   });
 });
 

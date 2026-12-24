@@ -14,7 +14,12 @@ import { removeConsent, upsertConsent } from "../services/plugin-consent-state.j
 import { spawnProbe } from "../services/probe-spawn.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
-import { LISTED_MODEL, LISTING_AGENT, useLiveAgents } from "../test/live-agents.js";
+import {
+  installListingCommand,
+  LISTED_MODEL,
+  LISTING_AGENT,
+  useLiveAgents,
+} from "../test/live-agents.js";
 
 const app = appWith("/api/agents", router);
 const agentsDir = path.join(state.getRouboDir(), "agents");
@@ -51,6 +56,7 @@ it("AP-TC-012 GET /api/agents gives an empty list when no agent plugin is instal
 });
 
 describe("with agents", () => {
+  installListingCommand();
   useLiveAgents([
     { id: "claude-code", name: "Claude Code", configSchema: CLAUDE_SCHEMA },
     { id: "codex-cli", name: "Codex CLI", configSchema: CODEX_SCHEMA },
@@ -65,7 +71,11 @@ describe("with agents", () => {
       ...LISTING_AGENT,
       agentCompatibility: {
         ...WINDOW,
-        probe: { command: "/bin/echo", args: ["2.1.180"], parse: "semver" },
+        probe: {
+          command: LISTING_AGENT.choiceProbes.model.command,
+          args: ["2.1.180"],
+          parse: "semver",
+        },
       },
     },
   ]);

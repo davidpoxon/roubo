@@ -15,6 +15,7 @@ interface TrackerFile {
   template: NormalizedIssue;
   calls: { method: string; params: unknown }[];
   refusals: Record<string, string>;
+  hangs: string[];
   answers: Record<string, unknown>;
   login: { slot: string; token: string } | null;
 }
@@ -36,6 +37,8 @@ export interface LiveTracker {
   callsOf(method: string): unknown[];
   /** Let each request of this method fail with this message. */
   refuse(method: string, message: string): void;
+  /** Give no answer to each request of this method. */
+  hang(method: string): void;
   /**
    * Answer each request of this method with this value. It gives the tracker a
    * method that it does not have, or takes the place of one that it has.
@@ -84,6 +87,7 @@ export function useLiveTracker(id: string, manifest: Partial<PluginManifest> = {
       template,
       calls: [],
       refusals: {},
+      hangs: [],
       answers: {},
       login: null,
     };
@@ -129,6 +133,7 @@ export function useLiveTracker(id: string, manifest: Partial<PluginManifest> = {
         .calls.filter((call) => call.method === method)
         .map((call) => call.params),
     refuse: (method, message) => change((state) => void (state.refusals[method] = message)),
+    hang: (method) => change((state) => void state.hangs.push(method)),
     answer: (method, value) => change((state) => void (state.answers[method] = value)),
     stop: (as) => (as === "disabled" ? pluginManager.disable(id) : plugins.crash(id)),
     start: () => plugins.start(id),

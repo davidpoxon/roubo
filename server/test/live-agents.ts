@@ -1,7 +1,8 @@
 // Real agent plugins for a route test.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { beforeEach } from "vitest";
+import { beforeAll, beforeEach } from "vitest";
 import type {
   AgentLaunchDescriptor,
   NotificationWiring,
@@ -72,9 +73,13 @@ export function useScriptedAgent(manifest: AgentManifest): ScriptedAgent {
   return agent;
 }
 
+const LISTING_COMMAND = ".local/bin/roubo-test-list-models";
+
 /**
  * An agent whose command names its models: `m-alpha` and `m-beta`. The schema
- * takes each text for a model, and has a list of its own for the effort.
+ * takes each text for a model, and has a list of its own for the effort. The
+ * command is in no folder of the PATH, but where the manifest says that it is:
+ * a test file puts it there with `installListingCommand`.
  */
 export const LISTING_AGENT = {
   id: "cursor-cli",
@@ -94,14 +99,24 @@ export const LISTING_AGENT = {
       },
     },
   },
+  agentInstallLocations: [`~/${LISTING_COMMAND}`],
   choiceProbes: {
     model: {
-      command: "/bin/echo",
+      command: path.basename(LISTING_COMMAND),
       args: ["m-alpha - Alpha\nm-beta - Beta"],
       parse: "dash-line-pairs",
     },
   },
 } satisfies AgentManifest;
+
+/** Install the command of `LISTING_AGENT` for the tests of the file. */
+export function installListingCommand(): void {
+  beforeAll(() => {
+    const file = path.join(os.homedir(), LISTING_COMMAND);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '#!/bin/sh\nexec /bin/echo "$@"\n', { mode: 0o755 });
+  });
+}
 
 /** The model of `LISTING_AGENT` in a schema that has the models of the command. */
 export const LISTED_MODEL = {

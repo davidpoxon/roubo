@@ -348,8 +348,9 @@ describe("a launch with a jig", () => {
 
   it("takes the default jig of the project for the id of the built-in one", async () => {
     addJig();
-    await launch({ jigId: "__global_default__" }).expect(201);
-    expect(prompt()).not.toBe("Push feature/test");
+    const builtIn = await launch({ jigId: "__global_default__" }).expect(201);
+    expect(builtIn.body).toMatchObject({ label: "Acme 1 - Test Project #1", jigInjected: true });
+    expect(prompt()).toMatch(/^You are working on \*\*Test Project\*\* on branch `feature\/test`/);
 
     live.saveConfig("project-1", { jigs: { defaultJig: "my-jig" } });
     const res = await launch({ jigId: "__global_default__" }).expect(201);

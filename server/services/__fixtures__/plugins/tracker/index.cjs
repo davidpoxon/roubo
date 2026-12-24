@@ -63,17 +63,22 @@ async function checkToken({ slot, token }) {
 connection.onRequest(async (method, params) => {
   const state = JSON.parse(fs.readFileSync(FILE, "utf8"));
   const checksToken = method === "validateConfig" && state.login !== null;
-  const known = [state.refusals, state.answers, METHODS].some((has) => Object.hasOwn(has, method));
+  const known =
+    state.hangs.includes(method) ||
+    [state.refusals, state.answers, METHODS].some((has) => Object.hasOwn(has, method));
   if (!known && !checksToken) {
     throw new rpc.ResponseError(rpc.ErrorCodes.MethodNotFound, `Unhandled method ${method}`);
   }
   state.calls.push({ method, params });
   try {
+    if (state.hangs.includes(method)) return new Promise(() => {});
     if (state.refusals[method]) throw new Error(state.refusals[method]);
     if (Object.hasOwn(state.answers, method)) return state.answers[method];
     if (METHODS[method]) return METHODS[method](state, params);
   } finally {
-    fs.writeFileSync(FILE, JSON.stringify(state));
+    // A test can read the file at any time, so it is always a whole one.
+    fs.writeFileSync(`${FILE}.new`, JSON.stringify(state));
+    fs.renameSync(`${FILE}.new`, FILE);
   }
   return checkToken(state.login);
 });

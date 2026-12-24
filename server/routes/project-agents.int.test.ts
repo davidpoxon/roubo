@@ -15,7 +15,12 @@ import { removeConsent, upsertConsent } from "../services/plugin-consent-state.j
 import { spawnProbe } from "../services/probe-spawn.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
-import { LISTED_MODEL, LISTING_AGENT, useLiveAgents } from "../test/live-agents.js";
+import {
+  installListingCommand,
+  LISTED_MODEL,
+  LISTING_AGENT,
+  useLiveAgents,
+} from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 
 const live = useLiveProjects();
@@ -55,6 +60,7 @@ it("gives an empty list when no agent plugin is installed", async () => {
 });
 
 describe("with agents", () => {
+  installListingCommand();
   useLiveAgents([
     { id: "claude-code", name: "Claude Code", configSchema: CLAUDE_SCHEMA },
     { id: "codex-cli", configSchema: closed({ effort: { type: "string", enum: ["low"] } }) },
