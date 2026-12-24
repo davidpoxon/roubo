@@ -23,6 +23,7 @@ import * as api from "../../lib/api";
 import { v3FixtureRecord } from "../../test/delivery-v3-fixture";
 import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { planCase, testbenchPlan } from "../../test/testbench-plan";
 import DecisionCard from "./DecisionCard";
 import { screenFixtureBench } from "./screen-fixture-bench";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
@@ -379,36 +380,20 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
   const second = { ...first, id: "D-6", case: "DCB-TC-014", evidence: "The strip lists 5 items." };
 
   function planWithCase() {
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
-      plan: {
-        $schema: "x",
-        schemaVersion: "1.2.0",
-        specSlug: "demo-spec",
-        cases: [
-          {
-            id: "DCB-TC-013",
-            title: "Find what needs the operator and act on it from the strip",
-            area: "strip",
-            level: 1,
-            type: "e2e_flow",
-            tags: [],
-            linked_requirement_ids: ["DCB-FR-007"],
-            linked_user_story_ids: [],
-            steps: [
-              {
-                id: "S1",
-                instruction: "Open the Delivery tab",
-                observations: [{ id: "O1", expected: "The strip has the layer first" }],
-              },
-            ],
-          },
-        ],
-      },
-      results: null,
-      stale: false,
-      planHash: "h",
-      recovered: false,
-    } as api.TestbenchPlanResponse);
+    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+      testbenchPlan([
+        {
+          ...planCase("DCB-TC-013", "Find what needs the operator and act on it from the strip"),
+          steps: [
+            {
+              id: "S1",
+              instruction: "Open the Delivery tab",
+              observations: [{ id: "O1", expected: "The strip has the layer first" }],
+            },
+          ],
+        },
+      ]),
+    );
   }
 
   it("test_dcb_tc_085_the_card_shows_the_case_with_its_steps_the_evidence_and_met_and_not_met", async () => {
