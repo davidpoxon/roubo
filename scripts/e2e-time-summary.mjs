@@ -11,14 +11,11 @@ import { E2E_BUDGET_MS, LIMIT_FACTOR, testCell, timeText } from "./lib/test-time
 const folder = process.argv[2];
 const count = Number(process.argv[3]);
 
-// The number of a shard is in the name of its folder: playwright-times-<run>-shard-<n>.
 const shards = new Map(
   readdirSync(folder, { recursive: true })
     .filter((path) => path.endsWith("times.json"))
-    .map((path) => [
-      Number(/-shard-(\d+)/.exec(path)[1]),
-      JSON.parse(readFileSync(join(folder, path), "utf8")),
-    ]),
+    .map((path) => JSON.parse(readFileSync(join(folder, path), "utf8")))
+    .map(({ shard, tests }) => [shard, tests]),
 );
 if (shards.size === 0) throw new Error(`No times.json in ${folder}`);
 
@@ -30,7 +27,7 @@ const limit = E2E_BUDGET_MS * LIMIT_FACTOR;
 const text = [
   "## Browser tests over their time budget",
   "",
-  `${slow.length} of ${all.length} tests took longer than ${timeText(E2E_BUDGET_MS)}. The shard ran each one over ${timeText(limit)} again, and it fails when a test is over that limit both times.`,
+  `${slow.length} of ${all.length} tests took longer than ${timeText(E2E_BUDGET_MS)}. In a check of a pull request, the shard runs each one over ${timeText(limit)} again, and it fails when a test is over that limit both times.`,
   "",
   ...(slow.length === 0
     ? []

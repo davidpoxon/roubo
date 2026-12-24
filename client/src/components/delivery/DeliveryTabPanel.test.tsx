@@ -823,7 +823,9 @@ describe("DeliveryTabPanel", () => {
       vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
       await passTime(0);
+      await openCostView(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
       const state = screen.getByTestId("delivery-lifecycle");
+      expect(state).toBeVisible();
       expect(state).toHaveTextContent("running");
 
       const ended = record();

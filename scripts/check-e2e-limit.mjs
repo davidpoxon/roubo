@@ -13,7 +13,7 @@ const LIMIT_MS = E2E_BUDGET_MS * LIMIT_FACTOR;
 const AGAIN = ".playwright/times/again.json";
 
 const overLimit = (path) =>
-  JSON.parse(readFileSync(path, "utf8")).filter(({ ms }) => ms > LIMIT_MS);
+  JSON.parse(readFileSync(path, "utf8")).tests.filter(({ ms }) => ms > LIMIT_MS);
 const keyOf = ({ file, name }) => `${file} ${name}`;
 
 const first = new Map(overLimit(E2E_TIMES).map((test) => [keyOf(test), test]));

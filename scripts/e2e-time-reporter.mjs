@@ -15,6 +15,7 @@ export default class E2eTimeReporter {
   tests = new Map();
 
   onBegin(config) {
+    this.shard = config.shard?.current ?? 1;
     this.root = config.configFile === undefined ? config.rootDir : dirname(config.configFile);
   }
 
@@ -28,7 +29,8 @@ export default class E2eTimeReporter {
 
   onEnd() {
     mkdirSync(dirname(E2E_TIMES), { recursive: true });
-    writeFileSync(E2E_TIMES, JSON.stringify([...this.tests.values()]));
+    const tests = [...this.tests.values()];
+    writeFileSync(E2E_TIMES, JSON.stringify({ shard: this.shard, tests }));
   }
 
   // Another reporter shows the result.
