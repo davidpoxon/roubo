@@ -15,7 +15,7 @@ import type { useTeardownTracker } from "../hooks/useClearingTracker";
 import { ApiError } from "../lib/api";
 import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord } from "../test/delivery-fixtures";
+import { deliveryReadError, fourUnitRecord, NO_DELIVERY_RECORD } from "../test/delivery-fixtures";
 import { refusal, server } from "../test/fake-server";
 
 const mockNavigate = vi.fn();
@@ -1118,11 +1118,7 @@ describe("BenchCard", () => {
       mockNavigate.mockClear();
       server.answer(
         FETCH_DELIVERY,
-        refusal(409, {
-          error: "missing decisions",
-          code: "DELIVERY_NONCONFORMANT",
-          section: "decisions",
-        }),
+        refusal(409, deliveryReadError({ ...fourUnitRecord(), decisions: undefined })),
       );
       renderCard(specBench());
       const error = await screen.findByTestId("specbench-card-error");
@@ -1141,13 +1137,10 @@ describe("BenchCard", () => {
 
     it("says a missing record is not there yet, without danger-text, and offers Open bench", async () => {
       makeDefaultMutations();
-      server.answer(
-        FETCH_DELIVERY,
-        refusal(409, { error: "no record", code: "DELIVERY_RECORD_MISSING" }),
-      );
+      server.answer(FETCH_DELIVERY, refusal(409, NO_DELIVERY_RECORD));
       renderCard(specBench());
       const error = await screen.findByTestId("specbench-card-error");
-      expect(error).toHaveTextContent("No delivery record yet");
+      expect(error).toHaveTextContent(/^No delivery record yet$/);
       expect(error.className).not.toContain("text-danger-text");
       expect(screen.queryByText("No controls until the record conforms")).toBeNull();
       expect(screen.getByRole("button", { name: "Open bench" })).toBeInTheDocument();

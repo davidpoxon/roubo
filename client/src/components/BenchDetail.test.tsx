@@ -1773,10 +1773,12 @@ describe("BenchDetail", () => {
       state: "single-source",
       source: { sourceId: "acme-1a2b", label: "ACME workplace", registered: true },
     };
+    const notInstalled =
+      "Component plugin 'google-clasp' for component 'server' is not installed; it is available from ACME workplace (registered). Install it from that source to start 'server'.";
     const missingPluginError = () =>
-      new ApiError("not installed", 400, "COMPONENT_NOT_BOUND", { resolution });
+      new ApiError(notInstalled, 400, "COMPONENT_NOT_BOUND", { resolution });
     const missingPlugin = refusal(400, {
-      error: "not installed",
+      error: notInstalled,
       code: "COMPONENT_NOT_BOUND",
       resolution,
     });
