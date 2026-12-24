@@ -93,9 +93,7 @@ vi.mock("./env.js", () => ({
   resolveAgentCommand: envMocks.resolveAgentCommand,
 }));
 
-const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock("node-pty", () => ({ spawn: spawnMock }));
-
+import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
   createAgentSession,
   destroyAllSessions,
@@ -105,7 +103,6 @@ import {
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
 import { resetAgentVersionProbeCache } from "./agent-version-probe.js";
 import { AgentCommandNotFoundError } from "./env.js";
-import { createMockPty as mockPty } from "../test/terminal.js";
 
 const VERSION_PROBE = {
   args: ["--version"],
@@ -113,12 +110,6 @@ const VERSION_PROBE = {
   minVersion: "2.1.111",
   testedCeiling: "2.1.205",
 };
-
-type MockPty = ReturnType<typeof mockPty>;
-
-function lastPty(): MockPty {
-  return spawnMock.mock.results[spawnMock.mock.results.length - 1].value as MockPty;
-}
 
 /** The failure a session ended up carrying, read the way the client reads it. */
 function failureFor(sessionId: string): AgentLaunchFailure | undefined {
@@ -139,7 +130,7 @@ let workspace: string;
 beforeEach(() => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-launch-failure-"));
   resetAgentVersionProbeCache();
-  spawnMock.mockReset().mockImplementation(() => mockPty());
+  spawnMock.mockReset();
   envMocks.resolveAgentCommand.mockReset().mockImplementation((command: string) => command);
   probeSpawnMocks.spawnProbe
     .mockReset()

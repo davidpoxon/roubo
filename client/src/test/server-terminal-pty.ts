@@ -5,30 +5,8 @@ import { rmSync } from "node:fs";
 import { afterAll, vi } from "vitest";
 import type { TerminalSession } from "@roubo/shared";
 
-export interface FakePtyProcess {
-  pid: number;
-  written: string[];
-  write(data: string): void;
-  resize(cols: number, rows: number): void;
-  kill(): void;
-  onData(listener: (data: string) => void): { dispose: () => void };
-  onExit(listener: (exit: { exitCode: number; signal?: number }) => void): {
-    dispose: () => void;
-  };
-  exit(exitCode: number): void;
-}
+const terminalServices = vi.hoisted(() => ({ rouboDir: "" }));
 
-const terminalServices = vi.hoisted(() => ({
-  rouboDir: "",
-  spawnPty: undefined as (() => FakePtyProcess) | undefined,
-}));
-
-vi.mock("node-pty", () => ({
-  spawn: vi.fn(() => {
-    if (terminalServices.spawnPty === undefined) throw new Error("no PTY stand-in");
-    return terminalServices.spawnPty();
-  }),
-}));
 vi.mock("../../../server/services/state.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const fs = await import("node:fs");
@@ -45,11 +23,13 @@ vi.mock("../../../server/services/state.js", async (importOriginal) => {
   };
 });
 
+import { spawnMock } from "../../../server/test/fake-pty.js";
 import {
   createSession,
   destroyAllSessions,
   getSessions,
 } from "../../../server/services/terminal.js";
+import { createMockPty, type MockPty } from "../../../server/test/terminal.js";
 import { PROJECT_ID } from "./spec-bench-journey";
 import { RouboServer, type ServerPlace } from "./spec-bench-server";
 
@@ -59,49 +39,21 @@ afterAll(() => {
   }
 });
 
-function fakePty(): FakePtyProcess {
-  const dataListeners = new Set<(data: string) => void>();
-  const exitListeners = new Set<(exit: { exitCode: number; signal?: number }) => void>();
-  const written: string[] = [];
-  let ended = false;
-  const pty: FakePtyProcess = {
-    pid: 4242,
-    written,
-    write: (data) => {
-      written.push(data);
-    },
-    resize: () => undefined,
-    kill: () => pty.exit(0),
-    onData: (listener) => {
-      dataListeners.add(listener);
-      return { dispose: () => dataListeners.delete(listener) };
-    },
-    onExit: (listener) => {
-      exitListeners.add(listener);
-      return { dispose: () => exitListeners.delete(listener) };
-    },
-    exit: (exitCode) => {
-      if (ended) return;
-      ended = true;
-      for (const listener of [...exitListeners]) listener({ exitCode });
-    },
-  };
-  return pty;
-}
-
 /** A server whose launches open a session in the real terminal service. */
 export class TerminalServer extends RouboServer {
   /** The session and the process of each launch, in order. */
   sessions: TerminalSession[] = [];
-  processes: FakePtyProcess[] = [];
+  processes: MockPty[] = [];
 
   constructor(at: ServerPlace, options?: ConstructorParameters<typeof RouboServer>[1]) {
     super(at, options);
-    terminalServices.spawnPty = () => {
-      const pty = fakePty();
+    spawnMock.mockImplementation(() => {
+      const pty = createMockPty();
+      // A process that the server stops ends, as a real one does.
+      pty.kill.mockImplementation(() => pty._emit("exit", { exitCode: 0 }));
       this.processes.push(pty);
       return pty;
-    };
+    });
   }
 
   protected override openSession(launch: Parameters<RouboServer["openSession"]>[0]): string {
@@ -118,6 +70,6 @@ export class TerminalServer extends RouboServer {
   override close(): void {
     void super.close();
     destroyAllSessions();
-    terminalServices.spawnPty = undefined;
+    spawnMock.mockReset();
   }
 }

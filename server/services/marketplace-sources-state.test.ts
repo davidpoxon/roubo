@@ -3,26 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { keychain } from "../test/live-keychain.js";
 import { freshly } from "../test/modules.js";
 
 const freshImport = () => freshly(() => import("./marketplace-sources-state.js"));
 const statePath = () => path.join(sandboxRoot, ".roubo", "marketplace-sources.json");
-
-// In-memory keyring shared across module resets so the OS keychain is never
-// touched in tests. Hoisted so the vi.mock factory (also hoisted) can close over
-// it, and stable across vi.resetModules() so a simulated restart keeps its
-// credentials.
-const keyring = vi.hoisted(() => new Map<string, string>());
-
-vi.mock("./credential-store.js", () => ({
-  set: vi.fn(async (pluginId: string, slot: string, value: string) => {
-    keyring.set(`${pluginId}/${slot}`, value);
-  }),
-  deleteSlot: vi.fn(async (pluginId: string, slot: string) => {
-    keyring.delete(`${pluginId}/${slot}`);
-  }),
-  get: vi.fn(async (pluginId: string, slot: string) => keyring.get(`${pluginId}/${slot}`) ?? null),
-}));
 
 let sandboxRoot: string;
 let originalHome: string | undefined;
@@ -35,7 +20,6 @@ beforeEach(async () => {
   originalProduction = process.env.ROUBO_PRODUCTION;
   process.env.HOME = sandboxRoot;
   process.env.ROUBO_PRODUCTION = "1";
-  keyring.clear();
   vi.clearAllMocks();
   mod = await freshImport();
 });
@@ -113,7 +97,7 @@ describe("addSource", () => {
 
     // Stored in the keyring under account `source:<id>/token`.
     const id = result.source.id;
-    expect(keyring.get(`source:${id}/token`)).toBe(secret);
+    expect(keychain.secret(`source:${id}`, "token")).toBe(secret);
 
     // Not on disk: the row carries only the boolean.
     const onDisk = fs.readFileSync(statePath(), "utf-8");
@@ -122,13 +106,11 @@ describe("addSource", () => {
   });
 
   it("registers without a credential (hasCredential false, keyring untouched)", async () => {
-    const credStore = await import("./credential-store.js");
     const result = await mod.addSource({ url: URL_A });
     expect(result.outcome).toBe("created");
     if (result.outcome !== "created") return;
     expect(result.source.hasCredential).toBe(false);
-    expect(credStore.set).not.toHaveBeenCalled();
-    expect(keyring.size).toBe(0);
+    expect(keychain.secrets()).toEqual({});
   });
 
   it("performs a pure write with no network call to the candidate URL", async () => {
@@ -176,7 +158,7 @@ describe("addSource", () => {
     expect(again.source.id).toBe(id);
     expect(again.source.registeredAt).toBe(originalRegisteredAt);
     // Keyring now holds the replacement credential.
-    expect(keyring.get(`source:${id}/token`)).toBe("second-token");
+    expect(keychain.secret(`source:${id}`, "token")).toBe("second-token");
   });
 
   it("generates a deterministic, keyring-safe slug id from the URL", async () => {
@@ -208,16 +190,14 @@ describe("addSource", () => {
 // reads it here and hands it to that source's catalog client.
 describe("readSourceCredential", () => {
   it("reads back the credential a registration stored, from the keyring account", async () => {
-    const credStore = await import("./credential-store.js");
     const secret = "ghp_multi_source_token";
     const result = await mod.addSource({ url: URL_A, credential: secret });
     expect(result.outcome).toBe("created");
     if (result.outcome !== "created") return;
 
     await expect(mod.readSourceCredential(result.source.id)).resolves.toBe(secret);
-    // Read from the namespaced account the row was written under: the `source:`
-    // prefix keeps it from colliding with a plugin id's slot.
-    expect(credStore.get).toHaveBeenCalledWith(`source:${result.source.id}`, "token");
+    // The `source:` prefix of the account keeps it from colliding with a plugin id's slot.
+    expect(keychain.secrets()).toEqual({ [`source:${result.source.id}/token`]: secret });
   });
 
   it("returns null for a source registered without a credential", async () => {
@@ -249,7 +229,6 @@ describe("removeSource", () => {
   });
 
   it("removes the row, its keyring credential, and its cache directory", async () => {
-    const credStore = await import("./credential-store.js");
     const added = await mod.addSource({ url: URL_A, credential: "tok" });
     expect(added.outcome).toBe("created");
     if (added.outcome !== "created") return;
@@ -264,19 +243,17 @@ describe("removeSource", () => {
     expect(result).toBe("removed");
     expect(mod.listSources()).toHaveLength(0);
     expect(fs.existsSync(cacheDir)).toBe(false);
-    expect(credStore.deleteSlot).toHaveBeenCalledWith(`source:${id}`, "token");
-    expect(keyring.has(`source:${id}/token`)).toBe(false);
+    expect(keychain.secrets()).toEqual({});
   });
 
   it("still reports removed when the keyring credential delete fails", async () => {
-    const credStore = await import("./credential-store.js");
     const added = await mod.addSource({ url: URL_A, credential: "tok" });
     expect(added.outcome).toBe("created");
     if (added.outcome !== "created") return;
     // A headless-Linux keyring can be unavailable. The row is already persisted as
     // removed before cleanup, so a keyring delete failure is logged, not propagated:
     // the removal must not be reported as failed after it already completed.
-    vi.mocked(credStore.deleteSlot).mockRejectedValueOnce(new Error("keyring unavailable"));
+    keychain.refuse("keyring unavailable");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await mod.removeSource(added.source.id);
     expect(result).toBe("removed");
@@ -377,13 +354,15 @@ describe("removeSource", () => {
   });
 
   it("skips the keyring delete for a credential-less source", async () => {
-    const credStore = await import("./credential-store.js");
     const added = await mod.addSource({ url: URL_A });
     expect(added.outcome).toBe("created");
     if (added.outcome !== "created") return;
+    // A request that the keychain refuses writes a warning.
+    keychain.refuse("keyring unavailable");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await mod.removeSource(added.source.id);
     expect(result).toBe("removed");
-    expect(credStore.deleteSlot).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

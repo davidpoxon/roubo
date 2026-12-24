@@ -13,6 +13,7 @@ import request from "supertest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import "../test/live-keychain.js";
 import { appWith } from "../test/app.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import type {
@@ -94,7 +95,6 @@ vi.mock("./plugin-manager.js", async () => {
 });
 
 vi.mock("./project-registry.js", () => ({ applyProjectsFileEdit: vi.fn(() => []) }));
-vi.mock("./credential-store.js", () => ({ set: vi.fn(() => Promise.resolve()) }));
 
 let home: string;
 let dir: string;

@@ -64,9 +64,6 @@ vi.mock("./services/env.js", () => ({
   resolveAgentCommand: (command: string) => command,
 }));
 
-const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock("node-pty", () => ({ spawn: spawnMock }));
-
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
 
 vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
@@ -74,9 +71,9 @@ vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
 });
 
+import { spawnMock } from "./test/fake-pty.js";
 import { createAgentSession, destroyAllSessions } from "./services/terminal.js";
 import hooksRouter from "./routes/hooks.js";
-import { createMockPty as mockPty } from "./test/terminal.js";
 
 const rouboDir = hoisted.rouboDir;
 fs.mkdirSync(rouboDir, { recursive: true });
@@ -119,7 +116,6 @@ describe("spawned-notifier wiring, end to end (#1113)", () => {
     const port = String((server.address() as AddressInfo).port);
     vi.stubEnv("ROUBO_PORT", port);
 
-    spawnMock.mockImplementation(() => mockPty());
     pipelineMocks.prepareAgentLaunch.mockResolvedValue({
       pluginId: "acme-agent",
       manifest: { id: "acme-agent", name: "Acme Agent", kind: "agent" },

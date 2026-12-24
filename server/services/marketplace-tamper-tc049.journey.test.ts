@@ -26,29 +26,13 @@
 // provenance stamping, the install routing, the unpack, and the sha256 recompute +
 // comparison. Stood in, at the process boundaries only: the catalog fetch
 // (catalog-client is mocked so the hostile source serves its entry without a network
-// round-trip), the network download (undici.fetch streams a REAL gzipped tarball built
-// on disk), the plugin registry/runtime (plugin-manager), the provenance ledger's file
+// round-trip), the network (undici.fetch streams a REAL gzipped tarball built on disk,
+// and no host name has an address), the plugin registry/runtime (plugin-manager), the provenance ledger's file
 // IO (plugin-provenance-state), the OS keyring (credential-store), and the state
 // directory (state.getRouboDir is redirected to a sandbox tmpdir so the journey NEVER
 // writes the developer's real ~/.roubo). Redirecting the state dir rather than mocking
 // the registry module keeps addSource() and its persistence real, which is exactly what
 // S002-O02 asserts. The journey runs under `npm test`.
-//
-// One boundary is NOT stood in, and it is the one exception to "no network": guardedFetch
-// resolves the asset host and rechecks the resolved addresses BEFORE it calls fetchImpl,
-// and plugin-installer injects no lookup seam, so the DNS lookup for the hostile host runs
-// against the real resolver on every S004 run. No artifact bytes cross the network (those
-// come from the mocked undici.fetch); only the lookup does. It is harmless here because
-// the host lives under `.invalid` (RFC 2606 reserves it, so it cannot resolve) and
-// recheckResolvedAddresses swallows a resolution failure, adding no block and no connect
-// pin. The one environment that would turn this red is a resolver that hijacks NXDOMAIN to
-// a link-local or cloud-metadata address (169.254.0.0/16 and friends): that range is HARD
-// blocked, and recheckResolvedAddresses rejects it regardless of consent. A hijack to a
-// private or loopback address would NOT turn it red: that range is SOFT blocked, and SOFT
-// is rejected only when the hop is not the consented origin, whereas here the asset URL IS
-// the consented source origin (the fixture puts the catalog and the asset on one origin).
-// Origin scoping itself is NOT proven here (see S004-O01 below); it is covered by #956's
-// own unit tests.
 //
 // The TC-049 precondition that makes this the TAMPER journey and not a different one:
 // the hostile catalog declares a VALID-FORMAT sha256 that does not match the served
@@ -133,13 +117,6 @@ vi.mock("./plugin-manager.js", () => ({
   uninstallForUpdate: vi.fn(),
 }));
 
-vi.mock("undici", () => ({
-  fetch: vi.fn(),
-  // guarded-fetch builds a connect-pinning Agent (#960); the mocked fetch
-  // ignores the dispatcher, so a constructable stub is all this mock needs.
-  Agent: vi.fn(),
-}));
-
 // The provenance ledger's persistence boundary: commit records the chosen source to
 // ~/.roubo/plugins-provenance.json (#966). Never reached on this journey (the
 // install fails before commit), but mocked so a regression that DID reach it could
@@ -150,16 +127,6 @@ vi.mock("./plugin-provenance-state.js", () => ({
   removeProvenance: vi.fn(),
   getProvenance: vi.fn(() => null),
   markOrphanedBySource: vi.fn(),
-}));
-
-// The OS keyring boundary (TC-049 precondition: "OS keyring is available"). The
-// hostile source registers WITHOUT a credential, so nothing here is exercised on the
-// happy path; it is stubbed so no code path can spawn a real keyring process
-// (`security find-generic-password`) during the journey.
-vi.mock("./credential-store.js", () => ({
-  set: vi.fn(async () => {}),
-  get: vi.fn(async () => null),
-  deleteSlot: vi.fn(async () => {}),
 }));
 
 // Redirect ONLY the state-directory resolution, keeping atomicWrite and the rest of
@@ -177,6 +144,8 @@ vi.mock("./state.js", async (importActual) => {
   };
 });
 
+import "../test/fake-network.js";
+import "../test/live-keychain.js";
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";

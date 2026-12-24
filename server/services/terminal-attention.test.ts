@@ -38,9 +38,6 @@ vi.mock("./env.js", () => ({
   resolveAgentCommand: (command: string) => command,
 }));
 
-const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock("node-pty", () => ({ spawn: spawnMock }));
-
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
 
 vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
@@ -48,6 +45,7 @@ vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
 });
 
+import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
   NOTIFICATION_TYPE_ATTENTION,
   attentionOfNotificationType,
@@ -61,7 +59,7 @@ import {
 import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { broadcastDeliveryFrame } from "./sse.js";
-import { createMockPty, createMockWs, lastPtyOf } from "../test/terminal.js";
+import { createMockWs } from "../test/terminal.js";
 
 const HTTP_HOOK_NOTIFICATION = {
   kind: "http-hook",
@@ -133,7 +131,7 @@ function host(sessionId: string, live: boolean): void {
 
 beforeEach(() => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-attention-ws-"));
-  spawnMock.mockReset().mockImplementation(() => createMockPty());
+  spawnMock.mockReset();
   pipelineMocks.prepareAgentLaunch.mockReset();
   stateMocks.atomicWrite.mockReset();
   vi.mocked(notificationService.createNotification).mockReset();
@@ -215,7 +213,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     host(session.id, true);
     expect(noteWaitingNotification(bench, session.id, "idle_prompt")).toBe(false);
     vi.useFakeTimers();
-    lastPtyOf(spawnMock)._emit("data", "done");
+    lastPty()._emit("data", "done");
     vi.advanceTimersByTime(60_000);
     expect(notificationService.createNotification).not.toHaveBeenCalled();
   });
@@ -224,7 +222,7 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     const session = await launch();
     host(session.id, true);
     noteWaitingNotification(bench, session.id, "permission_prompt");
-    lastPtyOf(spawnMock)._emit("exit", { exitCode: 0 });
+    lastPty()._emit("exit", { exitCode: 0 });
     expect(getSessionAttention(session.id)).toBeNull();
   });
 });
@@ -278,7 +276,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(noteWaitingNotification(bench, session.id, undefined)).toBe(true);
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPtyOf(spawnMock)._emit("data", "done");
+    lastPty()._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -294,7 +292,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "idle_prompt");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPtyOf(spawnMock)._emit("data", "done");
+    lastPty()._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -311,7 +309,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "agent_completed");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPtyOf(spawnMock)._emit("data", "done");
+    lastPty()._emit("data", "done");
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,

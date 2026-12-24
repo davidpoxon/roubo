@@ -11,7 +11,6 @@ import {
   live,
   openStream,
   operator,
-  OPERATOR,
   post,
   quietRecord,
   readControls,
@@ -20,6 +19,7 @@ import {
   writePlan,
   writeRecord,
 } from "../../test/live-delivery";
+import { OPERATOR } from "../../../../server/test/git-identity.js";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";

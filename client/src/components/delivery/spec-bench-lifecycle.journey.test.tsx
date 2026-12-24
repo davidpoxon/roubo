@@ -286,7 +286,7 @@ describe("Spec Bench lifecycle journey", () => {
         ]);
         // The session finishes the unit it is on, starts no other, and its
         // process ends.
-        journey.server.processes[0]?.exit(0);
+        journey.server.processes[0]?._emit("exit", { exitCode: 0 });
 
         await waitFor(
           () => {
@@ -362,7 +362,7 @@ describe("Spec Bench lifecycle journey", () => {
         }
         // The processes behind the sessions were written nothing either.
         for (const pty of journey.server.processes) {
-          expect(pty.written).toEqual([]);
+          expect(pty.write).not.toHaveBeenCalled();
         }
       },
     );

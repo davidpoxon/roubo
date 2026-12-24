@@ -1,7 +1,8 @@
 // The issue routes over real projects, a tracker plugin that runs as a process,
 // and the real caches. An issue goes to a bench in a real git workspace, and only
 // the terminal of the agent is a stand-in.
-import { lastSpawn, useLiveTerminal } from "../test/live-terminal.js";
+import { lastSpawn } from "../test/fake-pty.js";
+import { useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
@@ -462,7 +463,7 @@ describe("the issue of a bench", () => {
     });
     expect(branch()).toBe("issue-42-detail");
     expect(live.persisted("p1", 1)?.assignedIssue).toMatchObject({ externalId: "42" });
-    expect(lastSpawn().args?.at(-1)).toMatch(/^Detail: [^]*octocat[^]*looks good/);
+    expect(lastSpawn().args.at(-1)).toMatch(/^Detail: [^]*octocat[^]*looks good/);
     expect(agent.requests()).toMatchObject([{ context: { appTheme: "light" } }]);
   });
 

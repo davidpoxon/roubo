@@ -10,7 +10,6 @@ import {
   event,
   live,
   operator,
-  OPERATOR,
   post,
   PROJECT_ID,
   quietRecord,
@@ -19,6 +18,7 @@ import {
   requestAnswered,
   snapshotShown,
 } from "../../test/live-delivery";
+import { OPERATOR } from "../../../../server/test/git-identity.js";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";

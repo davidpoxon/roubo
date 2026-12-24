@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { OPERATOR } from "../test/git-identity.js";
 import {
   readPlanAndResults,
   markObservation,
@@ -26,13 +27,6 @@ import { canonicalizeCase } from "@roubo/shared/testbench-canonicalize";
 import { evaluateGate, type VerifyUnit } from "@roubo/shared/gate-evaluator";
 import * as gitHelpers from "../services/git-helpers.js";
 
-// Mock the git identity resolver so author/sentinel stamping is deterministic and
-// no real git command runs (also keeps tests fast and offline).
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-
-const REAL_IDENTITY = { name: "Ada Lovelace", email: "ada@example.com" };
 const SENTINEL_IDENTITY = {
   name: "Unknown Author",
   email: "unknown@roubo.local",
@@ -93,7 +87,7 @@ function writeRawResults(content: string): void {
 
 beforeEach(() => {
   repo = fs.mkdtempSync(path.join(os.tmpdir(), "testbench-store-"));
-  vi.mocked(gitHelpers.resolveGitIdentity).mockResolvedValue(REAL_IDENTITY);
+  vi.mocked(gitHelpers.resolveGitIdentity).mockReset();
 });
 
 afterEach(() => {
@@ -347,7 +341,7 @@ describe("markObservation", () => {
   // AC5/FR-012: the resolved git identity is stamped on the mark.
   it("stamps the resolved git identity on the mark", async () => {
     const result = await markObservation(repo, SLUG, "TC-001", "O1", "pass");
-    expect(result.observationMarks.O1.author).toEqual(REAL_IDENTITY);
+    expect(result.observationMarks.O1.author).toEqual(OPERATOR);
     expect(result.observationMarks.O1.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
@@ -419,7 +413,7 @@ describe("appendNote", () => {
     await markObservation(repo, SLUG, "TC-001", "O1", "pass");
     const note = await appendNote(repo, SLUG, "TC-001", "  Looks good  ");
     expect(note.text).toBe("Looks good");
-    expect(note.author).toEqual(REAL_IDENTITY);
+    expect(note.author).toEqual(OPERATOR);
     expect(note.statusAtWrite).toBe("in_progress");
     expect(note.id).toMatch(/[0-9a-f-]{36}/);
 
@@ -451,7 +445,7 @@ describe("setStatusOverride", () => {
   it("sets and clears an override", async () => {
     let result = await setStatusOverride(repo, SLUG, "TC-001", "blocked");
     expect(result.statusOverride?.status).toBe("blocked");
-    expect(result.statusOverride?.author).toEqual(REAL_IDENTITY);
+    expect(result.statusOverride?.author).toEqual(OPERATOR);
 
     result = await setStatusOverride(repo, SLUG, "TC-001", null);
     expect(result.statusOverride).toBeUndefined();

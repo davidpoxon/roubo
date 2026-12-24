@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { spawnMock } from "../test/fake-pty.js";
 import { createMockPty } from "../test/terminal.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -64,12 +65,6 @@ vi.mock("./env.js", () => ({
   resolveAgentCommand: (command: string) => command,
 }));
 
-const mockSpawn = vi.fn();
-
-vi.mock("node-pty", () => ({
-  spawn: (...args: unknown[]) => mockSpawn(...args),
-}));
-
 // The spawn-helper diagnosis (#1103) reads the real node_modules, so it is
 // stubbed here to keep these assertions about the wiring rather than about the
 // machine the suite happens to run on. pty-preflight.test.ts owns the diagnosis
@@ -107,7 +102,7 @@ function createMockWs(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
-  mockSpawn.mockReset();
+  spawnMock.mockReset();
   mockAtomicWrite.mockReset();
   mockMkdirSync.mockReset();
   mockUnlinkSync.mockReset();
@@ -137,7 +132,7 @@ beforeAll(async () => {
 describe("createSession", () => {
   it("creates a shell session and returns metadata", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -148,7 +143,7 @@ describe("createSession", () => {
     expect(session.label).toContain("My Project");
     expect(session.command).toBeUndefined();
     expect(session.status).toBe("live");
-    expect(mockSpawn).toHaveBeenCalledWith(
+    expect(spawnMock).toHaveBeenCalledWith(
       "/bin/zsh",
       // `-l`: a plain terminal is a login shell, as Terminal.app opens one (#1154)
       ["-l"],
@@ -162,7 +157,7 @@ describe("createSession", () => {
 
   it("strips host-internal env vars from the PTY env (issue #877)", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     vi.stubEnv("ROUBO_PRODUCTION", "1");
@@ -170,7 +165,7 @@ describe("createSession", () => {
     try {
       createSession("project1", 1, "/workspace", "My Project");
 
-      const spawnEnv = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env;
+      const spawnEnv = (spawnMock.mock.calls[0][2] as { env: Record<string, string> }).env;
       // The host app's state-resolution flags must not leak into bench
       // sessions: with ROUBO_PRODUCTION inherited, a dev/e2e server started
       // inside a bench resolves state to the real ~/.roubo.
@@ -187,24 +182,24 @@ describe("createSession", () => {
     ["light", "0;15"],
     ["dark", "15;0"],
   ] as const)("hints a %s app theme to the shell as COLORFGBG (#1383)", async (theme, hint) => {
-    mockSpawn.mockReturnValue(createMockPty());
+    spawnMock.mockReturnValue(createMockPty());
     const { createSession } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project", theme);
 
-    const spawnEnv = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env;
+    const spawnEnv = (spawnMock.mock.calls[0][2] as { env: Record<string, string> }).env;
     expect(spawnEnv.COLORFGBG).toBe(hint);
   });
 
   it("leaves an inherited COLORFGBG alone when no theme is known (#1383)", async () => {
-    mockSpawn.mockReturnValue(createMockPty());
+    spawnMock.mockReturnValue(createMockPty());
     const { createSession } = await loadModule();
 
     vi.stubEnv("COLORFGBG", "7;0");
     try {
       createSession("project1", 1, "/workspace", "My Project");
 
-      const spawnEnv = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env;
+      const spawnEnv = (spawnMock.mock.calls[0][2] as { env: Record<string, string> }).env;
       expect(spawnEnv.COLORFGBG).toBe("7;0");
     } finally {
       vi.unstubAllEnvs();
@@ -212,7 +207,7 @@ describe("createSession", () => {
   });
 
   it("carries the spawn-helper diagnosis into a spawn failure (#1103)", async () => {
-    mockSpawn.mockImplementation(() => {
+    spawnMock.mockImplementation(() => {
       throw new Error("posix_spawnp failed.");
     });
     mockWithSpawnHelperDiagnosis.mockImplementation(
@@ -229,7 +224,7 @@ describe("createSession", () => {
 
   it("persists session on creation", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -246,7 +241,7 @@ describe("createSession", () => {
 describe("output buffer", () => {
   it("buffers PTY output", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -266,7 +261,7 @@ describe("output buffer", () => {
 
   it("evicts oldest entries when buffer exceeds max", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -287,7 +282,7 @@ describe("output buffer", () => {
 
   it("forwards output to connected WebSocket in real time", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -306,7 +301,7 @@ describe("output buffer", () => {
 describe("session input", () => {
   it("counts socket input and writeToSession input, and no output", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket, writeToSession, getSessionInputCount } =
       await loadModule();
 
@@ -327,7 +322,7 @@ describe("session input", () => {
 
   it("never writes the input to disk", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, writeToSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -369,7 +364,7 @@ describe("session input", () => {
 describe("getSessions", () => {
   it("returns sessions for a specific bench", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, getSessions } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -385,7 +380,7 @@ describe("getSessions", () => {
 describe("isLiveSession", () => {
   it("returns true for live sessions", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, isLiveSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -401,7 +396,7 @@ describe("isLiveSession", () => {
 describe("destroySession", () => {
   it("kills the pty, deletes persisted file, and returns true", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, destroySession, getSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -423,7 +418,7 @@ describe("destroyBenchSessions", () => {
   it("destroys all sessions for a bench and deletes persisted files", async () => {
     const ptys = [createMockPty(), createMockPty(), createMockPty()];
     let callIdx = 0;
-    mockSpawn.mockImplementation(() => ptys[callIdx++]);
+    spawnMock.mockImplementation(() => ptys[callIdx++]);
     const { createSession, destroyBenchSessions, getSessions } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -445,7 +440,7 @@ describe("destroyBenchSessions", () => {
 describe("destroyAllSessions", () => {
   it("persists live sessions before killing", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, destroyAllSessions } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -464,7 +459,7 @@ describe("destroyAllSessions", () => {
 describe("hasSession", () => {
   it("returns true for existing session", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, hasSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -488,7 +483,7 @@ describe("handleWebSocket", () => {
 
   it("sends replay on connect", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -505,7 +500,7 @@ describe("handleWebSocket", () => {
 
   it("includes exitCode in replay when process has exited", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -521,7 +516,7 @@ describe("handleWebSocket", () => {
 
   it("keeps an attached viewer open when a second viewer attaches, and sends both the replay and the output", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -552,7 +547,7 @@ describe("handleWebSocket", () => {
 
   it("ends neither the session nor the other viewer when one viewer detaches", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket, hasSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -586,7 +581,7 @@ describe("handleWebSocket", () => {
 
   it("closes every attached viewer when the session is destroyed", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket, destroySession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -603,7 +598,7 @@ describe("handleWebSocket", () => {
 
   it("forwards input from WebSocket to pty", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -616,7 +611,7 @@ describe("handleWebSocket", () => {
 
   it("handles resize messages", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -629,7 +624,7 @@ describe("handleWebSocket", () => {
 
   it("sizes the PTY to the viewer that sent its size last when two viewers send different sizes", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -654,7 +649,7 @@ describe("handleWebSocket", () => {
 
   it("#1661 carries the PTY's size on the replay, so a hidden viewer parses it at that size", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -669,7 +664,7 @@ describe("handleWebSocket", () => {
 
   it("#1661 tells the other viewers the PTY's new size, and not the viewer that sent it", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -695,7 +690,7 @@ describe("handleWebSocket", () => {
 
   it("sends ping at interval", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -709,7 +704,7 @@ describe("handleWebSocket", () => {
 
   it("closes WS on pong timeout", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -726,7 +721,7 @@ describe("handleWebSocket", () => {
 
   it("clears pong deadline when pong received", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -747,7 +742,7 @@ describe("handleWebSocket", () => {
 describe("ghost sessions", () => {
   it("closes ghost session WS with 4410 after replay", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, destroyAllSessions } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -882,7 +877,7 @@ describe("ghost sessions", () => {
 describe("PTY exit", () => {
   it("records no unexpected exit for a plain shell, whatever killed it", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, getSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -894,7 +889,7 @@ describe("PTY exit", () => {
 
   it("updates session status and persists on exit", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, getSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -910,7 +905,7 @@ describe("PTY exit", () => {
 
   it("sends exit message to connected WebSocket", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -946,7 +941,7 @@ describe("PTY exit", () => {
 describe("auto-clear agent-waiting notifications on input", () => {
   it("calls dismissBySession for a shell session on input", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -964,7 +959,7 @@ describe("auto-clear agent-waiting notifications on input", () => {
 
   it("does not break terminal input when dismissBySession throws", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     mockDismissBySession.mockImplementation(() => {
       throw new Error("bench gone");
     });
@@ -985,7 +980,7 @@ describe("auto-clear agent-waiting notifications on input", () => {
 describe("terminal-waiting quiescence detection", () => {
   it("emits terminal-waiting notification after output quiesces for a shell session", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1006,7 +1001,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("resets the quiescence timer when more output arrives", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -1027,7 +1022,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("does not emit terminal-waiting after the session exits", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     createSession("project1", 1, "/workspace", "My Project");
@@ -1042,7 +1037,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("does not emit terminal-waiting after the session is destroyed", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, destroySession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1057,7 +1052,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("cancels the quiescence timer and dismisses notifications when input is received", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1081,7 +1076,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("re-arms the quiescence timer when the WebSocket reconnects on an idle session", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1111,7 +1106,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("does not break terminal output on notification errors", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     mockGetBench.mockImplementation(() => {
       throw new Error("bench gone");
     });
@@ -1128,7 +1123,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("does not re-fire on WS reconnect when no fresh output has arrived since the last notification", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1152,7 +1147,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("re-fires after a reconnect when fresh output has arrived since the last notification", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1181,7 +1176,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("dismisses waiting notifications when fresh PTY output arrives", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
@@ -1212,7 +1207,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("skips the dismiss path when the bench has no waiting notifications", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     // Default mockGetBench returns notifications: [], so nothing to dismiss
     const { createSession } = await loadModule();
 
@@ -1225,7 +1220,7 @@ describe("terminal-waiting quiescence detection", () => {
 
   it("resets the notify-gate after user input so the next idle window with fresh output fires", async () => {
     const pty = createMockPty();
-    mockSpawn.mockReturnValue(pty);
+    spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");

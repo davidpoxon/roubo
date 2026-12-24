@@ -45,13 +45,6 @@ vi.mock("./plugin-manager.js", () => ({
   uninstallForUpdate: vi.fn(),
 }));
 
-vi.mock("undici", () => ({
-  fetch: vi.fn(),
-  // guarded-fetch builds a connect-pinning Agent (#960); the mocked fetch
-  // ignores the dispatcher, so a constructable stub is all this mock needs.
-  Agent: vi.fn(),
-}));
-
 // This journey drives the REAL install() and commit(), and commit now records the
 // chosen marketplace source to ~/.roubo/plugins-provenance.json (#966). Mock
 // that persistence boundary so the journey cannot write the developer's own state
@@ -62,6 +55,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
 }));
 
+import "../test/fake-network.js";
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as pluginManager from "./plugin-manager.js";

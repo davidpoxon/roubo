@@ -621,7 +621,7 @@ describe("Spec Bench review journey", () => {
           );
         }
         for (const pty of journey.server.processes) {
-          expect(pty.written).toEqual([]);
+          expect(pty.write).not.toHaveBeenCalled();
         }
       },
     );
