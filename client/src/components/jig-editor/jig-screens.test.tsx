@@ -98,6 +98,9 @@ function serveJigs({ jigs: base, source }: Screens) {
     }
     const body = init?.body ? JSON.parse(init.body as string) : {};
     const found = jigs.find((jig) => jig.id === id);
+    if (id !== undefined && !found) {
+      return Promise.resolve(Response.json({ error: "Jig not found" }, { status: 404 }));
+    }
     if (method === "POST") {
       const created = { ...makeJig(body.name, source), ...body };
       jigs = [...jigs, created];
@@ -263,7 +266,9 @@ it("takes a jig out of the list when the user deletes it in the editor", async (
   expect(await screen.findByText("Jig deleted.")).toBeInTheDocument();
   await openList(user, APP);
   expect(await screen.findByRole("link", { name: "Edit Review" })).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Edit Bug fix" })).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("link", { name: "Edit Bug fix" })).not.toBeInTheDocument(),
+  );
 });
 
 describe("a change of a project's jig that the server refuses", () => {
