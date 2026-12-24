@@ -99,11 +99,14 @@ const testRetry = [
 // key is the end of the module path, as a regular expression with no slash.
 const SHARED_FAKES = {
   "credential-store(\\.js)?$": "`keychain` of server/test/live-keychain.ts",
+  "git-helpers(\\.js)?$": "server/test/git-identity.ts",
+  "marketplace-integrity(\\.js)?$": "server/test/live-catalogs.ts",
   "^(undici|node:dns.promises|dns.promises)$": "server/test/fake-network.ts",
   "^node-pty$": "`spawnMock` of server/test/fake-pty.ts",
 };
+const ownMock = "CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?[mM]ock$/]";
 const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({
-  selector: `CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?[mM]ock$/] > Literal:first-child[value=/${module}/]`,
+  selector: `${ownMock} > :matches(Literal:first-child[value=/${module}/], ImportExpression:first-child[source.value=/${module}/])`,
   message: `This module has a shared fake: use ${fake} (docs/testing.md).`,
 }));
 

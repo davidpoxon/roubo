@@ -91,15 +91,19 @@ A route test sends a request, and the services behind the route run as in the ap
 
 ### The shared fakes
 
-Three things at the edge of the server have one shared fake each. A second fake of the same module can differ from it, and nobody corrects both. So `npm run lint` refuses a Vitest file that replaces one of these modules with its own `vi.mock` or `vi.doMock`:
+Some modules at the edge of the server have one shared fake each. A second fake of the same module can differ from it, and nobody corrects both. So `npm run lint` refuses a Vitest file that replaces one of these modules with its own `vi.mock` or `vi.doMock`:
 
-| Module                        | Shared fake                                                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `credential-store.js`         | `keychain` of `server/test/live-keychain.ts`, a keychain in memory. Assert on what it holds, `keychain.secrets()`, not on a call. `keychain.refuse()` makes it fail |
-| `undici`, `node:dns/promises` | `server/test/fake-network.ts`. `putOnline()` puts a page at an address, `requests` is what the server asked for, and each other address is out of reach             |
-| `node-pty`                    | `server/test/fake-pty.ts`. `lastSpawn()` is the program that started last, with its arguments and its process                                                       |
+| Module                        | Shared fake                                                                                                                                                                                         |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential-store.js`         | `keychain` of `server/test/live-keychain.ts`, a keychain in memory. Assert on what it holds, `keychain.secrets()`, not on a call. `keychain.refuse()` makes it fail                                 |
+| `undici`, `node:dns/promises` | `server/test/fake-network.ts`. `putOnline()` puts a page at an address, `resolveTo()` gives a host name an IP address, and `requests` is what the server asked for. Each other page is out of reach |
+| `node-pty`                    | `server/test/fake-pty.ts`. `lastSpawn()` is the program that started last, with its arguments and its process                                                                                       |
+| `git-helpers.js`              | `server/test/git-identity.ts`. Git names `OPERATOR` as the author, and the rest of the module is the real one                                                                                       |
+| `marketplace-integrity.js`    | `server/test/live-catalogs.ts`. The root key is one of the test, and the rest of the module is the real one                                                                                         |
 
 A test imports the fake before any module of the server. A module that gets a shared fake later also goes in the `SHARED_FAKES` list of `eslint.config.js` and in this table. The one exception, a test that measures the start of a real terminal, is in the same file.
+
+A module inside the app, such as `state.js` or `plugin-manager.js`, gets no shared fake, because a shared fake of it makes it easy to test without the code that a user runs. Use the real one, with the helpers above. Some shared files replace such modules for the tests of one subject only, such as `server/test/bench-manager.ts` for the bench manager.
 
 ## Wait on a condition, not for a time
 

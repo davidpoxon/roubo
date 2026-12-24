@@ -1,7 +1,7 @@
 // The network of the marketplace and of the plugin installer. `fetch` of undici
 // answers the pages that a test puts online, or what the test sets on
-// `vi.mocked(fetch)`. Each other address is out of reach, and no host name has
-// an address. Import this module before any module of the server: its stand-ins
+// `vi.mocked(fetch)`. Each other page is out of reach. A host name has the IP
+// address that a test gives it, or none. Import this module before any module of the server: its stand-ins
 // hold for the modules that load after it.
 import { afterEach, vi } from "vitest";
 
@@ -14,12 +14,16 @@ interface Page {
 const web = vi.hoisted(() => ({
   pages: new Map<string, Page>(),
   requests: [] as string[],
+  addresses: new Map<string, string>(),
 }));
 
 vi.mock("node:dns/promises", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:dns/promises")>()),
-  lookup: async () => {
-    throw new Error("no network");
+  // The server asks for all the addresses of a name.
+  lookup: async (host: string) => {
+    const address = web.addresses.get(host);
+    if (address === undefined) throw new Error("no network");
+    return [{ address, family: address.includes(":") ? 6 : 4 }];
   },
 }));
 
@@ -42,7 +46,12 @@ export function putOnline(url: string, body: Page["body"], credential?: string):
   web.pages.set(url, { body, credential });
 }
 
-/** Take each address offline. */
+/** Give a host name this IP address, for the rest of the test. */
+export function resolveTo(host: string, address: string): void {
+  web.addresses.set(host, address);
+}
+
+/** Take each page offline. */
 export function takeOffline(): void {
   web.pages.clear();
 }
@@ -52,4 +61,5 @@ export const requests: readonly string[] = web.requests;
 
 afterEach(() => {
   web.requests.length = 0;
+  web.addresses.clear();
 });

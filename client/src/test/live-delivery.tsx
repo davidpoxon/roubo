@@ -57,10 +57,8 @@ vi.mock("../../../server/services/delivery-session-launcher.js", () => ({
   whenDeliveryBound: vi.fn(async () => undefined),
 }));
 vi.mock("../../../server/services/terminal.js", () => ({ getSession: vi.fn() }));
-vi.mock("../../../server/services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
 
+import "../../../server/test/git-identity.js";
 import { computePlanHash } from "../../../server/lib/testbench-store.js";
 import deliveryHooksRouter, {
   deliveryEventBodyParser,
@@ -78,7 +76,6 @@ import {
 import { forgetDeliveryEventLog } from "../../../server/services/delivery-event-log.js";
 import { hashDeliveryToken } from "../../../server/services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../../../server/services/sse.js";
-import { resolveGitIdentity } from "../../../server/services/git-helpers.js";
 import * as stateService from "../../../server/services/state.js";
 import { getSession } from "../../../server/services/terminal.js";
 import { BEFORE_UPDATE } from "../../../server/test/delivery-crosscheck-fixture.js";
@@ -97,7 +94,6 @@ export const DELIVERY = `/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/deliver
 const TOKEN = "delivery-token-of-the-live-bench";
 const RECORD_FILE = "delivery-observation.json";
 /** Who the git identity of the machine names. */
-export const OPERATOR = { name: "Ada Operator", email: "ada@example.test" };
 const WAIT = { timeout: 3000 };
 
 const nodeFetch = globalThis.fetch;
@@ -410,7 +406,6 @@ export function declareLiveDelivery(record: () => DeliveryRecord, bench: Partial
         ? (sessionOfBench() as ReturnType<typeof getSession>)
         : undefined,
     );
-    vi.mocked(resolveGitIdentity).mockResolvedValue(OPERATOR);
     setDeliveryCrossCheckDeps({
       readGit: gitOfTheRecord,
       resolveGitHubRepository: async () => null,

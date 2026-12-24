@@ -7,7 +7,7 @@ import type {
   SignedKeyRing,
   SignedMarketplaceCatalog,
 } from "@roubo/shared";
-import { requests } from "../test/fake-network.js";
+import { requests, resolveTo } from "../test/fake-network.js";
 import { createCatalogClient } from "./catalog-client.js";
 import { FIRST_PARTY_URL } from "./marketplace-sources-state.js";
 import { oversizedEntries, spkiPem, catalogEntry } from "../test/catalog.js";
@@ -428,6 +428,19 @@ describe("__setE2EMarketplaceReachable (ROUBO_E2E offline-journey seam, #850)", 
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it("sends no request to a host whose name leads to the metadata address of a cloud (#956)", async () => {
+    delete process.env.ROUBO_E2E;
+    resolveTo(new URL(FIRST_PARTY_URL).hostname, "169.254.169.254");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const mod = await import("./catalog-client.js");
+
+    const result = await mod.getVerifiedCatalog({ forceRefresh: true });
+
+    expect(requests).toEqual([]);
+    expect(result.entries).toEqual([]);
+    expect(warn).toHaveBeenCalled();
   });
 });
 
