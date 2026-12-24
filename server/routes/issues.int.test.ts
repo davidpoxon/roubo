@@ -276,7 +276,6 @@ describe("GET /:projectId/issues", () => {
       const { body: good } = await read("issues?pageSize=1").expect(200);
       const discarded = allowConsole("info", "[cut-list-cache] discard plugin-evicted");
       await tracker.stop(pluginStatus);
-      expect(discarded).toHaveLength(pluginStatus === "disabled" ? 1 : 0);
       routine.length = 0;
       const served = expectConsole("warn", "[cut-list-cache] stale-serve");
 
@@ -290,6 +289,8 @@ describe("GET /:projectId/issues", () => {
         stale: true,
         snapshotCapturedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       });
+      // The stop drops the saved page of a disabled plugin, and the reads drop nothing.
+      expect(discarded).toHaveLength(pluginStatus === "disabled" ? 1 : 0);
       // NFR-009: the log names the plugin, the project, the status and the age,
       // and nothing of an issue.
       expect(routine).toEqual([]);
