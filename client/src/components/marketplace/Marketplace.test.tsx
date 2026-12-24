@@ -860,6 +860,25 @@ describe("Marketplace multi-source browse (#962)", () => {
     const notice = screen.getByTestId("marketplace-sources-unavailable");
     expect(notice).toHaveTextContent("ACME workplace, other.example are unavailable right now");
   });
+
+  it("names each source with entries that Roubo cannot read, and lists the rest (#2005)", () => {
+    setCatalog(MERGED, "network", null, [
+      FIRST_PARTY_STATUS,
+      { ...ACME_STATUS, skippedEntries: 1 },
+      { ...ACME_STATUS, id: "other", label: "other.example", skippedEntries: 3 },
+    ]);
+    render(<Marketplace />);
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("One plugin of ACME workplace is not listed");
+    expect(notice).toHaveTextContent("3 plugins of other.example are not listed");
+    expect(cardFor("redis")).toBeTruthy();
+  });
+
+  it("shows no notice when every entry can be read", () => {
+    setMerged();
+    render(<Marketplace />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
 
 // signature + verify artifact digest; confirm = unpack & install); this widget

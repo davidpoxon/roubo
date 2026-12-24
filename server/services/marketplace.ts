@@ -491,6 +491,7 @@ async function fetchSource(row: MarketplaceSource): Promise<SourceResult> {
         source: result.source,
         fetchedAt: result.fetchedAt,
         unavailable: result.entries.length === 0 && result.fetchedAt === null,
+        ...(result.skippedEntries > 0 && { skippedEntries: result.skippedEntries }),
       },
     };
   } catch (err) {

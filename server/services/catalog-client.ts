@@ -3,10 +3,12 @@ import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { Readable } from "node:stream";
 import path from "node:path";
 import { fetch as undiciFetch } from "undici";
+import { z } from "zod";
 import type {
   KeyRingEntry,
   MarketplaceCatalogEntry,
   MarketplaceCatalogSource,
+  MarketplaceKind,
   MarketplaceSource,
   SignedKeyRing,
   SignedMarketplaceCatalog,
@@ -407,11 +409,40 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
 //   * total failure (no network payload, no usable cache): an empty per-source
 //     result (never a first-party seed), with the degrade logged (CPHMTP-NFR-007).
 // getCatalog never throws. Nothing here sets `verified`: only the first-party
-// path can, and third-party entries pass through exactly as fetched.
+// path can, and a well-formed third-party entry passes through exactly as fetched.
+// A malformed one is left out, and counted (#2005).
+
+/**
+ * The fields of an entry that the marketplace reads or shows. `integrity` can be
+ * missing: the entry is listed then, and an install refuses it (CPHMTP-TC-051).
+ */
+const readableEntry = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  kind: z.enum(["component", "integration", "agent"] satisfies MarketplaceKind[]),
+  version: z.string(),
+  summary: z.string(),
+  source: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("git"), url: z.string(), directory: z.string().optional() }),
+    z.object({
+      type: z.literal("release"),
+      assetUrl: z.string(),
+      sha256: z.string().nullish(),
+    }),
+  ]),
+  provenance: z.string().nullish(),
+  integrity: z.string().nullish(),
+  agentCompatibility: z
+    .object({ minVersion: z.string().nullish(), testedCeiling: z.string().nullish() })
+    .nullish(),
+  roubo: z.string().nullish(),
+});
 
 /** A third-party per-source catalog result: the entries and where they came from. */
 export interface ThirdPartyCatalogResult {
   entries: MarketplaceCatalogEntry[];
+  /** How many malformed entries the catalog has besides `entries` (#2005). */
+  skippedEntries: number;
   /** Where the served entries came from. No `seed`: third-party sources have no seed floor. */
   source: "network" | "cache";
   /** ISO timestamp the served entries were fetched; null when served from an empty degrade. */
@@ -419,13 +450,14 @@ export interface ThirdPartyCatalogResult {
 }
 
 /**
- * Per-source on-disk cache shape: the last network entries plus when they were
- * fetched. A plain, UNVERIFIED object: no signature envelope and no key ring
+ * Per-source on-disk cache shape: the last network entries, malformed ones
+ * included, plus when they were fetched. A plain, UNVERIFIED object: no
+ * signature envelope and no key ring
  * (unlike the first-party CachedCatalog), because third-party sources are
  * unsigned by construction (CPHMTP-NFR-001).
  */
 interface ThirdPartyCache {
-  entries: MarketplaceCatalogEntry[];
+  entries: unknown[];
   fetchedAt: string;
 }
 
@@ -495,6 +527,31 @@ export function createThirdPartyCatalogClient(
   let lastResult: ThirdPartyCatalogResult | null = null;
   let lastResultAt = 0;
 
+  /** The entries that the marketplace can list. It counts the other ones, and logs the first. */
+  function readEntries(
+    raw: unknown[],
+  ): Pick<ThirdPartyCatalogResult, "entries" | "skippedEntries"> {
+    const entries: MarketplaceCatalogEntry[] = [];
+    let firstError: string | null = null;
+    raw.forEach((entry, i) => {
+      const read = readableEntry.safeParse(entry);
+      if (read.success) {
+        entries.push(entry as MarketplaceCatalogEntry);
+        return;
+      }
+      const { path: field, message } = read.error.issues[0];
+      firstError ??= `${[`entry ${i + 1}`, ...field].join(".")}: ${message}`;
+    });
+    const skippedEntries = raw.length - entries.length;
+    if (firstError) {
+      log(
+        `marketplace: source ${source.id}: malformed entries, not listed: ` +
+          `${skippedEntries} (the first is ${firstError})`,
+      );
+    }
+    return { entries, skippedEntries };
+  }
+
   async function writeCache(cache: ThirdPartyCache): Promise<void> {
     try {
       await mkdir(cacheDir, { recursive: true });
@@ -530,10 +587,9 @@ export function createThirdPartyCatalogClient(
       );
       return null;
     }
-    const typed = entries as MarketplaceCatalogEntry[];
     const fetchedAt = new Date().toISOString();
-    await writeCache({ entries: typed, fetchedAt });
-    return { entries: typed, source: "network", fetchedAt };
+    await writeCache({ entries, fetchedAt });
+    return { ...readEntries(entries), source: "network", fetchedAt };
   }
 
   async function tryCache(): Promise<ThirdPartyCatalogResult | null> {
@@ -565,7 +621,7 @@ export function createThirdPartyCatalogClient(
     }
     const cache = parsed as ThirdPartyCache;
     return {
-      entries: cache.entries,
+      ...readEntries(cache.entries),
       source: "cache",
       fetchedAt: typeof cache.fetchedAt === "string" ? cache.fetchedAt : null,
     };
@@ -595,7 +651,12 @@ export function createThirdPartyCatalogClient(
         `marketplace: source ${source.id} has no reachable catalog and no usable cache; ` +
           `serving an empty listing`,
       );
-      const empty: ThirdPartyCatalogResult = { entries: [], source: "cache", fetchedAt: null };
+      const empty: ThirdPartyCatalogResult = {
+        entries: [],
+        skippedEntries: 0,
+        source: "cache",
+        fetchedAt: null,
+      };
       lastResult = empty;
       lastResultAt = Date.now();
       return empty;
