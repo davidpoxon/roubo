@@ -12,26 +12,9 @@ import { assertGateOpen, fetchIssueForStart } from "./start-gate.js";
 import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import { ServiceError } from "./service-error.js";
-import type { NormalizedIssue } from "@roubo/shared";
+import { makeIssue as anIssue } from "../../shared/test/issues.js";
 
-function makeIssue(blockedBy: string[]): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "owner/repo#42",
-    externalUrl: "https://example/42",
-    title: "Some unit",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy,
-    updatedAt: "2026-01-01T00:00:00Z",
-    raw: {},
-  };
-}
+const makeIssue = (blockedBy: string[]) => anIssue({ externalId: "owner/repo#42", blockedBy });
 
 describe("assertGateOpen", () => {
   beforeEach(() => {

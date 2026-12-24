@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
 import request from "supertest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Express, Router } from "express";
+import type { Router } from "express";
 import type { PluginRecord } from "@roubo/shared";
+import { allOutput, captureOutput } from "../test/output.js";
+import { appWith } from "../test/app.js";
+
+const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
 
 // IP-TC-149 (security invariant from .specifications/integration-plugins/test-cases.json).
 // IP-NFR-019 / IP-FR-060 pin that ~/.roubo/plugins-state.json is never serialised by
@@ -108,87 +111,10 @@ async function freshImports(): Promise<void> {
   router = routerMod.default;
 }
 
-function mountApp(): Express {
-  const app = express();
-  app.use(express.json());
-  app.use("/", router);
-  return app;
-}
-
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "plugins-state.json");
-}
+const mountApp = () => appWith("/", router);
 
 function readPersisted(): string {
   return readFileSync(statePath(), "utf-8");
-}
-
-interface Captured {
-  console: string[];
-  stdout: string[];
-  stderr: string[];
-}
-
-function stringifyArgs(args: unknown[]): string {
-  return args
-    .map((a) => {
-      if (a == null) return String(a);
-      if (typeof a === "string") return a;
-      if (a instanceof Buffer) return a.toString("utf-8");
-      if (a instanceof Uint8Array) return Buffer.from(a).toString("utf-8");
-      try {
-        return JSON.stringify(a);
-      } catch {
-        return String(a);
-      }
-    })
-    .join(" ");
-}
-
-// Spies are scoped to the action so the vitest reporter's own writes between
-// tests are not captured (and not suppressed). Forwarding stdout/stderr to
-// the original keeps the reporter functional during the action too.
-async function withCapture(action: () => Promise<void> | void): Promise<Captured> {
-  const captured: Captured = { console: [], stdout: [], stderr: [] };
-
-  const consoleSpies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
-    vi.spyOn(console, m).mockImplementation((...args: unknown[]) => {
-      captured.console.push(stringifyArgs(args));
-    }),
-  );
-
-  const stdoutOrig = process.stdout.write.bind(process.stdout);
-  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(((
-    chunk: unknown,
-    encoding?: unknown,
-    cb?: unknown,
-  ) => {
-    captured.stdout.push(stringifyArgs([chunk]));
-    return stdoutOrig(chunk as never, encoding as never, cb as never);
-  }) as typeof process.stdout.write);
-
-  const stderrOrig = process.stderr.write.bind(process.stderr);
-  const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(((
-    chunk: unknown,
-    encoding?: unknown,
-    cb?: unknown,
-  ) => {
-    captured.stderr.push(stringifyArgs([chunk]));
-    return stderrOrig(chunk as never, encoding as never, cb as never);
-  }) as typeof process.stderr.write);
-
-  try {
-    await action();
-  } finally {
-    for (const s of consoleSpies) s.mockRestore();
-    stdoutSpy.mockRestore();
-    stderrSpy.mockRestore();
-  }
-  return captured;
-}
-
-function allEmissions(c: Captured): string[] {
-  return [...c.console, ...c.stdout, ...c.stderr];
 }
 
 // Matches the only on-disk shape that would constitute a true leak of a
@@ -219,7 +145,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     let enableRes!: Awaited<ReturnType<ReturnType<typeof request>["post"]>>;
     let disableRes!: Awaited<ReturnType<ReturnType<typeof request>["post"]>>;
 
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       enableRes = await request(app).post(`/${MARKER_ID}/enable`);
       disableRes = await request(app).post(`/${MARKER_ID}/disable`);
     });
@@ -233,7 +159,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     const persisted = readPersisted();
     expect(persisted).toContain(MARKER_ID);
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       expect(line).not.toContain(persisted);
       expect(line).not.toContain('"schemaVersion"');
       expect(line).not.toContain('"installInitialized"');
@@ -242,7 +168,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
   });
 
   it("direct setPluginEnabled call: persistence path emits nothing that includes plugins-state.json values", async () => {
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       enableState.setPluginEnabled(MARKER_ID, true);
       enableState.setPluginEnabled(MARKER_ID, false);
     });
@@ -250,7 +176,7 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
     const persisted = readPersisted();
     expect(persisted).toContain(MARKER_ID);
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       expect(line).not.toContain(persisted);
       expect(line).not.toContain('"schemaVersion"');
       expect(line).not.toContain('"installInitialized"');
@@ -260,12 +186,12 @@ describe("IP-TC-149: plugin enable state never appears in telemetry payloads", (
 
   it("any emission that references the plugin uses pluginId only, never an enable-state pair", async () => {
     const app = mountApp();
-    const captured = await withCapture(async () => {
+    const captured = await captureOutput(async () => {
       await request(app).post(`/${MARKER_ID}/enable`);
       await request(app).post(`/${MARKER_ID}/disable`);
     });
 
-    for (const line of allEmissions(captured)) {
+    for (const line of allOutput(captured)) {
       if (!line.includes(MARKER_ID)) continue;
       expect(line).not.toMatch(ENABLE_STATE_PAIR_RE);
     }

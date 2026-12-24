@@ -39,24 +39,29 @@ vi.mock("./bench-manager.js", () => ({
   isBenchLive: vi.fn(() => true),
   whenWorkspaceProvisioned: vi.fn(async () => undefined),
 }));
+
 vi.mock("./terminal.js", () => ({
   getSession: vi.fn((id: string) =>
     hoisted.live.has(id) ? { id, status: "live" } : { id, status: "exited" },
   ),
   createAgentSession: vi.fn(),
 }));
+
 vi.mock("./state.js", async (importOriginal) => ({
   loadSettings: vi.fn(() => ({ jigs: {} })),
   getProjectPermissions: vi.fn(() => ({ allow: [], deny: [], ask: [] })),
   updateBench: vi.fn(),
   toPersistedBench: (await importOriginal<typeof import("./state.js")>()).toPersistedBench,
 }));
+
 vi.mock("./project-registry.js", () => ({ getProject: vi.fn(() => undefined) }));
 vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
+
 vi.mock("./delivery-token-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./delivery-token-registry.js")>()),
   mintDeliveryToken: vi.fn(() => "token-1"),
 }));
+
 vi.mock("./agent-plugin-registry.js", () => ({
   listAgents: vi.fn(() => hoisted.agents),
   resolveAgent: vi.fn((pluginId: string) =>
@@ -67,6 +72,7 @@ vi.mock("./agent-plugin-registry.js", () => ({
   isAgentNotAvailable: (value: object) => "reason" in value,
   describeAgentNotAvailable: () => "not available",
 }));
+
 vi.mock("./agent-probe-runner.js", () => ({
   readChoiceProbe: vi.fn(() => hoisted.probeKept),
   refreshChoiceProbes: vi.fn(async () => {
@@ -78,7 +84,7 @@ vi.mock("./agent-probe-runner.js", () => ({
 import * as stateService from "./state.js";
 import { refreshChoiceProbes } from "./agent-probe-runner.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
-import { makeBench } from "../test/fixtures.js";
+import { makeSpecBench } from "../test/fixtures.js";
 import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
 import { readBenchDeliveryView } from "./delivery-v3/record-service.js";
 import deliveryRouter from "../routes/delivery.js";
@@ -139,14 +145,7 @@ function writeRecord(seconds: number): void {
 }
 
 function specBench(overrides: Partial<Bench> = {}): Bench {
-  const bench = makeBench({
-    id: 4,
-    projectId: "demo",
-    status: "active",
-    variant: "specbench",
-    workspacePath: workspace,
-    focusedSpecPath: `/repo/.specifications/${SLUG}`,
-    deliveryBindMode: "launch",
+  const bench = makeSpecBench(workspace, {
     deliveryKernel: "next",
     deliveryAgentPluginId: AGENT.id,
     ...overrides,

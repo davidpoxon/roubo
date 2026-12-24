@@ -5,7 +5,6 @@
 // the real Spec Bench host, opens a sitting through the real gate pin service
 // over a git workspace, and checks the pin across a restart (SB-TC-009).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,14 +33,17 @@ vi.mock("./state.js", async (importOriginal) => {
     setProjectPermissions: vi.fn(),
   };
 });
+
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(() => hoisted.project),
   getProjects: vi.fn(() => []),
 }));
+
 vi.mock("./component-plugin-registry.js", () => ({
   resolveBinding: vi.fn(() => ({ pluginId: "fixture-plugin" })),
   isNotBound: vi.fn((b: { reason?: string }) => b.reason !== undefined),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() =>
     hoisted.imperative
@@ -67,22 +69,27 @@ vi.mock("./plugin-manager.js", () => ({
   registerBrokerContext: vi.fn(),
   unregisterBrokerContext: vi.fn(),
 }));
+
 vi.mock("./lifecycle-engine.js", () => ({
   runDescriptor: vi.fn(async () => ({ status: "running" })),
 }));
+
 vi.mock("./docker.js", () => ({
   getComposeProjectName: vi.fn(() => "roubo-demo-bench-1"),
   composeStop: vi.fn(async () => undefined),
   composeDown: vi.fn(async () => undefined),
   getContainerStatuses: vi.fn(async () => new Map()),
 }));
+
 vi.mock("./process-manager.js", () => ({
   stopProcess: vi.fn(async () => undefined),
   getProcessStatus: vi.fn(() => ({ alive: false, exitCode: null })),
   getProcessPid: vi.fn(),
 }));
+
 vi.mock("./terminal.js", () => ({ destroyBenchSessions: vi.fn(), destroySession: vi.fn() }));
 vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchStatus: vi.fn(),
@@ -102,6 +109,7 @@ import {
   type VariantHost,
 } from "./variant-host-registry.js";
 import { specbenchVariantHost } from "../lib/specbench-variant-host.js";
+import { git } from "../../shared/test/git.js";
 
 // The descriptor cache is module state keyed by project, bench and component,
 // so each test takes a project id of its own.
@@ -251,12 +259,6 @@ describe("reconcile and teardown consult the variant host", () => {
     // The project checkout is a repository with two commits, and the bench
     // workspace is a worktree of it, so reconcile finds the workspace tracked.
     // The gate pin does not exist yet: the gate pin service makes it.
-    const git = (cwd: string, ...args: string[]) =>
-      execFileSync(
-        "git",
-        ["-c", "user.name=fixture", "-c", "user.email=fixture@example.com", ...args],
-        { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
-      ).trim();
     const repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
     git(repo, "init", "-q", "-b", "main");

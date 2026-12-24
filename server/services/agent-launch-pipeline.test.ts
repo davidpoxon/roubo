@@ -11,11 +11,13 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 // The two STORED layers are mocked at their read boundary; `mergeAgentConfig`
@@ -23,11 +25,13 @@ vi.mock("./plugin-consent-state.js", () => consentMocks);
 const appLayerMocks = vi.hoisted(() => ({
   getEffectiveAgentConfig: vi.fn<() => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-overrides.js", () => appLayerMocks);
 
 const projectLayerMocks = vi.hoisted(() => ({
   getProjectAgentOverrides: vi.fn<() => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-project-overrides.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-project-overrides.js")>();
   return { ...actual, getProjectAgentOverrides: projectLayerMocks.getProjectAgentOverrides };
@@ -38,6 +42,7 @@ vi.mock("./agent-project-overrides.js", async (importOriginal) => {
 const probeMocks = vi.hoisted(() => ({
   probeAgentVersion: vi.fn(),
 }));
+
 vi.mock("./agent-version-probe.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-version-probe.js")>();
   return { ...actual, probeAgentVersion: probeMocks.probeAgentVersion };
@@ -52,33 +57,12 @@ import {
   resolveLaunchAgentId,
 } from "./agent-launch-pipeline.js";
 import { AgentDescriptorError } from "./agent-launch-executor.js";
+import {
+  makeAgentManifest as makeManifest,
+  makeAgentRecord as makeRecord,
+} from "../test/plugins.js";
 
 const fakeConnection = {} as JsonRpcConnection;
-
-function makeManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "claude-code",
-    name: "Claude Code",
-    kind: "agent",
-    roubo: "^1.4.0",
-    ...overrides,
-  } as PluginManifest;
-}
-
-function makeRecord(overrides: Partial<PluginRecord> = {}): PluginRecord {
-  return {
-    id: "claude-code",
-    manifest: makeManifest(),
-    manifestPath: "/tmp/plugin/roubo-plugin.yaml",
-    pluginDir: "/tmp/plugin",
-    source: "bundled" as PluginRecord["source"],
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-    ...overrides,
-  };
-}
 
 function makeDescriptor(overrides: Record<string, unknown> = {}) {
   return {

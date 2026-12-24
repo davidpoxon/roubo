@@ -79,10 +79,6 @@
  * status.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ResponseError } from "vscode-jsonrpc/node";
 import { parseManifest } from "@roubo/shared";
 import type {
@@ -92,16 +88,12 @@ import type {
   BrokerPermissionDeniedData,
 } from "@roubo/shared";
 import { AuditLog } from "./audit-log.js";
-import {
-  registerBrokerHandlers,
-  type DockerLike,
-  type ProcessManagerLike,
-} from "./component-broker.js";
+import { registerBrokerHandlers } from "./component-broker.js";
 import { buildSandboxedSpawn, deriveEgressPolicy, selectTier } from "./plugin-isolation-sandbox.js";
-import type { JsonRpcConnection } from "./plugin-rpc.js";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES_ROOT = path.join(here, "__fixtures__", "plugins");
+import { stepAssertionsOf } from "../../shared/test/journey.js";
+import { mountPluginRoots, type PluginRoots } from "../test/plugin-roots.js";
+import { makeConnection, makeDocker, makeProcessManager } from "../test/plugin-broker.js";
+import { waitFor } from "../test/waits.js";
 
 // CP-TC-099's plugin identity. The manifest id (a schema-valid slug) and the
 // broker/audit identity (the CP-TC-099 string, which may contain a slash)
@@ -111,20 +103,6 @@ const PLUGIN_AUDIT_ID = "test/ports-only";
 const SIBLING_ID = "api";
 const BENCH_ID = 7;
 const PERMISSION_DENIED_CODE = -32001;
-
-// --- FR-020 failure-output helper ------------------------------------------
-//
-// The journey spans slices #635, #656, #673, #672, #676 (the issue's blocked-by
-// set). On a step assertion failure we surface the diverged e2e_flow step id,
-// the expected-vs-actual, and the owning slice(s) so the drift is
-// attributable to a slice rather than to "the e2e test".
-const BLOCKED_BY = [
-  "plugin-isolation backend spike",
-  "permission consent dialog + consent gate",
-  "PermissionEnforcer",
-  "AuditLog of privileged broker calls",
-  "PluginIsolationSandbox",
-];
 
 const STEP_OWNERS: Record<string, string[]> = {
   // Bench start / both components spawning rides the component-kind + supervisor
@@ -147,64 +125,9 @@ const STEP_OWNERS: Record<string, string[]> = {
   S006: ["AuditLog of privileged broker calls"],
 };
 
-function expectStep(
-  stepId: string,
-  what: string,
-  assertion: () => void,
-  context?: { expected?: unknown; actual?: unknown },
-): void {
-  try {
-    assertion();
-  } catch (err) {
-    const owners = STEP_OWNERS[stepId] ?? BLOCKED_BY;
-    const lines = [
-      `CP-TC-099 drift at e2e_flow step ${stepId}: ${what}`,
-      context && "expected" in context ? `  expected: ${JSON.stringify(context.expected)}` : null,
-      context && "actual" in context ? `  actual:   ${JSON.stringify(context.actual)}` : null,
-      `  owning slice(s): ${owners.join(", ")}`,
-      `  underlying assertion: ${err instanceof Error ? err.message : String(err)}`,
-    ].filter((l): l is string => l !== null);
-    throw new Error(lines.join("\n"), { cause: err });
-  }
-}
+const expectStep = stepAssertionsOf("CP-TC-099", STEP_OWNERS);
 
 // --- test sandbox: symlink fixtures into bundled/user plugin roots ----------
-
-interface Sandbox {
-  cleanup: () => Promise<void>;
-}
-
-async function makeSandbox(bundled: string[]): Promise<Sandbox> {
-  const root = await mkdtemp(path.join(tmpdir(), "roubo-cp-tc-099-"));
-  const bundledDir = path.join(root, "bundled");
-  const userDir = path.join(root, "user");
-  await mkdir(bundledDir, { recursive: true });
-  await mkdir(userDir, { recursive: true });
-  // Symlink (not copy) so the fixture's `require("vscode-jsonrpc/node")`
-  // resolves via the project's node_modules through the realpath walk, exactly
-  // as plugin-manager.int.test.ts and component-kind-coexistence.journey.test.ts do.
-  for (const id of bundled) {
-    await symlink(path.join(FIXTURES_ROOT, id), path.join(bundledDir, id), "dir");
-  }
-  process.env.ROUBO_BUNDLED_PLUGINS_DIR = bundledDir;
-  process.env.ROUBO_USER_PLUGINS_DIR = userDir;
-  return {
-    cleanup: async () => {
-      delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
-      delete process.env.ROUBO_USER_PLUGINS_DIR;
-      await rm(root, { recursive: true, force: true });
-    },
-  };
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
 
 // --- in-process broker harness ----------------------------------------------
 //
@@ -226,48 +149,9 @@ async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<vo
 // the integrated HTTP endpoint path. It is contract-level coverage of the audit
 // query the integrated journey relies on, not the live endpoint itself.
 
-function makeConnection(): JsonRpcConnection & {
-  handlers: Map<string, (params: unknown) => unknown>;
-} {
-  const handlers = new Map<string, (params: unknown) => unknown>();
-  return {
-    sendRequest: vi.fn(),
-    sendNotification: vi.fn(),
-    onRequest: vi.fn((method: string, handler: (params: unknown) => unknown) => {
-      handlers.set(method, handler);
-    }),
-    onNotification: vi.fn(),
-    onError: vi.fn(),
-    onClose: vi.fn(),
-    dispose: vi.fn(),
-    handlers,
-  } as unknown as JsonRpcConnection & { handlers: Map<string, (params: unknown) => unknown> };
-}
-
-function makeDocker(): DockerLike & { composeUp: ReturnType<typeof vi.fn> } {
-  return {
-    composeUp: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    composeStop: vi.fn(async () => undefined),
-    composeDown: vi.fn(async () => undefined),
-    getContainerId: vi.fn(async () => "container-abc123"),
-  } as DockerLike & { composeUp: ReturnType<typeof vi.fn> };
-}
-
-function makeProcessManager(): ProcessManagerLike {
-  return {
-    startProcess: vi.fn(async () => ({ pid: 4242 })),
-    runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
-    stopProcess: vi.fn(async () => undefined),
-    getProcessStatus: vi.fn(() => ({ alive: true, exitCode: null })),
-    getProcessLogs: vi.fn(() => ["line"]),
-  };
-}
-
 interface BrokerHarness {
   call: (method: string, params?: unknown) => Promise<unknown>;
-  docker: DockerLike & { composeUp: ReturnType<typeof vi.fn> };
+  docker: ReturnType<typeof makeDocker>;
   audit: AuditLog;
   allocatedPort: number;
 }
@@ -307,7 +191,7 @@ function makePortsOnlyBroker(): BrokerHarness {
 }
 
 describe("CP-TC-099: a plugin's undeclared actions are blocked and audited while the bench keeps running (#681)", () => {
-  let sandbox: Sandbox | null = null;
+  let sandbox: PluginRoots | null = null;
 
   afterEach(async () => {
     if (sandbox) {
@@ -327,7 +211,7 @@ describe("CP-TC-099: a plugin's undeclared actions are blocked and audited while
   it("S001/S004/S005: the bench starts both components; the offender's blocked TCP does not crash the host or the sibling 'api'", async () => {
     // plugin-manager reads ROUBO_*_PLUGINS_DIR at discovery time, so mount the
     // sandbox before importing it.
-    sandbox = await makeSandbox([PLUGIN_MANIFEST_ID, SIBLING_ID]);
+    sandbox = await mountPluginRoots([PLUGIN_MANIFEST_ID, SIBLING_ID]);
     const pluginManager = await import("./plugin-manager.js");
     pluginManager.__test.reset();
     await pluginManager.initialize();
@@ -544,7 +428,7 @@ describe("CP-TC-099: a plugin's undeclared actions are blocked and audited while
   // there is no host.network.* broker method). This is mechanism-level coverage,
   // not a live OS-blocked connection; it does not pretend otherwise.
   it("S004: the sandbox maps the ports-only manifest to a deny-all `--network none` spawn, and the sandbox audit tier records the OS-attributed denial", async () => {
-    sandbox = await makeSandbox([PLUGIN_MANIFEST_ID]);
+    sandbox = await mountPluginRoots([PLUGIN_MANIFEST_ID]);
     const pluginManager = await import("./plugin-manager.js");
     pluginManager.__test.reset();
     await pluginManager.initialize();

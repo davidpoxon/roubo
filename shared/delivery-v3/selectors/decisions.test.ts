@@ -2,15 +2,10 @@
 // card of each decision, the controls that a card sends and the talk
 // (DCB-TC-081, DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085, DCB-TC-095,
 // DCB-TC-136).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  parseDeliveryV3Record,
   validateDeliveryV3Control,
   type DeliveryV3Control,
-  type DeliveryV3Decision,
   type DeliveryV3Record,
 } from "../contract";
 import {
@@ -36,38 +31,8 @@ import {
   threadMessageRequest,
   type DecisionRequestBuild,
 } from "./decisions";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const RECORD = path.resolve(here, "../fixtures/delivery-record.running.valid.json");
-
-function baseRecord(): DeliveryV3Record {
-  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
-
-function decision(patch: Partial<DeliveryV3Decision> = {}): DeliveryV3Decision {
-  return {
-    id: "D-7",
-    kind: "choice",
-    unit: "WU-005",
-    case: null,
-    question: "Which name does the record use for its unit?",
-    options: ["unit", "unit_id", "subject"],
-    default: "unit",
-    evidence: "The other records name it unit.",
-    significant: true,
-    status: "raised",
-    answer: null,
-    rationale: "One name in each record.",
-    affected_units: ["WU-005", "WU-006"],
-    by: null,
-    note: null,
-    raised_at: "2026-12-15T09:36:00Z",
-    resolved_at: null,
-    ...patch,
-  };
-}
+import { deliveryV3Record } from "../../test/delivery.js";
+import { v3Decision } from "../../test/delivery-v3.js";
 
 // The control that the bench would write for the request, checked against
 // the control type of contract 3.0.0.
@@ -86,7 +51,7 @@ function asControl(built: DecisionRequestBuild, seq = 1): DeliveryV3Control {
 
 describe("DCB-TC-081: answer a decision card with an option", () => {
   it("test_dcb_tc_081_the_card_has_the_question_the_options_the_evidence_the_rationale_and_the_affected_units", () => {
-    const card = selectDecisionCard(decision());
+    const card = selectDecisionCard(v3Decision());
     expect(card).toMatchObject({
       question: "Which name does the record use for its unit?",
       options: ["unit", "unit_id", "subject"],
@@ -100,7 +65,7 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
   });
 
   it("test_dcb_tc_081_the_second_option_gives_a_decision_answer_with_that_option", () => {
-    const card = selectDecisionCard(decision());
+    const card = selectDecisionCard(v3Decision());
     const control = asControl(answerRequest(card, { option: "unit_id" }));
     expect(control).toMatchObject({
       kind: "decision.answer",
@@ -110,13 +75,13 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
   });
 
   it("test_dcb_tc_081_an_answer_with_no_option_or_an_unknown_one_gives_no_control", () => {
-    const card = selectDecisionCard(decision());
+    const card = selectDecisionCard(v3Decision());
     expect(answerRequest(card, {})).toEqual({ ok: false, error: NO_OPTION_ERROR });
     expect(answerRequest(card, { option: "id" })).toEqual({ ok: false, error: NO_OPTION_ERROR });
   });
 
   it("test_dcb_tc_081_a_reason_goes_with_the_option_and_an_empty_one_is_left_out", () => {
-    const card = selectDecisionCard(decision());
+    const card = selectDecisionCard(v3Decision());
     expect(asControl(answerRequest(card, { option: "unit", reason: "  " })).data).toEqual({
       option: "unit",
     });
@@ -130,7 +95,7 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
 });
 
 describe("DCB-TC-082: answer a decision with no options with text", () => {
-  const card = selectDecisionCard(decision({ options: [], default: null, rationale: null }));
+  const card = selectDecisionCard(v3Decision({ options: [], default: null, rationale: null }));
 
   it("test_dcb_tc_082_the_card_takes_a_text_and_has_no_rationale", () => {
     expect(card.answerMode).toBe("text");
@@ -154,7 +119,7 @@ describe("DCB-TC-082: answer a decision with no options with text", () => {
 });
 
 describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
-  const taken = decision({ status: "taken", by: "agent", answer: "unit_id" });
+  const taken = v3Decision({ status: "taken", by: "agent", answer: "unit_id" });
 
   it("test_dcb_tc_083_a_taken_decision_of_the_agent_offers_accept_and_overturn", () => {
     const card = selectDecisionCard(taken);
@@ -183,7 +148,7 @@ describe("DCB-TC-083: accept a review of a decision that an agent took", () => {
 });
 
 describe("DCB-TC-084: overturn a decision that the judge took", () => {
-  const taken = decision({
+  const taken = v3Decision({
     status: "taken",
     by: "judge",
     options: ["unit", "unit_id"],
@@ -249,7 +214,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
   });
 
   it("test_dcb_tc_084_the_control_shows_as_sent_then_applied_or_refused_with_the_reason", () => {
-    const record = baseRecord();
+    const record = deliveryV3Record();
     const own = [{ seq: 4, kind: "decision.overturn" }];
     const sent = lastDecisionControl({ controls: { handled_seq: 3, refused: [] } }, [], "D-7", own);
     expect(sent).toMatchObject({ seq: 4, status: "sent" });
@@ -307,7 +272,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
 });
 
 describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
-  const gate = decision({
+  const gate = v3Decision({
     kind: "gate_case",
     case: "DCB-TC-013",
     unit: "WU-007",
@@ -374,12 +339,12 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
   });
 
   it("test_dcb_tc_085_a_gate_case_of_another_kind_keeps_no_case", () => {
-    expect(selectDecisionCard(decision({ case: "DCB-TC-013" })).caseId).toBeNull();
+    expect(selectDecisionCard(v3Decision({ case: "DCB-TC-013" })).caseId).toBeNull();
   });
 });
 
 describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
-  const fix = decision({
+  const fix = v3Decision({
     kind: "fix_rounds",
     question: "WU-005 used 3 of 3 fix rounds. Give it more rounds, or skip it?",
     options: ["more rounds", "skip"],
@@ -410,7 +375,7 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
 
 describe("the words of a decision card", () => {
   const fix = selectDecisionCard(
-    decision({
+    v3Decision({
       kind: "fix_rounds",
       options: ["more rounds", "skip"],
       default: null,
@@ -419,25 +384,25 @@ describe("the words of a decision card", () => {
   );
 
   it("names the id, the unit and the affected units, or the case of a gate case", () => {
-    expect(decisionSubjectText(selectDecisionCard(decision()))).toBe(
+    expect(decisionSubjectText(selectDecisionCard(v3Decision()))).toBe(
       "D-7 · WU-005, affects WU-005 and WU-006",
     );
     expect(
       decisionSubjectText(
         selectDecisionCard(
-          decision({ kind: "gate_case", unit: "WU-007", case: "DCB-TC-013", options: [] }),
+          v3Decision({ kind: "gate_case", unit: "WU-007", case: "DCB-TC-013", options: [] }),
         ),
       ),
     ).toBe("D-7 · WU-007, case DCB-TC-013");
     expect(
-      decisionSubjectText(selectDecisionCard(decision({ unit: "WU-008", affected_units: [] }))),
+      decisionSubjectText(selectDecisionCard(v3Decision({ unit: "WU-008", affected_units: [] }))),
     ).toBe("D-7 · WU-008");
     expect(
-      decisionSubjectText(selectDecisionCard(decision({ unit: null, affected_units: [] }))),
+      decisionSubjectText(selectDecisionCard(v3Decision({ unit: null, affected_units: [] }))),
     ).toBe("D-7");
     expect(
       decisionSubjectText(
-        selectDecisionCard(decision({ affected_units: ["WU-005", "WU-006", "WU-008"] })),
+        selectDecisionCard(v3Decision({ affected_units: ["WU-005", "WU-006", "WU-008"] })),
       ),
     ).toBe("D-7 · WU-005, affects WU-005, WU-006 and WU-008");
   });
@@ -452,7 +417,7 @@ describe("the words of a decision card", () => {
 
   it("names a skip of one unit, and says only what holds for it", () => {
     const alone = selectDecisionCard(
-      decision({ kind: "fix_rounds", options: ["more rounds", "skip"], affected_units: [] }),
+      v3Decision({ kind: "fix_rounds", options: ["more rounds", "skip"], affected_units: [] }),
     );
     expect(decisionOptionText(alone, "skip", 5)).toBe("Skip WU-005");
     expect(decisionOptionText(alone, "more rounds", 5)).toBe("More rounds, 5 more");
@@ -460,7 +425,7 @@ describe("the words of a decision card", () => {
       "No option accepts a failed required check, because the forge holds that merge.",
     );
     const three = selectDecisionCard(
-      decision({ kind: "fix_rounds", affected_units: ["WU-005", "WU-006", "WU-008"] }),
+      v3Decision({ kind: "fix_rounds", affected_units: ["WU-005", "WU-006", "WU-008"] }),
     );
     expect(fixRoundsNote(three)).toMatch(
       /^A skip also skips WU-006 and WU-008, which need WU-005 and have not merged\. /,
@@ -468,29 +433,29 @@ describe("the words of a decision card", () => {
   });
 
   it("shows an option of another kind as the record has it, and gives it no note", () => {
-    const choice = selectDecisionCard(decision({ options: ["skip", "unit"] }));
+    const choice = selectDecisionCard(v3Decision({ options: ["skip", "unit"] }));
     expect(decisionOptionText(choice, "skip", 3)).toBe("skip");
     expect(fixRoundsNote(choice)).toBeNull();
   });
 
   it("marks a raised decision, a taken one by its author, and a closed one by its status", () => {
-    expect(decisionMarkText(selectDecisionCard(decision()))).toBe("waits for you");
+    expect(decisionMarkText(selectDecisionCard(v3Decision()))).toBe("waits for you");
     expect(
       decisionMarkText(
-        selectDecisionCard(decision({ status: "taken", answer: "unit", by: "judge" })),
+        selectDecisionCard(v3Decision({ status: "taken", answer: "unit", by: "judge" })),
       ),
     ).toBe("decided by the judge");
     expect(
       decisionMarkText(
-        selectDecisionCard(decision({ status: "taken", answer: "unit", by: "agent" })),
+        selectDecisionCard(v3Decision({ status: "taken", answer: "unit", by: "agent" })),
       ),
     ).toBe("decided by the agent");
     expect(
       decisionMarkText(
-        selectDecisionCard(decision({ status: "answered", answer: "unit", by: "operator" })),
+        selectDecisionCard(v3Decision({ status: "answered", answer: "unit", by: "operator" })),
       ),
     ).toBe("answered");
-    expect(decisionMarkText(selectDecisionCard(decision({ status: "withdrawn" })))).toBe(
+    expect(decisionMarkText(selectDecisionCard(v3Decision({ status: "withdrawn" })))).toBe(
       "withdrawn",
     );
   });
@@ -500,22 +465,22 @@ describe("the decisions of the rail", () => {
   it("lists the raised and the taken decisions as open, the oldest first, and the rest as closed, the newest first", () => {
     const cards = selectDecisionCards({
       decisions: [
-        decision({ id: "D-3", raised_at: "2026-12-15T09:30:00Z" }),
-        decision({
+        v3Decision({ id: "D-3", raised_at: "2026-12-15T09:30:00Z" }),
+        v3Decision({
           id: "D-1",
           status: "answered",
           answer: "unit",
           by: "operator",
           raised_at: "2026-12-15T09:00:00Z",
         }),
-        decision({
+        v3Decision({
           id: "D-2",
           status: "taken",
           answer: "unit",
           by: "agent",
           raised_at: "2026-12-15T09:10:00Z",
         }),
-        decision({ id: "D-4", status: "withdrawn", raised_at: "2026-12-15T09:40:00Z" }),
+        v3Decision({ id: "D-4", status: "withdrawn", raised_at: "2026-12-15T09:40:00Z" }),
       ],
     });
     expect(cards.open.map((card) => card.id)).toEqual(["D-2", "D-3"]);
@@ -524,7 +489,7 @@ describe("the decisions of the rail", () => {
 
   it("offers no action for a closed decision", () => {
     for (const status of ["answered", "overturned", "withdrawn"] as const) {
-      const card = selectDecisionCard(decision({ status, answer: "unit", by: "operator" }));
+      const card = selectDecisionCard(v3Decision({ status, answer: "unit", by: "operator" }));
       expect(card.answerMode).toBeNull();
       expect(card.canOverturn).toBe(false);
       expect(answerRequest(card, { option: "unit" }).ok).toBe(false);
@@ -532,7 +497,7 @@ describe("the decisions of the rail", () => {
   });
 
   it("names a decision by its id and its question", () => {
-    expect(decisionName(decision())).toBe("D-7 · Which name does the record use for its unit?");
+    expect(decisionName(v3Decision())).toBe("D-7 · Which name does the record use for its unit?");
   });
 });
 
@@ -552,7 +517,11 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   });
 
   it("test_dcb_tc_095_the_sent_message_shows_until_the_kernel_handles_it_and_the_reply_comes_under_it", () => {
-    const record: DeliveryV3Record = { ...baseRecord(), thread: [], decisions: [decision()] };
+    const record: DeliveryV3Record = {
+      ...deliveryV3Record(),
+      thread: [],
+      decisions: [v3Decision()],
+    };
     const message = asControl(threadMessageRequest("Why is WU-005 above WU-004?", null), 1);
     const sent = selectTalk({ ...record, controls: { handled_seq: 0, refused: [] } }, [message]);
     expect(sent).toEqual([
@@ -597,8 +566,8 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
 
   it("test_dcb_tc_095_a_reply_about_a_decision_has_the_name_of_that_decision", () => {
     const record: DeliveryV3Record = {
-      ...baseRecord(),
-      decisions: [decision()],
+      ...deliveryV3Record(),
+      decisions: [v3Decision()],
       thread: [
         {
           id: "t-9",
@@ -617,7 +586,7 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
   });
 
   it("shows a refused message with the reason of the kernel, and one message once", () => {
-    const record = baseRecord();
+    const record = deliveryV3Record();
     const message = asControl(threadMessageRequest("Hello", null), 5);
     const entries = selectTalk(
       {

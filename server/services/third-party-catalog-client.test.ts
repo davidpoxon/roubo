@@ -16,55 +16,18 @@ import type { MarketplaceCatalogEntry, MarketplaceSource } from "@roubo/shared";
 // cache path derivation (`<rouboDir>/marketplace/sources/<id>`) is exercised for
 // real. Tests that inject an explicit cacheDir never call it.
 const stateMock = vi.hoisted(() => ({ rouboDir: "" }));
+
 vi.mock("./state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state.js")>();
   return { ...actual, getRouboDir: () => stateMock.rouboDir };
 });
 
 import { createThirdPartyCatalogClient } from "./catalog-client.js";
+import { oversizedEntries, makeSource, catalogEntry } from "../test/catalog.js";
+
+const sampleEntries = () => [catalogEntry("acme-tool")];
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-function makeSource(overrides: Partial<MarketplaceSource> = {}): MarketplaceSource {
-  return {
-    id: "acme",
-    url: "https://example.invalid/acme/catalog.json",
-    unsigned: true,
-    hasCredential: false,
-    allowHttp: false,
-    registeredAt: "2026-06-28T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
-// Plain, unsigned catalog entries as a third-party feed would serve them. Note
-// `verified: false`: the client passes entries through untouched and never flips
-// this to true (only the first-party signed path can set `verified`).
-function sampleEntries(idPrefix = "acme"): MarketplaceCatalogEntry[] {
-  return [
-    {
-      id: `${idPrefix}-tool`,
-      name: "Acme Tool",
-      kind: "component",
-      version: "1.0.0",
-      summary: "an unsigned third-party tool",
-      source: { type: "git", url: "https://example.invalid/acme.git", directory: "plugins/acme" },
-      provenance: "acme/plugins@tool",
-      integrity: "sha256-acme",
-      verified: false,
-    },
-  ];
-}
-
-// A validly shaped but oversized catalog: many padded entries, mirroring the
-// first-party over-cap probe.
-function oversizedEntries(count = 200): MarketplaceCatalogEntry[] {
-  return Array.from({ length: count }, (_, i) => ({
-    ...sampleEntries()[0],
-    id: `padded-${i}`,
-    summary: "x".repeat(512),
-  }));
-}
 
 // Serve a real, streamable `Response` carrying a plain `{ entries }` body (no
 // signature, no key-ring), so every test flows through fetchGuardedJson's
@@ -283,7 +246,7 @@ describe("createThirdPartyCatalogClient over-cap payload (CPHMTP-TC-040)", () =>
     // the streaming byte counter is what catches the breach.
     const log = vi.fn();
     const client = clientFor(source, {
-      fetchImpl: fetchReturning(oversizedEntries(), 10),
+      fetchImpl: fetchReturning(oversizedEntries(sampleEntries()[0]), 10),
       log,
       maxCatalogBytes: 1024,
     });

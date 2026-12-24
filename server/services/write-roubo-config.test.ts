@@ -6,19 +6,12 @@ import * as YAML from "yaml";
 import type { RouboConfig } from "@roubo/shared";
 import { writeRouboConfig } from "./write-roubo-config.js";
 import { UnsafePathError } from "../lib/safe-path.js";
+import { makeDemoConfig } from "../test/fixtures.js";
+
+const baseConfig = () =>
+  makeDemoConfig({ integration: { plugin: "ghe", instance: "https://ghe.example.com" } });
 
 let tmpDir: string;
-
-function baseConfig(): RouboConfig {
-  return {
-    project: { name: "demo", displayName: "Demo", repo: "acme/demo" },
-    layout: { type: "single-repo" },
-    components: { server: { type: "process", command: "npm start" } },
-    ports: { server: { base: 3000 } },
-    benches: { max: 5 },
-    integration: { plugin: "ghe", instance: "https://ghe.megaleo.com" },
-  } as unknown as RouboConfig;
-}
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "write-roubo-config-"));
@@ -37,7 +30,7 @@ describe("writeRouboConfig", () => {
 
     const parsed = YAML.parse(fs.readFileSync(configPath, "utf-8")) as RouboConfig;
     expect(parsed.integration?.plugin).toBe("ghe");
-    expect(parsed.integration?.instance).toBe("https://ghe.megaleo.com");
+    expect(parsed.integration?.instance).toBe("https://ghe.example.com");
   });
 
   it("creates the .roubo directory when it does not exist yet", () => {
@@ -57,7 +50,7 @@ describe("writeRouboConfig", () => {
     // every save. A plain URL contains no space after its colon, so it stays
     // unquoted too.
     expect(raw).toContain("plugin: ghe");
-    expect(raw).toContain("instance: https://ghe.megaleo.com");
+    expect(raw).toContain("instance: https://ghe.example.com");
     expect(raw).not.toContain('plugin: "ghe"');
     expect(raw).not.toContain("plugin: 'ghe'");
   });

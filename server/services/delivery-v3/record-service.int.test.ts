@@ -15,6 +15,7 @@ vi.mock("../sse.js", () => ({
   broadcastDeliveryFrame: vi.fn(),
   getClientCount: vi.fn(() => 1),
 }));
+
 vi.mock("../terminal.js", () => ({
   getSession: vi.fn(),
 }));
@@ -27,29 +28,18 @@ import {
   _resetRecordServiceForTest,
   committedV3SpecDelivery,
   forgetBenchDeliveryRecord,
+  isLiveV3DeliveryHost,
   peekBenchV3DeliveryId,
   pollWatchedBenches,
   readBenchDeliveryView,
   recordServiceCounters,
 } from "./record-service.js";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../../../shared/test/items.js";
+import { deliveryV3Record as v3Record } from "../../../shared/test/delivery.js";
+import { fakeIntervals } from "../../test/waits.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
 const OLD_RECORD = path.resolve(here, "../../../shared/__fixtures__/delivery-record.json");
-
-function v3Record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
-}
 
 /** A record of `units` units in `stacks` stacks, each layer open, as a dense delivery. */
 export function denseRecord(units: number, stacks: number): DeliveryV3Record {
@@ -114,14 +104,6 @@ afterEach(() => {
   vi.useRealTimers();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
-
-// Puts the interval of the watch on a fake clock, so a test runs a poll with
-// no wait for POLL_INTERVAL_MS. Call it before the first read of the bench,
-// which starts the watch. Only the interval is fake: files and
-// performance.now() are real.
-function fakeWatchInterval(): void {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-}
 
 // Lets one interval of the watch pass, and gives the time that its poll took.
 function passOneInterval(): number {
@@ -372,7 +354,7 @@ describe("the watch", () => {
   });
 
   it("polls nothing while no client is connected to the stream", () => {
-    fakeWatchInterval();
+    fakeIntervals();
     vi.mocked(getClientCount).mockReturnValue(0);
     writeRecord(v3Record());
     readBenchDeliveryView(bench);
@@ -383,7 +365,7 @@ describe("the watch", () => {
   });
 
   it("polls once each POLL_INTERVAL_MS while a client is connected", () => {
-    fakeWatchInterval();
+    fakeIntervals();
     writeRecord(v3Record());
     readBenchDeliveryView(bench);
     const polls = recordServiceCounters().polls;
@@ -407,7 +389,7 @@ function timeToViewOfNextPoll(): number {
 
 describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", () => {
   it("dcb_tc_012 with 50 units in 10 stacks, 20 changes of one layer state each reach the view in at most 2 s", () => {
-    fakeWatchInterval();
+    fakeIntervals();
     let record = denseRecord(50, 10);
     writeRecord(record);
     readBenchDeliveryView(bench);
@@ -429,7 +411,7 @@ describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", ()
   });
 
   it("dcb_tc_012 a change of host.run_seen_at alone, with no event, reaches the view in at most 2 s", () => {
-    fakeWatchInterval();
+    fakeIntervals();
     const record = denseRecord(50, 10);
     writeRecord(record);
     readBenchDeliveryView(bench);
@@ -437,6 +419,19 @@ describe("DCB-TC-012: a record change reaches the view in at most 2 seconds", ()
     expect(timeToViewOfNextPoll()).toBeLessThanOrEqual(2_000);
     const view = readBenchDeliveryView(bench);
     expect(view.contract === "v3" && view.record.host.run_seen_at).toBe("2026-12-15T09:41:07Z");
+  });
+});
+
+describe("the live host check (DCB-FR-055)", () => {
+  it("is true only for the delivery session of the bench while its v3 record is live", () => {
+    const host = { ...bench, deliverySessionId: "session-1" };
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(false);
+    writeRecord(v3Record());
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(true);
+    expect(isLiveV3DeliveryHost(host, "another-session")).toBe(false);
+    write("{ half written");
+    expect(isLiveV3DeliveryHost(host, "session-1")).toBe(false);
+    expect(isLiveV3DeliveryHost({ ...host, focusedSpecPath: "/x/.." }, "session-1")).toBe(false);
   });
 });
 

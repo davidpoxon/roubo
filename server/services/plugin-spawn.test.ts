@@ -3,7 +3,6 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ResponseError } from "vscode-jsonrpc/node";
-import type { PluginManifest } from "@roubo/shared";
 import {
   assertExecutableNotInWorkspace,
   assertNoWorkspacePathArgs,
@@ -13,38 +12,34 @@ import {
   resolveAllowedExecutables,
 } from "./plugin-spawn.js";
 import { thrownBy } from "../test/thrown.js";
-
-function makeManifest(processes: PluginManifest["permissions"]["processes"]): PluginManifest {
-  return {
-    id: "jira-plugin",
-    name: "Jira",
-    version: "1.0.0",
-    description: "Jira integration",
-    kind: "integration",
-    roubo: "^1.0.0",
-    entry: "dist/index.js",
-    permissions: {
-      network: { hosts: [] },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes,
-    },
-  };
-}
+import { makeManifest, makePermissions } from "../test/plugins.js";
+import { makePluginLog } from "../test/output.js";
 
 describe("plugin-spawn", () => {
   describe("resolveAllowedExecutables", () => {
     it("returns null when processes is false (every spawn denied)", () => {
-      expect(resolveAllowedExecutables(makeManifest(false))).toBeNull();
+      expect(
+        resolveAllowedExecutables(
+          makeManifest({ permissions: makePermissions({ processes: false }) }),
+        ),
+      ).toBeNull();
     });
 
     it("returns the declared executables array when processes is an object", () => {
-      const list = resolveAllowedExecutables(makeManifest({ executables: ["git", "/usr/bin/jq"] }));
+      const list = resolveAllowedExecutables(
+        makeManifest({
+          permissions: makePermissions({ processes: { executables: ["git", "/usr/bin/jq"] } }),
+        }),
+      );
       expect(list).toEqual(["git", "/usr/bin/jq"]);
     });
 
     it("returns an empty array when processes.executables is empty", () => {
-      expect(resolveAllowedExecutables(makeManifest({ executables: [] }))).toEqual([]);
+      expect(
+        resolveAllowedExecutables(
+          makeManifest({ permissions: makePermissions({ processes: { executables: [] } }) }),
+        ),
+      ).toEqual([]);
     });
   });
 
@@ -69,13 +64,10 @@ describe("plugin-spawn", () => {
   });
 
   describe("assertSpawnAllowed", () => {
-    let logCalls: Array<["info" | "warn" | "error", string]>;
-    const log = (level: "info" | "warn" | "error", text: string) => {
-      logCalls.push([level, text]);
-    };
+    const { log, logCalls } = makePluginLog();
 
     function reset() {
-      logCalls = [];
+      logCalls.length = 0;
     }
 
     it("passes for an allowed executable", () => {
@@ -147,11 +139,7 @@ describe("plugin-spawn", () => {
     let declaredDir: string;
     let workspacesRoot: string;
     let benchDir: string;
-    let logCalls: Array<["info" | "warn" | "error", string]>;
-
-    const log = (level: "info" | "warn" | "error", text: string) => {
-      logCalls.push([level, text]);
-    };
+    const { log, logCalls } = makePluginLog();
 
     beforeAll(async () => {
       tmpRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "roubo-spawn-")));
@@ -172,7 +160,7 @@ describe("plugin-spawn", () => {
     });
 
     function reset() {
-      logCalls = [];
+      logCalls.length = 0;
     }
 
     async function denialFor(run: () => Promise<unknown>): Promise<{

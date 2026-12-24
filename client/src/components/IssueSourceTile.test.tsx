@@ -19,6 +19,7 @@ vi.mock("../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api")>()),
   fetchIntegrationFields: vi.fn(() => new Promise(() => undefined)),
 }));
+
 vi.mock("../hooks/useProjectIntegration", () => ({
   useProjectIntegration: vi.fn(),
   useSwitchProjectIntegration: vi.fn(() => ({
@@ -336,7 +337,7 @@ describe("IssueSourceTile", () => {
   it("shows the integration-mismatch banner and promotes on click when the plugin differs", async () => {
     const user = userEvent.setup();
     withData({
-      effective: { plugin: "ghe", instance: "https://ghe.megaleo.com" },
+      effective: { plugin: "ghe", instance: "https://ghe.example.com" },
       committed: { plugin: "github-com" },
       override: { plugin: "ghe" },
       plugin: {
@@ -350,7 +351,7 @@ describe("IssueSourceTile", () => {
         committedPlugin: "github-com",
         effectivePlugin: "ghe",
         committedInstance: null,
-        effectiveInstance: "https://ghe.megaleo.com",
+        effectiveInstance: "https://ghe.example.com",
       },
     });
 
@@ -404,7 +405,7 @@ describe("IssueSourceTile", () => {
       error: new Error("roubo.yaml is read-only"),
     } as unknown as ReturnType<typeof usePromoteProjectIntegration>);
     withData({
-      effective: { plugin: "ghe", instance: "https://ghe.megaleo.com" },
+      effective: { plugin: "ghe", instance: "https://ghe.example.com" },
       committed: { plugin: "github-com" },
       override: { plugin: "ghe" },
       plugin: {
@@ -418,7 +419,7 @@ describe("IssueSourceTile", () => {
         committedPlugin: "github-com",
         effectivePlugin: "ghe",
         committedInstance: null,
-        effectiveInstance: "https://ghe.megaleo.com",
+        effectiveInstance: "https://ghe.example.com",
       },
     });
 

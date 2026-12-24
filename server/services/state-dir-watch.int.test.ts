@@ -30,6 +30,7 @@ vi.mock("./state.js", async (importOriginal) => {
     ensureDirs: () => {},
   };
 });
+
 vi.mock("./sse.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./sse.js")>();
   return {
@@ -39,6 +40,7 @@ vi.mock("./sse.js", async (importOriginal) => {
     }),
   };
 });
+
 const NO_EDIT = { applied: [], refused: [], reverted: [], unmatched: [], removed: [] };
 
 vi.mock("./bench-manager.js", () => ({
@@ -50,16 +52,20 @@ vi.mock("./bench-manager.js", () => ({
     removed: [],
   })),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   startAfterConsent: vi.fn(() => Promise.resolve(true)),
   reloadEnableState: vi.fn(() => Promise.resolve({ disabled: [], enabled: [] })),
 }));
+
 vi.mock("./project-registry.js", () => ({
   applyProjectsFileEdit: vi.fn(() => []),
 }));
+
 vi.mock("./credential-store.js", () => ({
   set: vi.fn(() => Promise.resolve()),
 }));
+
 vi.mock("./plugin-consent-state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./plugin-consent-state.js")>();
   return {
@@ -96,6 +102,7 @@ import {
   stopStateDirWatch,
 } from "./state-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
+import { consoleLines } from "../test/output.js";
 
 let base: string;
 let dir: string;
@@ -158,13 +165,7 @@ beforeEach(async () => {
   vi.mocked(benchManager.applyStateFileEdit)
     .mockReset()
     .mockImplementation(() => ({ ...NO_EDIT }));
-  lines = [];
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
+  lines = consoleLines();
   fs.writeFileSync(path.join(dir, "state.json"), benchFile("bench-3"));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ theme: "light" }));
   fs.writeFileSync(

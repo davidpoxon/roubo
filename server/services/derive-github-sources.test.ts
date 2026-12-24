@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as YAML from "yaml";
-import type { RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { RouboConfig } from "@roubo/shared";
 import {
   collectDesiredRepos,
   deriveAndPersistGithubSources,
@@ -13,14 +13,20 @@ import {
 import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as activePlugin from "./active-plugin.js";
+import { makeDemoConfig as baseConfig, makeProject } from "../test/fixtures.js";
+
+const projectFor = (config: RouboConfig) =>
+  makeProject({ id: "demo", repoPath: tmpDir, config: structuredClone(config) });
 
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(),
   reloadConfig: vi.fn(),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   invoke: vi.fn(),
 }));
+
 vi.mock("./active-plugin.js", () => ({
   resolveActivePlugin: vi.fn(),
 }));
@@ -31,30 +37,6 @@ function activePluginFor(pluginId: string): activePlugin.ActivePlugin {
 
 let tmpDir: string;
 let consoleWarn: ReturnType<typeof vi.spyOn>;
-
-function baseConfig(): RouboConfig {
-  return {
-    project: {
-      name: "demo",
-      displayName: "Demo",
-      repo: "acme/demo",
-    },
-    layout: { type: "single-repo" },
-    components: { server: { plugin: { id: "process" }, config: { command: "npm start" } } },
-    ports: { server: { base: 3000 } },
-    benches: { max: 5 },
-  } as unknown as RouboConfig;
-}
-
-function projectFor(config: RouboConfig): RegisteredProject {
-  return {
-    id: "demo",
-    repoPath: tmpDir,
-    config: structuredClone(config),
-    configValid: true,
-    settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-  };
-}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -474,7 +456,7 @@ describe("deriveAndPersistGithubSources", () => {
 
   it("preserves the committed plugin and instance verbatim, writing only sources", async () => {
     const config = baseConfig();
-    config.integration = { plugin: "ghe", instance: "https://ghe.megaleo.com" };
+    config.integration = { plugin: "ghe", instance: "https://ghe.example.com" };
     vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue(activePluginFor("ghe"));
     vi.mocked(projectRegistry.getProject).mockReturnValue(projectFor(config));
     vi.mocked(pluginManager.invoke).mockResolvedValue({
@@ -490,7 +472,7 @@ describe("deriveAndPersistGithubSources", () => {
     const written = fs.readFileSync(path.join(tmpDir, ".roubo", "roubo.yaml"), "utf-8");
     const parsed = YAML.parse(written) as RouboConfig;
     expect(parsed.integration?.plugin).toBe("ghe");
-    expect(parsed.integration?.instance).toBe("https://ghe.megaleo.com");
+    expect(parsed.integration?.instance).toBe("https://ghe.example.com");
     expect(parsed.integration?.sources?.Repository).toHaveLength(1);
     expect(written).not.toContain("github-com");
   });

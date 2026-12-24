@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => ({
   rouboDir: "",
   projects: [] as { id: string; repoPath: string }[],
 }));
+
 vi.mock("./state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state.js")>();
   return {
@@ -22,6 +23,7 @@ vi.mock("./state.js", async (importOriginal) => {
     loadProjects: () => ({ projects: hoisted.projects }),
   };
 });
+
 vi.mock("chokidar", async (importOriginal) => {
   const actual = await importOriginal<typeof import("chokidar")>();
   return { ...actual, watch: vi.fn(actual.watch) };
@@ -50,10 +52,10 @@ import {
   noteInputContent,
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
-import { addClient, _resetClientsForTest } from "./sse.js";
-import { makeWaitFor, quiet, waitUntil } from "../test/waits.js";
-import type { Response } from "express";
-import type { InputChangedEvent } from "@roubo/shared";
+import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
+import { consoleLines } from "../test/output.js";
+import { inputEventsOf } from "../test/input-events.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
 
 const LINE_RE =
   /^\[input-watcher\] surface=\S+ path=\S+ outcome=(applied|rejected|deduped|self-write|refused) hash8=([0-9a-f]{8}|none) durationMs=\d+$/;
@@ -77,12 +79,6 @@ const SETTLE_AND_POLL = { settleMs: 50, pollMs: 100 };
 
 const rearmedLines = () => lines.filter((l) => l.startsWith("[input-watcher] re-armed "));
 
-// Puts the interval of the lifecycle poll of a watch on a fake clock. Call it
-// before the watch is made, and vi.useRealTimers() after the test.
-function fakeLifecyclePoll(): void {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-}
-
 // A check for waitFor, for a watch whose poll is on a fake clock: each look
 // that does not hold lets one poll pass. So the poll backs up a file event that
 // the system dropped, as it does with a real clock.
@@ -96,7 +92,7 @@ function withPolls(check: () => boolean, passPoll: () => void): () => boolean {
 
 /**
  * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
- * The poll of the watch is on a fake clock (fakeLifecyclePoll), so no poll runs
+ * The poll of the watch is on a fake clock (fakeIntervals), so no poll runs
  * while the directory is away, and `passPoll` then lets one poll interval pass.
  * macOS can drop the event of the rename. Nothing then tells the watch that its
  * directory was gone, and it stays live, so the rename is made again.
@@ -140,14 +136,8 @@ beforeEach(() => {
   hoisted.rouboDir = stateDir;
   hoisted.projects = [{ id: "proj", repoPath: projectDir }];
   resetSelfWriteTokens();
-  lines = [];
+  lines = consoleLines();
   watches = [];
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
 });
 
 afterEach(async () => {
@@ -489,7 +479,7 @@ describe("watchInput lifecycle", () => {
     });
     // The interval of the lifecycle poll is on a fake clock, so the test lets
     // the default poll of one second pass and does not wait for it.
-    fakeLifecyclePoll();
+    fakeIntervals();
     try {
       // No rearmPollMs: the default one-second lifecycle poll.
       const w = track(watchInput(plugins, { surface: "plugin", settleMs: 50 }, handler));
@@ -537,7 +527,7 @@ describe("watchInput lifecycle", () => {
     // The poll is on a fake clock: none runs while the directory is away, so
     // the watch re-arms only because it lost its directory, and the test does
     // not wait for the poll.
-    fakeLifecyclePoll();
+    fakeIntervals();
     try {
       const w = track(watchInput(file, { surface: "project", settleMs: 50 }, handler));
       await w.ready;
@@ -1029,36 +1019,9 @@ describe("watchInput logging", () => {
 });
 
 describe("watchInput input-changed events", () => {
-  let streamed: unknown[];
+  const streamed = useStreamedFrames();
 
-  function streamClient(): Response {
-    return {
-      setHeader: vi.fn(),
-      flushHeaders: vi.fn(),
-      on: vi.fn(),
-      write: vi.fn((chunk: string) => {
-        const match = /^data: (.*)\n\n$/s.exec(chunk);
-        if (match) streamed.push(JSON.parse(match[1]));
-        return true;
-      }),
-    } as unknown as Response;
-  }
-
-  function inputEvents(): InputChangedEvent[] {
-    return streamed.filter(
-      (e): e is InputChangedEvent => (e as { type?: string }).type === "input-changed",
-    );
-  }
-
-  beforeEach(() => {
-    _resetClientsForTest();
-    streamed = [];
-    addClient(streamClient());
-  });
-
-  afterEach(() => {
-    _resetClientsForTest();
-  });
+  const inputEvents = () => inputEventsOf(streamed);
 
   it("HR-TC-040 an applied roubo.yaml under two benches sends one event with surface, outcome, projectId, benchIds and summary", async () => {
     const file = path.join(projectDir, "roubo.yaml");

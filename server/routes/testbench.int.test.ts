@@ -1,109 +1,43 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+// The routes of the TestBench, over the specs of a real repository, the worktree
+// of a real bench and the state files of the app.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import express from "express";
 import request from "supertest";
-import { MissingPlanError } from "../lib/testbench-store.js";
-import { BenchError } from "../services/bench-manager.js";
-
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-vi.mock("../services/bench-manager.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/bench-manager.js")>(
-    "../services/bench-manager.js",
-  );
-  return {
-    BenchError: actual.BenchError,
-    getBench: vi.fn(),
-    setFocusedSpecPath: vi.fn(),
-  };
-});
-
-vi.mock("../lib/testbench-store.js", async () => {
-  const actual = await vi.importActual<typeof import("../lib/testbench-store.js")>(
-    "../lib/testbench-store.js",
-  );
-  return {
-    MissingPlanError: actual.MissingPlanError,
-    UnsafePathError: actual.UnsafePathError,
-    MissingCaseFileError: actual.MissingCaseFileError,
-    CaseNotFoundError: actual.CaseNotFoundError,
-    CaseLifecycleConflictError: actual.CaseLifecycleConflictError,
-    readPlanAndResults: vi.fn(),
-    markObservation: vi.fn(),
-    setStatusOverride: vi.fn(),
-    setCaseLifecycle: vi.fn(),
-    appendNote: vi.fn(),
-    reconcile: vi.fn(),
-  };
-});
-
-vi.mock("../lib/testbench-spec-discovery.js", () => ({
-  discoverSpecs: vi.fn(),
-  validateManualPath: vi.fn(),
-  resolveFocusedSpec: vi.fn(),
-  computeLifecycle: vi.fn(),
-}));
-
-// #1166: the manifest write is mocked at the module boundary so the route tests
-// stay filesystem-free; the writer's own suite covers the merge-write itself.
-// The two error classes are kept real, because handleError maps them by
-// instanceof.
-vi.mock("../lib/testbench-spec-lifecycle-write.js", async () => {
-  const actual = await vi.importActual<typeof import("../lib/testbench-spec-lifecycle-write.js")>(
-    "../lib/testbench-spec-lifecycle-write.js",
-  );
-  return {
-    ManifestUnreadableError: actual.ManifestUnreadableError,
-    SpecFolderNotFoundError: actual.SpecFolderNotFoundError,
-    writeSpecLifecycle: vi.fn(),
-  };
-});
-
-vi.mock("../services/work-unit-loader.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/work-unit-loader.js")>(
-    "../services/work-unit-loader.js",
-  );
-  return {
-    WorkUnitsValidationError: actual.WorkUnitsValidationError,
-    loadVerifyUnits: vi.fn(),
-    buildWorkUnitCaseMap: vi.fn(() => new Map()),
-  };
-});
-
-vi.mock("../services/gate-override-store.js", async () => {
-  const actual = await vi.importActual<typeof import("../services/gate-override-store.js")>(
-    "../services/gate-override-store.js",
-  );
-  return {
-    GateOverrideStoreError: actual.GateOverrideStoreError,
-    loadOverrides: vi.fn(),
-  };
-});
-
+import fs from "node:fs";
+import path from "node:path";
+import { OPERATOR } from "../test/git-identity.js";
 import router from "./testbench.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as benchManager from "../services/bench-manager.js";
-import * as testbenchStore from "../lib/testbench-store.js";
-import * as discovery from "../lib/testbench-spec-discovery.js";
-import * as lifecycleWrite from "../lib/testbench-spec-lifecycle-write.js";
-import { UnsafePathError } from "../lib/safe-path.js";
-import * as workUnitLoader from "../services/work-unit-loader.js";
-import * as gateOverrideStore from "../services/gate-override-store.js";
+import { removeOverrides, saveOverrides } from "../services/gate-override-store.js";
+import * as state from "../services/state.js";
 import { emptyGateOverrides } from "@roubo/shared/gate-overrides-contract";
+import type { Case } from "@roubo/shared/testbench-contracts";
+import type { Bench } from "@roubo/shared";
+import { gate } from "../test/gates.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import {
+  makeCase,
+  specDir,
+  writeCaseResults,
+  writeManifest,
+  writePlan,
+  writeWorkUnits,
+} from "../test/spec-folder.js";
 
 const app = express();
 app.use(express.json());
 app.use("/", router);
 
-const REPO = "/repo";
-// The bench's own worktree root: the store IO roots here as of #494, so every
-// store call passes WORKTREE (not REPO) as the root. The slug is still resolved
-// against REPO, where the focused spec was picked.
-const WORKTREE = "/worktree/bench-1";
-const FOCUSED = "/repo/.specifications/testbench/test-cases.json";
-// #1162 (SATCA-FR-018): the fail-open lifecycle shape the plan route attaches.
-// Absence of a record is the live state, so this is what an unarchived spec reads.
+const live = useLiveProjects();
+// The repository of the project, where the spec of the bench was picked.
+let repo: string;
+// The worktree of the bench: the files that the TestBench reads and writes (#494).
+let worktree: string;
+
+const SLUG = "testbench";
+const casesUrl = "/p1/benches/1/testbench/cases";
+const planUrl = "/p1/benches/1/testbench/plan";
+
+// #1162 (SATCA-FR-018): a spec with no record is live.
 const LIVE_LIFECYCLE = {
   archived: false,
   reason: null,
@@ -111,144 +45,91 @@ const LIVE_LIFECYCLE = {
   recordError: null,
 };
 
+const cases = (...ids: string[]) => ids.map((id) => makeCase(id));
+const idsOf = (list: { id: string }[]) => list.map((c) => c.id);
+const planFile = (slug: string, root = repo) => path.join(specDir(root, slug), "test-cases.json");
+
+function openTestbench(overrides: Partial<Bench> = {}): void {
+  live.addBench(
+    {
+      projectId: "p1",
+      variant: "testbench",
+      focusedSpecPath: planFile(SLUG),
+      workspacePath: worktree,
+    },
+    overrides,
+  );
+}
+
+/** The result that the worktree has for the case. */
+async function resultOf(caseId: string) {
+  const res = await request(app).get(planUrl);
+  return res.body.results?.caseResults[caseId];
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(projectRegistry.getProject).mockReturnValue({
-    repoPath: REPO,
-    config: {},
-  } as never);
-  vi.mocked(benchManager.getBench).mockReturnValue({
-    id: 1,
-    variant: "testbench",
-    focusedSpecPath: FOCUSED,
-    workspacePath: WORKTREE,
-  } as never);
-  vi.mocked(discovery.resolveFocusedSpec).mockReturnValue({
-    slug: "testbench",
-    resolvedPath: FOCUSED,
-  });
-  // #1162: the plan route attaches the focused spec's lifecycle; default to live.
-  vi.mocked(discovery.computeLifecycle).mockReturnValue(LIVE_LIFECYCLE);
+  repo = live.addProject("p1").repoPath;
+  worktree = path.join(live.dir, "bench-1");
+  // The plan of the worktree has a case that the one of the repository lacks.
+  writePlan(repo, SLUG, cases("TC-001"));
+  writePlan(worktree, SLUG, cases("TC-001", "TC-002"));
+  openTestbench();
 });
 
 describe("GET /:projectId/testbench/specs", () => {
   it("returns discovered specs and invalid specs", async () => {
-    vi.mocked(discovery.discoverSpecs).mockReturnValue({
-      specs: [
-        {
-          slug: "testbench",
-          path: FOCUSED,
-          caseCount: 3,
-          verification: {
-            classification: "needs-attention",
-            statusCounts: {
-              not_started: 3,
-              in_progress: 0,
-              passed: 0,
-              failed: 0,
-              blocked: 0,
-            },
-            resultsPresent: false,
-            resultsValid: false,
-            planHashMatch: false,
-            recoveryReason: null,
-            aggregationError: false,
-          },
-          lifecycle: {
-            archived: false,
-            reason: null,
-            supersededBy: null,
-            recordError: null,
-          },
-        },
-      ],
-      invalid: [
-        {
-          slug: "broken",
-          path: "/repo/.specifications/broken/test-cases.json",
-          errors: ["test-cases.json is not valid JSON"],
-        },
-      ],
-    });
+    fs.writeFileSync(planFile("broken"), "{");
     const res = await request(app).get("/p1/testbench/specs");
     expect(res.status).toBe(200);
-    expect(res.body.specs).toHaveLength(1);
-    expect(res.body.invalid).toHaveLength(1);
-    expect(res.body.invalid[0].slug).toBe("broken");
-    expect(discovery.discoverSpecs).toHaveBeenCalledWith(REPO);
+    expect(res.body.specs).toEqual([
+      expect.objectContaining({ slug: SLUG, path: planFile(SLUG), caseCount: 1 }),
+    ]);
+    expect(res.body.invalid).toEqual([
+      { slug: "broken", path: planFile("broken"), errors: ["test-cases.json is not valid JSON"] },
+    ]);
   });
 
   it("returns 404 for an unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).get("/p1/testbench/specs");
+    const res = await request(app).get("/p2/testbench/specs");
     expect(res.status).toBe(404);
   });
 });
 
 describe("POST /:projectId/testbench/specs/validate", () => {
+  const url = "/p1/testbench/specs/validate";
+
   it("returns 200 with the validation result on success", async () => {
-    vi.mocked(discovery.validateManualPath).mockReturnValue({
-      ok: true,
-      slug: "testbench",
-      caseCount: 2,
-    });
-    const res = await request(app).post("/p1/testbench/specs/validate").send({ path: FOCUSED });
+    const res = await request(app)
+      .post(url)
+      .send({ path: planFile(SLUG) });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, slug: "testbench", caseCount: 2 });
+    expect(res.body).toEqual({ ok: true, slug: SLUG, caseCount: 1 });
   });
 
   it("returns 400 with errors on validation failure", async () => {
-    vi.mocked(discovery.validateManualPath).mockReturnValue({
-      ok: false,
-      errors: ["path escapes the project repository"],
-    });
-    const res = await request(app).post("/p1/testbench/specs/validate").send({ path: "/etc" });
+    const res = await request(app).post(url).send({ path: "/etc" });
     expect(res.status).toBe(400);
-    expect(res.body.ok).toBe(false);
+    expect(res.body).toEqual({ ok: false, errors: ["path escapes the project repository"] });
   });
 
   it("returns 400 when path is missing from the body", async () => {
-    const res = await request(app).post("/p1/testbench/specs/validate").send({});
+    const res = await request(app).post(url).send({});
     expect(res.status).toBe(400);
   });
 });
 
 // #1166, SATCA-FR-020/FR-021/FR-028.
 describe("PUT /:projectId/testbench/specs/:slug/lifecycle", () => {
-  // A discovery result naming two sibling specs, so a supersession pointer has
-  // somewhere real to point.
-  function discoveredSlugs(slugs: string[]): void {
-    vi.mocked(discovery.discoverSpecs).mockReturnValue({
-      specs: slugs.map((slug) => ({
-        slug,
-        path: `/repo/.specifications/${slug}/test-cases.json`,
-        caseCount: 1,
-        verification: {
-          classification: "needs-attention",
-          statusCounts: { not_started: 1, in_progress: 0, passed: 0, failed: 0, blocked: 0 },
-          resultsPresent: false,
-          resultsValid: false,
-          planHashMatch: false,
-          recoveryReason: null,
-          aggregationError: false,
-        },
-        lifecycle: { archived: false, reason: null, supersededBy: null, recordError: null },
-      })),
-      invalid: [],
-    });
-  }
+  const url = `/p1/testbench/specs/${SLUG}/lifecycle`;
+  const recordIn = (root: string) => {
+    const file = path.join(specDir(root, SLUG), "manifest.json");
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).lifecycle : undefined;
+  };
 
   it("archives a spec against the PROJECT repoPath and returns the re-read state", async () => {
-    vi.mocked(discovery.computeLifecycle).mockReturnValue({
-      archived: true,
-      reason: "Shipped in #212",
-      supersededBy: null,
-      recordError: null,
-    });
+    const lifecycle = { archived: true, reason: "Shipped in #212" };
 
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: { archived: true, reason: "Shipped in #212" } });
+    const res = await request(app).put(url).send({ lifecycle });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -258,211 +139,123 @@ describe("PUT /:projectId/testbench/specs/:slug/lifecycle", () => {
       recordError: null,
     });
     // The project repoPath, NOT a bench worktree: the picker is project-scoped.
-    expect(lifecycleWrite.writeSpecLifecycle).toHaveBeenCalledWith(REPO, "testbench", {
-      archived: true,
-      reason: "Shipped in #212",
-    });
+    expect(recordIn(repo)).toEqual(lifecycle);
+    expect(recordIn(worktree)).toBeUndefined();
   });
 
   it("clears the record when lifecycle is null (the reversal)", async () => {
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: null });
+    writeManifest(repo, SLUG, { slug: SLUG, lifecycle: { archived: true } });
+
+    const res = await request(app).put(url).send({ lifecycle: null });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(LIVE_LIFECYCLE);
-    expect(lifecycleWrite.writeSpecLifecycle).toHaveBeenCalledWith(REPO, "testbench", null);
+    expect(recordIn(repo)).toBeUndefined();
   });
 
-  it("rejects a record the published schema does not accept", async () => {
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: { archived: false } });
-
+  it.each([
+    ["a record the published schema does not accept", { lifecycle: { archived: false } }],
+    ["an unrecognised key inside the record", { lifecycle: { archived: true, retired: true } }],
+    ["a body missing the lifecycle key entirely", {}],
+    ["a spec superseding itself", { lifecycle: { archived: true, supersededBy: SLUG } }],
+  ])("rejects %s", async (_what, body) => {
+    const res = await request(app).put(url).send(body);
     expect(res.status).toBe(400);
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
-  });
-
-  it("rejects an unrecognised key inside the record", async () => {
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: { archived: true, retired: true } });
-
-    expect(res.status).toBe(400);
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
-  });
-
-  it("rejects a body missing the lifecycle key entirely", async () => {
-    const res = await request(app).put("/p1/testbench/specs/testbench/lifecycle").send({});
-    expect(res.status).toBe(400);
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
+    expect(recordIn(repo)).toBeUndefined();
   });
 
   it("accepts a supersededBy naming an existing sibling spec", async () => {
-    discoveredSlugs(["testbench", "successor"]);
+    writePlan(repo, "successor", cases("TC-009"));
+    const lifecycle = { archived: true, supersededBy: "successor" };
 
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: { archived: true, supersededBy: "successor" } });
+    const res = await request(app).put(url).send({ lifecycle });
 
     expect(res.status).toBe(200);
-    expect(lifecycleWrite.writeSpecLifecycle).toHaveBeenCalledWith(REPO, "testbench", {
-      archived: true,
-      supersededBy: "successor",
-    });
+    expect(res.body.supersededBy).toBe("successor");
+    expect(recordIn(repo)).toEqual(lifecycle);
   });
 
   it("rejects a supersededBy that names no spec in the project (FR-028)", async () => {
-    discoveredSlugs(["testbench", "successor"]);
-
     const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
+      .put(url)
       .send({ lifecycle: { archived: true, supersededBy: "not-a-real-spec" } });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toContain("not-a-real-spec");
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
-  });
-
-  it("rejects a spec superseding itself", async () => {
-    discoveredSlugs(["testbench"]);
-
-    const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
-      .send({ lifecycle: { archived: true, supersededBy: "testbench" } });
-
-    expect(res.status).toBe(400);
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
+    expect(recordIn(repo)).toBeUndefined();
   });
 
   it("returns 400 for an unsafe slug", async () => {
-    vi.mocked(lifecycleWrite.writeSpecLifecycle).mockImplementation(() => {
-      throw new UnsafePathError("Invalid spec slug: ..");
-    });
-
     const res = await request(app)
       .put("/p1/testbench/specs/..%2F..%2Fetc/lifecycle")
       .send({ lifecycle: { archived: true } });
-
     expect(res.status).toBe(400);
   });
 
   it("returns 404 when the spec folder does not exist", async () => {
-    vi.mocked(lifecycleWrite.writeSpecLifecycle).mockImplementation(() => {
-      throw new lifecycleWrite.SpecFolderNotFoundError("No spec folder");
-    });
-
     const res = await request(app)
       .put("/p1/testbench/specs/ghost/lifecycle")
       .send({ lifecycle: { archived: true } });
-
     expect(res.status).toBe(404);
   });
 
-  it("returns 409 when an existing manifest cannot be parsed", async () => {
-    vi.mocked(lifecycleWrite.writeSpecLifecycle).mockImplementation(() => {
-      throw new lifecycleWrite.ManifestUnreadableError("manifest.json is not valid JSON");
-    });
+  it("returns 409 when an existing manifest cannot be parsed, and leaves it as it is", async () => {
+    const manifest = writeManifest(repo, SLUG, "{");
 
     const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
+      .put(url)
       .send({ lifecycle: { archived: true } });
 
     expect(res.status).toBe(409);
     expect(res.body.error).toContain("not valid JSON");
+    expect(fs.readFileSync(manifest, "utf8")).toBe("{");
   });
 
   it("returns 404 for an unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
     const res = await request(app)
-      .put("/p1/testbench/specs/testbench/lifecycle")
+      .put(`/p2/testbench/specs/${SLUG}/lifecycle`)
       .send({ lifecycle: { archived: true } });
-
     expect(res.status).toBe(404);
-    expect(lifecycleWrite.writeSpecLifecycle).not.toHaveBeenCalled();
   });
 });
 
 describe("GET /:projectId/benches/:id/testbench/plan", () => {
-  it("returns the plan + results payload (fail-open)", async () => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      plan: { cases: [] } as never,
-      results: null,
-      stale: false,
-      currentCaseIds: [],
-      planHash: "abc",
-      recovered: true,
-    });
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+  it("returns the plan of the bench worktree, with no results yet (fail-open)", async () => {
+    const res = await request(app).get(planUrl);
     expect(res.status).toBe(200);
-    expect(res.body.planHash).toBe("abc");
-    expect(res.body.recovered).toBe(true);
-    expect(testbenchStore.readPlanAndResults).toHaveBeenCalledWith(WORKTREE, "testbench");
+    expect(idsOf(res.body.plan.cases)).toEqual(["TC-001", "TC-002"]);
+    expect(res.body).toMatchObject({ results: null, stale: false, recovered: true });
   });
 
   // #1162 (SATCA-FR-018): the response carries the focused spec's read-only
   // lifecycle state, read from the BENCH's own workspace (not the project repo
   // discovery walks), so an open panel can say the spec it shows is archived.
   describe("focused-spec lifecycle (#1162)", () => {
-    beforeEach(() => {
-      vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-        plan: { cases: [] } as never,
-        results: null,
-        stale: false,
-        currentCaseIds: [],
-        planHash: "abc",
-        recovered: false,
-      });
-    });
-
     it("reports a live spec, reading the bench worktree and not the project repo", async () => {
-      const res = await request(app).get("/p1/benches/1/testbench/plan");
+      writeManifest(repo, SLUG, { slug: SLUG, lifecycle: { archived: true } });
+      const res = await request(app).get(planUrl);
       expect(res.status).toBe(200);
       expect(res.body.lifecycle).toEqual(LIVE_LIFECYCLE);
-      expect(discovery.computeLifecycle).toHaveBeenCalledWith(WORKTREE, "testbench");
     });
 
-    it("reports an archived spec with its recorded reason", async () => {
-      vi.mocked(discovery.computeLifecycle).mockReturnValue({
-        archived: true,
-        reason: "Shipped in #212",
-        supersededBy: null,
-        recordError: null,
+    it("reports an archived spec with its recorded reason and the superseding slug", async () => {
+      writeManifest(worktree, SLUG, {
+        slug: SLUG,
+        lifecycle: { archived: true, reason: "Shipped in #212", supersededBy: "billing-v2" },
       });
-      const res = await request(app).get("/p1/benches/1/testbench/plan");
+      const res = await request(app).get(planUrl);
       expect(res.status).toBe(200);
       expect(res.body.lifecycle).toEqual({
         archived: true,
         reason: "Shipped in #212",
-        supersededBy: null,
-        recordError: null,
-      });
-    });
-
-    it("carries the superseding slug when one is recorded", async () => {
-      vi.mocked(discovery.computeLifecycle).mockReturnValue({
-        archived: true,
-        reason: null,
         supersededBy: "billing-v2",
         recordError: null,
       });
-      const res = await request(app).get("/p1/benches/1/testbench/plan");
-      expect(res.status).toBe(200);
-      expect(res.body.lifecycle.supersededBy).toBe("billing-v2");
     });
 
     it("attaches the lifecycle on the ?gateIds= filtered branch too", async () => {
-      vi.mocked(discovery.computeLifecycle).mockReturnValue({
-        archived: true,
-        reason: null,
-        supersededBy: null,
-        recordError: null,
-      });
-      vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([]);
-      vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue(emptyGateOverrides());
-      vi.mocked(workUnitLoader.buildWorkUnitCaseMap).mockReturnValue(new Map());
-      const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100");
+      writeManifest(worktree, SLUG, { slug: SLUG, lifecycle: { archived: true } });
+      const res = await request(app).get(`${planUrl}?gateIds=WU-100`);
       expect(res.status).toBe(200);
       expect(res.body.lifecycle.archived).toBe(true);
       expect(res.body.filteredToGateIds).toEqual(["WU-100"]);
@@ -475,168 +268,108 @@ describe("GET /:projectId/benches/:id/testbench/plan", () => {
   });
 
   it("returns 404 when the bench is missing", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue(undefined);
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+    const res = await request(app).get("/p1/benches/2/testbench/plan");
     expect(res.status).toBe(404);
   });
 
   it("returns 400 when the bench is not a testbench", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue({ id: 1 } as never);
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+    live.addBench({ projectId: "p1", id: 2, workspacePath: worktree });
+    const res = await request(app).get("/p1/benches/2/testbench/plan");
     expect(res.status).toBe(400);
   });
 
   // #494: an error-state bench with a blank workspacePath must fail cleanly (400),
   // never write to / read from a bogus root.
   it("returns 400 when the bench has no workspace path", async () => {
-    vi.mocked(benchManager.getBench).mockReturnValue({
-      id: 1,
-      variant: "testbench",
-      focusedSpecPath: FOCUSED,
-      workspacePath: "",
-    } as never);
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+    openTestbench({ workspacePath: "" });
+    const res = await request(app).get(planUrl);
     expect(res.status).toBe(400);
-    expect(testbenchStore.readPlanAndResults).not.toHaveBeenCalled();
   });
 
-  it("maps MissingPlanError to 404", async () => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockImplementation(() => {
-      throw new MissingPlanError("no plan");
-    });
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+  it("returns 404 when the worktree has no plan for the spec", async () => {
+    fs.rmSync(planFile(SLUG, worktree));
+    const res = await request(app).get(planUrl);
     expect(res.status).toBe(404);
-  });
-
-  it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      plan: { cases: [] } as never,
-      results: null,
-      stale: false,
-      planHash: "abc",
-      recovered: true,
-    });
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
-    expect(res.status).toBe(200);
-    // express-rate-limit (draft-7) sets these headers when the limiter runs.
-    expect(res.headers["ratelimit"]).toBeDefined();
-    expect(res.headers["ratelimit-policy"]).toBeDefined();
   });
 
   // #1473: the client refetches the plan after every mark, note and reconcile,
   // so one person working quickly passes 30 reads a minute. The limiter stays
-  // mounted but must not answer that use with a 429.
+  // mounted (express-rate-limit sets the draft-7 headers when it runs) but must
+  // not answer that use with a 429.
   it("serves more than 30 plan reads a minute", async () => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      plan: { cases: [] } as never,
-      results: null,
-      stale: false,
-      planHash: "abc",
-      recovered: true,
-    });
     const statuses: number[] = [];
     for (let i = 0; i < 40; i++) {
-      statuses.push((await request(app).get("/p1/benches/1/testbench/plan")).status);
+      statuses.push((await request(app).get(planUrl)).status);
     }
     expect(statuses.filter((s) => s !== 200)).toEqual([]);
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+    const res = await request(app).get(planUrl);
+    expect(res.headers["ratelimit"]).toBeDefined();
     const policyLimit = Number.parseInt(String(res.headers["ratelimit-policy"]), 10);
     expect(policyLimit).toBeGreaterThanOrEqual(600);
   });
 });
 
 describe("GET plan with ?gateIds= subset filter (FR-008, AC2)", () => {
-  const fullPlan = {
-    plan: {
-      cases: [{ id: "TC-001" }, { id: "TC-002" }, { id: "TC-003" }, { id: "TC-004" }],
-    },
-    results: null,
-    stale: false,
-    currentCaseIds: [],
-    planHash: "abc",
-    recovered: false,
+  const casesOf = async (...gateIds: string[]) => {
+    const res = await request(app).get(
+      `${planUrl}?gateIds=${encodeURIComponent(gateIds.join(","))}`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.filteredToGateIds).toEqual(gateIds);
+    return idsOf(res.body.plan.cases);
   };
 
-  function gate(id: string, testCaseIds: string[]) {
-    return {
-      slug: "testbench",
-      unit: {
-        id,
-        title: id,
-        type: "task",
-        kind: "verify",
-        description: "",
-        acceptance_criteria: [],
-        depends_on: [],
-        implements: { requirement_ids: [], user_story_ids: [], test_case_ids: testCaseIds },
-      },
-    };
-  }
-
   beforeEach(() => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue(fullPlan as never);
-    vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
+    writePlan(worktree, SLUG, cases("TC-001", "TC-002", "TC-003", "TC-004"));
+    writeWorkUnits(worktree, SLUG, [
       gate("WU-100", ["TC-001", "TC-002"]),
-      gate("WU-200", ["TC-003"]),
-    ] as never);
-    // Default: no operator regroupings recorded, so effective == raw.
-    vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue(emptyGateOverrides());
-    vi.mocked(workUnitLoader.buildWorkUnitCaseMap).mockReturnValue(new Map());
+      gate("WU-200", ["TC-002", "TC-003"]),
+    ]);
+  });
+
+  afterEach(() => {
+    removeOverrides("p1");
   });
 
   it("returns the unchanged full plan with no marker when ?gateIds is absent", async () => {
-    const res = await request(app).get("/p1/benches/1/testbench/plan");
+    const res = await request(app).get(planUrl);
     expect(res.status).toBe(200);
     expect(res.body.plan.cases).toHaveLength(4);
     expect(res.body.filteredToGateIds).toBeUndefined();
-    expect(workUnitLoader.loadVerifyUnits).not.toHaveBeenCalled();
   });
 
   it("narrows the plan to the union of the named gates' test_case_ids and adds the marker", async () => {
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100,WU-200");
-    expect(res.status).toBe(200);
-    expect(res.body.plan.cases.map((c: { id: string }) => c.id)).toEqual([
-      "TC-001",
-      "TC-002",
-      "TC-003",
-    ]);
-    expect(res.body.filteredToGateIds).toEqual(["WU-100", "WU-200"]);
-    expect(workUnitLoader.loadVerifyUnits).toHaveBeenCalledWith(WORKTREE, "testbench");
+    expect(await casesOf("WU-100", "WU-200")).toEqual(["TC-001", "TC-002", "TC-003"]);
   });
 
   it("filters to a single gate's cases", async () => {
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100");
-    expect(res.status).toBe(200);
-    expect(res.body.plan.cases.map((c: { id: string }) => c.id)).toEqual(["TC-001", "TC-002"]);
-    expect(res.body.filteredToGateIds).toEqual(["WU-100"]);
+    expect(await casesOf("WU-100")).toEqual(["TC-001", "TC-002"]);
   });
 
   // #1696: the per-case currency follows the filter, so it names no case outside
   // the filtered plan.
   it("narrows currentCaseIds to the filtered cases", async () => {
-    vi.mocked(testbenchStore.readPlanAndResults).mockReturnValue({
-      ...fullPlan,
-      stale: true,
-      currentCaseIds: ["TC-001", "TC-003", "TC-004"],
-    } as never);
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100");
+    await request(app).put(`${casesUrl}/TC-001/observations/O1`).send({ result: "pass" });
+    await request(app).put(`${casesUrl}/TC-004/observations/O1`).send({ result: "pass" });
+    const all = await request(app).get(planUrl);
+    expect(all.body.currentCaseIds).toEqual(expect.arrayContaining(["TC-001", "TC-004"]));
+
+    const res = await request(app).get(`${planUrl}?gateIds=WU-100`);
+
     expect(res.status).toBe(200);
-    expect(res.body.currentCaseIds).toEqual(["TC-001"]);
+    expect(res.body.currentCaseIds).toContain("TC-001");
+    expect(res.body.currentCaseIds).not.toContain("TC-004");
   });
 
   it("treats an unknown gate id as contributing nothing", async () => {
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-999");
-    expect(res.status).toBe(200);
-    expect(res.body.plan.cases).toHaveLength(0);
-    expect(res.body.filteredToGateIds).toEqual(["WU-999"]);
+    expect(await casesOf("WU-999")).toEqual([]);
   });
 
   it("400 for a present-but-invalid work-units.json in the filter path", async () => {
-    vi.mocked(workUnitLoader.loadVerifyUnits).mockImplementation(() => {
-      throw new workUnitLoader.WorkUnitsValidationError("testbench", ["bad"]);
-    });
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100");
+    writeWorkUnits(worktree, SLUG, [gate("WU-100", [])]);
+    const res = await request(app).get(`${planUrl}?gateIds=WU-100`);
     expect(res.status).toBe(400);
+    expect(res.body.errors).toHaveLength(1);
   });
 
   // #913: a synthetic operator-merged gate id (MERGED:...) matches no raw
@@ -644,305 +377,192 @@ describe("GET plan with ?gateIds= subset filter (FR-008, AC2)", () => {
   // applied) gates. With a recorded merge of WU-100 + WU-200, the merged batch
   // resolves to the deduped union of both source gates' cases, not zero.
   it("resolves a synthetic merged gate id to the deduped union of its source gates' cases", async () => {
-    vi.mocked(workUnitLoader.loadVerifyUnits).mockReturnValue([
-      gate("WU-100", ["TC-001", "TC-002"]),
-      gate("WU-200", ["TC-002", "TC-003"]),
-    ] as never);
-    vi.mocked(gateOverrideStore.loadOverrides).mockReturnValue({
+    saveOverrides("p1", {
       ...emptyGateOverrides(),
       ops: [{ op: "merge", gateIds: ["WU-100", "WU-200"] }],
     });
-    // The synthetic id contains a "+", which a real client URL-encodes (a raw "+"
-    // in a query string decodes to a space); encode it the same way here.
-    const mergedId = "MERGED:WU-100+WU-200";
-    const res = await request(app).get(
-      `/p1/benches/1/testbench/plan?gateIds=${encodeURIComponent(mergedId)}`,
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.plan.cases.map((c: { id: string }) => c.id)).toEqual([
-      "TC-001",
-      "TC-002",
-      "TC-003",
-    ]);
-    expect(res.body.filteredToGateIds).toEqual([mergedId]);
+    expect(await casesOf("MERGED:WU-100+WU-200")).toEqual(["TC-001", "TC-002", "TC-003"]);
   });
 
-  // #913: resolving effective gates loads the project's overrides document, which
-  // throws GateOverrideStoreError on a corrupt / invalid persisted doc. That is a
-  // bad-request-shaped misconfiguration (400), not a 500, mirroring gates.ts.
+  // #913: resolving effective gates loads the project's overrides document. A
+  // corrupt one is a misconfiguration (400), not a 500, mirroring gates.ts.
   it("400 for a corrupt/invalid persisted gate-overrides document in the filter path", async () => {
-    vi.mocked(gateOverrideStore.loadOverrides).mockImplementation(() => {
-      throw new gateOverrideStore.GateOverrideStoreError("corrupt overrides document", "SCHEMA", [
-        "bad",
-      ]);
-    });
-    const res = await request(app).get("/p1/benches/1/testbench/plan?gateIds=WU-100");
+    saveOverrides("p1", emptyGateOverrides());
+    const file = path.join(state.getRouboDir(), "gate-overrides", "p1.json");
+    fs.writeFileSync(file, JSON.stringify({ ...emptyGateOverrides(), ops: [{ op: "drop" }] }));
+    const res = await request(app).get(`${planUrl}?gateIds=WU-100`);
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("SCHEMA");
   });
 });
 
 describe("PUT mark observation", () => {
-  const url = "/p1/benches/1/testbench/cases/TC-001/observations/O1";
+  const url = `${casesUrl}/TC-001/observations/O1`;
 
-  it("marks an observation and returns the CaseResult", async () => {
-    vi.mocked(testbenchStore.markObservation).mockResolvedValue({
+  it("marks an observation in the bench worktree, and clears it with null (#510)", async () => {
+    const marked = await request(app).put(url).send({ result: "pass" });
+    expect(marked.status).toBe(200);
+    expect(marked.body).toMatchObject({
       derivedStatus: "passed",
-    } as never);
-    const res = await request(app).put(url).send({ result: "pass" });
-    expect(res.status).toBe(200);
-    expect(res.body.derivedStatus).toBe("passed");
-    expect(testbenchStore.markObservation).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      "O1",
-      "pass",
-    );
+      observationMarks: { O1: { result: "pass", author: OPERATOR } },
+    });
+    expect(await resultOf("TC-001")).toEqual(marked.body);
+    expect(fs.existsSync(path.join(specDir(repo, SLUG), "test-results.json"))).toBe(false);
+
+    const cleared = await request(app).put(url).send({ result: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toMatchObject({ derivedStatus: "not_started", observationMarks: {} });
+    expect(await resultOf("TC-001")).toEqual(cleared.body);
   });
 
   it("returns 400 for an invalid result value", async () => {
     const res = await request(app).put(url).send({ result: "maybe" });
     expect(res.status).toBe(400);
-    expect(testbenchStore.markObservation).not.toHaveBeenCalled();
-  });
-
-  // #510: result: null clears (un-sets) the mark and passes null to the store.
-  it("clears a mark when result is null", async () => {
-    vi.mocked(testbenchStore.markObservation).mockResolvedValue({
-      derivedStatus: "not_started",
-    } as never);
-    const res = await request(app).put(url).send({ result: null });
-    expect(res.status).toBe(200);
-    expect(res.body.derivedStatus).toBe("not_started");
-    expect(testbenchStore.markObservation).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      "O1",
-      null,
-    );
+    expect(await resultOf("TC-001")).toBeUndefined();
   });
 });
 
 describe("PUT set status override", () => {
-  const url = "/p1/benches/1/testbench/cases/TC-001/status";
+  const url = `${casesUrl}/TC-001/status`;
 
-  it("sets an override", async () => {
-    vi.mocked(testbenchStore.setStatusOverride).mockResolvedValue({
-      statusOverride: { status: "blocked" },
-    } as never);
-    const res = await request(app).put(url).send({ override: "blocked" });
-    expect(res.status).toBe(200);
-    expect(testbenchStore.setStatusOverride).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      "blocked",
-    );
-  });
+  it("sets an override, and clears it with null", async () => {
+    const set = await request(app).put(url).send({ override: "blocked" });
+    expect(set.status).toBe(200);
+    expect(set.body.statusOverride).toMatchObject({ status: "blocked", author: OPERATOR });
+    expect(await resultOf("TC-001")).toEqual(set.body);
 
-  it("clears an override with null", async () => {
-    vi.mocked(testbenchStore.setStatusOverride).mockResolvedValue({} as never);
-    const res = await request(app).put(url).send({ override: null });
-    expect(res.status).toBe(200);
-    expect(testbenchStore.setStatusOverride).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      null,
-    );
+    const cleared = await request(app).put(url).send({ override: null });
+    expect(cleared.status).toBe(200);
+    expect(await resultOf("TC-001")).not.toHaveProperty("statusOverride");
   });
 
   it("returns 400 for an invalid status", async () => {
     const res = await request(app).put(url).send({ override: "nonsense" });
     expect(res.status).toBe(400);
+    expect(await resultOf("TC-001")).toBeUndefined();
   });
 });
 
-// #1167 (SATCA-FR-019/FR-021): the case lifecycle write path. The store seam is
-// mocked here; the writer's own filesystem, path-safety, and conflict behaviour
-// is covered in server/lib/testbench-lifecycle-write.int.test.ts.
+// #1167 (SATCA-FR-019/FR-021): the case lifecycle write path. The writer's own
+// filesystem, path-safety, and conflict behaviour is covered in
+// server/lib/testbench-lifecycle-write.int.test.ts.
 describe("PUT set case lifecycle", () => {
-  const url = "/p1/benches/1/testbench/cases/TC-001/lifecycle";
-  const FINGERPRINT = "a".repeat(64);
+  const url = `${casesUrl}/TC-001/lifecycle`;
+  const retired = { state: "retired", reason: "gone" };
 
-  it("records a retirement and returns the updated case", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockReturnValue({
-      case: { id: "TC-001", lifecycle: { state: "retired", reason: "gone" } },
-      caseFileFingerprint: "b".repeat(64),
-      schemaVersion: "1.2.0",
-    } as never);
-    const res = await request(app)
-      .put(url)
-      .set("If-Match", FINGERPRINT)
-      .send({ lifecycle: { state: "retired", reason: "gone" } });
+  /** The fingerprint of the plan that the client loaded. */
+  const fingerprint = async (): Promise<string> =>
+    (await request(app).get(planUrl)).body.caseFileFingerprint;
 
+  const lifecycleOnDisk = () =>
+    (JSON.parse(fs.readFileSync(planFile(SLUG, worktree), "utf8")).cases as Case[])[0].lifecycle;
+
+  const write = (lifecycle: unknown, ifMatch: string, target = url) =>
+    request(app).put(target).set("If-Match", ifMatch).send({ lifecycle });
+
+  it("records a retirement, and restores the case with a null lifecycle", async () => {
+    const res = await write(retired, await fingerprint());
     expect(res.status).toBe(200);
-    expect(res.body.case.id).toBe("TC-001");
-    expect(testbenchStore.setCaseLifecycle).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      { state: "retired", reason: "gone" },
-      FINGERPRINT,
-    );
-  });
+    expect(res.body.case).toMatchObject({ id: "TC-001", lifecycle: retired });
+    expect(lifecycleOnDisk()).toEqual(retired);
 
-  it("restores a case with a null lifecycle", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockReturnValue({
-      case: { id: "TC-001" },
-      caseFileFingerprint: "b".repeat(64),
-      schemaVersion: "1.2.0",
-    } as never);
-    const res = await request(app).put(url).set("If-Match", FINGERPRINT).send({ lifecycle: null });
-
-    expect(res.status).toBe(200);
-    expect(testbenchStore.setCaseLifecycle).toHaveBeenCalledWith(
-      WORKTREE,
-      "testbench",
-      "TC-001",
-      null,
-      FINGERPRINT,
-    );
+    // The answer has the fingerprint for the next write.
+    const restored = await write(null, res.body.caseFileFingerprint);
+    expect(restored.status).toBe(200);
+    expect(lifecycleOnDisk()).toBeUndefined();
   });
 
   it("returns 400 without an If-Match precondition", async () => {
-    const res = await request(app)
-      .put(url)
-      .send({ lifecycle: { state: "retired", reason: "x" } });
+    const res = await request(app).put(url).send({ lifecycle: retired });
     expect(res.status).toBe(400);
-    expect(testbenchStore.setCaseLifecycle).not.toHaveBeenCalled();
+    expect(lifecycleOnDisk()).toBeUndefined();
   });
 
-  it("returns 400 for a retirement with no reason", async () => {
-    const res = await request(app)
-      .put(url)
-      .set("If-Match", FINGERPRINT)
-      .send({ lifecycle: { state: "retired", reason: "" } });
+  it.each([
+    ["a retirement with no reason", { state: "retired", reason: "" }],
+    ["a supersession with no replacement", { state: "superseded" }],
+    ["an unknown lifecycle state", { state: "archived" }],
+  ])("returns 400 for %s", async (_what, lifecycle) => {
+    const res = await write(lifecycle, await fingerprint());
     expect(res.status).toBe(400);
-    expect(testbenchStore.setCaseLifecycle).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 for a supersession with no replacement", async () => {
-    const res = await request(app)
-      .put(url)
-      .set("If-Match", FINGERPRINT)
-      .send({ lifecycle: { state: "superseded" } });
-    expect(res.status).toBe(400);
-  });
-
-  it("returns 400 for an unknown lifecycle state", async () => {
-    const res = await request(app)
-      .put(url)
-      .set("If-Match", FINGERPRINT)
-      .send({ lifecycle: { state: "archived" } });
-    expect(res.status).toBe(400);
+    expect(lifecycleOnDisk()).toBeUndefined();
   });
 
   it("maps an unknown case id to 404", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockImplementation(() => {
-      throw new testbenchStore.CaseNotFoundError('Case "TC-001" is not in spec "testbench"');
-    });
-    const res = await request(app).put(url).set("If-Match", FINGERPRINT).send({ lifecycle: null });
+    const res = await write(retired, await fingerprint(), `${casesUrl}/TC-099/lifecycle`);
     expect(res.status).toBe(404);
   });
 
   it("maps a missing case file to 404", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockImplementation(() => {
-      throw new testbenchStore.MissingCaseFileError("No test-cases.json");
-    });
-    const res = await request(app).put(url).set("If-Match", FINGERPRINT).send({ lifecycle: null });
+    const loaded = await fingerprint();
+    fs.rmSync(planFile(SLUG, worktree));
+    const res = await write(null, loaded);
     expect(res.status).toBe(404);
   });
 
   it("maps a concurrent modification to 409 carrying the current fingerprint", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockImplementation(() => {
-      throw new testbenchStore.CaseLifecycleConflictError(
-        "test-cases.json changed on disk. Reload the spec and try again.",
-        "c".repeat(64),
-      );
-    });
-    const res = await request(app)
-      .put(url)
-      .set("If-Match", FINGERPRINT)
-      .send({ lifecycle: { state: "retired", reason: "gone" } });
+    const loaded = await fingerprint();
+    writePlan(worktree, SLUG, cases("TC-001", "TC-002", "TC-003"));
+
+    const res = await write(retired, loaded);
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("case-file-conflict");
-    expect(res.body.caseFileFingerprint).toBe("c".repeat(64));
+    expect(res.body.caseFileFingerprint).toBe(await fingerprint());
     expect(res.body.error).toMatch(/reload/i);
-  });
-
-  it("maps an unsafe slug to 400", async () => {
-    vi.mocked(testbenchStore.setCaseLifecycle).mockImplementation(() => {
-      throw new testbenchStore.UnsafePathError("Invalid spec slug: ../evil");
-    });
-    const res = await request(app).put(url).set("If-Match", FINGERPRINT).send({ lifecycle: null });
-    expect(res.status).toBe(400);
+    expect(lifecycleOnDisk()).toBeUndefined();
   });
 });
 
 describe("POST append note", () => {
-  const url = "/p1/benches/1/testbench/cases/TC-001/notes";
+  const url = `${casesUrl}/TC-001/notes`;
 
   it("appends a note and returns 201", async () => {
-    vi.mocked(testbenchStore.appendNote).mockResolvedValue({
-      id: "n1",
-      text: "looks good",
-    } as never);
     const res = await request(app).post(url).send({ text: "looks good" });
     expect(res.status).toBe(201);
-    expect(res.body.id).toBe("n1");
+    expect(res.body).toMatchObject({ text: "looks good", author: OPERATOR });
+    expect((await resultOf("TC-001")).notes).toEqual([res.body]);
   });
 
-  it("returns 400 on empty text", async () => {
-    const res = await request(app).post(url).send({ text: "   " });
+  it.each([
+    ["on empty text", { text: "   " }],
+    ["when text is missing", {}],
+  ])("returns 400 %s", async (_what, body) => {
+    const res = await request(app).post(url).send(body);
     expect(res.status).toBe(400);
-    expect(testbenchStore.appendNote).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when text is missing", async () => {
-    const res = await request(app).post(url).send({});
-    expect(res.status).toBe(400);
+    expect(await resultOf("TC-001")).toBeUndefined();
   });
 });
 
 describe("POST reconcile", () => {
   const url = "/p1/benches/1/testbench/reconcile";
-  const classification = { added: ["TC-002"], unchanged: [], changed: [], removed: ["TC-099"] };
 
-  it("returns the preview without confirm", async () => {
-    vi.mocked(testbenchStore.reconcile).mockResolvedValue({ classification, applied: false });
+  // Results of a plan that had TC-099 and did not have TC-002.
+  beforeEach(() => {
+    writeCaseResults(worktree, SLUG, "an older plan", { "TC-001": "passed", "TC-099": "passed" });
+  });
+
+  it("returns the preview without confirm, and changes nothing", async () => {
+    const before = await resultOf("TC-099");
     const res = await request(app).post(url).send({});
     expect(res.status).toBe(200);
     expect(res.body.applied).toBe(false);
-    expect(res.body.classification.removed).toEqual(["TC-099"]);
-    expect(testbenchStore.reconcile).toHaveBeenCalledWith(WORKTREE, "testbench", {
-      confirm: undefined,
-      purgeOrphans: undefined,
-    });
+    expect(res.body.classification).toMatchObject({ added: ["TC-002"], removed: ["TC-099"] });
+    expect(await resultOf("TC-099")).toEqual(before);
   });
 
-  it("applies on confirm", async () => {
-    vi.mocked(testbenchStore.reconcile).mockResolvedValue({ classification, applied: true });
+  it("applies on confirm, and keeps the result of a removed case as an orphan", async () => {
     const res = await request(app).post(url).send({ confirm: true });
     expect(res.status).toBe(200);
     expect(res.body.applied).toBe(true);
-    expect(testbenchStore.reconcile).toHaveBeenCalledWith(WORKTREE, "testbench", {
-      confirm: true,
-      purgeOrphans: undefined,
-    });
+    expect(await resultOf("TC-099")).toMatchObject({ orphaned: true });
   });
 
-  it("passes purgeOrphans through", async () => {
-    vi.mocked(testbenchStore.reconcile).mockResolvedValue({ classification, applied: true });
+  it("removes the orphans with purgeOrphans", async () => {
     const res = await request(app).post(url).send({ confirm: true, purgeOrphans: true });
     expect(res.status).toBe(200);
-    expect(testbenchStore.reconcile).toHaveBeenCalledWith(WORKTREE, "testbench", {
-      confirm: true,
-      purgeOrphans: true,
-    });
+    expect(await resultOf("TC-099")).toBeUndefined();
+    expect(await resultOf("TC-001")).toBeDefined();
   });
 
   it("returns 400 for a non-boolean confirm", async () => {
@@ -953,46 +573,31 @@ describe("POST reconcile", () => {
 
 describe("PUT re-point focus", () => {
   const url = "/p1/benches/1/testbench/focus";
+  const savedFocus = () => live.persisted("p1", 1)?.focusedSpecPath;
 
   it("re-points and returns the updated bench", async () => {
-    vi.mocked(benchManager.setFocusedSpecPath).mockReturnValue({
-      id: 1,
-      variant: "testbench",
-      focusedSpecPath: "/repo/.specifications/other/test-cases.json",
-    } as never);
+    writePlan(repo, "other", cases("TC-009"));
     const res = await request(app)
       .put(url)
-      .send({ focusedSpecPath: "/repo/.specifications/other/test-cases.json" });
+      .send({ focusedSpecPath: planFile("other") });
     expect(res.status).toBe(200);
-    expect(res.body.focusedSpecPath).toBe("/repo/.specifications/other/test-cases.json");
-    expect(benchManager.setFocusedSpecPath).toHaveBeenCalledWith(
-      "p1",
-      1,
-      "/repo/.specifications/other/test-cases.json",
-    );
+    expect(res.body.focusedSpecPath).toBe(planFile("other"));
+    expect(savedFocus()).toBe(planFile("other"));
   });
 
-  it("returns 400 on empty focusedSpecPath", async () => {
-    const res = await request(app).put(url).send({ focusedSpecPath: "" });
+  it.each([
+    ["an empty focusedSpecPath", ""],
+    ["a path outside the specs of the project", "/etc/passwd"],
+  ])("returns 400 on %s", async (_what, focusedSpecPath) => {
+    const res = await request(app).put(url).send({ focusedSpecPath });
     expect(res.status).toBe(400);
-    expect(benchManager.setFocusedSpecPath).not.toHaveBeenCalled();
+    expect(savedFocus()).toBe(planFile(SLUG));
   });
 
-  it("maps a BenchError INVALID_FOCUS to 400", async () => {
-    vi.mocked(benchManager.setFocusedSpecPath).mockImplementation(() => {
-      throw new BenchError("Invalid focusedSpecPath", "INVALID_FOCUS");
-    });
-    const res = await request(app).put(url).send({ focusedSpecPath: "/etc/passwd" });
-    expect(res.status).toBe(400);
-  });
-
-  it("maps a BenchError NOT_FOUND to 404", async () => {
-    vi.mocked(benchManager.setFocusedSpecPath).mockImplementation(() => {
-      throw new BenchError("Bench not found", "NOT_FOUND");
-    });
+  it("returns 404 for a bench that is not there", async () => {
     const res = await request(app)
-      .put(url)
-      .send({ focusedSpecPath: "/repo/.specifications/other/test-cases.json" });
+      .put("/p1/benches/2/testbench/focus")
+      .send({ focusedSpecPath: planFile(SLUG) });
     expect(res.status).toBe(404);
   });
 });
@@ -1004,97 +609,34 @@ describe("PUT re-point focus", () => {
 // the plan route.
 describe("GET /:projectId/benches/:id/testbench/replacement-candidates", () => {
   const url = "/p1/benches/1/testbench/replacement-candidates";
-
-  function discovered(entries: { slug: string; caseCount?: number; archived?: boolean }[]): void {
-    vi.mocked(discovery.discoverSpecs).mockReturnValue({
-      specs: entries.map(({ slug, caseCount = 1, archived = false }) => ({
-        slug,
-        path: `/worktree/bench-1/.specifications/${slug}/test-cases.json`,
-        caseCount,
-        verification: {
-          classification: "needs-attention",
-          statusCounts: {
-            not_started: caseCount,
-            in_progress: 0,
-            passed: 0,
-            failed: 0,
-            blocked: 0,
-          },
-          resultsPresent: false,
-          resultsValid: false,
-          planHashMatch: false,
-          recoveryReason: null,
-          aggregationError: false,
-        },
-        lifecycle: { archived, reason: null, supersededBy: null, recordError: null },
-      })),
-      invalid: [],
-    });
-  }
-
-  // Plans keyed by slug, in the shape readPlanAndResults returns. A slug with no
-  // entry throws, which is how a spec that cannot be read is exercised.
-  function plansOnDisk(plans: Record<string, { cases: unknown[] }>): void {
-    vi.mocked(testbenchStore.readPlanAndResults).mockImplementation((_root, slug) => {
-      const plan = plans[slug];
-      if (!plan) throw new MissingPlanError(`No test-cases.json for spec "${slug}"`);
-      return { plan, results: null, stale: false, planHash: "h", recovered: false } as never;
-    });
-  }
-
-  const CASE = (id: string, extra: Record<string, unknown> = {}) => ({
-    id,
-    title: `Case ${id}`,
-    area: "reconcile",
-    level: 1,
-    type: "functional",
-    steps: [],
-    ...extra,
-  });
+  const pointer = { state: "superseded", replacement: "verify-gate:VG-TC-004" } as const;
 
   beforeEach(() => {
-    discovered([{ slug: "testbench", caseCount: 2 }, { slug: "verify-gate" }]);
-    plansOnDisk({
-      testbench: {
-        cases: [
-          CASE("TC-001"),
-          CASE("TC-002", {
-            lifecycle: { state: "superseded", replacement: "verify-gate:VG-TC-004" },
-          }),
-        ],
-      },
-      "verify-gate": { cases: [CASE("VG-TC-004")] },
-    });
+    writePlan(worktree, SLUG, [makeCase("TC-001"), makeCase("TC-002", { lifecycle: pointer })]);
+    writePlan(worktree, "verify-gate", cases("VG-TC-004"));
   });
 
   it("returns the focused spec's cases plus every spec its pointers reach", async () => {
     const res = await request(app).get(url);
 
     expect(res.status).toBe(200);
-    expect(res.body.originSlug).toBe("testbench");
-    expect(res.body.slug).toBe("testbench");
+    expect(res.body.originSlug).toBe(SLUG);
+    expect(res.body.slug).toBe(SLUG);
     // The cross-spec pointer pulled verify-gate into the closure, so the client
     // can resolve the chain rather than reporting "target spec not supplied".
-    expect(Object.keys(res.body.plans).sort()).toEqual(["testbench", "verify-gate"]);
-    expect(res.body.plans.testbench.specSlug).toBe("testbench");
+    expect(Object.keys(res.body.plans).sort()).toEqual([SLUG, "verify-gate"]);
+    expect(res.body.plans[SLUG].specSlug).toBe(SLUG);
     // Trimmed to what a picker row needs; steps are not shipped.
-    expect(res.body.plans.testbench.cases[0]).toEqual({
-      id: "TC-001",
-      title: "Case TC-001",
-      area: "reconcile",
-      level: 1,
-    });
-    expect(res.body.plans.testbench.cases[1].lifecycle).toEqual({
-      state: "superseded",
-      replacement: "verify-gate:VG-TC-004",
-    });
+    expect(res.body.plans[SLUG].cases).toEqual([
+      { id: "TC-001", title: "Case TC-001", area: "demo", level: 1 },
+      { id: "TC-002", title: "Case TC-002", area: "demo", level: 1, lifecycle: pointer },
+    ]);
+    // The specs of the bench worktree: the repository has the first one only. A
+    // case with a lifecycle record is not live, so the count leaves it out.
     expect(res.body.specs).toEqual([
-      { slug: "testbench", caseCount: 2, archived: false },
+      { slug: SLUG, caseCount: 1, archived: false },
       { slug: "verify-gate", caseCount: 1, archived: false },
     ]);
-    // Read from the BENCH's workspace, not the project repo.
-    expect(discovery.discoverSpecs).toHaveBeenCalledWith(WORKTREE);
-    expect(testbenchStore.readPlanAndResults).toHaveBeenCalledWith(WORKTREE, "testbench");
   });
 
   it("lists another spec's cases on request, keeping the origin spec supplied", async () => {
@@ -1102,81 +644,55 @@ describe("GET /:projectId/benches/:id/testbench/replacement-candidates", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.slug).toBe("verify-gate");
-    expect(res.body.originSlug).toBe("testbench");
+    expect(res.body.originSlug).toBe(SLUG);
     // The origin spec is always in the closure: the resolution the picker
     // previews starts from a case that lives there.
-    expect(Object.keys(res.body.plans).sort()).toEqual(["testbench", "verify-gate"]);
-    expect(res.body.plans["verify-gate"].cases.map((c: { id: string }) => c.id)).toEqual([
-      "VG-TC-004",
-    ]);
+    expect(Object.keys(res.body.plans).sort()).toEqual([SLUG, "verify-gate"]);
+    expect(idsOf(res.body.plans["verify-gate"].cases)).toEqual(["VG-TC-004"]);
   });
 
   it("carries an archived spec's record, and only archived specs have one", async () => {
-    discovered([
-      { slug: "testbench", caseCount: 2 },
-      { slug: "verify-gate", archived: true },
-    ]);
-    vi.mocked(discovery.computeLifecycle).mockImplementation((_root, slug) =>
-      slug === "verify-gate"
-        ? {
-            archived: true,
-            reason: "folded in",
-            supersededBy: "integration-plugins",
-            recordError: null,
-          }
-        : LIVE_LIFECYCLE,
-    );
+    const lifecycle = {
+      archived: true,
+      reason: "folded in",
+      supersededBy: "integration-plugins",
+    };
+    writeManifest(worktree, "verify-gate", { slug: "verify-gate", lifecycle });
 
     const res = await request(app).get(url);
 
     expect(res.status).toBe(200);
     // Absence is the live state, so testbench has no entry at all.
-    expect(res.body.specLifecycles).toEqual({
-      "verify-gate": {
-        archived: true,
-        reason: "folded in",
-        supersededBy: "integration-plugins",
-      },
-    });
+    expect(res.body.specLifecycles).toEqual({ "verify-gate": lifecycle });
     // The archived spec's cases are still offered; it is the resolver that
     // refuses to land in it, not the loader that hides it.
     expect(res.body.plans["verify-gate"].cases).toHaveLength(1);
-    expect(res.body.specs[1].archived).toBe(true);
+    expect(res.body.specs[1]).toMatchObject({ slug: "verify-gate", archived: true });
   });
 
-  it("404s for a slug this workspace does not have, without reading it", async () => {
-    const res = await request(app).get(`${url}?slug=nope`);
+  it("404s for a slug this workspace does not have", async () => {
+    writePlan(repo, "only-in-the-project", cases("TC-009"));
+    const res = await request(app).get(`${url}?slug=only-in-the-project`);
     expect(res.status).toBe(404);
-    expect(testbenchStore.readPlanAndResults).not.toHaveBeenCalledWith(WORKTREE, "nope");
   });
 
-  it("refuses a traversal slug before any filesystem read", async () => {
-    const res = await request(app).get(`${url}?slug=${encodeURIComponent("../../etc")}`);
+  it("refuses a traversal slug that points at a plan outside the specs", async () => {
+    fs.copyFileSync(planFile(SLUG, worktree), path.join(live.dir, "test-cases.json"));
+    const res = await request(app).get(`${url}?slug=${encodeURIComponent("../..")}`);
     expect(res.status).toBe(404);
-    expect(testbenchStore.readPlanAndResults).not.toHaveBeenCalledWith(WORKTREE, "../../etc");
   });
 
   it("fails open per spec: an unreadable spec in the closure is simply absent", async () => {
-    plansOnDisk({
-      testbench: {
-        cases: [
-          CASE("TC-002", {
-            lifecycle: { state: "superseded", replacement: "verify-gate:VG-TC-004" },
-          }),
-        ],
-      },
-      // verify-gate deliberately omitted: its plan read throws.
-    });
+    fs.writeFileSync(planFile("verify-gate", worktree), "{");
 
     const res = await request(app).get(url);
 
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body.plans)).toEqual(["testbench"]);
+    expect(Object.keys(res.body.plans)).toEqual([SLUG]);
   });
 
   it("404s for an unknown project", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).get(url);
+    const res = await request(app).get("/p2/benches/1/testbench/replacement-candidates");
     expect(res.status).toBe(404);
   });
 });

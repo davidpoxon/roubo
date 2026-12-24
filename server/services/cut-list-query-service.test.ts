@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { NormalizedIssue } from "@roubo/shared";
 
 vi.mock("./plugin-manager.js", () => ({
   invoke: vi.fn(),
@@ -28,6 +27,7 @@ import {
   type CacheObserveEvent,
 } from "./cut-list-query-service.js";
 import { DiskSnapshotStore } from "./disk-snapshot-store.js";
+import { makeIssue } from "../../shared/test/issues.js";
 
 /**
  * Drain pending microtasks/macrotasks so the fire-and-forget background
@@ -40,26 +40,6 @@ async function flushBackground(): Promise<void> {
 }
 
 const active = { pluginId: "github-com", integrationId: "github-com", pageSize: 50 };
-
-function makeIssue(overrides: Partial<NormalizedIssue>): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId: "1",
-    externalUrl: "https://github.com/org/repo/issues/1",
-    title: "Issue",
-    body: null,
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: [],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-    ...overrides,
-  };
-}
 
 let baseDir: string;
 let service: CutListQueryService;

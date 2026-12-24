@@ -9,25 +9,8 @@ import {
   MarketplaceDeclarationSchema,
   zodIssuesToValidationErrors,
   zodIssuesToFieldMap,
-  type RouboConfig,
 } from "./config-schema.js";
-
-function makeConfig(overrides?: Partial<RouboConfig>): RouboConfig {
-  return {
-    project: {
-      name: "test-project",
-      displayName: "Test Project",
-      repo: "org/test-project",
-    },
-    layout: { type: "single-repo" },
-    components: {
-      backend: { plugin: { id: "process" }, config: { command: "dotnet run" } },
-    },
-    ports: { backend: { base: 5000 } },
-    benches: { max: 5 },
-    ...overrides,
-  };
-}
+import { makeConfig } from "./test/config.js";
 
 describe("RouboConfigSchema: valid configs", () => {
   it("accepts a minimal valid config", () => {

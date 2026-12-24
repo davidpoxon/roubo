@@ -31,6 +31,7 @@ vi.mock("./state.js", async (importOriginal) => {
     loadProjects: () => ({ projects: [] }),
   };
 });
+
 vi.mock("./sse.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./sse.js")>();
   return {
@@ -40,6 +41,7 @@ vi.mock("./sse.js", async (importOriginal) => {
     }),
   };
 });
+
 vi.mock("./resource-ownership-ledger.js", () => ({
   getAllEntries: vi.fn(() => hoisted.ledger),
   getEntry: vi.fn(),
@@ -49,11 +51,14 @@ vi.mock("./resource-ownership-ledger.js", () => ({
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
 }));
+
 vi.mock("./project-registry.js", () => ({ getProjects: vi.fn(() => []) }));
 vi.mock("./active-plugin.js", () => ({ resolveActivePlugin: vi.fn(() => null) }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictPlugin: vi.fn(), evictProject: vi.fn() },
 }));
+
 // A plugins-state.json held in memory, so a relaunch (shutdown, then
 // initialize) reads back what the previous run wrote.
 vi.mock("./plugin-enable-state.js", () => {
@@ -86,6 +91,7 @@ vi.mock("./plugin-enable-state.js", () => {
     }),
   };
 });
+
 vi.mock("./plugin-consent-state.js", () => ({
   getConsent: vi.fn((pluginId: string) =>
     hoisted.consented.has(pluginId)
@@ -97,6 +103,7 @@ vi.mock("./plugin-consent-state.js", () => ({
     hoisted.consented.delete(pluginId);
   }),
 }));
+
 vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
   recordProvenance: vi.fn(),
@@ -119,6 +126,8 @@ import {
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
+import { isAlive } from "../test/process.js";
+import { consoleLines } from "../test/output.js";
 
 // An entry that exits as soon as it starts: a rebuild that crashes at start.
 const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
@@ -174,15 +183,6 @@ function outcomeLines(dirName: string, outcome: string): string[] {
 
 function summaries(): string[] {
   return hoisted.events.map((e) => e.summary);
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function manifestYaml(
@@ -291,15 +291,9 @@ beforeEach(async () => {
   hoisted.consented = new Set();
   hoisted.events = [];
   hoisted.enableState = null;
-  lines = [];
+  lines = consoleLines();
   setChanges = [];
   stopSetListener = onPluginSetChanged((change) => setChanges.push(change));
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
   pluginManager.__test.reset();
   await pluginManager.initialize();
 });

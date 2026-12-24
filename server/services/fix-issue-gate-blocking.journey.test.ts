@@ -47,7 +47,7 @@
 //   S005 -> #720 (gate passes once the case is re-verified passed).
 
 import { describe, it, expect } from "vitest";
-import { evaluateGate, type VerifyUnit, type GateResults } from "../lib/gate-evaluator.js";
+import { evaluateGate } from "../lib/gate-evaluator.js";
 import {
   TrackerActionAuditLog,
   addBlockedBy,
@@ -57,8 +57,7 @@ import {
 import { fileFixIssueAndBlock, type FixIssueFilerDeps } from "./fix-issue-filer.js";
 import type { CreateIssueResult } from "@roubo/plugin-sdk";
 import type { TrackerActionAuditEntry } from "@roubo/shared";
-import type { Tracker } from "@roubo/shared/work-units-contract";
-import type { BenchResults, CaseResult, CaseStatus } from "@roubo/shared/testbench-contracts";
+import { gate as makeGate, gateResults, trackerOf } from "../test/gates.js";
 
 // ── Owning slices (this e2e unit's blocked-by set, per the milestone critical
 // path spike -> gateway -> filer) ──
@@ -80,54 +79,11 @@ const REPO_FULL_NAME = "owner/repo";
 const FIX_ISSUE_REF = "owner/repo#452";
 const FIX_ISSUE_URL = "https://github.com/owner/repo/issues/452";
 
-// ── Fixture builders (reuse the exact shapes from the slices' unit tests:
-// VerifyUnit, GateResults/CaseResult) ──
-
-// VerifyUnit gate WU-040 with tracker.ref -> #451. Its single gating case TC-024 is
-// the case marked failed in TC-045 (no plan threaded, so implements.test_case_ids is
-// the gating set verbatim).
-function makeGate(): VerifyUnit {
-  const tracker: Tracker = {
-    system: "github",
-    ref: GATE_REF,
-    url: "https://github.com/owner/repo/issues/451",
-    blocked_by_refs: [],
-  };
-  return {
-    id: "WU-040",
-    title: "Verify batch Phase 2",
-    type: "task",
-    kind: "verify",
-    description: "Gate over Phase 2",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: [GATING_CASE_ID] },
-    tracker,
-  };
-}
-
-// A recorded-results body for the single gating case TC-024, from
-// gate-evaluator.test.ts. Parameterized by TC-024's status.
-function results(caseStatus: CaseStatus): GateResults {
-  const result: CaseResult = {
-    observationMarks: {},
-    derivedStatus: caseStatus,
-    notes: [],
-  };
-  const body: BenchResults & { planHash: string } = {
-    caseResults: { [GATING_CASE_ID]: result },
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    planHash: PLAN_HASH,
-  };
-  return body;
-}
-
 // ── Shared in-test fixture world, threaded across the ordered it() blocks so the
 // journey is continuous. A LOCAL TrackerActionAuditLog is used (NOT the process-wide
 // global) so the journey's audit assertions are isolated. ──
 
-const gate = makeGate();
+const gate = makeGate("WU-040", [GATING_CASE_ID], { tracker: trackerOf(GATE_REF) });
 
 // A LOCAL audit log for isolation (not the process-wide global export).
 const audit = new TrackerActionAuditLog();
@@ -175,7 +131,11 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
     // opens with a Notes field and a 'File fix issue & block gate' action" is that
     // the gate reads "failed" with TC-024 unresolved (the UI panel itself is out of
     // scope for a server e2e).
-    const state = evaluateGate(gate, results("failed"), PLAN_HASH);
+    const state = evaluateGate(
+      gate,
+      gateResults(PLAN_HASH, { [GATING_CASE_ID]: "failed" }),
+      PLAN_HASH,
+    );
 
     // S001-O01: TC-024 transitions to failed; the gate is not passable.
     expect(
@@ -282,7 +242,11 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
   it("S004: attempt to pass the gate -> the gate cannot pass while TC-024 is failed (S004-O01)", () => {
     // S004: attempt to pass the gate. Re-drive the REAL evaluateGate (#720) with the
     // gating case TC-024 still failed.
-    const state = evaluateGate(gate, results("failed"), PLAN_HASH);
+    const state = evaluateGate(
+      gate,
+      gateResults(PLAN_HASH, { [GATING_CASE_ID]: "failed" }),
+      PLAN_HASH,
+    );
 
     // S004-O01: the gate cannot pass.
     expect(
@@ -299,7 +263,11 @@ describe("VG-TC-045: mark TC-024 failed, file fix issue #452 that blocks gate #4
 
   it("S005: re-verify TC-024 passed -> the gate passes (S005-O01)", () => {
     // S005: re-verify TC-024 as passed, and re-drive the REAL evaluateGate (#720).
-    const state = evaluateGate(gate, results("passed"), PLAN_HASH);
+    const state = evaluateGate(
+      gate,
+      gateResults(PLAN_HASH, { [GATING_CASE_ID]: "passed" }),
+      PLAN_HASH,
+    );
 
     // S005-O01: TC-024 becomes passed, and the gate can now pass.
     expect(

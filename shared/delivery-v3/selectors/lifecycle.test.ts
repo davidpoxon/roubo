@@ -14,27 +14,9 @@ import {
   selectControlEntries,
   selectLifecycleActions,
 } from "./lifecycle";
+import { v3Control as control, v3ControlsOf as controlsOf } from "../../test/delivery-v3.js";
 
 const AT = "2026-12-15T09:40:00Z";
-
-function control(seq: number, kind: DeliveryV3Control["kind"], data = {}): DeliveryV3Control {
-  return {
-    contract: "3.0.0",
-    control_seq: seq,
-    at: AT,
-    author: "Ada",
-    kind,
-    target: null,
-    data,
-  } as DeliveryV3Control;
-}
-
-function controlsOf(
-  handledSeq: number,
-  refused: DeliveryV3Record["controls"]["refused"] = [],
-): Pick<DeliveryV3Record, "controls"> {
-  return { controls: { handled_seq: handledSeq, refused } };
-}
 
 describe("the offer of the bar", () => {
   it("dcb_wu_012_each_phase_offers_its_controls_and_complete_offers_none", () => {

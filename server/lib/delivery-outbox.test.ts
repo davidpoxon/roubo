@@ -4,25 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  type DeliveryEvent,
-} from "@roubo/shared/delivery-observation-contract";
+import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import { forgetDeliveryOutboxCache, readDeliveryOutbox } from "./delivery-outbox.js";
+import { deliveryEvent } from "../../shared/test/delivery.js";
 
-function event(seq: number, deliveryId = "demo-delivery-1"): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: deliveryId,
-    type: "unit.changed",
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    unit_id: "A",
-    payload: { status: "running" },
-  };
-}
+const event = (seq: number, deliveryId = "demo-delivery-1") =>
+  deliveryEvent(seq, "unit.changed", { status: "running" }, "A", { delivery_id: deliveryId });
 
 function row(envelope: DeliveryEvent, posted = false): string {
   return `${JSON.stringify({ seq: envelope.seq, event: envelope.type, payload: envelope, posted })}\n`;

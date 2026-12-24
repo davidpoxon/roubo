@@ -8,34 +8,7 @@ import {
   type LifecycleContext,
   type ProcessManagerLike,
 } from "./lifecycle-engine.js";
-
-function makeProcessManager(): ProcessManagerLike {
-  return {
-    startProcess: vi.fn(async () => ({ pid: 4242 })),
-    runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
-    getProcessLogLines: vi.fn(() => []),
-  };
-}
-
-function makeDocker(): DockerLike {
-  return {
-    composeUp: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    getContainerId: vi.fn(async () => "container-abc123"),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
-}
-
-function makeLedger(): LedgerLike {
-  return {
-    recordProcess: vi.fn(),
-    recordComposeProject: vi.fn(),
-  };
-}
+import { makeDocker, makeProcessManager, makeLedger } from "../test/plugin-broker.js";
 
 interface Harness {
   pm: ProcessManagerLike;

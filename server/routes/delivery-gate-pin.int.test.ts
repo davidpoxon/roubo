@@ -17,30 +17,22 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, ComponentStatus, RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { Bench, ComponentStatus, PersistedBench, RouboConfig } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import {
   DELIVERY_EVENT_SCHEMA_ID,
   DELIVERY_EVENT_SCHEMA_VERSION,
-  DELIVERY_RECORD_SCHEMA_ID,
-  DELIVERY_RECORD_SCHEMA_VERSION,
 } from "@roubo/shared/delivery-observation-contract";
-import {
-  TEST_CASES_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_ID,
-  TEST_RESULTS_SCHEMA_VERSION,
-  type TestCasesPlan,
-} from "@roubo/shared/testbench-contracts";
 
 // The smoke check waits between two tries of a URL through this function, and
 // nothing else in the server imports it. Here it keeps the wait that was asked
 // for and does not wait, so no test waits the retry time of the smoke check.
 const smokeRetry = vi.hoisted(() => ({ waits: [] as number[] }));
+
 vi.mock("node:timers/promises", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:timers/promises")>()),
   setTimeout: (ms: number): Promise<void> => {
@@ -49,62 +41,23 @@ vi.mock("node:timers/promises", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../services/bench-manager.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/bench-manager.js")>();
-  return {
-    getBench: vi.fn(),
-    isBenchLive: vi.fn(() => true),
-    whenWorkspaceProvisioned: vi.fn(async () => undefined),
-    stopAllComponents: vi.fn(),
-    startComponentsAndWait: vi.fn(),
-    // The preparation of the pin runs for real.
-    componentHasSetup: actual.componentHasSetup,
-    runBenchSetupCommand: actual.runBenchSetupCommand,
-    updateWorkspaceSubmodules: actual.updateWorkspaceSubmodules,
-  };
-});
-vi.mock("../services/project-registry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/project-registry.js")>()),
-  getProject: vi.fn(),
-}));
-vi.mock("../services/state.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/state.js")>()),
-  updateBench: vi.fn(),
-}));
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-vi.mock("../services/sse.js", () => ({
-  broadcast: vi.fn(),
-  broadcastBenchDecisionMode: vi.fn(),
-  broadcastDeliveryFrame: vi.fn(),
-}));
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
+// A start and a stop of a component leave the server, so they are stand-ins.
+vi.mock("../services/bench-manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/bench-manager.js")>()),
+  stopAllComponents: vi.fn(),
+  startComponentsAndWait: vi.fn(),
 }));
 
 import * as benchManager from "../services/bench-manager.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as stateService from "../services/state.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
 import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
 import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
-import type { DeliveryGitObservation } from "../lib/delivery-cross-check.js";
 import {
   forgetDeliveryCrossCheck,
   setDeliveryCrossCheckDeps,
 } from "../services/delivery-cross-check-loader.js";
 import { specbenchVariantHost } from "../lib/specbench-variant-host.js";
-import { computePlanHash } from "../lib/testbench-store.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
-import { broadcastDeliveryFrame } from "../services/sse.js";
+import * as stateService from "../services/state.js";
 import {
   forgetGateSittingWatches,
   recheckGateSitting,
@@ -114,42 +67,48 @@ import {
 } from "../services/gate-pin.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import router from "./delivery.js";
+import {
+  type UnitId,
+  BEFORE_UPDATE,
+  crossCheckRecord,
+  gitAnswer,
+  githubAnswer,
+  writeCrossCheckSpec,
+} from "../test/delivery-crosscheck-fixture.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { useRepository } from "../test/repository.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
 
 const TOKEN = "delivery-token-for-the-gate-pin";
 
-const UPDATED_AT = "2026-10-16T09:30:00Z";
-const BEFORE_UPDATE = "2026-10-16T09:00:00Z";
-const BRANCH = { A: "fx/0-a", B: "fx/1-b", C: "fx/2-c", D: "fx/0-d" } as const;
-type UnitId = keyof typeof BRANCH;
-const UNITS: UnitId[] = ["A", "B", "C", "D"];
-const CASES = ["FX-TC-001", "FX-TC-002", "FX-TC-003"];
 // The marker benches.setup writes in the directory it runs in.
 const SETUP_MARKER = ".bench-setup-ran";
 
-const plan: TestCasesPlan = {
-  $schema: TEST_CASES_SCHEMA_ID,
-  schemaVersion: "1.2.0",
-  specSlug: "fixture-spec",
-  cases: CASES.map((id) => ({
-    id,
-    title: id,
-    area: "fixture",
-    level: 1,
-    type: "functional",
-    steps: [],
-    tags: [],
-    linked_requirement_ids: ["FX-FR-001"],
-    linked_user_story_ids: [],
-  })),
-};
-const PLAN_HASH = computePlanHash(plan);
+const GATES = [
+  {
+    id: "gate-after-b",
+    after: ["A", "B"],
+    status: "passed",
+    cases: ["FX-TC-001", "FX-TC-002"],
+  },
+  {
+    id: "gate-after-c",
+    after: ["C"],
+    status: "provisional",
+    cases: ["FX-TC-003"],
+    provisionalCases: [
+      { case: "FX-TC-003", mark: "met", evidence: "The suite row passed.", confirmed: false },
+    ],
+  },
+];
 
+const live = useLiveProjects();
+const frames = useStreamedFrames();
 let tmp: string;
 let workspace: string;
 let pin: string;
 let specFolder: string;
 let bench: Bench;
-let config: RouboConfig;
 let app: express.Express;
 // The head each unit's record entry names, and the one git reports for its
 // branch to the cross-check.
@@ -199,111 +158,13 @@ function commitBuild(content: string, cwd = workspace): string {
   return run(cwd, "rev-parse", "HEAD");
 }
 
-function record(): unknown {
-  const stackOf: Record<UnitId, string> = { A: "A", B: "A", C: "A", D: "D" };
-  const layerOf: Record<UnitId, number> = { A: 0, B: 1, C: 2, D: 0 };
-  return {
-    $schema: DELIVERY_RECORD_SCHEMA_ID,
-    schemaVersion: DELIVERY_RECORD_SCHEMA_VERSION,
-    delivery_id: "fixture-delivery",
-    spec_slug: "fixture-spec",
-    plan_hash: PLAN_HASH,
-    mode: { value: "auto", pending: null },
-    review: { status: "none", unreviewed: [] },
-    stack: {
-      stacks: { A: ["A", "B", "C"], D: ["D"] },
-      gates: [
-        {
-          id: "gate-after-b",
-          after: ["A", "B"],
-          status: "passed",
-          cases: ["FX-TC-001", "FX-TC-002"],
-        },
-        {
-          id: "gate-after-c",
-          after: ["C"],
-          status: "provisional",
-          cases: ["FX-TC-003"],
-          provisionalCases: [
-            { case: "FX-TC-003", mark: "met", evidence: "The suite row passed.", confirmed: false },
-          ],
-        },
-      ],
-    },
-    units: UNITS.map((id) => ({
-      id,
-      title: `Unit ${id}`,
-      status: "running",
-      stack: stackOf[id],
-      layer: layerOf[id],
-      depends_on: [],
-      branch: BRANCH[id],
-      head: recordHead[id],
-      pr_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-    decisions: [],
-    steering: [],
-    budget: { estimate_usd: 1, soft_budget_usd: 2, spent_usd: 0 },
-    roles: {},
-    health: { status: "ok", checked_at: UPDATED_AT },
-    drift: [],
-    seams: {},
-    lifecycle: { state: "running", armed: true, started_at: BEFORE_UPDATE, ended_at: null },
-    last_event_seq: 7,
-    updated_at: UPDATED_AT,
-  };
-}
+const copyWorkspace = useRepository((repository) => {
+  run(repository, "init", "-q", "-b", "main", "--template=");
+  return ["one", "two", "three"].map((content) => commitBuild(content, repository));
+});
 
 function writeSpec(): void {
-  fs.writeFileSync(path.join(specFolder, "test-cases.json"), JSON.stringify(plan));
-  fs.writeFileSync(
-    path.join(specFolder, "test-results.json"),
-    JSON.stringify({
-      $schema: TEST_RESULTS_SCHEMA_ID,
-      schemaVersion: TEST_RESULTS_SCHEMA_VERSION,
-      planHash: PLAN_HASH,
-      caseResults: Object.fromEntries(
-        CASES.map((id) => [id, { observationMarks: {}, derivedStatus: "passed", notes: [] }]),
-      ),
-      updatedAt: UPDATED_AT,
-    }),
-  );
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record(), null, 2)}\n`,
-  );
-}
-
-function gitObservation(): DeliveryGitObservation {
-  const observation: Record<string, DeliveryGitObservation[string]> = {};
-  for (const id of UNITS) {
-    observation[BRANCH[id]] = {
-      localHead: gitHead[id],
-      remoteHead: null,
-      committedAt: BEFORE_UPDATE,
-    };
-  }
-  return observation;
-}
-
-async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
-  const url = new URL(String(input));
-  if (url.pathname.endsWith("/stacks")) {
-    return Response.json([
-      { name: "A", branches: [BRANCH.A, BRANCH.B, BRANCH.C] },
-      { name: "D", branches: [BRANCH.D] },
-    ]);
-  }
-  const baseOf: Record<UnitId, string> = { A: "main", B: BRANCH.A, C: BRANCH.B, D: "main" };
-  return Response.json(
-    UNITS.map((id) => ({
-      state: "open",
-      merged_at: null,
-      head: { ref: BRANCH[id] },
-      base: { ref: baseOf[id] },
-      html_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-  );
+  writeCrossCheckSpec(specFolder, { gates: GATES, heads: recordHead });
 }
 
 // The worktrees git lists for the workspace's repository: path to HEAD, with
@@ -325,10 +186,9 @@ function componentStatus(): ComponentStatus["status"] | undefined {
   return bench.components.web?.status;
 }
 
-function makeConfig(overrides: Partial<RouboConfig> = {}): RouboConfig {
+function configWith(overrides: Partial<RouboConfig> = {}): Partial<RouboConfig> {
   return {
-    project: { name: "fixture", displayName: "Fixture", repo: "example/fixture" },
-    layout: { type: "single-repo" },
+    project: { name: "demo", displayName: "Fixture", repo: "example/fixture" },
     components: {
       web: { plugin: { id: "process" }, config: { command: "npm start", setup: "npm install" } },
       worker: { plugin: { id: "process" }, config: { command: "npm run worker" } },
@@ -336,16 +196,18 @@ function makeConfig(overrides: Partial<RouboConfig> = {}): RouboConfig {
     ports: { web: { base: 5173 } },
     benches: { max: 5, setup: `printf ran > ${SETUP_MARKER}`, shell: true },
     ...overrides,
-  } as unknown as RouboConfig;
+  };
+}
+
+function persisted(): PersistedBench | undefined {
+  return live.persisted("demo", 1);
 }
 
 beforeEach(async () => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "delivery-gate-pin-")));
+  tmp = live.dir;
   workspace = path.join(tmp, "workspace");
   pin = `${workspace}-pin`;
-  fs.mkdirSync(workspace);
-  run(workspace, "init", "-q", "-b", "main");
-  commits = ["one", "two", "three"].map((content) => commitBuild(content));
+  commits = [...copyWorkspace(workspace)];
   specFolder = path.join(workspace, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
   // A, B and C on one stack at the first three commits; the gate after B runs
@@ -354,28 +216,25 @@ beforeEach(async () => {
   gitHead = { ...recordHead };
   writeSpec();
 
-  bench = {
-    id: 1,
-    projectId: "demo",
-    variant: "specbench",
-    focusedSpecPath: specFolder,
-    workspacePath: workspace,
-    deliveryDecisionMode: "auto",
-    deliveryBindMode: "launch",
-    deliveryTokenHash: hashDeliveryToken(TOKEN),
-    status: "active",
-    ports: { web: 5173 },
-    components: {
-      web: { name: "web", status: "running", setupComplete: true },
-      worker: { name: "worker", status: "stopped", setupComplete: true },
+  live.addProject("demo", configWith(), workspace);
+  bench = live.addBench(
+    {
+      projectId: "demo",
+      variant: "specbench",
+      focusedSpecPath: specFolder,
+      workspacePath: workspace,
+      deliveryDecisionMode: "auto",
+      deliveryBindMode: "launch",
+      deliveryTokenHash: hashDeliveryToken(TOKEN),
+      ports: { web: 5173 },
     },
-    notifications: [],
-  } as unknown as Bench;
-  config = makeConfig();
-  vi.mocked(projectRegistry.getProject).mockImplementation((projectId) =>
-    projectId === bench.projectId
-      ? ({ id: "demo", repoPath: workspace, config } as unknown as RegisteredProject)
-      : undefined,
+    {
+      status: "active",
+      components: {
+        web: { name: "web", status: "running", setupComplete: true },
+        worker: { name: "worker", status: "stopped", setupComplete: true },
+      },
+    },
   );
 
   smokeRetry.waits = [];
@@ -396,10 +255,6 @@ beforeEach(async () => {
   startOutcome = "running";
   holdStart = undefined;
   startEntered = undefined;
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
-  vi.mocked(benchManager.isBenchLive).mockReturnValue(true);
   vi.mocked(benchManager.stopAllComponents).mockReset();
   vi.mocked(benchManager.stopAllComponents).mockImplementation(async () => {
     componentCalls.push(`stop ${specbenchVariantHost.componentRoot(bench)}`);
@@ -414,6 +269,11 @@ beforeEach(async () => {
     setupAtStart.push(
       Object.fromEntries(names.map((name) => [name, bench.components[name].setupComplete])),
     );
+    // The first start of a component saves the bench in the app: its setup ran,
+    // or it has an error to notify.
+    if (names.some((name) => !bench.components[name].setupComplete)) {
+      stateService.updateBench(stateService.toPersistedBench(bench));
+    }
     startEntered?.();
     if (holdStart !== undefined) await holdStart;
     for (const name of names) {
@@ -430,16 +290,11 @@ beforeEach(async () => {
     }
     return bench;
   });
-  vi.mocked(stateService.updateBench).mockClear();
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
-  });
   setDeliveryCrossCheckDeps({
-    readGit: async () => gitObservation(),
+    readGit: async () => gitAnswer({}, gitHead),
     resolveGitHubRepository: async () => ({ owner: "example", repo: "fixture" }),
     githubToken: async () => null,
-    fetch: fakeFetch,
+    fetch: async (input) => githubAnswer(input),
     watch: () => ({ close: () => undefined }),
   });
   forgetDeliveryCrossCheck();
@@ -462,7 +317,6 @@ afterEach(async () => {
   forgetDeliveryControlMemory();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   fs.chmodSync(tmp, 0o755);
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 async function crossCheckClasses(): Promise<string[]> {
@@ -520,9 +374,7 @@ describe("the gate pin of a sitting", () => {
       createdAt: res.body.openedAt as string,
     });
     expect(bench.deliverySitting).toEqual(res.body);
-    expect(stateService.updateBench).toHaveBeenLastCalledWith(
-      expect.objectContaining({ gatePin: bench.gatePin, deliverySitting: res.body }),
-    );
+    expect(persisted()).toMatchObject({ gatePin: bench.gatePin, deliverySitting: res.body });
 
     // Step 4: the bench URL serves the pinned commit's build.
     expect(specbenchVariantHost.componentRoot(bench)).toBe(pin);
@@ -574,9 +426,7 @@ describe("the gate pin of a sitting", () => {
     expectNoPin();
     // The workspace's setup flag is back: its setup is not run again.
     expect(setupAtStart.at(-1)).toEqual({ web: true });
-    expect(stateService.updateBench).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ gatePin: expect.anything() as unknown }),
-    );
+    expect(persisted()).not.toHaveProperty("gatePin");
   });
 
   it("SB-TC-059 refuses with 409 BUILD_NOT_SMOKE_CHECKED when the pinned build's URL answers 5xx", async () => {
@@ -592,9 +442,12 @@ describe("the gate pin of a sitting", () => {
   });
 
   it("SB-TC-059 refuses with 409 BUILD_NOT_SMOKE_CHECKED when benches.setup fails in the pin, before any component starts there", async () => {
-    config = makeConfig({
-      benches: { max: 5, setup: "echo no-install >&2; exit 3", shell: true },
-    } as Partial<RouboConfig>);
+    live.saveConfig(
+      "demo",
+      configWith({
+        benches: { max: 5, setup: "echo no-install >&2; exit 3", shell: true },
+      }),
+    );
     const res = await openSitting();
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("BUILD_NOT_SMOKE_CHECKED");
@@ -657,9 +510,12 @@ describe("the gate pin of a sitting", () => {
     recordHead = { ...recordHead, B: appCommit };
     gitHead = { ...recordHead };
     writeSpec();
-    config = makeConfig({
-      layout: { type: "meta-repo", submodules: { app: "app" } },
-    } as Partial<RouboConfig>);
+    live.saveConfig(
+      "demo",
+      configWith({
+        layout: { type: "meta-repo", submodules: { app: "app" } },
+      }),
+    );
     // The pin's submodule update clones the local origin.
     process.env.GIT_CONFIG_COUNT = "1";
     process.env.GIT_CONFIG_KEY_0 = "protocol.file.allow";
@@ -702,9 +558,8 @@ describe("the gate pin of a sitting", () => {
     expect(worktrees().has(pin)).toBe(false);
     expect(bench.gatePin).toBeUndefined();
     expect(bench.deliverySitting).toBeUndefined();
-    const persisted = vi.mocked(stateService.updateBench).mock.lastCall?.[0];
-    expect(persisted).not.toHaveProperty("gatePin");
-    expect(persisted).not.toHaveProperty("deliverySitting");
+    expect(persisted()).not.toHaveProperty("gatePin");
+    expect(persisted()).not.toHaveProperty("deliverySitting");
     // Only the component that ran restarts, from the workspace, with the
     // workspace's own setup flag back.
     expect(componentCalls).toEqual([`stop ${pin}`, `start ${workspace}`]);
@@ -738,7 +593,7 @@ describe("the gate pin of a sitting", () => {
     bench.deliverySitting = undefined;
     expect(bench.components.web.setupComplete).toBe(true);
     componentCalls = [];
-    vi.mocked(stateService.updateBench).mockClear();
+    const before = persisted();
 
     const res = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-b" });
     expect(res.status).toBe(409);
@@ -749,7 +604,7 @@ describe("the gate pin of a sitting", () => {
     expect(componentStatus()).toBe("running");
     expect(worktrees().get(pin)).toEqual({ head: commits[1], detached: true });
     expect(bench.gatePin).toMatchObject({ workspacePath: pin, workspaceSetupDone: [] });
-    expect(stateService.updateBench).not.toHaveBeenCalled();
+    expect(persisted()).toEqual(before);
 
     // The close stops the components before it removes the pin, and gives the
     // workspace back its own setup flags, not the pin's.
@@ -766,7 +621,7 @@ describe("the gate pin of a sitting", () => {
     expect(opened.status).toBe(201);
     run(workspace, "worktree", "lock", pin);
     componentCalls = [];
-    vi.mocked(stateService.updateBench).mockClear();
+    const before = persisted();
 
     const res = await request(app).delete(`${base}/sittings/current`);
     expect(res.status).toBe(500);
@@ -775,7 +630,7 @@ describe("the gate pin of a sitting", () => {
     expect(fs.existsSync(pin)).toBe(true);
     expect(bench.deliverySitting).toEqual(opened.body);
     expect(bench.gatePin).toMatchObject({ workspacePath: pin, commit: commits[1] });
-    expect(stateService.updateBench).not.toHaveBeenCalled();
+    expect(persisted()).toEqual(before);
     // The components that ran restart, from the pin the sitting keeps.
     expect(componentCalls).toEqual([`stop ${pin}`, `start ${pin}`]);
     expect(componentStatus()).toBe("running");
@@ -822,7 +677,9 @@ describe("the gate pin of a sitting", () => {
   });
 
   it("answers 409 GATE_COMMIT_MISSING when the gate's top unit has no head", async () => {
-    const withoutHead = record() as { units: { id: string; head?: string }[] };
+    const withoutHead = crossCheckRecord({ gates: GATES, heads: recordHead }) as unknown as {
+      units: { id: string; head?: string }[];
+    };
     for (const unit of withoutHead.units) if (unit.id === "B") delete unit.head;
     fs.writeFileSync(
       path.join(specFolder, "delivery-observation.json"),
@@ -889,13 +746,12 @@ describe("the call to a gate sitting after gate.reached", () => {
     return res;
   }
 
-  function sittingNotifications() {
-    return bench.notifications.filter((n) => n.type === "delivery-sitting");
-  }
+  const sittingNotifications = () =>
+    bench.notifications.filter((n) => n.type === "delivery-sitting");
 
   // The `controls` delivery frames sent for the bench since the last clear.
-  function controlsFrames(): unknown[][] {
-    return vi.mocked(broadcastDeliveryFrame).mock.calls.filter((call) => call[3] === "controls");
+  function controlsFrames(): Record<string, unknown>[] {
+    return frames.filter((frame) => frame.type === "delivery" && frame.change === "controls");
   }
 
   // A promise and the function that settles it.
@@ -942,11 +798,7 @@ describe("the call to a gate sitting after gate.reached", () => {
       smokeCheck: bench.deliverySitting?.smokeCheck,
     });
     expect(sittingNotifications()).toEqual([]);
-    expect(stateService.updateBench).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        deliverySitting: expect.objectContaining({ state: "preparing" }) as unknown,
-      }),
-    );
+    expect(persisted()?.deliverySitting).toMatchObject({ state: "preparing" });
 
     // A check while the build is still down calls no one either.
     expect((await recheckGateSitting(bench))?.state).toBe("preparing");
@@ -1089,7 +941,7 @@ describe("the call to a gate sitting after gate.reached", () => {
       componentCalls.push(`stop ${specbenchVariantHost.componentRoot(bench)}`);
       for (const status of Object.values(bench.components)) status.status = "stopped";
     });
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     await postGateReached();
     await entered.promise;
 
@@ -1101,11 +953,7 @@ describe("the call to a gate sitting after gate.reached", () => {
       commit: commits[1],
       resultsSpecPath: specFolder,
     });
-    expect(stateService.updateBench).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        deliverySitting: expect.objectContaining({ state: "preparing" }) as unknown,
-      }),
-    );
+    expect(persisted()?.deliverySitting).toMatchObject({ state: "preparing" });
     expect(controlsFrames()).toHaveLength(1);
     expect(await snapshotSitting()).toEqual({
       gateId: "gate-after-b",
@@ -1132,7 +980,7 @@ describe("the call to a gate sitting after gate.reached", () => {
     recordHead.B = "0123456789abcdef0123456789abcdef01234567";
     gitHead.B = recordHead.B;
     writeSpec();
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await reachGate();
     expect(warnSpy).toHaveBeenCalledWith(
@@ -1151,27 +999,27 @@ describe("the call to a gate sitting after gate.reached", () => {
   });
 
   it("SB-TC-058 sends a controls delivery frame when the sitting is preparing, ready, open and closed", async () => {
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     serverStatus = 503;
     await reachGate();
     // Preparing, then its first failed smoke check.
     expect(controlsFrames()).toHaveLength(2);
-    for (const call of controlsFrames()) {
-      expect(call).toEqual([bench.projectId, bench.id, expect.any(Number), "controls"]);
+    for (const frame of controlsFrames()) {
+      expect(frame).toMatchObject({ projectId: "demo", benchId: 1, seq: expect.any(Number) });
     }
 
     serverStatus = 200;
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     expect((await recheckGateSitting(bench))?.state).toBe("ready");
     expect(controlsFrames()).toHaveLength(1);
 
     expect(await crossCheckClasses()).toEqual([]);
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     const opened = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-b" });
     expect(opened.status).toBe(201);
     expect(controlsFrames()).toHaveLength(1);
 
-    vi.mocked(broadcastDeliveryFrame).mockClear();
+    frames.length = 0;
     expect((await request(app).delete(`${base}/sittings/current`)).status).toBe(204);
     expect(controlsFrames()).toHaveLength(1);
   });
@@ -1191,7 +1039,7 @@ describe("the call to a gate sitting after gate.reached", () => {
 
       // The operator brings the build up; nothing checks it before the timer.
       await benchManager.startComponentsAndWait(bench.projectId, bench.id, ["web"]);
-      vi.mocked(broadcastDeliveryFrame).mockClear();
+      frames.length = 0;
       await vi.advanceTimersByTimeAsync(SMOKE_RECHECK_MS - 1);
       expect(bench.deliverySitting?.state).toBe("preparing");
       expect(sittingNotifications()).toEqual([]);

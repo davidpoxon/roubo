@@ -1,1285 +1,703 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
-import request from "supertest";
+// The project routes over a real registry, real `roubo.yaml` files, and trackers
+// that run as plugins. Nothing here has a stand-in.
 import fs from "node:fs";
-import path from "node:path";
 import os from "node:os";
-
-vi.mock("../services/project-registry.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../services/project-registry.js")>();
-  return {
-    ...original,
-    getProjects: vi.fn(),
-    registerProject: vi.fn(),
-    unregisterProject: vi.fn(),
-    getProject: vi.fn(),
-    reloadConfig: vi.fn(),
-    reloadConfigManually: vi.fn(),
-    checkPortConflictsForConfig: vi.fn(),
-  };
-});
-vi.mock("../services/config-parser.js");
-vi.mock("../services/repo-scanner.js");
-vi.mock("../services/state.js");
-vi.mock("../services/plugin-manager.js", () => ({ invoke: vi.fn() }));
-vi.mock("../services/active-plugin.js", () => ({ resolveActivePlugin: vi.fn() }));
-vi.mock("../services/plugin-activation.js", () => ({
-  ensurePluginActivated: vi.fn().mockResolvedValue(undefined),
-  forgetProjectActivation: vi.fn(),
-  forgetPluginActivation: vi.fn(),
-  resolveSources: vi.fn().mockReturnValue([{ kind: "repo", externalId: "foo/bar" }]),
-}));
-// Keep the real GITHUB_FAMILY_PLUGIN_IDS so the family roster stays a single
-// source of truth; stub only the side-effecting derivation calls.
-vi.mock("../services/derive-github-sources.js", async (importActual) => ({
-  ...(await importActual<typeof import("../services/derive-github-sources.js")>()),
-  deriveAndPersistGithubSources: vi.fn().mockResolvedValue(null),
-  deriveGithubSources: vi.fn(),
-}));
-
+import path from "node:path";
+import request from "supertest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { stringify } from "yaml";
+import type { RouboConfig } from "@roubo/shared";
 import router from "./projects.js";
 import * as projectRegistry from "../services/project-registry.js";
-import { ProjectRegistryError } from "../services/project-registry.js";
-import { parseConfig, validateConfigObject } from "../services/config-parser.js";
-import { scanRepo } from "../services/repo-scanner.js";
-import { atomicWrite } from "../services/state.js";
-import * as pluginManager from "../services/plugin-manager.js";
-import * as activePlugin from "../services/active-plugin.js";
-import * as pluginActivation from "../services/plugin-activation.js";
-import * as deriveGithubSourcesService from "../services/derive-github-sources.js";
-import { GitHubError } from "../services/github-error.js";
+import * as state from "../services/state.js";
+import { appWith } from "../test/app.js";
+import { makeConfig } from "../test/fixtures.js";
+import { inputEventsOf } from "../test/input-events.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { useLiveTracker } from "../test/live-tracker.js";
+import { consoleLines } from "../test/output.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
+import { waitFor } from "../test/waits.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const app = appWith("/", router);
+const live = useLiveProjects();
+const github = useLiveTracker("github-com");
+const ghe = useLiveTracker("ghe");
+const jira = useLiveTracker("jira-self-hosted");
+const frames = useStreamedFrames();
 
-describe("GET /", () => {
-  it("returns projects array", async () => {
-    const projects = [{ id: "project", name: "My Project", repoPath: "/path" }];
-    vi.mocked(projectRegistry.getProjects).mockReturnValue(projects as any);
+/** A `roubo.yaml` with this project name. */
+const named = (name: string, config: Partial<RouboConfig> = {}): RouboConfig => {
+  const { project, ...rest } = makeConfig(config);
+  return { project: { ...project, name }, ...rest };
+};
+const NO_PORTS = { components: {}, ports: {} };
+/** Put this text in the `roubo.yaml` of a folder, and answer the path of the file. */
+function writeYaml(repoPath: string, yaml: string): string {
+  const file = path.join(repoPath, ".roubo", "roubo.yaml");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, yaml);
+  return file;
+}
+const configOf = (id: string) => projectRegistry.getProject(id)?.config;
 
-    const res = await request(app).get("/");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(projects);
+// Each of these routes reads or writes the disk for a path of the request, so a
+// limiter stands in front of it (CodeQL js/missing-rate-limiting).
+it.each([
+  ["post", "/check-config"],
+  ["post", "/scan"],
+  ["post", "/save-config"],
+  ["get", "/p1/config/raw"],
+  ["put", "/p1/config/raw"],
+] as const)("%s %s has a limit of 30 requests a minute", async (method, url) => {
+  const res = await request(app)[method](url).send({});
+  expect(res.headers["ratelimit-policy"]).toBe("30;w=60");
+});
+
+describe("GET / and POST /", () => {
+  it("lists the projects that were registered", async () => {
+    const repoPath = path.join(live.dir, "repo");
+    writeYaml(repoPath, stringify(named("p1")));
+
+    const res = await request(app).post("/").send({ repoPath }).expect(201);
+
+    expect(res.body).toMatchObject({ id: "p1", repoPath, configValid: true });
+    const list = await request(app).get("/").expect(200);
+    expect(list.body).toEqual([res.body]);
+    expect(state.loadProjects().projects).toMatchObject([{ id: "p1", repoPath }]);
+  });
+
+  it.each([{}, { repoPath: 5 }])("answers 400 to the body %j", async (body) => {
+    const res = await request(app).post("/").send(body).expect(400);
+    expect(res.body).toEqual({ error: "repoPath is required" });
+  });
+
+  it.each([
+    ["a name that is taken", 409, "DUPLICATE", stringify(named("p1", NO_PORTS))],
+    ["ports that are taken", 409, "PORT_CONFLICT", stringify(named("p2"))],
+    ["a config that is not valid", 400, "INVALID_CONFIG", "project: {}\n"],
+  ])("refuses a repository with %s", async (_what, status, code, yaml) => {
+    live.addProject("p1");
+    const repoPath = path.join(live.dir, "other");
+    writeYaml(repoPath, yaml);
+
+    const res = await request(app).post("/").send({ repoPath });
+
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ error: expect.any(String), code });
+    expect(projectRegistry.getProjects()).toHaveLength(1);
   });
 });
 
-describe("POST /", () => {
-  it("returns 400 when repoPath is missing", async () => {
-    const res = await request(app).post("/").send({});
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("repoPath is required");
+describe("a folder that the user names", () => {
+  let folder: string;
+  const check = (repoPath = folder) => request(app).post("/check-config").send({ repoPath });
+  const scan = (repoPath = folder) => request(app).post("/scan").send({ repoPath });
+
+  // The routes read a folder in the home directory only.
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.homedir(), "repo-"));
   });
 
-  it("returns 201 with registered project on success", async () => {
-    const registered = { id: "project", name: "My Project", repoPath: "/repo" };
-    vi.mocked(projectRegistry.registerProject).mockReturnValue(registered as any);
-
-    const res = await request(app).post("/").send({ repoPath: "/repo" });
-    expect(res.status).toBe(201);
-    expect(res.body).toEqual(registered);
+  it.each(["/check-config", "/scan"])("%s needs a path in the allowed roots", async (url) => {
+    for (const body of [{}, { repoPath: 5 }, { repoPath: "a\0b" }]) {
+      const res = await request(app).post(url).send(body).expect(400);
+      expect(res.body).toEqual({ error: "repoPath is required" });
+    }
+    // The folder is there, so an answer about its content would give it away.
+    writeYaml(live.dir, stringify(named("p1")));
+    const res = await request(app).post(url).send({ repoPath: live.dir }).expect(403);
+    expect(res.body).toEqual({ error: "Path is outside the allowed roots" });
   });
 
-  it("returns 409 for DUPLICATE error", async () => {
-    vi.mocked(projectRegistry.registerProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Already registered", "DUPLICATE");
+  it("has no config when it is not there, or has no roubo.yaml", async () => {
+    const none = { hasConfig: false, configValid: false, alreadyRegistered: false };
+
+    const empty = await check().expect(200);
+    expect(empty.body).toEqual(none);
+    const gone = await check(path.join(folder, "gone")).expect(200);
+    expect(gone.body).toEqual({ ...none, error: "Directory not found" });
+  });
+
+  it("shows what a project of it would be", async () => {
+    const ports = { server: { base: 5300 }, client: { base: 5301 } };
+    const config = named("atlas", { components: {}, ports, benches: { max: 4 } });
+    writeYaml(folder, stringify(config));
+
+    const res = await check().expect(200);
+
+    expect(res.body).toEqual({
+      hasConfig: true,
+      configValid: true,
+      projectName: "atlas",
+      displayName: "Test Project",
+      alreadyRegistered: false,
+      preview: {
+        name: "atlas",
+        displayName: "Test Project",
+        ports: [
+          { name: "server", base: 5300 },
+          { name: "client", base: 5301 },
+        ],
+        benchCap: 4,
+      },
+    });
+  });
+
+  it("names the project that it has, also when its config broke since", async () => {
+    live.addProject("p1", {}, folder);
+    const valid = await check().expect(200);
+    expect(valid.body).toMatchObject({
+      configValid: true,
+      alreadyRegistered: true,
+      project: { id: "p1" },
     });
 
-    const res = await request(app).post("/").send({ repoPath: "/repo" });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("DUPLICATE");
-  });
+    writeYaml(folder, "project: {}\n");
+    const broken = await check().expect(200);
 
-  it("returns 409 for PORT_CONFLICT error", async () => {
-    vi.mocked(projectRegistry.registerProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Port conflict", "PORT_CONFLICT");
-    });
-
-    const res = await request(app).post("/").send({ repoPath: "/repo" });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("PORT_CONFLICT");
-  });
-
-  it("returns 400 for INVALID_CONFIG error", async () => {
-    vi.mocked(projectRegistry.registerProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Invalid config", "INVALID_CONFIG");
-    });
-
-    const res = await request(app).post("/").send({ repoPath: "/repo" });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("INVALID_CONFIG");
-  });
-});
-
-describe("POST /check-config", () => {
-  // /check-config confines repoPath to the allowed roots (home +
-  // ROUBO_FILESYSTEM_ROOTS), so the happy-path fixtures must resolve inside the
-  // user's home directory.
-  const insideHome = path.join(os.homedir(), "repo");
-  const outsideHome = path.resolve(os.homedir(), "..", "..", "outside-roubo-check-config-test");
-
-  it("returns 400 when repoPath is missing", async () => {
-    const res = await request(app).post("/check-config").send({});
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("repoPath is required");
-  });
-
-  it("returns 403 when repoPath escapes the allowed roots", async () => {
-    const existsSpy = vi.spyOn(fs, "existsSync");
-
-    const res = await request(app).post("/check-config").send({ repoPath: outsideHome });
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("Path is outside the allowed roots");
-    expect(existsSpy).not.toHaveBeenCalled();
-    expect(parseConfig).not.toHaveBeenCalled();
-  });
-
-  it("returns hasConfig:false when directory not found", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(false);
-
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body.hasConfig).toBe(false);
-    expect(res.body.error).toBe("Directory not found");
-  });
-
-  it("returns hasConfig:true, configValid:false when yaml is invalid", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    vi.mocked(parseConfig).mockReturnValue({
-      valid: false,
-      errors: ["Missing required field: project.name"],
-    } as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([]);
-
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body.hasConfig).toBe(true);
-    expect(res.body.configValid).toBe(false);
-    expect(res.body.alreadyRegistered).toBe(false);
-    expect(res.body.error).toBe("Missing required field: project.name");
-  });
-
-  it("returns alreadyRegistered:true with project when yaml is invalid but project is registered", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    vi.mocked(parseConfig).mockReturnValue({
-      valid: false,
-      errors: ["Missing required field: project.name"],
-    } as any);
-    const existingProject = {
-      id: "my-app",
-      repoPath: insideHome,
+    expect(broken.body).toMatchObject({
+      hasConfig: true,
       configValid: false,
-      settings: {
-        worktreeSource: { branchFromDefault: true, pullLatest: true },
-      },
-    };
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([existingProject] as any);
-
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body.hasConfig).toBe(true);
-    expect(res.body.configValid).toBe(false);
-    expect(res.body.alreadyRegistered).toBe(true);
-    expect(res.body.project.id).toBe("my-app");
-  });
-
-  it("returns hasConfig:true for valid config", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    vi.mocked(parseConfig).mockReturnValue({
-      valid: true,
-      config: {
-        project: {
-          name: "test-project",
-          displayName: "Test Project",
-        },
-        ports: {},
-        benches: { max: 3 },
-      },
-    } as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body.hasConfig).toBe(true);
-    expect(res.body.configValid).toBe(true);
-    expect(res.body.projectName).toBe("test-project");
-    expect(res.body.alreadyRegistered).toBe(false);
-  });
-
-  it("returns preview with per-port entries for multi-port config", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    vi.mocked(parseConfig).mockReturnValue({
-      valid: true,
-      config: {
-        project: { name: "atlas", displayName: "Atlas" },
-        ports: {
-          server: { base: 5300 },
-          client: { base: 5301 },
-        },
-        benches: { max: 4 },
-      },
-    } as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body.preview).toEqual({
-      name: "atlas",
-      displayName: "Atlas",
-      ports: [
-        { name: "server", base: 5300 },
-        { name: "client", base: 5301 },
-      ],
-      benchCap: 4,
+      alreadyRegistered: true,
+      project: { id: "p1" },
+      error: expect.stringContaining("project.name"),
     });
   });
 
-  // The handler touches the user-supplied directory off disk (fs.existsSync +
-  // parseConfig), so it is rate-limited (CodeQL js/missing-rate-limiting #84).
-  // Asserting the draft-7 RateLimit headers proves the limiter is wired onto
-  // the route.
-  it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(false);
+  it("is scanned for what its config can start with", async () => {
+    fs.writeFileSync(path.join(folder, ".env"), "PORT=3000\n");
 
-    const res = await request(app).post("/check-config").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.headers["ratelimit"]).toBeDefined();
-    expect(res.headers["ratelimit-policy"]).toBeDefined();
-  });
-});
+    const res = await scan().expect(200);
 
-describe("POST /scan", () => {
-  // /scan confines repoPath to the allowed roots (home + ROUBO_FILESYSTEM_ROOTS),
-  // so the happy-path fixtures must resolve inside the user's home directory.
-  const insideHome = path.join(os.homedir(), "repo");
-  const missingInsideHome = path.join(os.homedir(), "nonexistent");
-  const outsideHome = path.resolve(os.homedir(), "..", "..", "outside-roubo-scan-test");
-
-  it("returns 400 when repoPath is missing", async () => {
-    const res = await request(app).post("/scan").send({});
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("repoPath is required");
+    expect(res.body.detected).toMatchObject({
+      hasGit: false,
+      suggestedName: expect.any(String),
+      envFiles: [expect.stringContaining(".env")],
+    });
   });
 
-  it("returns 403 when repoPath escapes the allowed roots", async () => {
-    const existsSpy = vi.spyOn(fs, "existsSync");
-
-    const res = await request(app).post("/scan").send({ repoPath: outsideHome });
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("Path is outside the allowed roots");
-    expect(existsSpy).not.toHaveBeenCalled();
-    expect(scanRepo).not.toHaveBeenCalled();
+  it("is not scanned when it is not there", async () => {
+    const gone = path.join(folder, "gone");
+    const missing = await scan(gone).expect(404);
+    expect(missing.body).toEqual({ error: `Directory not found: ${gone}` });
   });
 
-  it("returns 404 when directory not found", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(false);
-
-    const res = await request(app).post("/scan").send({ repoPath: missingInsideHome });
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe(`Directory not found: ${missingInsideHome}`);
-  });
-
-  it("returns 200 with scan result on success", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    const scanResult = { type: "node", services: [] };
-    vi.mocked(scanRepo).mockResolvedValue(scanResult as any);
-
-    const res = await request(app).post("/scan").send({ repoPath: insideHome });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(scanResult);
-    expect(scanRepo).toHaveBeenCalledWith(insideHome);
-  });
-
-  it("returns 500 when scanRepo throws", async () => {
-    vi.spyOn(fs, "existsSync").mockReturnValue(true);
-    vi.mocked(scanRepo).mockRejectedValue(new Error("scan failed"));
-
-    const res = await request(app).post("/scan").send({ repoPath: insideHome });
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("scan failed");
+  it("is not scanned when its .gitmodules cannot be read", async () => {
+    fs.mkdirSync(path.join(folder, ".gitmodules"));
+    const { body } = await scan().expect(500);
+    expect(body.error).toMatch(/^EISDIR/);
   });
 });
 
 describe("POST /validate-config", () => {
-  it("returns 400 when config is missing", async () => {
-    const res = await request(app).post("/validate-config").send({});
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("config is required");
+  const validate = (body: object) => request(app).post("/validate-config").send(body);
+
+  it("answers 400 with no config", async () => {
+    const res = await validate({}).expect(400);
+    expect(res.body).toEqual({ error: "config is required" });
   });
 
-  it("returns valid:true for valid config", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.mocked(projectRegistry.checkPortConflictsForConfig).mockReturnValue([]);
-
-    const res = await request(app)
-      .post("/validate-config")
-      .send({ config: { project: { name: "test" } } });
-    expect(res.status).toBe(200);
-    expect(res.body.valid).toBe(true);
-    expect(res.body.errors).toEqual([]);
-  });
-
-  it("returns errors array when config is invalid", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
+  it("names each field that is wrong", async () => {
+    const res = await validate({ config: { ...named("p1"), layout: {} } }).expect(200);
+    expect(res.body).toEqual({
       valid: false,
-      errors: ["project.name: is required", "missing field"],
-      fieldErrors: [
-        { path: "project.name", message: "is required" },
-        { path: "", message: "missing field" },
-      ],
-    } as any);
-
-    const res = await request(app).post("/validate-config").send({ config: {} });
-    expect(res.status).toBe(200);
-    expect(res.body.valid).toBe(false);
-    expect(res.body.errors).toEqual([
-      { path: "project.name", message: "is required" },
-      { path: "", message: "missing field" },
-    ]);
+      errors: [{ path: "layout.type", message: expect.any(String) }],
+      portConflicts: [],
+    });
   });
 
-  it("returns valid:false when port conflicts exist", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.mocked(projectRegistry.checkPortConflictsForConfig).mockReturnValue([
-      {
-        port: 3000,
-        service: "web",
-        conflictingProject: "other-project",
-        conflictingService: "api",
-      },
-    ] as any);
+  it("names the project that has the ports, but not for a config of that project", async () => {
+    live.addProject("p1");
 
-    const res = await request(app)
-      .post("/validate-config")
-      .send({ config: { project: { name: "test" } } });
-    expect(res.status).toBe(200);
-    expect(res.body.valid).toBe(false);
-    expect(res.body.portConflicts).toHaveLength(1);
+    const other = await validate({ config: named("p2") }).expect(200);
+
+    expect(other.body).toEqual({
+      valid: false,
+      errors: [],
+      portConflicts: [
+        {
+          port: "backend",
+          base: 5000,
+          conflictsWith: {
+            projectId: "p1",
+            projectName: "Test Project",
+            port: "backend",
+            range: [5000, 5004],
+          },
+        },
+      ],
+    });
+    const own = await validate({ config: named("p1"), currentProjectId: "p1" }).expect(200);
+    expect(own.body).toEqual({ valid: true, errors: [], portConflicts: [] });
   });
 });
 
 describe("POST /save-config", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  const save = (body: object) => request(app).post("/save-config").send(body);
+  const inRepo = (name = "repo") => path.join(live.dir, name);
+
+  it("writes the config of a folder that is no project yet", async () => {
+    const config = named("p1");
+
+    const res = await save({ repoPath: inRepo(), config }).expect(200);
+
+    expect(res.body).toEqual({ path: path.join(inRepo(), ".roubo", "roubo.yaml"), config });
+    expect(fs.readFileSync(res.body.path, "utf8")).toBe(stringify(config));
+    expect(projectRegistry.getProjects()).toEqual([]);
   });
 
-  it("returns 400 when fields are missing", async () => {
-    const res = await request(app).post("/save-config").send({});
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("repoPath and config are required");
+  it.each([
+    [{}, { error: "repoPath and config are required" }],
+    [{ config: {} }, { error: "repoPath and config are required" }],
+    [{ repoPath: "a\0b", config: {} }, { error: "repoPath and config are required" }],
+    [
+      { repoPath: "/repo", config: { ...named("p1"), layout: {} } },
+      {
+        error: "Invalid config: layout.type needs attention",
+        errors: [{ path: "layout.type", message: expect.any(String) }],
+        details: [expect.stringContaining("layout.type")],
+      },
+    ],
+    [
+      { repoPath: "/repo", config: { ...named("p1"), layout: {}, benches: {} } },
+      {
+        error: "Invalid config: layout.type, benches.max need attention",
+        errors: [expect.any(Object), expect.any(Object)],
+        details: [expect.any(String), expect.any(String)],
+      },
+    ],
+    [
+      // An error of the whole file has no field.
+      { repoPath: "/repo", config: { ...named("p1"), blueprints: {} } },
+      {
+        error: "Invalid config",
+        errors: [],
+        details: [expect.stringContaining("legacy top-level `blueprints:`")],
+      },
+    ],
+  ])("refuses the body %j", async (body, answer) => {
+    const res = await save(body).expect(400);
+    expect(res.body).toEqual(answer);
   });
 
-  it("returns 400 when config is invalid", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: false,
-      errors: ["project.name: is required"],
-      fieldErrors: [{ path: "project.name", message: "is required" }],
-    } as any);
-
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo", config: {} });
-    expect(res.status).toBe(400);
-    // Top-level message names the offending field rather than a bare "Invalid config".
-    expect(res.body.error).toBe("Invalid config: project.name needs attention");
-    expect(res.body.errors).toEqual([{ path: "project.name", message: "is required" }]);
-    expect(res.body.details).toEqual(["project.name: is required"]);
+  it("answers 500 when the file cannot be written", async () => {
+    fs.writeFileSync(inRepo(), "a file, and no folder");
+    const res = await save({ repoPath: inRepo(), config: named("p1") }).expect(500);
+    expect(res.body.error).toMatch(/ENOTDIR|EEXIST/);
   });
 
-  it("names every failing field in the top-level message", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: false,
-      errors: ["project.displayName: Invalid input", "layout.type: Invalid input"],
-      fieldErrors: [
-        { path: "project.displayName", message: "Invalid input" },
-        { path: "layout.type", message: "Invalid input" },
-      ],
-    } as any);
+  it("loads the config of the project that is in the folder, and sends no notice", async () => {
+    live.addProject("p1", {}, inRepo());
 
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo", config: {} });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid config: project.displayName, layout.type need attention");
+    await save({ repoPath: `${inRepo()}/`, config: named("p1", { benches: { max: 2 } }) });
+
+    expect(configOf("p1")?.benches.max).toBe(2);
+    expect(inputEventsOf(frames)).toEqual([]);
   });
 
-  it("falls back to the generic message when there are no field-level errors", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: false,
-      errors: ["Found legacy top-level `blueprints:` key."],
-    } as any);
+  // The id of a project stays the name that it was registered with.
+  it("HR-TC-003: loads it under the id that the project has when the saved name is another", async () => {
+    live.addProject("lantern", {}, inRepo());
+    live.addProject("other", NO_PORTS, inRepo("other"));
 
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo", config: {} });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Invalid config");
-    expect(res.body.details).toEqual(["Found legacy top-level `blueprints:` key."]);
+    await save({ repoPath: inRepo(), config: named("beacon", { benches: { max: 2 } }) });
+
+    expect(configOf("lantern")?.benches.max).toBe(2);
+    expect(configOf("other")?.benches.max).toBe(5);
   });
 
-  it("returns 200 with path and config on success", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
+  it("does not load it for a project that has only the name of the config", async () => {
+    live.addProject("lantern", {}, inRepo("elsewhere"));
 
-    const config = { project: { name: "test" } };
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo", config });
-    expect(res.status).toBe(200);
-    expect(res.body.path).toBe("/repo/.roubo/roubo.yaml");
-    expect(res.body.config).toEqual(config);
-    expect(fs.mkdirSync).toHaveBeenCalledWith("/repo/.roubo", {
-      recursive: true,
-    });
-    expect(atomicWrite).toHaveBeenCalled();
+    await save({ repoPath: inRepo(), config: named("lantern", { benches: { max: 2 } }) });
+
+    expect(configOf("lantern")?.benches.max).toBe(5);
   });
 
-  it("reloads registry when project is already registered", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([
-      { id: "test", repoPath: "/repo" },
-    ] as any);
-    vi.mocked(projectRegistry.reloadConfig).mockReturnValue({
-      id: "test",
-    } as any);
+  it("answers 200 when the config is saved and cannot be applied", async () => {
+    live.addProject("p1");
+    live.addProject("p2", NO_PORTS, inRepo());
+    const lines = consoleLines();
 
-    const config = { project: { name: "test" } };
-    await request(app).post("/save-config").send({ repoPath: "/repo", config });
-    expect(projectRegistry.reloadConfig).toHaveBeenCalledWith("test");
-  });
+    // The ports of the other project.
+    await save({ repoPath: inRepo(), config: named("p2") }).expect(200);
 
-  it("HR-TC-003: re-parses the project registered at the written repoPath when the saved project.name differs", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({ valid: true, config: {} } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([
-      { id: "other", repoPath: "/elsewhere" },
-      { id: "lantern", repoPath: "/repo" },
-    ] as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const config = { project: { name: "beacon" } };
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo/", config });
-    expect(res.status).toBe(200);
-    expect(projectRegistry.reloadConfig).toHaveBeenCalledTimes(1);
-    expect(projectRegistry.reloadConfig).toHaveBeenCalledWith("lantern");
-    // The manual reload logs and broadcasts, which an app write must not.
-    expect(projectRegistry.reloadConfigManually).not.toHaveBeenCalled();
-  });
-
-  it("does not reload a project that only shares the saved project.name", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({ valid: true, config: {} } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([
-      { id: "lantern", repoPath: "/elsewhere" },
-    ] as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "lantern",
-      repoPath: "/elsewhere",
-    } as any);
-
-    const config = { project: { name: "lantern" } };
-    await request(app).post("/save-config").send({ repoPath: "/repo", config });
-    expect(projectRegistry.reloadConfig).not.toHaveBeenCalled();
-  });
-
-  it("still returns 200 when reloadConfig throws after successful save", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([
-      { id: "test", repoPath: "/repo" },
-    ] as any);
-    vi.mocked(projectRegistry.reloadConfig).mockImplementation(() => {
-      throw new Error("reload failed");
-    });
-
-    const config = { project: { name: "test" } };
-    const res = await request(app).post("/save-config").send({ repoPath: "/repo", config });
-    expect(res.status).toBe(200);
-    expect(res.body.path).toBe("/repo/.roubo/roubo.yaml");
-  });
-
-  it("does not reload registry when project is not yet registered", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProjects).mockReturnValue([]);
-
-    const config = { project: { name: "new-project" } };
-    await request(app).post("/save-config").send({ repoPath: "/repo", config });
-    expect(projectRegistry.reloadConfig).not.toHaveBeenCalled();
-  });
-
-  // The handler writes roubo.yaml to disk, so it is rate-limited (CodeQL
-  // js/missing-rate-limiting #89). Asserting the draft-7 RateLimit headers
-  // proves the limiter is wired onto the route.
-  it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    vi.mocked(validateConfigObject).mockReturnValue({ valid: true, config: {} } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app)
-      .post("/save-config")
-      .send({ repoPath: "/repo", config: { project: { name: "test" } } });
-    expect(res.status).toBe(200);
-    expect(res.headers["ratelimit"]).toBeDefined();
-    expect(res.headers["ratelimit-policy"]).toBeDefined();
+    expect(configOf("p2")?.ports).toEqual({});
+    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
   });
 });
 
 describe("POST /:projectId/reload-config", () => {
-  it("HR-TC-009: returns 200 with the project from the manual reload, which bypasses dedupe", async () => {
-    const project = { id: "my-project", repoPath: "/repo", configValid: true };
-    vi.mocked(projectRegistry.reloadConfigManually).mockReturnValue(project as any);
+  const reload = (id = "p1") => request(app).post(`/${id}/reload-config`);
 
-    const res = await request(app).post("/my-project/reload-config");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(project);
-    expect(projectRegistry.reloadConfigManually).toHaveBeenCalledWith("my-project");
+  it("HR-TC-009: applies the file that did not change, and says so", async () => {
+    live.addProject("p1");
+    const lines = consoleLines();
+
+    const res = await reload().expect(200);
+
+    expect(res.body).toMatchObject({ id: "p1", configValid: true });
+    expect(lines).toEqual([expect.stringContaining("outcome=applied")]);
+    expect(inputEventsOf(frames)).toMatchObject([{ outcome: "applied", projectId: "p1" }]);
   });
 
-  it("returns 404 for NOT_FOUND error", async () => {
-    vi.mocked(projectRegistry.reloadConfigManually).mockImplementation(() => {
-      throw new ProjectRegistryError("Project not found", "NOT_FOUND");
-    });
-
-    const res = await request(app).post("/missing-project/reload-config");
-    expect(res.status).toBe(404);
+  it("answers 404 for a project that is not there", async () => {
+    const res = await reload("ghost").expect(404);
     expect(res.body.code).toBe("NOT_FOUND");
-  });
-
-  it("returns 400 for non-NOT_FOUND ProjectRegistryError", async () => {
-    vi.mocked(projectRegistry.reloadConfigManually).mockImplementation(() => {
-      throw new ProjectRegistryError("Invalid config", "INVALID_CONFIG");
-    });
-
-    const res = await request(app).post("/my-project/reload-config");
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("INVALID_CONFIG");
-  });
-
-  it("returns 500 for generic errors", async () => {
-    vi.mocked(projectRegistry.reloadConfigManually).mockImplementation(() => {
-      throw new Error("Unexpected error");
-    });
-
-    const res = await request(app).post("/my-project/reload-config");
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Unexpected error");
   });
 });
 
 describe("DELETE /:projectId", () => {
-  it("returns 204 on success", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockReturnValue(undefined as any);
+  const remove = (query = "") => request(app).delete(`/p1${query}`);
 
-    const res = await request(app).delete("/project");
-    expect(res.status).toBe(204);
-    expect(projectRegistry.unregisterProject).toHaveBeenCalledWith("project", { force: false });
+  it("removes a project that has no bench", async () => {
+    live.addProject("p1");
+    const lines = consoleLines();
+    await remove().expect(204);
+    expect(projectRegistry.getProjects()).toEqual([]);
+    expect(state.loadProjects().projects).toEqual([]);
+    expect(lines).toEqual(["[cut-list-cache] discard project-evicted plugin=unknown project=p1"]);
   });
 
-  it("passes force=true through to unregisterProject", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockReturnValue(undefined as any);
-
-    const res = await request(app).delete("/project?force=true");
-    expect(res.status).toBe(204);
-    expect(projectRegistry.unregisterProject).toHaveBeenCalledWith("project", { force: true });
-  });
-
-  it("returns 404 for NOT_FOUND error", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Not found", "NOT_FOUND");
-    });
-
-    const res = await request(app).delete("/project");
-    expect(res.status).toBe(404);
+  it("answers 404 for a project that is not there", async () => {
+    const res = await remove().expect(404);
     expect(res.body.code).toBe("NOT_FOUND");
   });
 
-  it("returns 409 for HAS_BENCHES error", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Has active benches", "HAS_BENCHES");
-    });
+  // #1191: the client says what a removal by force would drop.
+  it("names the benches that are in the way, and removes them with force", async () => {
+    live.addProject("p1");
+    for (const id of [1, 4]) {
+      live.addBench({ id, projectId: "p1", workspacePath: path.join(live.dir, `bench-${id}`) });
+    }
 
-    const res = await request(app).delete("/project");
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("HAS_BENCHES");
+    const res = await remove().expect(409);
+
+    expect(res.body).toEqual({
+      error: expect.stringContaining("2 active bench(es)"),
+      code: "HAS_BENCHES",
+      benchCount: 2,
+      benchIds: [1, 4],
+    });
+    consoleLines();
+    await remove("?force=true").expect(204);
+    expect(projectRegistry.getProjects()).toEqual([]);
+    expect(state.loadState().benches).toEqual([]);
   });
 
-  it("serialises the HAS_BENCHES bench count and ids onto the body (#1191)", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockImplementation(() => {
-      throw new ProjectRegistryError("Has active benches", "HAS_BENCHES", {
-        benchCount: 2,
-        benchIds: [1, 4],
-      });
-    });
-
-    const res = await request(app).delete("/project");
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "HAS_BENCHES", benchCount: 2, benchIds: [1, 4] });
-  });
-
-  it("returns 500 when generic Error is thrown", async () => {
-    vi.mocked(projectRegistry.unregisterProject).mockImplementation(() => {
-      throw new Error("unexpected error");
-    });
-
-    const res = await request(app).delete("/project");
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("unexpected error");
+  it("answers 500 when the list of projects cannot be written", async () => {
+    live.addProject("p1");
+    const file = path.join(state.getRouboDir(), "projects.json");
+    const res = await whileWriteFails(file, async () => remove().expect(500));
+    expect(res.body.error).toMatch(/projects\.json/);
   });
 });
 
 describe("GET /:projectId/config", () => {
-  it("returns 404 when project not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app).get("/project/config");
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("Project not found");
+  it("gives the config of the project", async () => {
+    const { config } = live.addProject("p1");
+    const res = await request(app).get("/p1/config").expect(200);
+    expect(res.body).toEqual({ config, configValid: true });
   });
 
-  it("returns 400 when config is invalid", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      configValid: false,
-      configError: "Bad config",
-    } as any);
-
-    const res = await request(app).get("/project/config");
-    expect(res.status).toBe(400);
-    expect(res.body.configValid).toBe(false);
-    // fieldErrors defaults to an empty array when the project carries none.
-    expect(res.body.fieldErrors).toEqual([]);
+  it("answers 404 for a project that is not there", async () => {
+    const res = await request(app).get("/ghost/config").expect(404);
+    expect(res.body).toEqual({ error: "Project not found" });
   });
 
-  // #884: an invalid component binding surfaces its path-keyed field
-  // errors on the config-load response.
-  it("returns 400 with path-keyed fieldErrors for an invalid component binding", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      configValid: false,
-      configError: "components.backend.config.port: must be number",
-      fieldErrors: [
-        {
-          path: "components.backend.config.port",
-          message: "must be number",
-        },
-      ],
-    } as any);
+  // #884
+  it.each([
+    ["a field", { layout: {} }, [{ path: "layout.type", message: expect.any(String) }]],
+    ["the whole file", { blueprints: {} }, []],
+  ])("answers 400 with the errors of %s", async (_what, wrong, fieldErrors) => {
+    const { repoPath } = live.addProject("p1");
+    writeYaml(repoPath, stringify({ ...named("p1"), ...wrong }));
+    projectRegistry.__test.reset();
+    projectRegistry.initialize();
 
-    const res = await request(app).get("/project/config");
-    expect(res.status).toBe(400);
-    expect(res.body.configValid).toBe(false);
-    expect(res.body.fieldErrors).toEqual([
-      { path: "components.backend.config.port", message: "must be number" },
-    ]);
-  });
+    const res = await request(app).get("/p1/config").expect(400);
 
-  it("returns 200 with config on success", async () => {
-    const config = { project: { name: "test" } };
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      configValid: true,
-      config,
-    } as any);
-
-    const res = await request(app).get("/project/config");
-    expect(res.status).toBe(200);
-    expect(res.body.config).toEqual(config);
-    expect(res.body.configValid).toBe(true);
+    expect(res.body).toEqual({ error: expect.any(String), configValid: false, fieldErrors });
   });
 });
 
-describe("GET /:projectId/config/raw", () => {
-  it("returns 404 when project not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
+describe("/:projectId/config/raw", () => {
+  const put = (yaml: unknown, id = "p1") => request(app).put(`/${id}/config/raw`).send({ yaml });
+  const text = (config: Partial<RouboConfig> = {}) => {
+    const { project, ...rest } = named("p1", config);
+    delete project.repo;
+    return `# mine\n${stringify({ project, ...rest })}`;
+  };
+  let repoPath: string;
 
-    const res = await request(app).get("/project/config/raw");
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("Project not found");
+  beforeEach(() => {
+    repoPath = live.addProject("p1").repoPath;
   });
 
-  it("returns 200 with yaml string on success", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      repoPath: "/repo",
-    } as any);
-    vi.spyOn(fs, "readFileSync").mockReturnValue("project:\n  name: test");
+  it("saves the text as it is, loads it, and gives it back", async () => {
+    const yaml = text({ benches: { max: 2 } });
 
-    const res = await request(app).get("/project/config/raw");
-    expect(res.status).toBe(200);
-    expect(res.body.yaml).toBe("project:\n  name: test");
+    const res = await put(yaml).expect(200);
+
+    expect(res.body).toEqual({ path: path.join(repoPath, ".roubo", "roubo.yaml") });
+    expect(fs.readFileSync(res.body.path, "utf8")).toBe(yaml);
+    expect(configOf("p1")?.benches.max).toBe(2);
+    const read = await request(app).get("/p1/config/raw").expect(200);
+    expect(read.body).toEqual({ yaml });
   });
 
-  it("returns 404 when config file not found on disk", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      repoPath: "/repo",
-    } as any);
-    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
-      throw new Error("ENOENT: no such file or directory");
-    });
-
-    const res = await request(app).get("/project/config/raw");
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("Config file not found on disk");
+  it("answers 404 with no project, and a read with no file", async () => {
+    for (const each of [put(text(), "ghost"), request(app).get("/ghost/config/raw")]) {
+      const res = await each.expect(404);
+      expect(res.body).toEqual({ error: "Project not found" });
+    }
+    fs.rmSync(path.join(repoPath, ".roubo"), { recursive: true });
+    const res = await request(app).get("/p1/config/raw").expect(404);
+    expect(res.body).toEqual({ error: "Config file not found on disk" });
   });
 
-  // The handler reads roubo.yaml off disk, so it is rate-limited (CodeQL
-  // js/missing-rate-limiting #91). Asserting the draft-7 RateLimit headers
-  // proves the limiter is wired onto the route.
-  it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "project",
-      repoPath: "/repo",
-    } as any);
-    vi.spyOn(fs, "readFileSync").mockReturnValue("project:\n  name: test");
+  it.each([
+    [{ nested: "object" }, { error: "yaml must be a string" }],
+    [
+      "a: 1\nb: [",
+      { yamlError: { line: 2, column: expect.any(Number), message: expect.any(String) } },
+    ],
+    [
+      stringify({ ...named("p1"), layout: {} }),
+      {
+        error: "Invalid config: layout.type needs attention",
+        errors: [{ path: "layout.type", message: expect.any(String) }],
+        details: [expect.stringContaining("layout.type")],
+      },
+    ],
+  ])("refuses the text %j and saves nothing", async (yaml, answer) => {
+    const res = await put(yaml).expect(400);
+    expect(res.body).toEqual(answer);
+    expect(configOf("p1")?.layout.type).toBe("single-repo");
+    expect(fs.readFileSync(path.join(repoPath, ".roubo", "roubo.yaml"), "utf8")).toContain(
+      "single-repo",
+    );
+  });
 
-    const res = await request(app).get("/project/config/raw");
-    expect(res.status).toBe(200);
-    expect(res.headers["ratelimit"]).toBeDefined();
-    expect(res.headers["ratelimit-policy"]).toBeDefined();
+  it("answers 200 when the text is saved and cannot be applied", async () => {
+    live.addProject("p2", { components: {}, ports: { web: { base: 7000 } } });
+    const lines = consoleLines();
+
+    await put(text({ ports: { backend: { base: 7000 } } })).expect(200);
+
+    expect(configOf("p1")?.ports.backend.base).toBe(5000);
+    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
+  });
+
+  it("answers 500 when the file cannot be written", async () => {
+    const file = path.join(repoPath, ".roubo", "roubo.yaml");
+    const res = await whileWriteFails(file, async () => put(text()).expect(500));
+    expect(res.body.error).toMatch(/roubo\.yaml/);
+  });
+
+  it("warns that another route saves the fields of the plugin", async () => {
+    const lines = consoleLines();
+    await put(stringify(named("p1"))).expect(200);
+    expect(lines).toEqual([expect.stringMatching(/deprecated.*plugin-owned/)]);
   });
 });
 
 describe("GET /:projectId/issue-types", () => {
-  beforeEach(() => {
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "github-com",
-      integrationId: "github-com",
-      pageSize: 50,
-    });
-  });
+  const types = () => request(app).get("/p1/issue-types");
+  const SECURITY = ["security-code-scanning", "security-secret-scanning", "security-dependabot"];
+  const optionsOf = (names: string[]) => names.map((name, i) => ({ id: `T_${i}`, name }));
 
-  it("returns not-connected when no active integration plugin is configured", async () => {
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue(null);
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(200);
+  it("has none for a project with no plugin", async () => {
+    live.addProject("p1");
+    const res = await types().expect(200);
     expect(res.body).toEqual({ configured: false, reason: "not-connected", types: [] });
-    expect(pluginManager.invoke).not.toHaveBeenCalled();
   });
 
-  it("returns the active plugin's listIssueTypes output mapped to a string list of names, with security categories appended for github-family plugins (IP-TC-033, IP-TC-096)", async () => {
-    // The plugin returns IssueTypeOption[] ({id, name}); the host flattens to
-    // names before responding so the client sees `types: string[]` per the
-    // declared ProjectIssueTypesV2Response contract. For github-com / ghe the
-    // host also appends the three alert-category issue types so the
-    // blueprint-by-issue-type UI can target them (IP-WU-035 / IP-FR-049).
-    vi.mocked(pluginManager.invoke).mockResolvedValue([
-      { id: "T_1", name: "Bug" },
-      { id: "T_2", name: "Feature" },
-      { id: "T_3", name: "Epic" },
-    ]);
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(200);
+  // An alert has a type that GitHub does not list, and a jig can be for one.
+  it.each([
+    [github, ["Bug", "Epic"], ["Bug", "Epic", ...SECURITY]],
+    [ghe, ["Bug"], ["Bug", ...SECURITY]],
+    [jira, ["Story"], ["Story"]],
+    [
+      github,
+      ["Bug", "security-dependabot"],
+      ["Bug", "security-dependabot", "security-code-scanning", "security-secret-scanning"],
+    ],
+  ])(
+    "gives the names of the plugin, and those of the alerts for GitHub (IP-TC-033, IP-TC-096), case %#",
+    async (tracker, given, expected) => {
+      const sources = { Repository: [{ externalId: "foo/bar" }] };
+      live.addProject("p1", { integration: { plugin: tracker.id, sources } });
+      tracker.answer("listIssueTypes", optionsOf(given));
+
+      const res = await types().expect(200);
+
+      expect(res.body).toEqual({ configured: true, types: expected });
+      expect(tracker.callsOf("listIssueTypes")).toEqual([
+        { sources: [expect.objectContaining({ externalId: "foo/bar" })] },
+      ]);
+    },
+  );
+
+  it("answers 502 when the plugin refuses its config, and does not ask for the types", async () => {
+    live.addProject("p1", {
+      integration: { plugin: ghe.id, instance: "https://ghe.example.com" },
+    });
+    ghe.answer("setActiveConfig", { ok: false, errors: [{ message: "bad config" }] });
+    ghe.answer("listIssueTypes", optionsOf(["Bug"]));
+
+    const res = await types().expect(502);
+
     expect(res.body).toEqual({
-      configured: true,
-      types: [
-        "Bug",
-        "Feature",
-        "Epic",
-        "security-code-scanning",
-        "security-secret-scanning",
-        "security-dependabot",
-      ],
+      error: "[ghe] setActiveConfig rejected: bad config",
+      code: "rpc-error",
+      params: {},
     });
-    expect(pluginManager.invoke).toHaveBeenCalledWith("github-com", "listIssueTypes", {
-      sources: [{ kind: "repo", externalId: "foo/bar" }],
-    });
-  });
-
-  it("appends security categories for the ghe plugin (IP-TC-096)", async () => {
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "ghe",
-      integrationId: "ghe",
-      pageSize: 50,
-    });
-    vi.mocked(pluginManager.invoke).mockResolvedValue([{ id: "T_1", name: "Bug" }]);
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(200);
-    expect(res.body.types).toEqual([
-      "Bug",
-      "security-code-scanning",
-      "security-secret-scanning",
-      "security-dependabot",
-    ]);
-  });
-
-  it("does NOT append security categories for non-github-family plugins (IP-TC-096)", async () => {
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "jira-self-hosted",
-      integrationId: "jira-self-hosted",
-      pageSize: 50,
-    });
-    vi.mocked(pluginManager.invoke).mockResolvedValue([{ id: "T_1", name: "Story" }]);
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(200);
-    expect(res.body.types).toEqual(["Story"]);
-  });
-
-  it("dedupes when listIssueTypes already includes a security category name (IP-TC-096)", async () => {
-    vi.mocked(pluginManager.invoke).mockResolvedValue([
-      { id: "T_1", name: "Bug" },
-      { id: "T_2", name: "security-dependabot" },
-    ]);
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(200);
-    expect(res.body.types).toEqual([
-      "Bug",
-      "security-dependabot",
-      "security-code-scanning",
-      "security-secret-scanning",
-    ]);
-  });
-
-  it("maps plugin-not-enabled to 503", async () => {
-    vi.mocked(pluginManager.invoke).mockRejectedValue(
-      Object.assign(new Error("disabled"), { code: "plugin-not-enabled" }),
-    );
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(503);
-    expect(res.body.code).toBe("plugin-not-enabled");
-    expect(res.body.error).toBe("disabled");
-  });
-
-  it("returns 502 rpc-error when ensurePluginActivated rejects", async () => {
-    vi.mocked(pluginActivation.ensurePluginActivated).mockRejectedValueOnce(
-      new Error("bad config"),
-    );
-    vi.mocked(pluginManager.invoke).mockClear();
-    const res = await request(app).get("/project/issue-types");
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual({ error: "bad config", code: "rpc-error", params: {} });
-    expect(pluginManager.invoke).not.toHaveBeenCalled();
+    expect(ghe.callsOf("listIssueTypes")).toEqual([]);
   });
 });
 
-describe("PUT /:projectId/config/raw", () => {
-  const VALID_YAML = `project:\n  name: nova\n  type: single\n  defaultBranch: main\n  displayName: Nova\nlayout:\n  root: .\ncomponents:\n  backend:\n    image: node@20\n    port: 3000\nports:\n  backend:\n    base: 3000\nbenches:\n  max: 3\ntools: []\n`;
+describe("/:projectId/integration/fields", () => {
+  const url = "/p1/integration/fields";
+  const put = (body: object) => request(app).put(url).send(body);
+  const sources = () => configOf("p1")?.integration?.sources;
+  const listed = { categories: [{ id: "Repository", items: [{ externalId: "acme/new" }] }] };
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("returns 404 when project not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-
-    const res = await request(app).put("/missing-project/config/raw").send({ yaml: VALID_YAML });
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("Project not found");
-  });
-
-  it("returns 400 when yaml body is not a string", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-
-    const res = await request(app)
-      .put("/test/config/raw")
-      .send({ yaml: { nested: "object" } });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe("yaml must be a string");
-  });
-
-  it("returns 400 with yamlError when YAML is syntactically invalid", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-
-    const res = await request(app).put("/test/config/raw").send({ yaml: "{ invalid: yaml: : bad" });
-    expect(res.status).toBe(400);
-    expect(res.body.yamlError).toBeDefined();
-    expect(res.body.yamlError.line).toBeTypeOf("number");
-    expect(res.body.yamlError.message).toBeTypeOf("string");
-  });
-
-  it("returns 400 with errors array when config fails schema validation", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: false,
-      errors: ["project.name: is required"],
-      fieldErrors: [{ path: "project.name", message: "is required" }],
-    } as any);
-
-    const res = await request(app)
-      .put("/test/config/raw")
-      .send({ yaml: "project:\n  type: single\n" });
-    expect(res.status).toBe(400);
-    expect(res.body.errors).toEqual([{ path: "project.name", message: "is required" }]);
-    expect(res.body.details).toEqual(["project.name: is required"]);
-  });
-
-  it("persists raw YAML verbatim and calls reloadConfig on success", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.reloadConfig).mockReturnValue({} as any);
-
-    const res = await request(app).put("/test/config/raw").send({ yaml: VALID_YAML });
-    expect(res.status).toBe(200);
-    expect(res.body.path).toBe("/repo/.roubo/roubo.yaml");
-    expect(fs.mkdirSync).toHaveBeenCalledWith("/repo/.roubo", {
-      recursive: true,
-    });
-    expect(atomicWrite).toHaveBeenCalledWith("/repo/.roubo/roubo.yaml", VALID_YAML);
-    expect(projectRegistry.reloadConfig).toHaveBeenCalledWith("test");
-  });
-
-  it("still returns 200 when reloadConfig throws after successful write", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.reloadConfig).mockImplementation(() => {
-      throw new Error("reload failed");
-    });
-
-    const res = await request(app).put("/test/config/raw").send({ yaml: VALID_YAML });
-    expect(res.status).toBe(200);
-    expect(res.body.path).toBeDefined();
-  });
-
-  it("returns 500 when atomicWrite throws", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockImplementation(() => {
-      throw new Error("disk full");
-    });
-
-    const res = await request(app).put("/test/config/raw").send({ yaml: VALID_YAML });
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("disk full");
-  });
-
-  // Alert #93 (js/missing-rate-limiting): the config-write surface is fronted
-  // by a per-route express-rate-limit middleware. A successful PUT carries the
-  // draft-7 RateLimit headers, proving the limiter is wired onto the route.
-  it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      repoPath: "/repo",
-    } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({
-      valid: true,
-      config: {},
-    } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.reloadConfig).mockReturnValue({} as any);
-
-    const res = await request(app).put("/test/config/raw").send({ yaml: VALID_YAML });
-    expect(res.status).toBe(200);
-    expect(res.headers["ratelimit"]).toBeDefined();
-    expect(res.headers["ratelimit-policy"]).toBeDefined();
-  });
-});
-
-// IP-WU-057: the three fields move to the plugin tab. These tests cover the
-// new GET/PUT /integration/fields routes plus the deprecation-warning shim
-// on the legacy /config/raw PUT.
-describe("GET /:projectId/integration/fields", () => {
-  it("returns the three fields plus layoutType", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "test",
-      repoPath: "/repo",
-      config: {
-        project: {
-          name: "x",
-          displayName: "X",
-          repo: "acme/x",
-          github: { project: 9 },
-        },
-        layout: { type: "meta-repo", submodules: { a: "apps/a" } },
-        components: {},
-        benches: { max: 5 },
+  it("gives the fields that the plugin owns", async () => {
+    live.addProject("p1", {
+      project: {
+        name: "p1",
+        displayName: "P1",
+        repo: "acme/demo",
+        github: { project: 7 },
       },
-      configValid: true,
-      settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    } as any);
-    const res = await request(app).get("/test/integration/fields");
-    expect(res.status).toBe(200);
+      layout: { type: "meta-repo", submodules: { api: "services/api" } },
+    });
+    const res = await request(app).get(url).expect(200);
     expect(res.body).toEqual({
-      repo: "acme/x",
-      githubProject: 9,
-      submodules: { a: "apps/a" },
       layoutType: "meta-repo",
+      repo: "acme/demo",
+      githubProject: 7,
+      submodules: { api: "services/api" },
     });
   });
 
-  it("returns 404 when the project is unknown", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).get("/missing/integration/fields");
-    expect(res.status).toBe(404);
-  });
-});
+  it("saves them, and then the sources that follow from them", async () => {
+    live.addProject("p1", { integration: { plugin: github.id } });
+    github.answer("listSourceCandidates", listed);
 
-describe("PUT /:projectId/integration/fields", () => {
-  beforeEach(() => {
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.reloadConfig).mockImplementation(() => ({}) as any);
-    vi.mocked(validateConfigObject).mockReturnValue({ valid: true } as any);
+    const res = await put({ repo: "acme/new" }).expect(200);
+
+    expect(res.body).toEqual({ layoutType: "single-repo", repo: "acme/new" });
+    await waitFor(() => sources() !== undefined);
+    expect(sources()).toMatchObject({ Repository: [{ externalId: "acme/new" }] });
   });
 
-  it("persists field updates and returns the new shape", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "test",
-      repoPath: "/repo",
-      config: {
-        project: { name: "x", displayName: "X", repo: "acme/old" },
-        layout: { type: "single-repo" },
-        components: {},
-        benches: { max: 5 },
-      },
-      configValid: true,
-      settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    } as any);
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "github-com",
-      integrationId: "github-com",
-      pageSize: 50,
-    });
+  it("saves them when the plugin cannot give the sources", async () => {
+    live.addProject("p1", { integration: { plugin: github.id } });
+    github.refuse("listSourceCandidates", "plugin offline");
+    const lines = consoleLines();
 
-    const res = await request(app).put("/test/integration/fields").send({ repo: "acme/new" });
-    expect(res.status).toBe(200);
-    expect(atomicWrite).toHaveBeenCalled();
-    expect(deriveGithubSourcesService.deriveAndPersistGithubSources).toHaveBeenCalledWith("test");
+    await put({ repo: "acme/new" }).expect(200);
+
+    await waitFor(() => lines.length > 0);
+    expect(lines).toEqual([expect.stringContaining("derivation failed")]);
+    expect(configOf("p1")?.project.repo).toBe("acme/new");
+    expect(sources()).toBeUndefined();
   });
 
-  it("still returns 200 when derivation rejects (best-effort hook)", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "test",
-      repoPath: "/repo",
-      config: {
-        project: { name: "x", displayName: "X", repo: "acme/old" },
-        layout: { type: "single-repo" },
-        components: {},
-        benches: { max: 5 },
-      },
-      configValid: true,
-      settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    } as any);
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "github-com",
-      integrationId: "github-com",
-      pageSize: 50,
-    });
-    // The route calls deriveAndPersistGithubSources with `void`, so a rejection
-    // here must not surface as a 500 to the caller.
-    vi.mocked(deriveGithubSourcesService.deriveAndPersistGithubSources).mockRejectedValueOnce(
-      new Error("plugin offline"),
-    );
-    // Swallow the unhandled-rejection warning the test runner would otherwise
-    // print for the deliberately-rejected promise.
-    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const res = await request(app).put("/test/integration/fields").send({ repo: "acme/new" });
-    expect(res.status).toBe(200);
-    consoleWarn.mockRestore();
+  it.each([
+    [409, "NO_ACTIVE_PLUGIN", undefined, { repo: "acme/new" }],
+    [409, "PLUGIN_NOT_SUPPORTED", jira.id, { repo: "acme/new" }],
+    [400, "INVALID_FIELD", github.id, { githubProject: "not-a-number" }],
+  ])("answers %i %s for the plugin %s", async (status, code, plugin, body) => {
+    live.addProject("p1", plugin ? { integration: { plugin } } : {});
+    const res = await put(body);
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ error: expect.any(String), code });
+    expect(configOf("p1")?.project.repo).toBe("org/test-project");
   });
 
-  it("returns 409 when there is no active plugin", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "test",
-      repoPath: "/repo",
-      config: {
-        project: { name: "x", displayName: "X" },
-        layout: { type: "single-repo" },
-        components: {},
-        benches: { max: 5 },
-      },
-      configValid: true,
-      settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    } as any);
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue(null);
-    const res = await request(app).put("/test/integration/fields").send({ repo: "acme/new" });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("NO_ACTIVE_PLUGIN");
+  it("answers 404 for a project that is not there, and 400 for a body that is no object", async () => {
+    for (const each of [request(app).get(url), put({ repo: "acme/new" })]) {
+      const res = await each.expect(404);
+      expect(res.body.code).toBe("PROJECT_NOT_FOUND");
+    }
+    const res = await put([]).expect(400);
+    expect(res.body).toEqual({ error: "Request body must be an object" });
   });
 
-  it("rejects malformed payloads with 400", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      id: "test",
-      repoPath: "/repo",
-      config: {
-        project: { name: "x", displayName: "X" },
-        layout: { type: "single-repo" },
-        components: {},
-        benches: { max: 5 },
-      },
-      configValid: true,
-      settings: { worktreeSource: { branchFromDefault: true, pullLatest: true } },
-    } as any);
-    vi.mocked(activePlugin.resolveActivePlugin).mockReturnValue({
-      pluginId: "github-com",
-      integrationId: "github-com",
-      pageSize: 50,
-    });
-    const res = await request(app)
-      .put("/test/integration/fields")
-      .send({ githubProject: "not-a-number" } as any);
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("INVALID_FIELD");
+  it("answers 400 while the config of the project is not valid", async () => {
+    const { repoPath } = live.addProject("p1");
+    writeYaml(repoPath, "project: {}\n");
+    projectRegistry.__test.reset();
+    projectRegistry.initialize();
+    for (const each of [request(app).get(url), put({ repo: "acme/new" })]) {
+      const res = await each.expect(400);
+      expect(res.body.code).toBe("CONFIG_INVALID");
+    }
+  });
+
+  it("answers 500 when the file cannot be written", async () => {
+    const { repoPath } = live.addProject("p1", { integration: { plugin: github.id } });
+    const file = path.join(repoPath, ".roubo", "roubo.yaml");
+    const res = await whileWriteFails(file, async () => put({ repo: "acme/new" }).expect(500));
+    expect(res.body.code).toBe("WRITE_FAILED");
   });
 });
 
 describe("GET /:projectId/integration/derived-sources", () => {
-  it("returns the preview shape from deriveGithubSources", async () => {
-    vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockResolvedValue({
-      sources: {},
-      preview: {
-        repos: ["acme/demo"],
-        projects: [{ externalId: "acme/#1", label: "Planning" }],
-        alertsRequested: ["code-scanning", "secret-scanning", "dependabot"],
-      },
-    });
+  const derived = (query = "") => request(app).get(`/p1/integration/derived-sources${query}`);
+  const ALERTS = ["code-scanning", "secret-scanning", "dependabot"];
 
-    const res = await request(app).get("/test/integration/derived-sources");
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      repos: ["acme/demo"],
-      projects: [{ externalId: "acme/#1", label: "Planning" }],
-      alertsRequested: ["code-scanning", "secret-scanning", "dependabot"],
+  beforeEach(() => {
+    live.addProject("p1", { integration: { plugin: github.id } });
+    const repositories = ["org/test-project", "acme/other"].map((externalId) => ({ externalId }));
+    github.answer("listSourceCandidates", {
+      categories: [
+        { id: "Repository", items: repositories },
+        { id: "Project", items: [{ externalId: "org/#1", label: "Planning" }] },
+      ],
     });
   });
 
-  // #1878: the Configure dialog sends the repository of its field, which the
-  // user may not have saved yet.
-  describe("with the repository of the query", () => {
-    const preview = { repos: ["acme/other"], projects: [], alertsRequested: [] };
-
-    it("derives for that repository", async () => {
-      vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockResolvedValue({
-        sources: {},
-        preview,
-      });
-
-      const res = await request(app)
-        .get("/test/integration/derived-sources")
-        .query({ repo: " acme/other " });
-
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual(preview);
-      expect(deriveGithubSourcesService.deriveGithubSources).toHaveBeenCalledWith("test", {
-        repo: "acme/other",
-      });
+  // #1878: the Configure dialog gives the repository of its field, which the user
+  // may not have saved yet.
+  it("follow from the saved repository, or from the one of the query", async () => {
+    const saved = await derived().expect(200);
+    expect(saved.body).toEqual({
+      repos: ["org/test-project"],
+      projects: [{ externalId: "org/#1", label: "Planning" }],
+      alertsRequested: ALERTS,
     });
+    const asked = await derived("?repo=%20acme/other%20").expect(200);
+    expect(asked.body).toEqual({ repos: ["acme/other"], projects: [], alertsRequested: ALERTS });
+    expect(configOf("p1")?.project.repo).toBe("org/test-project");
+  });
 
-    it("derives for the saved repository when the query names none", async () => {
-      vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockResolvedValue({
-        sources: {},
-        preview,
-      });
-
-      await request(app).get("/test/integration/derived-sources");
-
-      expect(deriveGithubSourcesService.deriveGithubSources).toHaveBeenCalledWith("test", {
-        repo: undefined,
-      });
-    });
-
-    it.each([
-      ["a value that is no repository", "?repo=acme"],
-      ["an empty value", "?repo="],
-      ["two values", "?repo=acme/one&repo=acme/two"],
-    ])("refuses %s and derives nothing", async (_case, query) => {
-      const res = await request(app).get(`/test/integration/derived-sources${query}`);
-
-      expect(res.status).toBe(400);
+  it.each(["?repo=acme", "?repo=", "?repo=acme/one&repo=acme/two"])(
+    "are refused for %s, and the plugin is not asked",
+    async (query) => {
+      const res = await derived(query).expect(400);
       expect(res.body.code).toBe("INVALID_REPO");
-      expect(deriveGithubSourcesService.deriveGithubSources).not.toHaveBeenCalled();
-    });
-  });
+      expect(github.calls()).toEqual([]);
+    },
+  );
 
-  it("returns 500 with an UNKNOWN code when derivation throws a generic error", async () => {
-    vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockRejectedValue(
-      new Error("no project"),
-    );
-
-    const res = await request(app).get("/test/integration/derived-sources");
-
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "no project", code: "UNKNOWN", params: {} });
-  });
-
-  it("surfaces an actionable GitHubError with its status, code, and params", async () => {
-    vi.mocked(deriveGithubSourcesService.deriveGithubSources).mockRejectedValue(
-      new GitHubError("ORG_APPROVAL_REQUIRED", "needs approval", 403, { owner: "acme" }),
-    );
-
-    const res = await request(app).get("/test/integration/derived-sources");
-
-    expect(res.status).toBe(403);
+  it("answers with the cause that the user can do something about", async () => {
+    github.answer("probeRepoAccess", { accessible: false, status: 403, message: "Forbidden" });
+    const res = await derived("?repo=closed/one").expect(403);
     expect(res.body).toEqual({
-      error: "needs approval",
+      error: "Forbidden",
       code: "ORG_APPROVAL_REQUIRED",
-      params: { owner: "acme" },
+      params: { owner: "closed" },
     });
   });
-});
 
-describe("PUT /:projectId/config/raw deprecation shim (IP-WU-057)", () => {
-  const PLUGIN_FIELDS_YAML = [
-    "project:",
-    '  name: "x"',
-    '  displayName: "X"',
-    '  repo: "acme/x"',
-    "layout:",
-    '  type: "single-repo"',
-    "benches:",
-    "  max: 5",
-    "components: {}",
-    "",
-  ].join("\n");
-
-  it("logs a deprecation warning when the legacy PUT writes plugin-owned fields", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({ repoPath: "/repo" } as any);
-    vi.mocked(validateConfigObject).mockReturnValue({ valid: true, config: {} } as any);
-    vi.spyOn(fs, "mkdirSync").mockReturnValue(undefined);
-    vi.mocked(atomicWrite).mockReturnValue(undefined as any);
-    vi.mocked(projectRegistry.reloadConfig).mockImplementation(() => ({}) as any);
-
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const res = await request(app).put("/test/config/raw").send({ yaml: PLUGIN_FIELDS_YAML });
-    expect(res.status).toBe(200);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/deprecated.*plugin-owned/));
-    warn.mockRestore();
+  it("answers 500 for each other cause", async () => {
+    const res = await request(app).get("/ghost/integration/derived-sources").expect(500);
+    expect(res.body).toEqual({ error: "Project not found: ghost", code: "UNKNOWN", params: {} });
   });
 });

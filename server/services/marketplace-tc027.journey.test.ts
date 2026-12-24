@@ -90,15 +90,11 @@
 // imported from a vitest suite. This follows the sibling journeys' precedent of
 // hand-rolling the attribution via assertion messages instead.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadStream, mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import * as tar from "tar";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
-import type { ThirdPartyCatalogResult, VerifiedCatalog } from "./catalog-client.js";
 
 // ── Owning slices ──
 // The work unit's blocked-by set was delivered in #962, #961, #968, #977. Each step localizes a divergence
@@ -126,6 +122,7 @@ const WORKPLACE_CATALOG_URL = "https://marketplace.acme.example.invalid/catalog.
 // be refused before reaching the digest recompute (#956/#961).
 const WORKPLACE_ASSET_URL = "https://marketplace.acme.example.invalid/acme-hosted-widget-1.0.0.tgz";
 const WORKPLACE_CREDENTIAL = "acme-workplace-token";
+const WORKPLACE_SOURCE = { url: WORKPLACE_CATALOG_URL, credential: WORKPLACE_CREDENTIAL };
 // A distinct, non-bundled, non-first-party id (see the header note on why not `ghe`).
 const PLUGIN_ID = "acme-hosted-widget";
 // A first-party catalog entry so the merged list demonstrably carries entries from
@@ -202,11 +199,17 @@ import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
-import * as sourcesState from "./marketplace-sources-state.js";
 import * as pluginProvenanceState from "./plugin-provenance-state.js";
-import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
-import { resolveWithin } from "../lib/safe-path.js";
+import {
+  buildArtifact,
+  fakeDownload,
+  listStaging,
+  trackTmp,
+  registerSource,
+  releaseEntry,
+  serveCatalogs,
+} from "../test/marketplace-install.js";
 
 // A complete, valid plugin manifest (the host parses and host-compat checks it before
 // the digest is recomputed). `kind: integration` mirrors the ghe plugin the
@@ -229,82 +232,22 @@ permissions:
   processes: false
 `;
 
-type FetchResult = Awaited<ReturnType<typeof fetch>>;
-
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball the workplace source serves
 let trueDigest: string; // computePackageDigest of the served artifact = the catalog `integrity`
-const tmpDirs: string[] = [];
 
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
-// Build the built artifact the workplace source serves (roubo-plugin.yaml + a runnable
-// dist/index.js + package.json + README), then pack it into a REAL gzipped tarball. Its
-// unpacked-directory digest (`trueDigest`) is what the host recomputes AND what the
-// catalog declares, so the verify-before-commit passes for this untampered artifact.
-async function buildWorkplaceArtifact(): Promise<void> {
-  const src = await trackTmp("roubo-tc027-src-");
-  await mkdir(path.join(src, "dist"), { recursive: true });
-  await writeFile(path.join(src, "roubo-plugin.yaml"), MANIFEST, "utf8");
-  await writeFile(
-    path.join(src, "dist", "index.js"),
-    "module.exports = { plugin: { id: 'acme-hosted-widget' } };\n",
-    "utf8",
-  );
-  await writeFile(
-    path.join(src, "package.json"),
-    `${JSON.stringify({ name: PLUGIN_ID, version: "1.0.0", type: "commonjs", main: "dist/index.js" }, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(path.join(src, "README.md"), "# ACME Hosted Widget\n", "utf8");
-
-  trueDigest = await computePackageDigest(src);
-
-  const out = await trackTmp("roubo-tc027-tgz-");
-  assetTgz = path.join(out, "asset.tgz");
-  await tar.c({ gzip: true, file: assetTgz, cwd: src }, [
-    "roubo-plugin.yaml",
-    "dist/index.js",
-    "package.json",
-    "README.md",
-  ]);
-}
-
-// Mock undici.fetch to stream the REAL tarball; a fresh read stream per call so the
-// body can be consumed across re-staging.
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
-// The workplace source's unsigned catalog entry: one release-type entry declaring the
-// digest of the served bytes. `verified: true` is deliberate: an unsigned source can
+// The workplace source's unsigned catalog entry: one release-type entry. Each test
+// adds the digest that the catalog declares. `verified: true` is deliberate: an unsigned source can
 // claim anything in its payload, and the host must ignore the claim for a
 // non-first-party source (S002-O02).
-function workplaceEntry(integrity: string): MarketplaceCatalogEntry {
-  return {
-    id: PLUGIN_ID,
-    name: "ACME Hosted Widget",
-    kind: "integration",
-    version: "1.0.0",
-    summary: "An issue-source integration served by the ACME workplace marketplace (unsigned).",
-    source: { type: "release", assetUrl: WORKPLACE_ASSET_URL, sha256: "sha256-asset" },
-    provenance: "marketplace.acme.example.invalid",
-    integrity,
-    verified: true,
-  };
-}
+const WORKPLACE_ENTRY = releaseEntry(WORKPLACE_ASSET_URL, {
+  id: PLUGIN_ID,
+  name: "ACME Hosted Widget",
+  kind: "integration",
+  version: "1.0.0",
+  summary: "An issue-source integration served by the ACME workplace marketplace (unsigned).",
+  provenance: "marketplace.acme.example.invalid",
+});
 
 // The first-party signed catalog carries one curated entry so the merged list
 // demonstrably spans BOTH sources and the two chip treatments (green first-party vs
@@ -328,70 +271,9 @@ function firstPartyEntry(): MarketplaceCatalogEntry {
   };
 }
 
-function firstPartyCatalog(): VerifiedCatalog {
-  return {
-    entries: [firstPartyEntry()],
-    source: "network",
-    fetchedAt: "2026-07-01T00:00:00.000Z",
-  };
-}
-
-function workplaceCatalogResult(integrity: string): ThirdPartyCatalogResult {
-  return {
-    entries: [workplaceEntry(integrity)],
-    source: "network",
-    fetchedAt: "2026-07-01T00:00:00.000Z",
-  };
-}
-
-// Wire both catalog boundaries: the first-party signed chain and the workplace
-// third-party client. `integrity` is the workplace entry's declared digest; passing
-// `trueDigest` models an untampered artifact, a wrong value models tamper.
-function setCatalogs(integrity: string): void {
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(firstPartyCatalog());
-  vi.mocked(catalogClient.createThirdPartyCatalogClient).mockReturnValue({
-    getCatalog: async () => workplaceCatalogResult(integrity),
-  });
-}
-
-/**
- * Register the ACME workplace source (with its attached credential) and return the
- * registry id minted for it. Idempotent: a re-registration of the same URL resolves to
- * the SAME row and id, so each step stands on its own even though the steps share the
- * sandbox state file.
- */
-async function registerWorkplaceSource(step: string): Promise<string> {
-  const result = await sourcesState.addSource({
-    url: WORKPLACE_CATALOG_URL,
-    credential: WORKPLACE_CREDENTIAL,
-  });
-  if (result.outcome === "invalid-url") {
-    throw new Error(
-      `CPHMTP-TC-027 step ${step} diverged: expected the ACME workplace catalog URL ${WORKPLACE_CATALOG_URL} to be registrable as a consented unsigned source, but the registry rejected it as invalid. Owning slice: ${SLICE_MULTI_SOURCE_LISTING}.`,
-    );
-  }
-  return result.source.id;
-}
-
-async function listStaging(): Promise<string[]> {
-  try {
-    return await readdir(resolveWithin(pluginInstaller.__test.stagingRoot()));
-  } catch {
-    return [];
-  }
-}
-
 beforeAll(async () => {
-  sandbox.root = mkdtempSync(path.join(tmpdir(), "roubo-tc027-state-"));
-  tmpDirs.push(sandbox.root);
-  await buildWorkplaceArtifact();
-});
-
-afterAll(async () => {
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
+  sandbox.root = await trackTmp("roubo-tc027-state-");
+  ({ tgz: assetTgz, digest: trueDigest } = await buildArtifact(PLUGIN_ID, "1.0.0", MANIFEST));
 });
 
 beforeEach(async () => {
@@ -413,8 +295,8 @@ afterEach(async () => {
 
 describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the persistent unverified badge", () => {
   it("S001/S002: open the Browse screen -> one combined list spans both sources, each entry carries its source provenance, and the workplace entry gets NO first-party verified treatment", async () => {
-    const sourceId = await registerWorkplaceSource("S001");
-    setCatalogs(trueDigest);
+    const sourceId = await registerSource(WORKPLACE_SOURCE);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
 
     const { listings, sources } = await marketplace.listCatalog();
 
@@ -475,8 +357,8 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
   });
 
   it("S003: click the 'ACME workplace' filter chip -> the list narrows to only the workplace entries while the chip row stays complete", async () => {
-    const sourceId = await registerWorkplaceSource("S003");
-    setCatalogs(trueDigest);
+    const sourceId = await registerSource(WORKPLACE_SOURCE);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
 
     const scoped = await marketplace.listCatalog({ sourceId });
 
@@ -502,8 +384,8 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
   });
 
   it("S004: the workplace ghe-equivalent entry is not installed and carries no verified treatment before install (the data the Unverified pill + Not installed state render from)", async () => {
-    await registerWorkplaceSource("S004");
-    setCatalogs(trueDigest);
+    await registerSource(WORKPLACE_SOURCE);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
     // Precondition 3: the plugin is available (not installed) from the workplace source.
     vi.mocked(pluginManager.listInstalled).mockReturnValue([]);
 
@@ -525,8 +407,8 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
   });
 
   it("S005/S006: click Install -> the per-artifact sha256 is verified, the install succeeds, and the install record stores the workplace provenance with unverified=true", async () => {
-    const sourceId = await registerWorkplaceSource("S005");
-    setCatalogs(trueDigest);
+    const sourceId = await registerSource(WORKPLACE_SOURCE);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: trueDigest }]);
     fakeDownload(assetTgz);
 
     // S005-O01 + S005-O02 (stage half): clicking Install drives the REAL install(),
@@ -636,8 +518,8 @@ describe("CPHMTP-TC-027: browse, filter to a workplace source, install with the 
     // gate the success path passed, not a skipped check. (The full tamper journey is
     // CPHMTP-TC-049; this is the minimal counter-assertion that keeps S005-O01 honest.)
     const wrongDigest = `sha256-${"0".repeat(64)}`;
-    await registerWorkplaceSource("S005");
-    setCatalogs(wrongDigest);
+    await registerSource(WORKPLACE_SOURCE);
+    serveCatalogs([firstPartyEntry()], [{ ...WORKPLACE_ENTRY, integrity: wrongDigest }]);
     fakeDownload(assetTgz);
 
     await expect(

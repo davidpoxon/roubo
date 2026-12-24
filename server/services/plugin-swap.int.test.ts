@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PluginEnableState, PluginManifest, ResourceOwnershipEntry } from "@roubo/shared";
-import { quiet } from "../test/waits.js";
+import { quiet, waitFor } from "../test/waits.js";
 
 // Plugin process swap (HR-FR-009) and removal while in use (HR-FR-010), driven
 // through the real plugin-manager with real child processes. The ownership
@@ -13,6 +13,7 @@ import { quiet } from "../test/waits.js";
 // of scope here (bench-manager's re-bind tests cover them).
 
 const ledgerFake = vi.hoisted(() => ({ entries: [] as ResourceOwnershipEntry[] }));
+
 vi.mock("./resource-ownership-ledger.js", () => ({
   getAllEntries: vi.fn(() => ledgerFake.entries),
   getEntry: vi.fn((pluginId: string, projectId: string, benchId: number) =>
@@ -30,18 +31,23 @@ vi.mock("./resource-ownership-ledger.js", () => ({
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
 }));
+
 vi.mock("./project-registry.js", () => ({ getProjects: vi.fn(() => []) }));
 vi.mock("./active-plugin.js", () => ({ resolveActivePlugin: vi.fn(() => null) }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictPlugin: vi.fn(), evictProject: vi.fn() },
 }));
+
 vi.mock("./plugin-enable-state.js", () => ({
   loadEnableState: vi.fn<() => PluginEnableState | null>(() => null),
   saveEnableState: vi.fn(),
   setPluginEnabled: vi.fn(),
   removePlugin: vi.fn(),
 }));
+
 const consentFake = vi.hoisted(() => ({ acknowledged: ["ports"] as string[] }));
+
 vi.mock("./plugin-consent-state.js", () => ({
   getConsent: vi.fn((pluginId: string) => ({
     pluginId,
@@ -51,6 +57,7 @@ vi.mock("./plugin-consent-state.js", () => ({
   hasConsent: vi.fn(() => true),
   removeConsent: vi.fn(),
 }));
+
 vi.mock("./plugin-provenance-state.js", () => ({
   getProvenance: vi.fn(() => null),
   recordProvenance: vi.fn(),
@@ -61,6 +68,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 import * as pluginManager from "./plugin-manager.js";
 import * as swapState from "./plugin-swap-state.js";
 import { PluginInUseError } from "./plugin-in-use.js";
+import { isAlive } from "../test/process.js";
 
 const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
 
@@ -137,15 +145,6 @@ async function writePlugin(opts: ManifestOptions = {}, entry = ENTRY_SOURCE): Pr
   await writeFile(path.join(pluginDir, "index.cjs"), entry);
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
-
 function record() {
   const r = pluginManager.getRecord("database");
   if (!r) throw new Error("expected the database plugin record");
@@ -173,15 +172,6 @@ async function startDatabase(opts: ManifestOptions = {}): Promise<number> {
   return record().pid as number;
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const twoBenches = (): ResourceOwnershipEntry[] => [
   {
     pluginId: "database",
@@ -202,6 +192,7 @@ const twoBenches = (): ResourceOwnershipEntry[] => [
 const preRestart = vi.fn();
 const restarted = vi.fn();
 const swapped = vi.fn();
+
 // The host's answer to "which benches, by project, use this plugin": here each
 // ledger entry with a resource is a bench of project 'lantern'.
 const benchesUsing = vi.fn((pluginId: string) =>

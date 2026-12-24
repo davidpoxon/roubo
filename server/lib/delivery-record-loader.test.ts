@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, DeliveryOutboxControl } from "@roubo/shared";
-import type { DeliveryDecision, DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
+import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 
 vi.mock("../services/state.js", async (importOriginal) => ({
   updateBench: vi.fn(),
@@ -23,6 +23,7 @@ import {
 } from "../services/delivery-control-outbox.js";
 import { makeBench } from "../test/fixtures.js";
 import { deliverySpecFolder, loadBenchDeliveryRecord } from "./delivery-record-loader.js";
+import { agentDecision } from "../../shared/test/delivery.js";
 
 let tmp: string;
 let workspace: string;
@@ -94,24 +95,6 @@ const FIXTURE_RECORD = path.resolve(
 const OPTIONS = ["one file per unit", "one file per stack"];
 const AUTHOR = { name: "Ada Operator", email: "ada@example.test" };
 
-function agentDecision(id: string, review: "unreviewed" | "accepted" | "overturned") {
-  return {
-    id,
-    question: `Which layout for ${id}?`,
-    options: OPTIONS,
-    default: OPTIONS[0],
-    status: "decided",
-    unit_id: "B",
-    raised_at: "2026-10-16T10:00:00Z",
-    author: "agent",
-    chosen: OPTIONS[1],
-    rationale: `Rationale of ${id}.`,
-    affected_units: ["B", "C"],
-    review: { status: review },
-    decided_at: "2026-10-16T10:00:01Z",
-  } satisfies DeliveryDecision;
-}
-
 function writeRecord(
   reviews: Record<string, "unreviewed" | "accepted" | "overturned">,
   mode: DeliveryRecord["mode"] = { value: "auto", pending: null },
@@ -125,7 +108,9 @@ function writeRecord(
       ...record,
       mode,
       review: { status: "none", unreviewed: [] },
-      decisions: Object.entries(reviews).map(([id, review]) => agentDecision(id, review)),
+      decisions: Object.entries(reviews).map(([id, review]) =>
+        agentDecision(id, { review: { status: review } }),
+      ),
     }),
   );
 }

@@ -27,14 +27,10 @@
 // release-type listing installs to a committed, runnable
 // plugin, and a tampered artifact is rejected before commit (no plugin installed).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { rm, stat } from "node:fs/promises";
 import path from "node:path";
-import * as tar from "tar";
-import type { MarketplaceCatalogEntry, PluginRecord } from "@roubo/shared";
-import type { CatalogSource, VerifiedCatalog } from "./catalog-client.js";
+import type { PluginRecord } from "@roubo/shared";
 
 vi.mock("./catalog-client.js", () => ({
   getVerifiedCatalog: vi.fn(),
@@ -68,11 +64,16 @@ vi.mock("./plugin-provenance-state.js", () => ({
 
 import * as marketplace from "./marketplace.js";
 import * as pluginInstaller from "./plugin-installer.js";
-import * as catalogClient from "./catalog-client.js";
 import * as pluginManager from "./plugin-manager.js";
-import { computePackageDigest } from "./marketplace-integrity.js";
 import { fetch } from "undici";
-import { resolveWithin } from "../lib/safe-path.js";
+import {
+  buildArtifact,
+  fakeDownload,
+  listStaging,
+  trackTmp,
+  releaseEntry,
+  serveCatalogs,
+} from "../test/marketplace-install.js";
 
 const PLUGIN_ID = "image-optimizer";
 const ASSET_URL = "https://releases.example.invalid/image-optimizer-1.2.0.tgz";
@@ -95,108 +96,22 @@ permissions:
   processes: false
 `;
 
-type FetchResult = Awaited<ReturnType<typeof fetch>>;
-
 let pluginsRoot: string;
 let assetTgz: string; // path to the REAL gzipped tarball CI would publish
 let dirDigest: string; // computePackageDigest of the unpacked artifact = catalog `integrity`
-const tmpDirs: string[] = [];
 
-async function trackTmp(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), prefix));
-  tmpDirs.push(dir);
-  return dir;
-}
-
-// Build the published built artifact on disk (roubo-plugin.yaml + a runnable
-// dist/index.js + package.json + README), then pack it into a REAL gzipped tarball.
-// The unpacked-directory digest is the catalog entry's `integrity`, the value the
-// host re-verifies before commit.
-async function buildReleaseArtifact(): Promise<void> {
-  const src = await trackTmp("roubo-312-src-");
-  await mkdir(path.join(src, "dist"), { recursive: true });
-  await writeFile(path.join(src, "roubo-plugin.yaml"), MANIFEST, "utf8");
-  await writeFile(
-    path.join(src, "dist", "index.js"),
-    "module.exports = { plugin: { id: 'image-optimizer' } };\n",
-    "utf8",
-  );
-  await writeFile(
-    path.join(src, "package.json"),
-    `${JSON.stringify({ name: PLUGIN_ID, version: "1.2.0", type: "commonjs", main: "dist/index.js" }, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(path.join(src, "README.md"), "# Image Optimizer\n", "utf8");
-
-  dirDigest = await computePackageDigest(src);
-
-  const out = await trackTmp("roubo-312-tgz-");
-  assetTgz = path.join(out, "asset.tgz");
-  await tar.c({ gzip: true, file: assetTgz, cwd: src }, [
-    "roubo-plugin.yaml",
-    "dist/index.js",
-    "package.json",
-    "README.md",
-  ]);
-}
-
-// Mock undici.fetch to stream the REAL tarball; a fresh read stream per call so the
-// body can be consumed across re-staging.
-function fakeDownload(tgzPath: string) {
-  vi.mocked(fetch).mockImplementation(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: createReadStream(tgzPath),
-      }) as unknown as FetchResult,
-  );
-}
-
-// A verified catalog carrying one release-type entry. `integrity` is the value the
-// host re-verifies; `source.sha256` is the publish-gate asset digest (unused by the
-// host install path, recorded for fidelity).
-function releaseEntry(integrity: string): MarketplaceCatalogEntry {
-  return {
-    id: PLUGIN_ID,
-    name: "Image Optimizer",
-    kind: "component",
-    version: "1.2.0",
-    summary: "An image-optimizing component published as a built artifact.",
-    source: { type: "release", assetUrl: ASSET_URL, sha256: "sha256-asset" },
-    provenance: "github.com/davidpoxon/roubo-plugins",
-    integrity,
-    verified: true,
-  };
-}
-
-function setCatalog(integrity: string, source: CatalogSource = "network") {
-  const catalog: VerifiedCatalog = {
-    entries: [releaseEntry(integrity)],
-    source,
-    fetchedAt: "2026-06-28T00:00:00.000Z",
-  };
-  vi.mocked(catalogClient.getVerifiedCatalog).mockResolvedValue(catalog);
-}
-
-async function listStaging(): Promise<string[]> {
-  try {
-    return await readdir(resolveWithin(pluginInstaller.__test.stagingRoot()));
-  } catch {
-    return [];
-  }
-}
-
-beforeAll(async () => {
-  await buildReleaseArtifact();
+// The entry of the plugin. Each test adds the `integrity` that the host verifies again.
+const ENTRY = releaseEntry(ASSET_URL, {
+  id: PLUGIN_ID,
+  name: "Image Optimizer",
+  kind: "component",
+  version: "1.2.0",
+  summary: "An image-optimizing component published as a built artifact.",
+  provenance: "github.com/davidpoxon/roubo-plugins",
 });
 
-afterAll(async () => {
-  for (const dir of tmpDirs) {
-    await rm(dir, { recursive: true, force: true });
-  }
-  tmpDirs.length = 0;
+beforeAll(async () => {
+  ({ tgz: assetTgz, digest: dirDigest } = await buildArtifact(PLUGIN_ID, "1.2.0", MANIFEST));
 });
 
 beforeEach(async () => {
@@ -216,7 +131,7 @@ describe("install a release-type marketplace listing to a running plugin (#849)"
   it("installs end to end: resolve -> install() -> previewFromRelease -> commit -> runnable plugin", async () => {
     // The catalog's recorded integrity is the unpacked artifact's true digest, so
     // the host's verify-before-commit passes.
-    setCatalog(dirDigest);
+    serveCatalogs([{ ...ENTRY, integrity: dirDigest }]);
     fakeDownload(assetTgz);
 
     // The release entry resolves from the verified catalog (the listing the user clicks).
@@ -261,7 +176,7 @@ describe("install a release-type marketplace listing to a running plugin (#849)"
     // The catalog records a digest that does NOT match the downloaded artifact (a
     // substituted / tampered asset), so the host must reject at preview, before any
     // plugin is committed.
-    setCatalog(`sha256-${"0".repeat(64)}`);
+    serveCatalogs([{ ...ENTRY, integrity: `sha256-${"0".repeat(64)}` }]);
     fakeDownload(assetTgz);
 
     await expect(marketplace.install(PLUGIN_ID)).rejects.toMatchObject({

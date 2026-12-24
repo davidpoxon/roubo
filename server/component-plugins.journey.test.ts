@@ -54,11 +54,7 @@ import {
   type DockerProvisionDescriptor,
 } from "@roubo/shared/provision-descriptor-schema";
 import type { JsonRpcConnection } from "./services/plugin-rpc.js";
-import {
-  runDescriptor,
-  type DockerLike,
-  type LifecycleContext,
-} from "./services/lifecycle-engine.js";
+import { runDescriptor, type LifecycleContext } from "./services/lifecycle-engine.js";
 import {
   appendComponentLog,
   getComponentLogLines,
@@ -72,11 +68,15 @@ import * as ledger from "./services/resource-ownership-ledger.js";
 import * as componentRegistry from "./services/component-plugin-registry.js";
 import * as dockerService from "./services/docker.js";
 import * as benchManager from "./services/bench-manager.js";
+import { stepsOf, trackedSteps } from "../shared/test/journey.js";
+import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
 const OWNING_SLICES =
   "component manifest kind + permissions, ProvisionDescriptor shared union, ComponentContract + defineComponentPlugin SDK, HostComponentBroker RPC surface, LifecycleEngine, ResourceOwnershipLedger, plugin-manager component kind + binding resolution, roubo.yaml components map as plugin bindings, crash cleanup + teardown, permission consent dialog + consent gate, plugin-backed component status/logs parity";
+
+const step = stepsOf("CP-TC-027", OWNING_SLICES);
 
 const PLUGIN_ID = "my-redis-plugin";
 const PROJECT_ID = "sample-app";
@@ -193,26 +193,6 @@ const TC027_SEQUENCE = [
   TC027_STEPS.teardown,
 ];
 
-// ── FR-020 failure-output wrapper ──
-//
-// Each CP-TC-027 step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a
-// failure is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `CP-TC-027 step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
-}
-
 // ── Scaffolding helpers (the author + consumer file operations) ──
 
 // The roubo-plugin.yaml the author writes (S001). The declared permission set
@@ -316,26 +296,6 @@ function rouboYaml(): string {
   ].join("\n");
 }
 
-// A fake DockerLike: composeUp/waitForHealthy succeed, getComposeProjectName
-// follows the roubo-<projectId>-bench-<N> convention. No Docker daemon runs.
-// Tracks brought-up compose projects so the teardown step can assert none
-// survive (the zero-orphan invariant, NFR-003 / #657).
-function makeFakeDocker(liveComposeProjects: Set<string>): DockerLike {
-  return {
-    composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
-      liveComposeProjects.add(projectName);
-      return { success: true, stdout: "", stderr: "" };
-    }),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    getContainerId: vi.fn(async () => "redis-container-abc"),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
-}
-
 // A throwaway live-connection stand-in (the registry hands back exactly what
 // getConnection returns; identity is all that matters for resolveBinding).
 const fakeConnection = {} as JsonRpcConnection;
@@ -365,15 +325,7 @@ function projectWithBinding(): RegisteredProject {
 describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and runs", () => {
   it("runs the full journey end to end and matches CP-TC-027", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const pluginAuthoringDir = join(sampleProjectDir, "author", PLUGIN_ID);
 
@@ -567,7 +519,7 @@ describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and
           reportStatus: (s) => statuses.push(s),
         };
         const result = await runDescriptor(descriptor, ctx, {
-          docker: makeFakeDocker(liveComposeProjects),
+          docker: makeTrackedDocker(liveComposeProjects),
           ledger,
         });
         expect(result.status).toBe("running");

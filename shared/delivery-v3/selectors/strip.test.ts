@@ -1,31 +1,13 @@
 // The strip of what needs the operator (DCB-WU-004): each item in order of
 // urgency with its title and its lines, and the final approval alone at the
 // end of a delivery (DCB-TC-014, DCB-TC-021).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
+import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { MERGE_NOTE } from "./can-merge";
 import { STRIP_KINDS, selectNothingNote, selectStrip } from "./strip";
-
-const RECORD = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/delivery-record.running.valid.json",
-);
-
-function fixture(): DeliveryV3Record {
-  const read = parseDeliveryV3Record(JSON.parse(fs.readFileSync(RECORD, "utf8")));
-  if (!read.ok) throw new Error(read.errors.join("; "));
-  return read.data;
-}
-
-function nth<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at as nth } from "../../test/items.js";
+import { deliveryV3Record } from "../../test/delivery.js";
 
 const NOW = "2026-12-15T10:00:00.000Z";
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
@@ -40,7 +22,7 @@ const ASKS: DeliveryV3SessionView = {
  * can merge and two open decisions.
  */
 function urgentRecord(): DeliveryV3Record {
-  const record = fixture();
+  const record = deliveryV3Record();
   const decision = nth(record.decisions, 0);
   const layer = nth(nth(record.stacks, 0).layers, 0);
   return {
@@ -101,7 +83,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("dcb_tc_014_a_record_in_awaiting_approval_with_no_other_open_item_gives_the_final_approval_only", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const done: DeliveryV3Record = {
       ...record,
       phase: "awaiting_approval",
@@ -122,7 +104,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("dcb_tc_014_with_no_item_the_strip_is_empty", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     const quiet: DeliveryV3Record = {
       ...record,
       host: { ...record.host, run_seen_at: NOW },
@@ -207,7 +189,9 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
   });
 
   it("says one layer for a single layer that can merge", () => {
-    const merge = selectStrip(fixture(), NO_SESSION, NOW).find((item) => item.kind === "merge");
+    const merge = selectStrip(deliveryV3Record(), NO_SESSION, NOW).find(
+      (item) => item.kind === "merge",
+    );
     expect(merge?.title).toBe("1 layer can merge now");
   });
 
@@ -243,9 +227,9 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
 describe("DCB-TC-088 a paused or a wound-down delivery has an item with its resume", () => {
   it("dcb_tc_088_a_paused_delivery_has_the_paused_item_after_the_urgent_ones_and_before_the_merges", () => {
     const record: DeliveryV3Record = {
-      ...fixture(),
+      ...deliveryV3Record(),
       phase: "paused",
-      host: { ...fixture().host, run_seen_at: NOW },
+      host: { ...deliveryV3Record().host, run_seen_at: NOW },
     };
     const items = selectStrip(record, NO_SESSION, NOW);
     expect(items.map((item) => item.kind)).toEqual(["paused", "merge", "decision"]);
@@ -254,7 +238,7 @@ describe("DCB-TC-088 a paused or a wound-down delivery has an item with its resu
   });
 
   it("dcb_tc_105_a_wound_down_delivery_has_the_wound_down_item_and_no_stopped_host", () => {
-    const record: DeliveryV3Record = { ...fixture(), phase: "wound_down" };
+    const record: DeliveryV3Record = { ...deliveryV3Record(), phase: "wound_down" };
     const items = selectStrip(record, NO_SESSION, NOW);
     expect(items.map((item) => item.kind)).toEqual(["wound_down", "merge", "decision"]);
     expect(nth(items, 0).title).toBe("The delivery is wound down");
@@ -279,7 +263,7 @@ describe("DCB-TC-013 the decision item opens the card of its decision", () => {
 
 describe("an open decision of the strip", () => {
   it("lists a taken decision that waits for review, and no answered or withdrawn one", () => {
-    const base = fixture();
+    const base = deliveryV3Record();
     const raised = nth(base.decisions, 0);
     const record: DeliveryV3Record = {
       ...base,
@@ -298,7 +282,7 @@ describe("an open decision of the strip", () => {
   });
 
   it("marks a taken decision beside a raised one, and the item still waits for an answer", () => {
-    const base = fixture();
+    const base = deliveryV3Record();
     const raised = nth(base.decisions, 0);
     const record: DeliveryV3Record = {
       ...base,
@@ -323,7 +307,7 @@ describe("an open decision of the strip", () => {
   });
 
   it("opens the oldest raised decision when an older one is taken", () => {
-    const base = fixture();
+    const base = deliveryV3Record();
     const raised = nth(base.decisions, 0);
     const record: DeliveryV3Record = {
       ...base,
@@ -365,14 +349,14 @@ describe("DCB-TC-021 each item of the strip has a text that names it", () => {
 
 describe("the strip with no item says what the delivery does", () => {
   it("counts the agents that work and the layers that wait for their checks", () => {
-    const record = fixture();
+    const record = deliveryV3Record();
     expect(selectNothingNote(record)).toBe("1 agent works, 1 layer waits for checks");
   });
 
   it("gives no note with no agent and no layer that waits for the forge", () => {
     const record: DeliveryV3Record = {
-      ...fixture(),
-      host: { ...fixture().host, agents: [] },
+      ...deliveryV3Record(),
+      host: { ...deliveryV3Record().host, agents: [] },
       stacks: [],
     };
     expect(selectNothingNote(record)).toBeNull();

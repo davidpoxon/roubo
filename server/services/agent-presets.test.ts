@@ -18,21 +18,25 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 
 const consentMocks = vi.hoisted(() => ({
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
 const stateMocks = vi.hoisted(() => ({
   loadSettings: vi.fn<() => UserPreferences>(() => ({ theme: "dark" })),
 }));
+
 vi.mock("./state.js", () => stateMocks);
 
 const projectRegistryMocks = vi.hoisted(() => ({
   getProject: vi.fn<(id: string) => RegisteredProject | undefined>(() => undefined),
 }));
+
 vi.mock("./project-registry.js", () => projectRegistryMocks);
 
 // The app-level config a preset's params overlay. Mocked so the overlay is
@@ -40,10 +44,12 @@ vi.mock("./project-registry.js", () => projectRegistryMocks);
 const agentOverrideMocks = vi.hoisted(() => ({
   getEffectiveAgentConfig: vi.fn<(id: string) => Record<string, unknown>>(() => ({})),
 }));
+
 vi.mock("./agent-overrides.js", () => agentOverrideMocks);
 
 import { listAgentPresets, resolveAgentPreset } from "./agent-presets.js";
 import { resetAgentConfigValidatorCache } from "./agent-config-validator.js";
+import { makeAgentManifest, makeAgentRecord } from "../test/plugins.js";
 
 const MODE_SCHEMA = {
   type: "object",
@@ -54,35 +60,12 @@ const MODE_SCHEMA = {
   additionalProperties: false,
 };
 
-function makeManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
-  return {
-    id: "claude-code",
-    name: "Claude Code",
-    kind: "agent",
-    roubo: "^1.4.0",
-    version: "1.0.0",
-    configSchema: MODE_SCHEMA,
-    ...overrides,
-  } as PluginManifest;
-}
-
-function makeRecord(manifest: PluginManifest): PluginRecord {
-  return {
-    id: manifest.id,
-    manifest,
-    manifestPath: "/tmp/plugin/roubo-plugin.yaml",
-    pluginDir: "/tmp/plugin",
-    source: "bundled" as PluginRecord["source"],
-    status: "enabled",
-    lastError: null,
-    restartHistory: [],
-    pid: null,
-  };
-}
+const makeManifest = (overrides: Partial<PluginManifest> = {}) =>
+  makeAgentManifest({ configSchema: MODE_SCHEMA, ...overrides });
 
 /** Install a set of agent plugins into the mocked plugin manager. */
 function installAgents(manifests: PluginManifest[]) {
-  const byId = new Map(manifests.map((m) => [m.id, makeRecord(m)]));
+  const byId = new Map(manifests.map((m) => [m.id, makeAgentRecord({ id: m.id, manifest: m })]));
   pluginManagerMocks.getRecord.mockImplementation((id) => byId.get(id));
   pluginManagerMocks.getAgentManifests.mockReturnValue(manifests);
 }

@@ -16,38 +16,17 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { NormalizedIssue, PaginatedIssues } from "@roubo/shared";
+import type { PaginatedIssues } from "@roubo/shared";
 import { DiskSnapshotStore, buildCacheKey, type CacheKey } from "./disk-snapshot-store.js";
+import { p95 } from "../../shared/test/stats.js";
+import { makeIssue as anIssue } from "../../shared/test/issues.js";
+
+const makeIssue = (externalId: string) =>
+  anIssue({ externalId, body: "x".repeat(200), labels: ["a", "b"] });
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 const ITERATIONS = 50;
 const OVERHEAD_BUDGET_MS = 50;
-
-function p95(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[index] ?? 0;
-}
-
-function makeIssue(externalId: string): NormalizedIssue {
-  return {
-    integrationId: "github-com",
-    externalId,
-    externalUrl: `https://github.com/org/repo/issues/${externalId}`,
-    title: `Issue ${externalId}`,
-    body: "x".repeat(200),
-    currentState: "open",
-    allowedTransitions: [],
-    assignees: [],
-    labels: ["a", "b"],
-    issueType: null,
-    blocks: [],
-    blockedBy: [],
-    updatedAt: "2024-01-01T00:00:00Z",
-    raw: null,
-  };
-}
 
 function makeResponse(count: number): PaginatedIssues {
   return {

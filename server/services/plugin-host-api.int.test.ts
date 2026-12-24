@@ -13,10 +13,12 @@ import {
   type FsLike,
   type SpawnLike,
 } from "./plugin-host-api.js";
-import type { JsonRpcConnection } from "./plugin-rpc.js";
 import { setInstanceHost, clearInstanceRegistry } from "./plugin-instance-registry.js";
 import { classifyError } from "./integration-test.js";
 import { thrownBy } from "../test/thrown.js";
+import { makeConnection } from "../test/plugin-broker.js";
+import { need } from "../../shared/test/items.js";
+import { makePluginLog } from "../test/output.js";
 
 // Self-signed cert for localhost, duplicated from plugin-http.int.test.ts (the
 // canonical source). Embedded so the host.fetch TLS test stays hermetic.
@@ -71,13 +73,6 @@ vcGapDyrafTKZgHDtXrKbLU=
 -----END PRIVATE KEY-----
 `;
 
-function need<T>(value: T | undefined | null, label: string): T {
-  if (value === null || value === undefined) {
-    throw new Error(`expected ${label} to be defined`);
-  }
-  return value;
-}
-
 interface ManifestOverrides {
   filesystemPaths?: string[];
   processes?: PluginManifest["permissions"]["processes"];
@@ -125,32 +120,6 @@ function makeRecord(manifest: PluginManifest, pluginDir = "/fake"): PluginRecord
   };
 }
 
-function makeConnection(): JsonRpcConnection & {
-  handlers: Map<string, (params: unknown) => unknown>;
-  notifications: Map<string, (params: unknown) => void>;
-} {
-  const handlers = new Map<string, (params: unknown) => unknown>();
-  const notifications = new Map<string, (params: unknown) => void>();
-  return {
-    sendRequest: vi.fn(),
-    sendNotification: vi.fn(),
-    onRequest: vi.fn((method: string, handler: (params: unknown) => unknown) => {
-      handlers.set(method, handler);
-    }),
-    onNotification: vi.fn((method: string, handler: (params: unknown) => void) => {
-      notifications.set(method, handler);
-    }),
-    onError: vi.fn(),
-    onClose: vi.fn(),
-    dispose: vi.fn(),
-    handlers,
-    notifications,
-  } as unknown as JsonRpcConnection & {
-    handlers: Map<string, (params: unknown) => unknown>;
-    notifications: Map<string, (params: unknown) => void>;
-  };
-}
-
 function makeStoreSpy(): CredentialStoreLike & {
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
@@ -164,10 +133,8 @@ function makeStoreSpy(): CredentialStoreLike & {
 }
 
 describe("plugin-host-api", () => {
-  let logCalls: Array<["info" | "warn" | "error", string]>;
-
   beforeEach(() => {
-    logCalls = [];
+    logCalls.length = 0;
     clearInstanceRegistry();
   });
 
@@ -175,9 +142,7 @@ describe("plugin-host-api", () => {
     clearInstanceRegistry();
   });
 
-  const log = (level: "info" | "warn" | "error", text: string) => {
-    logCalls.push([level, text]);
-  };
+  const { log, logCalls } = makePluginLog();
 
   describe("host.credentials.get (TC-070: slot-scope enforcement)", () => {
     it("denies a get for a slot not declared in the manifest, never reaching the store", async () => {

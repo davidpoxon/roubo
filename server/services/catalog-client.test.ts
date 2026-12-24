@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
-  KeyRingEntry,
   MarketplaceCatalogEntry,
   SignedKeyRing,
   SignedMarketplaceCatalog,
 } from "@roubo/shared";
-import { canonicalize } from "../lib/canonical-json.js";
-import { fingerprintKeyId } from "./marketplace-integrity.js";
 import { createCatalogClient } from "./catalog-client.js";
+import { oversizedEntries, spkiPem, catalogEntry } from "../test/catalog.js";
+import { buildCatalog, buildKeyRing, makeKeys } from "../test/signed-catalog.js";
+
+const sampleEntries = () => [catalogEntry("ghe", { kind: "integration", verified: true })];
 
 // Catalog-client degrade-chain tests (CPHM-FR-001 / FR-009 / NFR-003, issue
 // #845). The client is exercised through dependency injection: a generated root
@@ -21,74 +21,6 @@ import { createCatalogClient } from "./catalog-client.js";
 // empty listing (the first-party SEED channel was retired, #993).
 
 const CACHE_FILENAME = "catalog-cache.json";
-
-function spkiPem(publicKey: KeyObject): string {
-  return publicKey.export({ type: "spki", format: "pem" }).toString();
-}
-
-function sampleEntries(): MarketplaceCatalogEntry[] {
-  return [
-    {
-      id: "ghe",
-      name: "GitHub Enterprise",
-      kind: "integration",
-      version: "0.1.0",
-      summary: "GHE integration",
-      source: { type: "git", url: "https://example.invalid/ghe.git", directory: "plugins/ghe" },
-      provenance: "roubo/plugins@ghe",
-      integrity: "sha256-ghe",
-      verified: true,
-    },
-  ];
-}
-
-interface Keys {
-  rootPub: KeyObject;
-  rootPriv: KeyObject;
-  opPub: KeyObject;
-  opPriv: KeyObject;
-  keyId: string;
-}
-
-function makeKeys(): Keys {
-  const root = generateKeyPairSync("ed25519");
-  const op = generateKeyPairSync("ed25519");
-  return {
-    rootPub: root.publicKey,
-    rootPriv: root.privateKey,
-    opPub: op.publicKey,
-    opPriv: op.privateKey,
-    keyId: fingerprintKeyId(op.publicKey),
-  };
-}
-
-function buildKeyRing(keys: Keys, status: "active" | "revoked" = "active"): SignedKeyRing {
-  const entries: KeyRingEntry[] = [
-    { keyId: keys.keyId, publicKeyPem: spkiPem(keys.opPub), status },
-  ];
-  const payload = { keys: entries, generatedAt: "2026-06-28T00:00:00.000Z" };
-  const signature = sign(null, Buffer.from(canonicalize(payload), "utf8"), keys.rootPriv).toString(
-    "base64",
-  );
-  return { payload, signature };
-}
-
-function buildCatalog(
-  keys: Keys,
-  entries: MarketplaceCatalogEntry[],
-  keyId = keys.keyId,
-): SignedMarketplaceCatalog {
-  const payload = {
-    schemaVersion: 1,
-    generatedAt: "2026-06-28T00:00:00.000Z",
-    keyId,
-    entries,
-  };
-  const signature = sign(null, Buffer.from(canonicalize(payload), "utf8"), keys.opPriv).toString(
-    "base64",
-  );
-  return { payload, signature };
-}
 
 // Serve a real, streamable `Response` (a serialized body + content-length),
 // exactly as the production e2e seam and plugin-installer paths build them, so
@@ -111,16 +43,6 @@ function fetchReturning(
     });
   });
   return impl as unknown as typeof fetch;
-}
-
-// A validly signed catalog whose serialized body far exceeds a small injected
-// budget: many padded entries, mirroring CPHM-TC-010's ~8MB / 2000-entry probe.
-function oversizedEntries(count = 200): MarketplaceCatalogEntry[] {
-  return Array.from({ length: count }, (_, i) => ({
-    ...sampleEntries()[0],
-    id: `padded-${i}`,
-    summary: "x".repeat(512),
-  }));
 }
 
 const failingFetch = vi.fn(async () => {
@@ -281,7 +203,7 @@ describe("getVerifiedCatalog size budget (CPHM-NFR-002, #944)", () => {
     // (10 bytes) so the up-front check passes and the streaming byte counter is
     // the thing that catches the breach.
     const fetchImpl = fetchReturning(
-      buildCatalog(keys, oversizedEntries()),
+      buildCatalog(keys, oversizedEntries(sampleEntries()[0])),
       buildKeyRing(keys),
       10,
     );
@@ -532,20 +454,6 @@ describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", 
   const originalE2E = process.env.ROUBO_E2E;
   let cacheHome: string;
 
-  function googleClaspEntry(): MarketplaceCatalogEntry {
-    return {
-      id: "google-clasp",
-      name: "google-clasp",
-      kind: "component",
-      version: "1.0.0",
-      summary: "Apps Script deploy component",
-      source: { type: "git", url: "https://ghe.acme.internal/acme/google-clasp.git" },
-      provenance: "acme/google-clasp",
-      integrity: "sha256-google-clasp",
-      verified: false,
-    };
-  }
-
   beforeEach(async () => {
     cacheHome = await mkdtemp(path.join(tmpdir(), "catalog-tp-seam-"));
     vi.resetModules();
@@ -566,6 +474,8 @@ describe("seedThirdPartyCacheForE2E (ROUBO_E2E third-party-source seam, #989)", 
   it("is a no-op (returns null) outside the ROUBO_E2E gate", async () => {
     delete process.env.ROUBO_E2E;
     const mod = await import("./catalog-client.js");
-    expect(await mod.seedThirdPartyCacheForE2E("acme-abcd1234", [googleClaspEntry()])).toBeNull();
+    expect(
+      await mod.seedThirdPartyCacheForE2E("acme-abcd1234", [catalogEntry("google-clasp")]),
+    ).toBeNull();
   });
 });

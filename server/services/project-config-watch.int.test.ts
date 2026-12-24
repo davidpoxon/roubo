@@ -8,13 +8,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Response } from "express";
-import type { InputChangedEvent } from "@roubo/shared";
 
 const hoisted = vi.hoisted(() => ({
   rouboDir: "",
   projects: [] as { id: string; repoPath: string }[],
 }));
+
 vi.mock("./state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state.js")>();
   return {
@@ -31,7 +30,9 @@ vi.mock("./state.js", async (importOriginal) => {
     removeBench: () => undefined,
   };
 });
+
 vi.mock("./plugin-manager.js", () => ({ getComponentManifests: () => [] }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: { evictProject: () => undefined, evictPlugin: () => undefined },
 }));
@@ -39,14 +40,17 @@ vi.mock("./cut-list-query-service.js", () => ({
 import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
-import { addClient, _resetClientsForTest } from "./sse.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
+import { consoleLines } from "../test/output.js";
+import { inputEventsOf } from "../test/input-events.js";
+import { useStreamedFrames } from "../test/sse-frames.js";
 
 let base: string;
 let lanternDir: string;
 let configFile: string;
 let lines: string[];
-let streamed: unknown[];
+const streamed = useStreamedFrames();
+const inputEvents = () => inputEventsOf(streamed);
 
 // The timings of the watches under test. The poll backs up a file event that
 // the system dropped, so with the poll of one second that a user gets, a test
@@ -61,12 +65,6 @@ function configLines(outcome: string): string[] {
   return lines.filter(
     (l) =>
       l.startsWith("[input-watcher] surface=project-config ") && l.includes(` outcome=${outcome} `),
-  );
-}
-
-function inputEvents(): InputChangedEvent[] {
-  return streamed.filter(
-    (e): e is InputChangedEvent => (e as { type?: string }).type === "input-changed",
   );
 }
 
@@ -106,25 +104,7 @@ beforeEach(async () => {
   configFile = path.join(lanternDir, ".roubo", "roubo.yaml");
   hoisted.projects = [{ id: "lantern", repoPath: lanternDir }];
   resetSelfWriteTokens();
-  lines = [];
-  streamed = [];
-  const capture = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation(capture);
-  }
-  _resetClientsForTest();
-  addClient({
-    setHeader: vi.fn(),
-    flushHeaders: vi.fn(),
-    on: vi.fn(),
-    write: vi.fn((chunk: string) => {
-      const match = /^data: (.*)\n\n$/s.exec(chunk);
-      if (match) streamed.push(JSON.parse(match[1]));
-      return true;
-    }),
-  } as unknown as Response);
+  lines = consoleLines();
 
   registry.__test.reset();
   registry.registerLiveBenchSource(null);
@@ -136,7 +116,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await registry.unwatchProjectConfigs();
   registry.__test.reset();
-  _resetClientsForTest();
   fs.rmSync(base, { recursive: true, force: true });
 });
 

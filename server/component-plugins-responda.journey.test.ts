@@ -44,7 +44,7 @@
 //     The integrated normal-stop path (stopComponent/stopAllComponents: status ->
 //     stopped + stopProcess for each recorded PID) needs the integrated bench
 //     registry, out of this hermetic guard's reach; it is asserted instead by
-//     the stopAllComponents test in server/services/bench-manager.test.ts.
+//     the stopAllComponents test in server/services/bench-manager-start-all.test.ts.
 //
 // State isolation: ROUBO_PRODUCTION + a mocked os.homedir pin the ~/.roubo state
 // dir (state.json) into a throwaway dir before any state-touching module resolves
@@ -71,11 +71,15 @@ import { _resetForTest as resetComponentLogStore } from "./services/component-lo
 import * as dockerService from "./services/docker.js";
 import * as ledger from "./services/resource-ownership-ledger.js";
 import * as benchManager from "./services/bench-manager.js";
+import { stepsOf, trackedSteps } from "../shared/test/journey.js";
+import { makeTrackedDocker } from "./test/plugin-broker.js";
 
 // The slices this journey integrates, from the work unit's blocked_by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
 const OWNING_SLICES =
   "host-owns vs plugin-owns component lifecycle spike, host-RPC broker granularity + capability versioning spike, lifecycle-parity test matrix, HostComponentBroker RPC surface, LifecycleEngine, bundled process component plugin, bundled database component plugin, remove component-type dispatch from bench-manager, roubo and responda configs on plugin components, ComponentTypeKnowledgeGuard CI check";
+
+const step = stepsOf("e2e_flow", OWNING_SLICES);
 
 // ── State isolation: pin ~/.roubo into a throwaway HOME ──
 //
@@ -193,33 +197,6 @@ const API_STDOUT = "api listening on 7100";
 const API_STDERR = "api: deprecation warning";
 const DB_CONTAINER_ID = "postgres-container-abc123";
 
-// ── Fakes: a DockerLike and ProcessManagerLike with no real daemon/children ──
-//
-// composeUp/waitForHealthy/composeRunInit succeed; getComposeProjectName follows
-// the roubo-<projectId>-bench-<N> convention; getContainerId returns a stable id
-// from the same resolution seam the broker uses after composeUp. liveComposeProjects
-// tracks brought-up compose projects so the teardown step proves none survive
-// (the zero-orphan invariant, NFR-003 / #663).
-function makeFakeDocker(liveComposeProjects: Set<string>): DockerLike {
-  return {
-    composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
-      liveComposeProjects.add(projectName);
-      return { success: true, stdout: DB_COMPOSE_STDOUT, stderr: "" };
-    }),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({
-      success: true,
-      stdout: DB_INIT_STDOUT,
-      stderr: "",
-    })),
-    getContainerId: vi.fn(async () => DB_CONTAINER_ID),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
-}
-
 function makeFakeProcessManager(startOrder: string[]): ProcessManagerLike {
   return {
     startProcess: vi.fn(async (id: string) => {
@@ -229,26 +206,6 @@ function makeFakeProcessManager(startOrder: string[]): ProcessManagerLike {
     runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
     getProcessLogLines: vi.fn(() => []),
   };
-}
-
-// ── FR-020 failure-output wrapper ──
-//
-// Each e2e_flow step runs inside step(): on divergence it reports the diverging
-// step label, the expected-vs-actual, and the owning slice(s), so a
-// failure is attributable to a slice rather than the whole journey.
-async function step<T>(label: string, expectation: string, body: () => T | Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (cause) {
-    const actual = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(
-      `e2e_flow step diverged: "${label}"\n` +
-        `  expected: ${expectation}\n` +
-        `  actual:   ${actual}\n` +
-        `  owning slice(s): ${OWNING_SLICES}`,
-      { cause },
-    );
-  }
 }
 
 // Run one component end to end through the engine, returning its terminal result
@@ -301,7 +258,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
       "S006 the database logs include migration initService lines and docker compose startup lines",
     processLogs: "S007 the first process component's logs include stdout/stderr lines",
     teardown:
-      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager.test.ts)",
+      "S008 teardown: the run recorded the process ids, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition + PID kill is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC033_SEQUENCE = [
     TC033_STEPS.createBench,
@@ -316,19 +273,15 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
 
   it("runs the full responda journey end to end and matches CP-TC-033", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
-    const docker = makeFakeDocker(liveComposeProjects);
+    const docker = makeTrackedDocker(liveComposeProjects, {
+      up: DB_COMPOSE_STDOUT,
+      init: DB_INIT_STDOUT,
+      containerId: DB_CONTAINER_ID,
+    });
     const processManager = makeFakeProcessManager(startOrder);
 
     const dbDescriptor = databaseDescriptor(RESPONDA_DB);
@@ -556,7 +509,7 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
     // integrated normal-stop path (stopComponent/stopAllComponents: each component
     // status -> stopped + stopProcess for each recorded PID), which needs the
     // integrated bench registry; that assertion lives in
-    // the stopAllComponents test in server/services/bench-manager.test.ts.
+    // the stopAllComponents test in server/services/bench-manager-start-all.test.ts.
     await track(
       TC033_STEPS.teardown,
       "the run recorded the process ids; after the real orphan sweep no roubo-* compose project remains and the ledger entry is cleared",
@@ -615,7 +568,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
     connectionTemplated:
       "S004 the database connection string contains the allocated port, not a placeholder",
     teardown:
-      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager.test.ts)",
+      "S005 teardown: the run recorded the process id, and after the real orphan sweep no roubo-* compose project survives and the ledger entry is cleared (the integrated stopped-transition is asserted in bench-manager-start-all.test.ts)",
   } as const;
   const TC034_SEQUENCE = [
     TC034_STEPS.createBench,
@@ -627,19 +580,15 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
   it("runs the full roubo journey end to end and matches CP-TC-034", async () => {
     const executed: string[] = [];
-    const track = async <T>(
-      label: string,
-      expectation: string,
-      body: () => T | Promise<T>,
-    ): Promise<T> => {
-      const result = await step(label, expectation, body);
-      executed.push(label);
-      return result;
-    };
+    const track = trackedSteps(step, executed);
 
     const liveComposeProjects = new Set<string>();
     const startOrder: string[] = [];
-    const docker = makeFakeDocker(liveComposeProjects);
+    const docker = makeTrackedDocker(liveComposeProjects, {
+      up: DB_COMPOSE_STDOUT,
+      init: DB_INIT_STDOUT,
+      containerId: DB_CONTAINER_ID,
+    });
     const processManager = makeFakeProcessManager(startOrder);
 
     const dbDescriptor = databaseDescriptor(ROUBO_DB);
@@ -715,7 +664,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
 
     // S005: teardown via the real orphan sweep; no roubo-* compose project remains.
     // As in CP-TC-033, the integrated stopped-transition + PID kill is asserted in
-    // the stopAllComponents test in server/services/bench-manager.test.ts; here we assert the run recorded the process
+    // the stopAllComponents test in server/services/bench-manager-start-all.test.ts; here we assert the run recorded the process
     // id the reap accounts for.
     await track(
       TC034_STEPS.teardown,

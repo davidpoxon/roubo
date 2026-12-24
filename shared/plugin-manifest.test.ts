@@ -1,5 +1,6 @@
 import { assert, describe, it, expect } from "vitest";
 import { parseManifest } from "./plugin-manifest.js";
+import { manifestWithUnknownKey } from "./test/manifests.js";
 
 describe("parseManifest", () => {
   it("returns ok for a valid manifest", () => {
@@ -89,29 +90,11 @@ permissions:
 });
 
 describe("parseManifest surfaces the declared roubo range on a schema failure (#1118)", () => {
-  function manifestWithUnknownKey(roubo: string): string {
-    return `id: my-plugin
-name: My Plugin
-version: 1.0.0
-description: A plugin
-kind: integration
-roubo: ${roubo}
-entry: ./index.js
-somethingThisHostDoesNotKnow:
-  - /opt/thing
-permissions:
-  network:
-    hosts: []
-  credentials:
-    slots: []
-  filesystem:
-    paths: []
-  processes: false
-`;
-  }
+  const manifestInRange = (roubo: string) =>
+    manifestWithUnknownKey("my-plugin", roubo, "somethingThisHostDoesNotKnow");
 
   it("returns the raw roubo range alongside the unrecognized-key schema error", () => {
-    const result = parseManifest(manifestWithUnknownKey("^9.0.0"), "future.yaml");
+    const result = parseManifest(manifestInRange("^9.0.0"), "future.yaml");
     expect(result.ok).toBe(false);
     assert(!result.ok);
     expect(result.error.code).toBe("schema");
@@ -120,7 +103,7 @@ permissions:
 
   it("returns the raw roubo range even when the host is in range", () => {
     // The comparison is the server's job; parseManifest only reports what was declared.
-    const result = parseManifest(manifestWithUnknownKey("^1.0.0"), "in-range.yaml");
+    const result = parseManifest(manifestInRange("^1.0.0"), "in-range.yaml");
     expect(result.ok).toBe(false);
     assert(!result.ok);
     expect(result.error.code).toBe("schema");

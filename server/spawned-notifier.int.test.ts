@@ -20,7 +20,6 @@ import { describe, it, expect, vi, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import express from "express";
@@ -36,12 +35,14 @@ const execFileAsync = promisify(execFile);
 const hoisted = vi.hoisted(() => ({
   rouboDir: `${process.env.TMPDIR ?? "/tmp"}/roubo-notifier-e2e-${process.pid}`,
 }));
+
 vi.mock("./services/state.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./services/state.js")>();
   return { ...actual, getRouboDir: () => hoisted.rouboDir };
 });
 
 const notifications: { type: string; sessionId?: string }[] = [];
+
 vi.mock("./services/notification.js", () => ({
   createNotification: vi.fn((_bench: unknown, type: string, sessionId?: string) => {
     notifications.push({ type, sessionId });
@@ -55,6 +56,7 @@ vi.mock("./services/notification.js", () => ({
 const bench = { id: 2, projectId: "roubo", notifications: [] };
 vi.mock("./services/bench-manager.js", () => ({ getBench: vi.fn(() => bench) }));
 vi.mock("./services/claude-settings-local.js", () => ({ writeClaudeSettingsLocal: vi.fn() }));
+
 vi.mock("./services/env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {},
   getClaudeBinary: () => "claude",
@@ -66,6 +68,7 @@ const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node-pty", () => ({ spawn: spawnMock }));
 
 const pipelineMocks = vi.hoisted(() => ({ prepareAgentLaunch: vi.fn() }));
+
 vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./services/agent-launch-pipeline.js")>();
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
@@ -73,29 +76,11 @@ vi.mock("./services/agent-launch-pipeline.js", async (importOriginal) => {
 
 import { createAgentSession, destroyAllSessions } from "./services/terminal.js";
 import hooksRouter from "./routes/hooks.js";
+import { createMockPty as mockPty } from "./test/terminal.js";
 
 const rouboDir = hoisted.rouboDir;
 fs.mkdirSync(rouboDir, { recursive: true });
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-notifier-ws-"));
-
-/** A PTY stand-in: the agent process is never really launched. */
-function mockPty() {
-  const emitter = new EventEmitter();
-  return {
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
 
 afterAll(() => {
   destroyAllSessions();

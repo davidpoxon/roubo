@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +16,7 @@ import {
   type LifecycleContext,
   type ProcessManagerLike,
 } from "./lifecycle-engine.js";
+import { makeDocker, makeProcessManager, makeLedger } from "../test/plugin-broker.js";
 
 // CP-US-002: a bench component backed by the first-party `process` or
 // `database` plugin must start, run, stop, and reconcile identically to the
@@ -27,34 +28,6 @@ import {
 // LifecycleEngine and assert the resulting broker calls, the merged env, and
 // the canonical process id that stop and reconcile key off. The engine is the
 // single execution path, so identical descriptors yield identical lifecycles.
-
-function makeProcessManager(): ProcessManagerLike {
-  return {
-    startProcess: vi.fn(async () => ({ pid: 4242 })),
-    runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
-    getProcessLogLines: vi.fn(() => []),
-  };
-}
-
-function makeDocker(): DockerLike {
-  return {
-    composeUp: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    getContainerId: vi.fn(async () => "container-abc123"),
-    getContainerStatusById: vi.fn(async () => "running" as const),
-    getComposeProjectName: vi.fn(
-      (projectId: string, benchId: number) => `roubo-${projectId}-bench-${benchId}`,
-    ),
-  };
-}
-
-function makeLedger(): LedgerLike {
-  return {
-    recordProcess: vi.fn(),
-    recordComposeProject: vi.fn(),
-  };
-}
 
 interface Harness {
   deps: { processManager: ProcessManagerLike; docker: DockerLike; ledger: LedgerLike };

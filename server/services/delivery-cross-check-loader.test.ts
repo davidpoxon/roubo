@@ -8,27 +8,23 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { answerAfter } from "../test/waits.js";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  DELIVERY_RECORD_SCHEMA_ID,
-  DELIVERY_RECORD_SCHEMA_VERSION,
-  type DeliveryEvent,
-} from "@roubo/shared/delivery-observation-contract";
 
 vi.mock("./bench-manager.js", () => ({
   isBenchLive: vi.fn(() => true),
   getBench: vi.fn(),
 }));
+
 vi.mock("./state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./state.js")>()),
   updateBench: vi.fn(),
 }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchDecisionMode: vi.fn(),
   broadcastDeliveryFrame: vi.fn(),
 }));
+
 // The real notification service, with createNotification observed.
 vi.mock("./notification.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./notification.js")>();
@@ -51,6 +47,16 @@ import {
   setDeliveryCrossCheckDeps,
   whenDeliveryCrossCheckIdle,
 } from "./delivery-cross-check-loader.js";
+import {
+  BEFORE_UPDATE,
+  BRANCH,
+  crossCheckRecord,
+  HEAD,
+  UNITS,
+  type UnitId,
+} from "../test/delivery-crosscheck-fixture.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { deliveryEvent } from "../../shared/test/delivery.js";
 
 // ── Fixture ──
 //
@@ -58,68 +64,15 @@ import {
 // after C, as the case preconditions set them. Every source agrees with the
 // record until a test changes the one value it needs.
 
-const UPDATED_AT = "2026-10-16T09:30:00Z";
-const BEFORE_UPDATE = "2026-10-16T09:00:00Z";
-const BRANCH = { A: "fx/0-a", B: "fx/1-b", C: "fx/2-c", D: "fx/0-d" } as const;
-const HEAD = { A: "a".repeat(40), B: "b".repeat(40), C: "c".repeat(40), D: "d".repeat(40) };
-type UnitId = keyof typeof BRANCH;
-const UNITS: UnitId[] = ["A", "B", "C", "D"];
+// Provisional gates with no marks: no evaluator word to compare, so the
+// fixture's gates agree with any results.
+const GATES = [
+  { id: "gate-after-b", after: ["B"], status: "provisional", cases: [] },
+  { id: "gate-after-c", after: ["C"], status: "provisional", cases: [] },
+];
 
-function record(): unknown {
-  const stackOf: Record<UnitId, string> = { A: "A", B: "A", C: "A", D: "D" };
-  const layerOf: Record<UnitId, number> = { A: 0, B: 1, C: 2, D: 0 };
-  return {
-    $schema: DELIVERY_RECORD_SCHEMA_ID,
-    schemaVersion: DELIVERY_RECORD_SCHEMA_VERSION,
-    delivery_id: "fixture-delivery",
-    spec_slug: "fixture-spec",
-    plan_hash: "plan-hash-1",
-    mode: { value: "auto", pending: null },
-    review: { status: "none", unreviewed: [] },
-    stack: {
-      stacks: { A: ["A", "B", "C"], D: ["D"] },
-      // Provisional gates with no marks: no evaluator word to compare, so the
-      // fixture's gates agree with any results.
-      gates: [
-        { id: "gate-after-b", after: ["B"], status: "provisional", cases: [] },
-        { id: "gate-after-c", after: ["C"], status: "provisional", cases: [] },
-      ],
-    },
-    units: UNITS.map((id) => ({
-      id,
-      title: `Unit ${id}`,
-      status: "running",
-      stack: stackOf[id],
-      layer: layerOf[id],
-      depends_on: [],
-      branch: BRANCH[id],
-      head: HEAD[id],
-      pr_url: `https://github.com/example/fixture/pull/${id}`,
-    })),
-    decisions: [],
-    steering: [],
-    budget: { estimate_usd: 1, soft_budget_usd: 2, spent_usd: 0 },
-    roles: {},
-    health: { status: "ok", checked_at: UPDATED_AT },
-    drift: [],
-    seams: {},
-    lifecycle: { state: "running", armed: true, started_at: BEFORE_UPDATE, ended_at: null },
-    last_event_seq: 7,
-    updated_at: UPDATED_AT,
-  };
-}
-
-function event(seq: number, type: string): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "fixture-delivery",
-    type,
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    payload: {},
-  };
-}
+const event = (seq: number, type: string) =>
+  deliveryEvent(seq, type, {}, undefined, { delivery_id: "fixture-delivery" });
 
 // The sources, which a test changes.
 let prState: Record<UnitId, { state: string; merged_at: string | null }>;
@@ -221,9 +174,9 @@ beforeEach(() => {
   const workspace = path.join(tmp, "workspace");
   specFolder = path.join(workspace, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record(), null, 2)}\n`,
+  writeDeliveryRecord(
+    specFolder,
+    crossCheckRecord({ recordPlanHash: "plan-hash-1", gates: GATES }),
   );
   bench = {
     id: 1,
@@ -280,9 +233,7 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function runs(): number {
-  return deliveryCrossCheckRunCount(bench.projectId, bench.id);
-}
+const runs = () => deliveryCrossCheckRunCount(bench.projectId, bench.id);
 
 async function idle(): Promise<void> {
   await whenDeliveryCrossCheckIdle(bench.projectId, bench.id);
@@ -292,9 +243,8 @@ async function refreshOnEvent(seq: number, type = "unit.boundary"): Promise<void
   await refreshDeliveryCrossCheckOnEvents(bench, [event(seq, type)]);
 }
 
-function crossCheckNotifications() {
-  return bench.notifications.filter((n) => n.type === "delivery-crosscheck");
-}
+const crossCheckNotifications = () =>
+  bench.notifications.filter((n) => n.type === "delivery-crosscheck");
 
 describe("SB-TC-071: when the cross-check refreshes", () => {
   it("SB-TC-071 runs once on load, once per refreshing event, once per debounced file change and once on the 60-second backstop", async () => {

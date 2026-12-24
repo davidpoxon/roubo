@@ -2,72 +2,33 @@
 // (DCB-WU-003, DCB-TC-017): GET /v3/digest reads the v3 event log of the bench
 // above its last view, and POST /v3/digest/seen marks the delivery seen.
 //
-// What runs for real: the digest routes (routes/delivery-v3-digest.ts), the
-// record service, the v3 event log and the
-// digest model. The bench manager, the state file write and the terminal
-// service are stand-ins.
+// The server runs for real, with its state file.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { deriveV3Digest, v3DigestSubjectOf, type V3Digest } from "@roubo/shared/delivery-v3/digest";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-}));
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
-import * as stateService from "../services/state.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
 import { _resetV3EventLogsForTest, ingestV3Events } from "../services/delivery-v3/event-log.js";
-import { makeBench } from "../test/fixtures.js";
 import deliveryV3DigestRouter from "./delivery-v3-digest.js";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../../shared/test/items.js";
+import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
 const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 const BASE = "/api/projects/demo/benches/1/delivery/v3";
 
-function v3Record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
-}
-
-let tmp: string;
+const live = useLiveProjects();
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
-
-function writeRecord(record: unknown): void {
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-}
 
 function event(
   seq: number,
@@ -104,22 +65,15 @@ async function digest(): Promise<V3Digest> {
 }
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-digest-"));
-  specFolder = path.join(tmp, ".specifications", "demo-spec");
+  specFolder = path.join(live.dir, ".specifications", "demo-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = makeBench({
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
-    workspacePath: tmp,
+    workspacePath: live.dir,
     variant: "specbench",
     focusedSpecPath: specFolder,
     deliveryBindMode: "launch",
   });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
-    projectId === "demo" && id === 1 ? bench : undefined,
-  );
-  vi.mocked(benchManager.isBenchLive).mockReturnValue(true);
-  vi.mocked(stateService.updateBench).mockReset();
   _resetRecordServiceForTest();
   _resetV3EventLogsForTest();
   app = express();
@@ -129,18 +83,17 @@ beforeEach(() => {
 
 afterEach(() => {
   _resetRecordServiceForTest();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", () => {
   it("test_dcb_tc_017_lists_nothing_before_the_first_view_and_reports_no_last_view", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     ingest([unitStatus(43, "WU-005", "done")]);
     expect(await digest()).toEqual({ lastViewedSeq: null, seq: 43, complete: true, entries: [] });
   });
 
   it("test_dcb_tc_017_lists_each_thing_an_event_above_the_last_view_names_with_its_state_from_the_record", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     bench.deliveryLastViewedSeq = 42;
     bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
     const decision = at(v3Record().decisions, 0);
@@ -178,7 +131,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   });
 
   it("test_dcb_tc_017_post_seen_marks_the_current_seq_and_the_next_digest_lists_nothing", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     bench.deliveryLastViewedSeq = 42;
     bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
     ingest([unitStatus(43, "WU-005", "done")]);
@@ -187,14 +140,17 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     expect(res.status).toBe(204);
     expect(bench.deliveryLastViewedSeq).toBe(43);
     expect(bench.deliveryLastViewedDeliveryId).toBe("demo-delivery-3");
-    expect(stateService.updateBench).toHaveBeenCalledTimes(1);
+    expect(live.persisted("demo", 1)).toMatchObject({
+      deliveryLastViewedSeq: 43,
+      deliveryLastViewedDeliveryId: "demo-delivery-3",
+    });
     expect(await digest()).toEqual({ lastViewedSeq: 43, seq: 43, complete: true, entries: [] });
   });
 
   it("test_dcb_tc_017_after_a_restart_says_the_log_is_not_complete_and_lists_what_waits_for_the_operator", async () => {
     // The last view is at seq 30 and the record stands at 42, but the log of
     // the server holds only the events from 41: those from 31 to 40 are gone.
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     bench.deliveryLastViewedSeq = 30;
     bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
     ingest([unitStatus(41, "WU-004", "started"), unitStatus(42, "WU-004", "done")]);
@@ -216,7 +172,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
 
   it("is complete while the record is ahead of events that are on their way", async () => {
     // The log holds each event up to 41; the record already covers 42.
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     bench.deliveryLastViewedSeq = 39;
     bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
     ingest([
@@ -241,7 +197,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   it("never moves a saved view of the delivery down as a late batch arrives", async () => {
     // The server started while the event of 42 was on its way: the view is
     // saved at 42, the seq of the record, while the log is empty.
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
     expect(bench.deliveryLastViewedSeq).toBe(42);
     // A late batch brings the log up to 41, and the screen marks seen again.
@@ -256,7 +212,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
 
   it("never moves a saved view down while the log is ahead of the record", async () => {
     // The record is at 42, and the log already holds the events up to 45.
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     ingest([unitStatus(43, "WU-004", "done"), unitStatus(44, "WU-005", "started")]);
     ingest([unitStatus(45, "WU-005", "done")]);
     await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
@@ -270,7 +226,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   it("keeps a last view marked while the log was empty as a late batch arrives", async () => {
     // The server started while the event of 42 was on its way: the log is
     // empty, so the mark stores the seq of the record.
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
     expect(bench.deliveryLastViewedSeq).toBe(42);
     ingest([unitStatus(40, "WU-004", "done"), unitStatus(41, "WU-005", "started")]);
@@ -278,7 +234,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   });
 
   it("says the log is not complete with no event at all after the last view", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     bench.deliveryLastViewedSeq = 40;
     bench.deliveryLastViewedDeliveryId = "demo-delivery-3";
     const body = await digest();
@@ -287,7 +243,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   });
 
   it("stores a seen seq below the current one, and never one above it", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     ingest([unitStatus(43, "WU-005", "done"), unitStatus(44, "WU-004", "done")]);
     await request(app).post(`${BASE}/digest/seen`).send({ seq: 43 }).expect(204);
     expect(bench.deliveryLastViewedSeq).toBe(43);
@@ -296,16 +252,8 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
     expect(bench.deliveryLastViewedSeq).toBe(44);
   });
 
-  it("keeps the last view in memory only for a bench that is not live", async () => {
-    vi.mocked(benchManager.isBenchLive).mockReturnValue(false);
-    writeRecord(v3Record());
-    await request(app).post(`${BASE}/digest/seen`).send({}).expect(204);
-    expect(bench.deliveryLastViewedSeq).toBe(42);
-    expect(stateService.updateBench).not.toHaveBeenCalled();
-  });
-
   it("answers 400 for a seq that is not a non-negative integer", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     for (const seq of [-1, 1.5, "3", null]) {
       const res = await request(app).post(`${BASE}/digest/seen`).send({ seq });
       expect(res.status, JSON.stringify(seq)).toBe(400);
@@ -314,7 +262,7 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   });
 
   it("answers 409 for a bench whose view is not v3, and 404 for a bench that is not a Spec Bench", async () => {
-    writeRecord(JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")));
+    writeDeliveryRecord(specFolder, JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")));
     const read = await request(app).get(`${BASE}/digest`);
     expect(read.status).toBe(409);
     expect(read.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });

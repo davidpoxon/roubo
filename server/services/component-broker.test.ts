@@ -13,76 +13,8 @@ import {
   type DockerLike,
   type ProcessManagerLike,
 } from "./component-broker.js";
-import type { JsonRpcConnection } from "./plugin-rpc.js";
-
-function makeConnection(): JsonRpcConnection & {
-  handlers: Map<string, (params: unknown) => unknown>;
-  notifyHandlers: Map<string, (params: unknown) => unknown>;
-  starHandler?: (method: string, params: unknown) => unknown;
-} {
-  const handlers = new Map<string, (params: unknown) => unknown>();
-  const notifyHandlers = new Map<string, (params: unknown) => unknown>();
-  const conn = {
-    sendRequest: vi.fn(),
-    sendNotification: vi.fn(),
-    onRequest: vi.fn(
-      (
-        methodOrHandler: string | ((method: string, params: unknown) => unknown),
-        handler?: (params: unknown) => unknown,
-      ) => {
-        // A single function argument is the star/fallback registration
-        // (vscode-jsonrpc's connection.onRequest(handler) form): capture it
-        // separately so it never lands in the per-method handlers map and the
-        // "15 frozen methods" count stays exact (#893).
-        if (typeof methodOrHandler === "function") {
-          conn.starHandler = methodOrHandler;
-          return;
-        }
-        handlers.set(methodOrHandler, handler as (params: unknown) => unknown);
-      },
-    ),
-    onNotification: vi.fn((method: string, handler: (params: unknown) => unknown) => {
-      notifyHandlers.set(method, handler);
-    }),
-    onError: vi.fn(),
-    onClose: vi.fn(),
-    dispose: vi.fn(),
-    handlers,
-    notifyHandlers,
-    starHandler: undefined as ((method: string, params: unknown) => unknown) | undefined,
-  };
-  return conn as unknown as JsonRpcConnection & {
-    handlers: Map<string, (params: unknown) => unknown>;
-    notifyHandlers: Map<string, (params: unknown) => unknown>;
-    starHandler?: (method: string, params: unknown) => unknown;
-  };
-}
-
-function need<T>(value: T | undefined, label: string): T {
-  if (value === undefined) throw new Error(`expected ${label} to be registered`);
-  return value;
-}
-
-function makeProcessManager(): ProcessManagerLike {
-  return {
-    startProcess: vi.fn(async () => ({ pid: 4242 })),
-    runProcess: vi.fn(async () => ({ exitCode: 0, timedOut: false })),
-    stopProcess: vi.fn(async () => undefined),
-    getProcessStatus: vi.fn(() => ({ alive: true, exitCode: null })),
-    getProcessLogs: vi.fn(() => ["line 1", "line 2"]),
-  };
-}
-
-function makeDocker(): DockerLike {
-  return {
-    composeUp: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    waitForHealthy: vi.fn(async () => true),
-    composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
-    composeStop: vi.fn(async () => undefined),
-    composeDown: vi.fn(async () => undefined),
-    getContainerId: vi.fn(async () => "container-abc123"),
-  };
-}
+import { makeConnection, makeDocker, makeProcessManager } from "../test/plugin-broker.js";
+import { need } from "../../shared/test/items.js";
 
 interface Harness {
   connection: ReturnType<typeof makeConnection>;
@@ -164,7 +96,7 @@ function setup(
   // Dispatch a JSON-RPC NOTIFICATION (no reply), the form the SDK uses for
   // host.component.reportStatus / reportLog (#887).
   const notify = (method: string, params?: unknown) => {
-    need(connection.notifyHandlers.get(method), `${method} (notification)`)(stampBenchId(params));
+    need(connection.notifications.get(method), `${method} (notification)`)(stampBenchId(params));
   };
   return {
     connection,
@@ -563,7 +495,7 @@ describe("host.component.reportStatus notification (imperative push, #887)", () 
     // benchId that resolves to no context (the harness resolver is a constant,
     // so force a non-numeric benchId that resolveCtxLoose rejects).
     expect(() =>
-      h.connection.notifyHandlers.get("host.component.reportStatus")?.({
+      h.connection.notifications.get("host.component.reportStatus")?.({
         status: "completed",
         benchId: "nope",
       }),

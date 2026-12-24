@@ -40,17 +40,18 @@
  * assignment payload" is verified on the RPC the route forwards to the plugin.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, symlink, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import semver from "semver";
 import { parseManifest } from "@roubo/shared";
+import { stepAssertionsOf } from "../../shared/test/journey.js";
+import { mountPluginRoots, type PluginRoots } from "../test/plugin-roots.js";
+import { waitFor } from "../test/waits.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES_ROOT = path.join(here, "__fixtures__", "plugins");
 const REPO_ROOT = path.resolve(here, "..", "..");
 const BUNDLED_GITHUB_MANIFEST = path.join(
   REPO_ROOT,
@@ -60,17 +61,6 @@ const BUNDLED_GITHUB_MANIFEST = path.join(
   "github-com",
   "roubo-plugin.yaml",
 );
-
-// --- FR-020 failure-output helper ------------------------------------------
-//
-// The journey spans slices #633, #652 (the issue's blocked-by set). On a
-// step assertion failure we surface the diverged e2e_flow step id, the
-// expected-vs-actual, and the owning slice(s) so the drift is
-// attributable to a slice rather than to "the e2e test".
-const BLOCKED_BY = [
-  "host-RPC broker granularity + capability versioning spike",
-  "roubo.yaml components map as plugin bindings",
-];
 
 const STEP_OWNERS: Record<string, string[]> = {
   // Manifest discovery / validation / spawn parity rides the plugin-kind
@@ -100,67 +90,12 @@ const STEP_OWNERS: Record<string, string[]> = {
   ],
 };
 
-function expectStep(
-  stepId: string,
-  what: string,
-  assertion: () => void,
-  context?: { expected?: unknown; actual?: unknown },
-): void {
-  try {
-    assertion();
-  } catch (err) {
-    const owners = STEP_OWNERS[stepId] ?? BLOCKED_BY;
-    const lines = [
-      `CP-TC-029 drift at e2e_flow step ${stepId}: ${what}`,
-      context && "expected" in context ? `  expected: ${JSON.stringify(context.expected)}` : null,
-      context && "actual" in context ? `  actual:   ${JSON.stringify(context.actual)}` : null,
-      `  owning slice(s): ${owners.join(", ")}`,
-      `  underlying assertion: ${err instanceof Error ? err.message : String(err)}`,
-    ].filter((l): l is string => l !== null);
-    throw new Error(lines.join("\n"), { cause: err });
-  }
-}
+const expectStep = stepAssertionsOf("CP-TC-029", STEP_OWNERS);
 
 // --- test sandbox: symlink fixtures into bundled/user plugin roots ----------
 
-interface Sandbox {
-  cleanup: () => Promise<void>;
-}
-
-async function makeSandbox(bundled: string[]): Promise<Sandbox> {
-  const root = await mkdtemp(path.join(tmpdir(), "roubo-cp-tc-029-"));
-  const bundledDir = path.join(root, "bundled");
-  const userDir = path.join(root, "user");
-  await mkdir(bundledDir, { recursive: true });
-  await mkdir(userDir, { recursive: true });
-  // Symlink (not copy) so the fixture's `require("vscode-jsonrpc/node")`
-  // resolves via the project's node_modules through the realpath walk, exactly
-  // as plugin-manager.int.test.ts does.
-  for (const id of bundled) {
-    await symlink(path.join(FIXTURES_ROOT, id), path.join(bundledDir, id), "dir");
-  }
-  process.env.ROUBO_BUNDLED_PLUGINS_DIR = bundledDir;
-  process.env.ROUBO_USER_PLUGINS_DIR = userDir;
-  return {
-    cleanup: async () => {
-      delete process.env.ROUBO_BUNDLED_PLUGINS_DIR;
-      delete process.env.ROUBO_USER_PLUGINS_DIR;
-      await rm(root, { recursive: true, force: true });
-    },
-  };
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
-
 describe("CP-TC-029: the component kind coexists with integration plugins (#660)", () => {
-  let sandbox: Sandbox | null = null;
+  let sandbox: PluginRoots | null = null;
 
   afterEach(async () => {
     if (sandbox) {
@@ -189,7 +124,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
   it("S001: github-com manifest discovers + validates against the live HOST_API_VERSION and its spawn path is invoked", async () => {
     // The plugin-manager module reads ROUBO_*_PLUGINS_DIR at discovery time, so
     // mount the sandbox before importing it.
-    sandbox = await makeSandbox(["github-com-e2e"]);
+    sandbox = await mountPluginRoots(["github-com-e2e"]);
     const pluginManager = await import("./plugin-manager.js");
     pluginManager.__test.reset();
 
@@ -461,7 +396,7 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
 
   // --- S004 ----------------------------------------------------------------
   it("S004: no component-kind broker methods are injected into the integration plugin's RPC namespace", async () => {
-    sandbox = await makeSandbox(["github-com-e2e"]);
+    sandbox = await mountPluginRoots(["github-com-e2e"]);
     const pluginManager = await import("./plugin-manager.js");
     pluginManager.__test.reset();
     await pluginManager.initialize();

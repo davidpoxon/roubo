@@ -23,6 +23,7 @@ import { TEST_CASES_SCHEMA_ID, TEST_CASES_SCHEMA_VERSION } from "@roubo/shared/t
 // lifecycle carve-out is exercised end to end rather than through a stand-in
 // string (#1160).
 import { computePlanHash } from "./testbench-store.js";
+import { benchResults as foreignResults } from "../../shared/test/testbench.js";
 
 // ── Builders (keep the table rows terse and intention-revealing) ──
 
@@ -499,11 +500,6 @@ function planFor(specSlug: string, cases: Case[]): TestCasesPlan {
     specSlug,
     cases,
   };
-}
-
-// The recorded results of ANOTHER spec, as threaded in through `resultsBySlug`.
-function foreignResults(caseResults: Record<string, CaseResult>): BenchResults {
-  return { caseResults, updatedAt: "2026-01-01T00:00:00.000Z" };
 }
 
 function lifecycleFor(

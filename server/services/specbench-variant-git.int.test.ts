@@ -5,7 +5,6 @@
 // spec folder with test-results.json. The delivery record lives in the bench
 // workspace and goes with it; the checkout's spec folder is never written.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -45,14 +44,17 @@ vi.mock("./state.js", async (importOriginal) => {
     ),
   };
 });
+
 vi.mock("./project-registry.js", () => ({
   getProject: vi.fn(() => hoisted.project),
   getProjects: vi.fn(() => (hoisted.project ? [hoisted.project] : [])),
   resolveEnforceIssueDependencies: vi.fn(() => false),
 }));
+
 vi.mock("./port-allocator.js", () => ({
   allocatePorts: vi.fn((_c: unknown, n: number) => ({ backend: 5000 + n })),
 }));
+
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   invoke: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock("./plugin-manager.js", () => ({
   // No agent plugin is installed.
   getAgentManifests: vi.fn(() => []),
 }));
+
 vi.mock("./terminal.js", () => ({
   destroyBenchSessions: vi.fn(),
   destroySession: vi.fn((sessionId: string) => {
@@ -72,16 +75,19 @@ vi.mock("./terminal.js", () => ({
     return true;
   }),
 }));
+
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
   getNotifications: vi.fn(() => []),
 }));
+
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastBenchStatus: vi.fn(),
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
 }));
+
 vi.mock("./claude-settings-local.js", () => ({ injectPermissions: vi.fn() }));
 
 import * as state from "./state.js";
@@ -90,6 +96,8 @@ import router from "../routes/benches.js";
 import { registerSpecbenchVariantHost } from "../lib/specbench-variant-host.js";
 import { unregisterVariantHost } from "./variant-host-registry.js";
 import { whenDeliveryBound } from "./delivery-session-launcher.js";
+import { git } from "../../shared/test/git.js";
+import { cleared } from "../test/benches.js";
 
 const DELIVERY_FIELDS = [
   "deliveryBindMode",
@@ -105,10 +113,6 @@ const DELIVERY_FIELDS = [
   "deliveryFirstSeenBlockingClass",
   "deliveryCrossCheckMemory",
 ];
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
 
 let tmp: string;
 let repo: string;
@@ -168,16 +172,6 @@ async function provisioned(bench: Bench): Promise<Bench> {
   if (!live) throw new Error("bench vanished");
   hoisted.workspacePathOf.set(live.id, live.workspacePath);
   return live;
-}
-
-async function cleared(projectId: string, benchId: number): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (!benchManager.getBench(projectId, benchId)) return;
-    const bench = benchManager.getBench(projectId, benchId);
-    if (bench?.status === "error") throw new Error(`teardown failed: ${bench.error}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("teardown did not finish");
 }
 
 // A launch-mode Spec Bench launches its session when its workspace is ready.

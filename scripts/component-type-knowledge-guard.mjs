@@ -191,8 +191,8 @@ export function scanFiles(files, readFn) {
 
 function listFiles() {
   // Track only committed/tracked files; mirrors what CI checks out. Exclude
-  // tests (intentional-violation fixtures live in them) and the bundled plugins
-  // tree (the one place docker-field knowledge belongs).
+  // tests (intentional-violation fixtures live in them), the test kits that they
+  // share (the `test/` folders), and the bundled plugins tree (the one place docker-field knowledge belongs).
   const output = execSync("git ls-files " + ROOTS.join(" "), {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -203,6 +203,7 @@ function listFiles() {
     .filter((f) => f.endsWith(".ts") || f.endsWith(".tsx"))
     .filter((f) => !f.endsWith(".d.ts"))
     .filter((f) => !f.endsWith(".test.ts") && !f.endsWith(".test.tsx"))
+    .filter((f) => !f.includes("/test/"))
     .filter((f) => !f.includes("/plugins/") && !f.startsWith("plugins/"));
 }
 

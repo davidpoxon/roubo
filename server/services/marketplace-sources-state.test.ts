@@ -3,6 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { freshly } from "../test/modules.js";
+
+const freshImport = () => freshly(() => import("./marketplace-sources-state.js"));
+const statePath = () => path.join(sandboxRoot, ".roubo", "marketplace-sources.json");
 
 // In-memory keyring shared across module resets so the OS keychain is never
 // touched in tests. Hoisted so the vi.mock factory (also hoisted) can close over
@@ -25,11 +29,6 @@ let originalHome: string | undefined;
 let originalProduction: string | undefined;
 let mod: typeof import("./marketplace-sources-state.js");
 
-async function freshImport(): Promise<typeof import("./marketplace-sources-state.js")> {
-  vi.resetModules();
-  return await import("./marketplace-sources-state.js");
-}
-
 beforeEach(async () => {
   sandboxRoot = mkdtempSync(path.join(tmpdir(), "roubo-marketplace-sources-"));
   originalHome = process.env.HOME;
@@ -48,10 +47,6 @@ afterEach(() => {
   else process.env.ROUBO_PRODUCTION = originalProduction;
   rmSync(sandboxRoot, { recursive: true, force: true });
 });
-
-function statePath(): string {
-  return path.join(sandboxRoot, ".roubo", "marketplace-sources.json");
-}
 
 const URL_A = "https://marketplace.example.com/catalog.json";
 const URL_B = "https://plugins.internal.example.org/catalog.json";

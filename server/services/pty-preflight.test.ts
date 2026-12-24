@@ -4,7 +4,7 @@
  * with an opaque `posix_spawnp failed`. These cover the diagnostic that turns
  * that into a `chmod +x` instruction.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,21 +16,12 @@ import {
   spawnHelperCandidates,
   withSpawnHelperDiagnosis,
 } from "./pty-preflight.js";
+import { seedSpawnHelper } from "../../shared/test/node-pty.js";
 
 const PLATFORM = "darwin";
 const ARCH = "arm64";
 
 let root: string;
-
-/** Lay down a node-pty package root carrying a prebuild helper at `mode`. */
-function seedPrebuild(mode: number): string {
-  const dir = join(root, "prebuilds", `${PLATFORM}-${ARCH}`);
-  mkdirSync(dir, { recursive: true });
-  const helper = join(dir, "spawn-helper");
-  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
-  chmodSync(helper, mode);
-  return helper;
-}
 
 function target(overrides: { platform?: NodeJS.Platform; arch?: string } = {}) {
   return { nodePtyRoot: root, platform: PLATFORM as NodeJS.Platform, arch: ARCH, ...overrides };
@@ -68,7 +59,7 @@ describe("spawnHelperCandidates", () => {
 
 describe("findSpawnHelper", () => {
   it("finds the platform prebuild helper", () => {
-    const helper = seedPrebuild(0o644);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     expect(findSpawnHelper(target())).toBe(helper);
   });
 
@@ -79,7 +70,7 @@ describe("findSpawnHelper", () => {
 
 describe("describeSpawnHelperProblem", () => {
   it("names the helper, its mode and the chmod that fixes it", () => {
-    const helper = seedPrebuild(0o644);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     const problem = describeSpawnHelperProblem(target());
     expect(problem).toBeDefined();
     expect(problem).toContain(helper);
@@ -88,12 +79,12 @@ describe("describeSpawnHelperProblem", () => {
   });
 
   it("says nothing when the helper is executable", () => {
-    seedPrebuild(0o755);
+    seedSpawnHelper(root, PLATFORM, ARCH, 0o755);
     expect(describeSpawnHelperProblem(target())).toBeUndefined();
   });
 
   it("says nothing when only the owner may execute it", () => {
-    seedPrebuild(0o700);
+    seedSpawnHelper(root, PLATFORM, ARCH, 0o700);
     expect(describeSpawnHelperProblem(target())).toBeUndefined();
   });
 
@@ -102,14 +93,14 @@ describe("describeSpawnHelperProblem", () => {
   });
 
   it("says nothing on Windows, which ships conpty and no helper", () => {
-    seedPrebuild(0o644);
+    seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     expect(describeSpawnHelperProblem(target({ platform: "win32", arch: "x64" }))).toBeUndefined();
   });
 });
 
 describe("withSpawnHelperDiagnosis", () => {
   it("appends the diagnosis to an opaque spawn failure", () => {
-    const helper = seedPrebuild(0o644);
+    const helper = seedSpawnHelper(root, PLATFORM, ARCH, 0o644);
     const detail = "Failed to spawn terminal (shell: /bin/zsh, cwd: /w): posix_spawnp failed.";
     const message = withSpawnHelperDiagnosis(detail, target());
     expect(message.startsWith(detail)).toBe(true);
@@ -117,7 +108,7 @@ describe("withSpawnHelperDiagnosis", () => {
   });
 
   it("leaves the detail untouched when the helper is fine", () => {
-    seedPrebuild(0o755);
+    seedSpawnHelper(root, PLATFORM, ARCH, 0o755);
     const detail = "Failed to spawn terminal (shell: /bin/zsh, cwd: /w): ENOENT.";
     expect(withSpawnHelperDiagnosis(detail, target())).toBe(detail);
   });

@@ -5,26 +5,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  V3_WAIT_REASONS,
-  parseDeliveryV3Record,
-  type DeliveryV3Layer,
-  type DeliveryV3Record,
-} from "../contract";
+import { V3_WAIT_REASONS, parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
 import { MOVE_TEXT, WAIT_REASON_TEXT, selectBoard, waitLine, type BoardModel } from "./board";
+import { at } from "../../test/items.js";
+import { v3Layer, v3RecordWithStacks } from "../../test/delivery-v3.js";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../fixtures/delivery-record.running.valid.json",
 );
 const NOW = "2026-12-15T09:40:00Z";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
 
 function rawFixture(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(RECORD, "utf8")) as Record<string, unknown>;
@@ -34,36 +24,6 @@ function read(raw: unknown): DeliveryV3Record {
   const parsed = parseDeliveryV3Record(raw);
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
   return parsed.data;
-}
-
-function layer(
-  unit: string,
-  state: DeliveryV3Layer["state"],
-  extra: Partial<DeliveryV3Layer> = {},
-): DeliveryV3Layer {
-  return {
-    unit,
-    base: null,
-    state,
-    pr: null,
-    head: null,
-    checks: "none",
-    wait: null,
-    forge: null,
-    owed: null,
-    ...extra,
-  };
-}
-
-function recordWith(
-  stacks: Array<{ id: string; layers: DeliveryV3Layer[] }>,
-  patch: Partial<DeliveryV3Record> = {},
-): DeliveryV3Record {
-  return {
-    ...read(rawFixture()),
-    stacks: stacks.map((stack) => ({ repo: "roubo", status: "open", ...stack })),
-    ...patch,
-  };
 }
 
 function stackOf(board: BoardModel, id: string) {
@@ -97,11 +57,11 @@ describe("selectBoard", () => {
     expect(V3_WAIT_REASONS).toHaveLength(13);
     expect(V3_WAIT_REASONS).toContain("ledger_change");
     for (const reason of V3_WAIT_REASONS) {
-      const record = recordWith([
+      const record = v3RecordWithStacks([
         {
           id: "s1",
           layers: [
-            layer("WU-002", "published", {
+            v3Layer("WU-002", "published", {
               wait: { reason, since: "2026-12-15T09:34:00Z", on: ["WU-001", "test", "operator"] },
             }),
           ],
@@ -157,12 +117,12 @@ describe("selectBoard", () => {
   });
 
   it("test_dcb_tc_027_names_the_layers_that_must_merge_first_and_the_move_the_kernel_owes", () => {
-    const record = recordWith([
+    const record = v3RecordWithStacks([
       {
         id: "s1",
         layers: [
-          layer("WU-002", "ready"),
-          layer("WU-003", "ready", {
+          v3Layer("WU-002", "ready"),
+          v3Layer("WU-003", "ready", {
             base: "WU-002",
             wait: { reason: "dependency", since: NOW, on: ["WU-002"] },
           }),
@@ -170,9 +130,9 @@ describe("selectBoard", () => {
       },
       {
         id: "s2",
-        layers: [layer("WU-004", "open"), layer("WU-005", "published", { base: "WU-004" })],
+        layers: [v3Layer("WU-004", "open"), v3Layer("WU-005", "published", { base: "WU-004" })],
       },
-      { id: "s3", layers: [layer("WU-008", "ready", { base: "WU-005" })] },
+      { id: "s3", layers: [v3Layer("WU-008", "ready", { base: "WU-005" })] },
     ]);
     const board = selectBoard(record, NOW);
     expect(layerOf(board, "WU-002").mergeFirst).toBeNull();
@@ -194,12 +154,12 @@ describe("selectBoard", () => {
     expect(layerOf(board, "WU-005").mergeFirst).toBeNull();
 
     // WU-002 merged; WU-003 still has its base and an empty `on`.
-    const moved = recordWith([
+    const moved = v3RecordWithStacks([
       {
         id: "s1",
         layers: [
-          layer("WU-002", "merged"),
-          layer("WU-003", "ready", { base: "WU-002", wait: null }),
+          v3Layer("WU-002", "merged"),
+          v3Layer("WU-003", "ready", { base: "WU-002", wait: null }),
         ],
       },
     ]);
@@ -211,17 +171,17 @@ describe("selectBoard", () => {
 
   it("test_dcb_tc_029_puts_the_stacks_that_can_merge_first_and_folds_the_planned_layers_above_the_first", () => {
     const planned = ["WU-021", "WU-022", "WU-023", "WU-024", "WU-025", "WU-026"];
-    const record = recordWith([
+    const record = v3RecordWithStacks([
       {
         id: "s1",
-        layers: [layer("WU-010", "open"), layer("WU-011", "ready", { base: "WU-010" })],
+        layers: [v3Layer("WU-010", "open"), v3Layer("WU-011", "ready", { base: "WU-010" })],
       },
       {
         id: "s2",
         layers: [
-          layer("WU-020", "ready"),
+          v3Layer("WU-020", "ready"),
           ...planned.map((unit, index) =>
-            layer(unit, "planned", { base: index === 0 ? "WU-020" : at(planned, index - 1) }),
+            v3Layer(unit, "planned", { base: index === 0 ? "WU-020" : at(planned, index - 1) }),
           ),
         ],
       },
@@ -238,10 +198,10 @@ describe("selectBoard", () => {
   });
 
   it("test_dcb_tc_030_shows_a_stack_with_no_open_layer_and_a_delivery_with_one_layer", () => {
-    const merged = recordWith([
+    const merged = v3RecordWithStacks([
       {
         id: "s1",
-        layers: [layer("WU-001", "merged"), layer("WU-002", "merged", { base: null })],
+        layers: [v3Layer("WU-001", "merged"), v3Layer("WU-002", "merged", { base: null })],
       },
     ]);
     const s1 = stackOf(selectBoard(merged, NOW), "s1");
@@ -249,7 +209,7 @@ describe("selectBoard", () => {
     expect(s1.merged).toEqual(["WU-001", "WU-002"]);
     expect(s1.canMerge).toBe(false);
 
-    const one = recordWith([{ id: "s1", layers: [layer("WU-001", "planned")] }]);
+    const one = v3RecordWithStacks([{ id: "s1", layers: [v3Layer("WU-001", "planned")] }]);
     const board = selectBoard(one, NOW);
     expect(board.stacks).toHaveLength(1);
     expect(stackOf(board, "s1").layers.map((each) => each.unit)).toEqual(["WU-001"]);
@@ -304,25 +264,25 @@ describe("selectBoard", () => {
       {
         id: "s1",
         layers: [
-          layer("WU-001", "open", { owed: { kind: "code", by: "coder", round: 2, limit: 3 } }),
-          layer("WU-002", "published", {
+          v3Layer("WU-001", "open", { owed: { kind: "code", by: "coder", round: 2, limit: 3 } }),
+          v3Layer("WU-002", "published", {
             base: "WU-001",
             owed: { kind: "rework", by: "coder", round: 1, limit: 3 },
           }),
-          layer("WU-006", "planned", { base: "WU-002" }),
+          v3Layer("WU-006", "planned", { base: "WU-002" }),
         ],
       },
       {
         id: "s2",
         layers: [
-          layer("WU-003", "published", {
+          v3Layer("WU-003", "published", {
             owed: { kind: "forge", by: "forge", round: 0, limit: 3 },
           }),
-          layer("WU-004", "ready", {
+          v3Layer("WU-004", "ready", {
             base: "WU-003",
             owed: { kind: "merge", by: "operator", round: 0, limit: 3 },
           }),
-          layer("WU-005", "conflict", {
+          v3Layer("WU-005", "conflict", {
             base: "WU-004",
             owed: { kind: "decide", by: "operator", round: 3, limit: 3 },
           }),
@@ -331,7 +291,7 @@ describe("selectBoard", () => {
     ];
     const base = read(rawFixture());
     const board = selectBoard(
-      recordWith(stacks, { settings: { ...base.settings, round_limit: 3 } }),
+      v3RecordWithStacks(stacks, { settings: { ...base.settings, round_limit: 3 } }),
       NOW,
     );
     expect(layerOf(board, "WU-001").owed).toBe("owes code · coder, round 2 of 3");
@@ -342,7 +302,7 @@ describe("selectBoard", () => {
     expect(layerOf(board, "WU-006").owed).toBeNull();
 
     const four = selectBoard(
-      recordWith(stacks, { settings: { ...base.settings, round_limit: 4 } }),
+      v3RecordWithStacks(stacks, { settings: { ...base.settings, round_limit: 4 } }),
       NOW,
     );
     expect(layerOf(four, "WU-001").owed).toBe("owes code · coder, round 2 of 4");

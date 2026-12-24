@@ -3,15 +3,8 @@
 // the routes and the controls one reading of the role matrix, of the states each
 // lifecycle action is open in, of the approval's refusal and of the health
 // chip's lifecycle word.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  validateDeliveryRecord,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "./delivery-observation-contract.js";
+import { type DeliveryRecord } from "./delivery-observation-contract.js";
 import {
   DELIVERY_CONTROL_SCHEMA_ID,
   DELIVERY_CONTROL_SCHEMA_VERSION,
@@ -30,15 +23,7 @@ import {
   selectUnmetGates,
 } from "./delivery-selectors.js";
 import type { CaseResult, TestCasesPlan } from "./testbench-contracts.js";
-
-function fixtureRecord(): DeliveryRecord {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL("./__fixtures__/delivery-record.json", import.meta.url), "utf8"),
-  );
-  const parsed = validateDeliveryRecord(raw);
-  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
-  return parsed.data;
-}
+import { deliveryRecord as fixtureRecord, deliveryEvent as event } from "./test/delivery.js";
 
 // The fixture with no review waiting and no provisional gate.
 function plainRecord(state = "running"): DeliveryRecord {
@@ -57,18 +42,6 @@ function plainRecord(state = "running"): DeliveryRecord {
       })),
     },
     lifecycle: { ...record.lifecycle, state },
-  };
-}
-
-function event(seq: number, type: string, payload: Record<string, unknown>): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
   };
 }
 

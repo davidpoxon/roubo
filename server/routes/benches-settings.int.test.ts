@@ -1,221 +1,112 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
+import { beforeEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
-
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-  reloadConfig: vi.fn(),
-}));
-
-vi.mock("../services/state.js", () => ({
-  atomicWrite: vi.fn(),
-}));
-
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const realReadFileSync = actual.default.readFileSync as (...args: unknown[]) => unknown;
-  return {
-    default: {
-      ...actual.default,
-      // Scope the stub to the project roubo.yaml only; delegate every other path
-      // to the real implementation. A blanket stub that returns a constant for
-      // all reads corrupts unrelated fs access in the request pipeline, which
-      // makes express-rate-limit emit a spurious X-Forwarded-For validation
-      // warning once the overrides limiter is mounted on the PUT route.
-      readFileSync: vi.fn((path: unknown, ...rest: unknown[]): unknown =>
-        typeof path === "string" && path.endsWith("roubo.yaml")
-          ? "benches:\n  max: 3\n"
-          : realReadFileSync(path, ...rest),
-      ),
-      mkdirSync: vi.fn(),
-    },
-  };
-});
-
-vi.mock("yaml", () => ({
-  parse: vi.fn().mockReturnValue({}),
-  stringify: vi.fn().mockReturnValue("benches:\n  max: 3\n"),
-}));
-
+import { parse } from "yaml";
+import type { RouboConfig } from "@roubo/shared";
 import router from "./benches-settings.js";
-import * as projectRegistry from "../services/project-registry.js";
-import * as state from "../services/state.js";
-import * as YAML from "yaml";
+import { appWith } from "../test/app.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { consoleLines } from "../test/output.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
-const app = express();
-app.use(express.json());
-app.use("/", router);
+const live = useLiveProjects();
+const app = appWith("/", router);
+const url = "/project-1/benches/overrides";
+let configPath: string;
 
-const MOCK_PROJECT = {
-  id: "project-1",
-  repoPath: "/repo/path",
-  config: {
-    project: { name: "project", displayName: "My Project" },
-    benches: { max: 3 },
-  },
-};
+const saved = () => parse(fs.readFileSync(configPath, "utf8")) as RouboConfig;
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(projectRegistry.getProject).mockReturnValue(MOCK_PROJECT as never);
-  vi.mocked(YAML.parse).mockReturnValue({ benches: { max: 3 } });
-  vi.mocked(YAML.stringify).mockReturnValue("benches:\n  max: 3\n");
-  vi.mocked(state.atomicWrite).mockReturnValue(undefined);
-  vi.mocked(projectRegistry.reloadConfig).mockReturnValue({} as never);
+  const project = live.addProject("project-1", { benches: { max: 3 } });
+  configPath = path.join(project.repoPath, ".roubo", "roubo.yaml");
 });
 
 describe("GET /:projectId/benches/overrides", () => {
-  it("returns all nulls when no bench overrides are set", async () => {
-    const res = await request(app).get("/project-1/benches/overrides");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      enforceIssueDependencies: null,
-    });
+  it("returns null when no bench override is set", async () => {
+    const res = await request(app).get(url).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: null });
   });
 
-  it("returns set values when overrides exist in project config", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue({
-      ...MOCK_PROJECT,
-      config: {
-        ...MOCK_PROJECT.config,
-        benches: {
-          max: 3,
-          enforceIssueDependencies: false,
-        },
-      },
-    } as never);
-    const res = await request(app).get("/project-1/benches/overrides");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      enforceIssueDependencies: false,
-    });
+  it("returns the value of the project config", async () => {
+    live.saveConfig("project-1", { benches: { max: 3, enforceIssueDependencies: false } });
+    const res = await request(app).get(url).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: false });
   });
 
   it("returns 404 when project is not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
-    const res = await request(app).get("/nonexistent/benches/overrides");
-    expect(res.status).toBe(404);
+    const res = await request(app).get("/nonexistent/benches/overrides").expect(404);
+    expect(res.body).toEqual({ error: "Project not found" });
   });
 });
 
 describe("PUT /:projectId/benches/overrides", () => {
-  it("sets enforceIssueDependencies to true and persists", async () => {
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(200);
-    expect(res.body.enforceIssueDependencies).toBe(true);
-    expect(state.atomicWrite).toHaveBeenCalled();
-    expect(projectRegistry.reloadConfig).toHaveBeenCalledWith("project-1");
-    const dumped = vi.mocked(YAML.stringify).mock.calls[0][0] as Record<string, unknown>;
-    expect((dumped.benches as Record<string, unknown>).enforceIssueDependencies).toBe(true);
+  it("saves enforceIssueDependencies in roubo.yaml, and the next read gives it", async () => {
+    const res = await request(app).put(url).send({ enforceIssueDependencies: true }).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: true });
+    expect(saved().benches).toEqual({ max: 3, enforceIssueDependencies: true });
+    const read = await request(app).get(url).expect(200);
+    expect(read.body).toEqual({ enforceIssueDependencies: true });
   });
 
-  it("removes enforceIssueDependencies key when null is sent, preserving other benches fields", async () => {
-    vi.mocked(YAML.parse).mockReturnValue({
-      benches: { max: 3, enforceIssueDependencies: true },
-    });
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: null });
-    expect(res.status).toBe(200);
-    expect(res.body.enforceIssueDependencies).toBe(null);
-    const dumped = vi.mocked(YAML.stringify).mock.calls[0][0] as Record<string, unknown>;
-    const benches = dumped.benches as Record<string, unknown>;
-    expect(benches.max).toBe(3);
-    expect("enforceIssueDependencies" in benches).toBe(false);
+  it("removes the key when null is sent, and keeps the other benches fields", async () => {
+    live.saveConfig("project-1", { benches: { max: 3, enforceIssueDependencies: true } });
+    const res = await request(app).put(url).send({ enforceIssueDependencies: null }).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: null });
+    expect(saved().benches).toEqual({ max: 3 });
+    const read = await request(app).get(url).expect(200);
+    expect(read.body).toEqual({ enforceIssueDependencies: null });
   });
 
-  it("no-ops gracefully when null is sent and no benches section exists", async () => {
-    vi.mocked(YAML.parse).mockReturnValue({ jigs: {} });
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: null });
-    expect(res.status).toBe(200);
-    expect(state.atomicWrite).not.toHaveBeenCalled();
+  it.each([
+    ["the body is empty", "benches:\n  max: 3\n", {}],
+    [
+      "null is sent and there is no benches section",
+      "jigs: {}\n",
+      { enforceIssueDependencies: null },
+    ],
+  ])("leaves the file as it is when %s", async (_case, content, body) => {
+    fs.writeFileSync(configPath, content);
+    const res = await request(app).put(url).send(body).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: null });
+    expect(fs.readFileSync(configPath, "utf8")).toBe(content);
   });
 
   it("returns 404 when project is not found", async () => {
-    vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
     const res = await request(app)
       .put("/nonexistent/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(404);
+      .send({ enforceIssueDependencies: true })
+      .expect(404);
+    expect(res.body).toEqual({ error: "Project not found" });
   });
 
-  it("returns 400 when a field is a string instead of boolean", async () => {
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: "yes" });
-    expect(res.status).toBe(400);
+  it.each(["yes", 1])("returns 400 for the value %j", async (enforceIssueDependencies) => {
+    const res = await request(app).put(url).send({ enforceIssueDependencies }).expect(400);
     expect(res.body.error).toMatch(/boolean/);
+    expect(saved().benches).toEqual({ max: 3 });
   });
 
-  it("returns 400 when a field is a number instead of boolean", async () => {
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: 1 });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/boolean/);
+  it("returns 500 when the file cannot be written", async () => {
+    const res = await whileWriteFails(configPath, async () =>
+      request(app).put(url).send({ enforceIssueDependencies: true }).expect(500),
+    );
+    expect(res.body.error).toMatch(/roubo\.yaml/);
   });
 
-  it("returns 200 and skips disk write when body is empty", async () => {
-    const res = await request(app).put("/project-1/benches/overrides").send({});
-    expect(res.status).toBe(200);
-    expect(state.atomicWrite).not.toHaveBeenCalled();
+  it("saves over a file that holds no object, although the project does not load it", async () => {
+    fs.writeFileSync(configPath, "just a string\n");
+    const lines = consoleLines();
+    const res = await request(app).put(url).send({ enforceIssueDependencies: true }).expect(200);
+    expect(res.body).toEqual({ enforceIssueDependencies: true });
+    expect(saved()).toEqual({ benches: { enforceIssueDependencies: true } });
+    expect(lines).toEqual([expect.stringContaining("outcome=rejected")]);
   });
 
-  it("skips disk write and returns all-null when nulling a key that was never set", async () => {
-    vi.mocked(YAML.parse).mockReturnValue({});
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: null });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      enforceIssueDependencies: null,
-    });
-    expect(state.atomicWrite).not.toHaveBeenCalled();
-  });
-
-  it("returns 500 when atomicWrite throws", async () => {
-    vi.mocked(state.atomicWrite).mockImplementation(() => {
-      throw new Error("Disk full");
-    });
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Disk full");
-  });
-
-  it("treats non-object YAML root as empty config", async () => {
-    vi.mocked(YAML.parse).mockReturnValue("just a string");
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(200);
-    const dumped = vi.mocked(YAML.stringify).mock.calls[0][0] as Record<string, unknown>;
-    expect((dumped.benches as Record<string, unknown>).enforceIssueDependencies).toBe(true);
-  });
-
-  it("succeeds even when reloadConfig throws", async () => {
-    vi.mocked(projectRegistry.reloadConfig).mockImplementation(() => {
-      throw new Error("reload failed");
-    });
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(200);
-  });
-
-  // The PUT handler reads/writes roubo.yaml on disk, so it is rate-limited
-  // (CodeQL js/missing-rate-limiting #86). Asserting the draft-7 RateLimit
-  // headers proves the limiter is wired onto the route.
+  // The PUT handler reads and writes roubo.yaml, so it is rate-limited (CodeQL
+  // js/missing-rate-limiting #86). The draft-7 headers show that the limiter is
+  // on the route.
   it("attaches RateLimit response headers (limiter is mounted)", async () => {
-    const res = await request(app)
-      .put("/project-1/benches/overrides")
-      .send({ enforceIssueDependencies: true });
-    expect(res.status).toBe(200);
+    const res = await request(app).put(url).send({ enforceIssueDependencies: true }).expect(200);
     expect(res.headers["ratelimit"]).toBeDefined();
     expect(res.headers["ratelimit-policy"]).toBeDefined();
   });

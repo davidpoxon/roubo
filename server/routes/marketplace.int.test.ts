@@ -1,580 +1,386 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import express from "express";
+// The marketplace routes over the real catalogs, source registry and installer,
+// with one plugin installed. The internet and the keychain are the stand-ins.
+import { keychain } from "../test/live-keychain.js";
+import {
+  addCatalog,
+  goOffline,
+  publish,
+  putOnline,
+  requests,
+  unsignedCatalog,
+} from "../test/live-catalogs.js";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
-import type { MarketplaceListing, MarketplaceSourceStatus } from "@roubo/shared";
-
-vi.mock("../services/marketplace.js", () => {
-  // The route narrows with `err instanceof marketplace.AmbiguousSourceError`, so
-  // the mock must export a real class: an undefined right-hand side makes
-  // `instanceof` throw a TypeError that the catch would report as a 500, masking
-  // every mapped status (#966).
-  class AmbiguousSourceError extends Error {
-    readonly code = "ambiguous-source" as const;
-    readonly pluginId: string;
-    readonly sourceIds: string[];
-    constructor(pluginId: string, sourceIds: string[]) {
-      super(`Plugin "${pluginId}" is served by ${sourceIds.length} sources.`);
-      this.pluginId = pluginId;
-      this.sourceIds = sourceIds;
-      this.name = "AmbiguousSourceError";
-    }
-  }
-  return {
-    AmbiguousSourceError,
-    listCatalog: vi.fn(),
-    resolveEntry: vi.fn(),
-    install: vi.fn(),
-    update: vi.fn(),
-    invalidateSourceClient: vi.fn(),
-  };
-});
-
-vi.mock("../services/plugin-installer.js", () => {
-  class InstallError extends Error {
-    code: string;
-    constructor(code: string, message: string) {
-      super(message);
-      this.code = code;
-      this.name = "InstallError";
-    }
-  }
-  return { InstallError };
-});
-
-vi.mock("../services/marketplace-sources-state.js", () => ({
-  listSourceSummaries: vi.fn(),
-  addSource: vi.fn(),
-  removeSource: vi.fn(),
-}));
-
+import type { MarketplaceCatalogEntry } from "@roubo/shared";
 import router from "./marketplace.js";
-import * as marketplace from "../services/marketplace.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
-import * as sourcesState from "../services/marketplace-sources-state.js";
+import { getRouboDir } from "../services/state.js";
+import { appWith } from "../test/app.js";
+import { catalogEntry } from "../test/catalog.js";
+import { manifestYaml, useLivePlugins } from "../test/live-plugins.js";
+import {
+  buildArtifact,
+  releaseEntry,
+  whileStagingFails,
+  type Artifact,
+} from "../test/marketplace-install.js";
+import { consoleLines } from "../test/output.js";
+import { whileWriteFails } from "../test/write-fails.js";
 
-const listCatalog = vi.mocked(marketplace.listCatalog);
-const resolveEntry = vi.mocked(marketplace.resolveEntry);
-const install = vi.mocked(marketplace.install);
-const update = vi.mocked(marketplace.update);
-const invalidateSourceClient = vi.mocked(marketplace.invalidateSourceClient);
-const listSourceSummaries = vi.mocked(sourcesState.listSourceSummaries);
-const addSource = vi.mocked(sourcesState.addSource);
-const removeSource = vi.mocked(sourcesState.removeSource);
+const app = appWith("/", router);
+const ACME = "https://acme.example/catalog.json";
+const isoTime = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+const uuid = expect.stringMatching(/^[0-9a-f-]{36}$/);
 
-function makeApp() {
-  const app = express();
-  app.use(express.json());
-  app.use("/api/marketplace", router);
-  return app;
-}
-
-const ENTRY = {
-  id: "redis",
-  name: "Redis",
-  kind: "component" as const,
-  version: "1.3.0",
-  summary: "cache",
-  source: { type: "git" as const, url: "https://example.com/r.git" },
-  provenance: "roubo/plugins@redis",
-  integrity: "sha256-redis",
-  verified: true,
-};
-
-const LISTING: MarketplaceListing = {
-  ...ENTRY,
-  installed: false,
-  installedVersion: null,
-  updateAvailable: false,
-  declaredPermissions: null,
-  lifecycle: null,
-  agentCompatibility: null,
-  hostCompatibility: null,
-  sourceId: FIRST_PARTY_SOURCE_ID,
-};
-
-const FETCHED_AT = "2026-06-28T00:00:00.000Z";
-
-// The always-present built-in source's status row (#962): the fan-out
-// reports it first, and it is never unavailable (its chain has the seed floor).
-const FIRST_PARTY_STATUS: MarketplaceSourceStatus = {
-  id: FIRST_PARTY_SOURCE_ID,
-  url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
-  label: "Roubo first-party",
-  source: "network",
-  fetchedAt: FETCHED_AT,
-  unavailable: false,
-};
-
-// The CatalogResult shape listCatalog now resolves to: the merged listings, the
-// first-party catalog's provenance (source / fetchedAt) for the offline /
-// staleness banner (#851), and the per-source status of every source in the
-// fan-out (#962). GET /plugins forwards all of it.
-function catalogResult(
-  listings: MarketplaceListing[],
-  source: "network" | "cache" = "network",
-  fetchedAt: string | null = FETCHED_AT,
-  sources: MarketplaceSourceStatus[] = [FIRST_PARTY_STATUS],
-): Awaited<ReturnType<typeof marketplace.listCatalog>> {
-  return { listings, source, fetchedAt, sources };
-}
-
-const PREVIEW = {
-  stagingToken: "11111111-1111-1111-1111-111111111111",
-  source: ENTRY.source,
-  manifest: { id: "redis", name: "Redis", version: "1.3.0" },
-} as unknown as Awaited<ReturnType<typeof marketplace.install>>;
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  resolveEntry.mockResolvedValue(ENTRY);
+// `redis` is installed and has a newer release. `valkey` is not installed.
+useLivePlugins("echo", [{ id: "redis", kind: "component", version: "1.2.0" }]);
+const releases: Record<string, Artifact> = {};
+beforeAll(async () => {
+  for (const id of ["redis", "valkey"]) {
+    releases[id] = await buildArtifact(
+      id,
+      "1.3.0",
+      manifestYaml({ id, kind: "component", version: "1.3.0" }),
+    );
+  }
 });
 
-describe("GET /api/marketplace/plugins", () => {
-  it("returns the curated catalog with the network source and fetch timestamp", async () => {
-    listCatalog.mockResolvedValue(catalogResult([LISTING], "network"));
-    const res = await request(makeApp()).get("/api/marketplace/plugins");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+/** The entry of a plugin whose release is online on this host. */
+function released(
+  id: string,
+  overrides: Partial<MarketplaceCatalogEntry> = {},
+  host = "releases.example",
+): MarketplaceCatalogEntry {
+  const assetUrl = `https://${host}/${id}.tgz`;
+  putOnline(assetUrl, fs.readFileSync(releases[id].tgz));
+  return releaseEntry(assetUrl, {
+    id,
+    name: id,
+    kind: "component",
+    version: "1.3.0",
+    integrity: releases[id].digest,
+    ...overrides,
+  });
+}
+
+describe("GET /plugins", () => {
+  const list = async (query = "") => (await request(app).get(`/plugins${query}`).expect(200)).body;
+  const idsOf = (body: { listings: { id: string }[] }) => body.listings.map(({ id }) => id);
+
+  it("lists the catalog of Roubo, with what is installed and the time of the fetch", async () => {
+    const entry = released("redis");
+    await publish([entry]);
+    expect(await list()).toEqual({
       curated: true,
-      listings: [LISTING],
+      listings: [
+        expect.objectContaining({
+          ...entry,
+          installed: true,
+          installedVersion: "1.2.0",
+          updateAvailable: true,
+          sourceId: FIRST_PARTY_SOURCE_ID,
+        }),
+      ],
       source: "network",
-      fetchedAt: FETCHED_AT,
-      sources: [FIRST_PARTY_STATUS],
-    });
-    expect(listCatalog).toHaveBeenCalledWith({
-      q: undefined,
-      kind: undefined,
-      sourceId: undefined,
-    });
-  });
-
-  // CPHM-TC-043 (#851): when the marketplace is unreachable the catalog
-  // degrades to the last-known cache; the route forwards source "cache" + the
-  // cached fetch timestamp so the client can render the offline banner.
-  it("forwards the cache source and fetch timestamp when degraded to the cache", async () => {
-    listCatalog.mockResolvedValue(catalogResult([LISTING], "cache"));
-    const res = await request(makeApp()).get("/api/marketplace/plugins");
-    expect(res.status).toBe(200);
-    expect(res.body.source).toBe("cache");
-    expect(res.body.fetchedAt).toBe(FETCHED_AT);
-    expect(res.body.listings).toHaveLength(1);
-  });
-
-  // CPHM-FR-009 (#851, #993): the empty-listing degrade (no bundled seed
-  // floor) reports source "cache" with a null fetchedAt (nothing was fetched).
-  it("forwards the cache source and a null fetch timestamp on the empty degrade", async () => {
-    listCatalog.mockResolvedValue(catalogResult([], "cache", null));
-    const res = await request(makeApp()).get("/api/marketplace/plugins");
-    expect(res.status).toBe(200);
-    expect(res.body.source).toBe("cache");
-    expect(res.body.fetchedAt).toBeNull();
-  });
-
-  it("passes through q and a valid kind", async () => {
-    listCatalog.mockResolvedValue(catalogResult([]));
-    await request(makeApp()).get("/api/marketplace/plugins?q=red&kind=component");
-    expect(listCatalog).toHaveBeenCalledWith({
-      q: "red",
-      kind: "component",
-      sourceId: undefined,
+      fetchedAt: isoTime,
+      sources: [
+        {
+          id: FIRST_PARTY_SOURCE_ID,
+          url: expect.stringContaining("/catalog.json"),
+          label: expect.any(String),
+          source: "network",
+          fetchedAt: isoTime,
+          unavailable: false,
+        },
+      ],
     });
   });
 
-  // One case per MarketplaceKind, because an unrecognised kind is dropped
-  // SILENTLY (it becomes `undefined`, i.e. no filter, so the chip renders the
-  // whole catalog rather than erroring). A kind added to the union and to the
-  // client's filter tabs but missed in `parseKind` is invisible without this
-  // (AP-FR-022, #1112).
-  it.each(["component", "integration", "agent"] as const)(
-    "passes the %s kind through to the service",
-    async (kind) => {
-      listCatalog.mockResolvedValue(catalogResult([]));
-      await request(makeApp()).get(`/api/marketplace/plugins?kind=${kind}`);
-      expect(listCatalog).toHaveBeenCalledWith({
-        q: undefined,
-        kind,
-        sourceId: undefined,
+  // CPHM-TC-043 (#851): the client shows from when an offline listing is.
+  it("lists the last catalog that it read, with its time, while the marketplace is offline", async () => {
+    await publish([released("redis")]);
+    const online = await list();
+    const lines = consoleLines();
+    await goOffline();
+    expect(await list()).toMatchObject({
+      listings: [{ id: "redis" }],
+      source: "cache",
+      fetchedAt: online.fetchedAt,
+    });
+    expect(lines).toEqual([expect.stringContaining("catalog fetch failed")]);
+  });
+
+  // CPHM-FR-009 (#993): the app has no catalog of its own to fall back on.
+  it("lists nothing, with no time, while it is offline and never read a catalog", async () => {
+    consoleLines();
+    fs.rmSync(path.join(getRouboDir(), "marketplace"), { recursive: true, force: true });
+    await goOffline();
+    expect(await list()).toMatchObject({ listings: [], source: "cache", fetchedAt: null });
+  });
+
+  it("finds plugins by a word and a kind", async () => {
+    await publish([
+      catalogEntry("redis", { kind: "component" }),
+      catalogEntry("red-agent", { kind: "agent" }),
+      catalogEntry("mysql", { kind: "component" }),
+    ]);
+    expect(idsOf(await list("?q=red&kind=component"))).toEqual(["redis"]);
+  });
+
+  // AP-FR-022 (#1112): a kind that the route does not know gives no error and
+  // the whole catalog, so each kind of the filter has a row here.
+  it.each([
+    ["component", ["a-component"]],
+    ["integration", ["an-integration"]],
+    ["agent", ["an-agent"]],
+    ["bogus", ["a-component", "an-integration", "an-agent"]],
+  ])("lists for the kind %s: %j", async (kind, ids) => {
+    await publish([
+      catalogEntry("a-component", { kind: "component" }),
+      catalogEntry("an-integration", { kind: "integration" }),
+      catalogEntry("an-agent", { kind: "agent" }),
+    ]);
+    expect(idsOf(await list(`?kind=${kind}`))).toEqual(ids);
+  });
+
+  // #962: the client has one filter chip for each source.
+  it("lists the plugins of each source, or of the one that the request names", async () => {
+    await publish([catalogEntry("mysql")]);
+    const acme = await addCatalog([catalogEntry("redis")]);
+    const all = await list();
+    expect(all.listings).toMatchObject([
+      { id: "mysql", sourceId: FIRST_PARTY_SOURCE_ID },
+      { id: "redis", sourceId: acme },
+    ]);
+    expect(idsOf(await list(`?sourceId=${acme}`))).toEqual(["redis"]);
+  });
+
+  it("names the source that cannot be read, and lists the other ones", async () => {
+    await publish([catalogEntry("mysql")]);
+    const { body: dead } = await request(app).post("/sources").send({ url: ACME }).expect(201);
+    const lines = consoleLines();
+    expect(await list()).toMatchObject({
+      listings: [{ id: "mysql" }],
+      source: "network",
+      sources: [
+        { id: FIRST_PARTY_SOURCE_ID, unavailable: false },
+        { id: dead.id, url: ACME, label: "acme.example", source: "cache", unavailable: true },
+      ],
+    });
+    expect(lines).toContainEqual(expect.stringContaining(dead.id));
+  });
+});
+
+describe.each([
+  ["install", "valkey"],
+  ["update", "redis"],
+])("POST /plugins/:id/%s", (action, id) => {
+  const post = (body?: object, plugin = id) =>
+    request(app).post(`/plugins/${plugin}/${action}`).send(body);
+
+  it("gets the release ready and answers what the user must confirm", async () => {
+    const entry = released(id);
+    await publish([entry]);
+    const { body } = await post().expect(200);
+    expect(body).toEqual({
+      stagingToken: uuid,
+      manifest: expect.objectContaining({ id, version: "1.3.0" }),
+      source: { type: "release", assetUrl: `https://releases.example/${id}.tgz` },
+    });
+    expect(pluginInstaller.isStagedUpdate(body.stagingToken)).toBe(action === "update");
+  });
+
+  it("answers 400 for an id that no plugin can have", async () => {
+    const { body } = await post({}, "Bad_Id").expect(400);
+    expect(body).toEqual({ error: "Invalid plugin id", code: "invalid-input" });
+  });
+
+  it("answers 404 for a plugin that no catalog has", async () => {
+    const { body } = await post({}, "ghost").expect(404);
+    expect(body).toEqual({ error: "Unknown catalog plugin: ghost", code: "invalid-input" });
+  });
+
+  // CP-TC-107, CP-TC-108, CP-TC-109 and CP-TC-112 have their tests in the
+  // installer and in the marketplace service.
+  it.each<[string, number, string, Partial<MarketplaceCatalogEntry>, (string | Uint8Array)?]>([
+    ["has another digest", 422, "integrity-failed", { integrity: `sha256-${"0".repeat(64)}` }],
+    ["is no archive", 400, "download-failed", {}, "<html>Sign in</html>"],
+    ["is a broken archive", 422, "unpack-failed", {}, Uint8Array.of(0x1f, 0x8b, 8, 0, 1, 2, 3)],
+    ["is withdrawn", 410, "revoked", { revoked: true }],
+    ["is for another Roubo", 400, "incompatible-host", { roubo: "^99.0.0" }],
+  ])("refuses a release that %s with %i %s", async (_what, status, code, entry, bytes) => {
+    await publish([released(id, entry)]);
+    if (bytes) putOnline(`https://releases.example/${id}.tgz`, bytes);
+    const { body } = await post().expect(status);
+    expect(body).toEqual({ error: expect.any(String), code });
+  });
+
+  // CPHMTP-TC-051 (#961)
+  it("refuses a plugin of another source that has no digest, and fetches nothing", async () => {
+    await addCatalog([released(id, { integrity: "" }, "acme.example")]);
+    const { body } = await post().expect(422);
+    expect(body.code).toBe("missing-integrity");
+    expect(requests).not.toContain(`https://acme.example/${id}.tgz`);
+  });
+
+  // CPHM-TC-045, CPHM-TC-050 and CPHM-TC-051
+  it("refuses with 503 while the marketplace is offline", async () => {
+    await publish([released(id)]);
+    consoleLines();
+    await goOffline();
+    const { body } = await post().expect(503);
+    expect(body.code).toBe("marketplace-unreachable");
+  });
+
+  it("answers 500 when it has no place for the release", async () => {
+    await publish([released(id)]);
+    await whileStagingFails(async () => {
+      const { body } = await post().expect(500);
+      expect(body).toEqual({ error: expect.stringContaining("EEXIST"), code: "internal" });
+    });
+  });
+
+  // CPHMTP-FR-005 (#966): the client offers one choice for each source.
+  it.each([undefined, { sourceId: 42 }])(
+    "names the sources when two have the plugin and the body is %j",
+    async (body) => {
+      await publish([released(id)]);
+      const acme = await addCatalog([released(id, {}, "acme.example")]);
+      const res = await post(body).expect(409);
+      expect(res.body).toEqual({
+        error: expect.stringContaining(id),
+        code: "ambiguous-source",
+        sourceIds: [FIRST_PARTY_SOURCE_ID, acme],
       });
     },
   );
 
-  it("ignores an invalid kind", async () => {
-    listCatalog.mockResolvedValue(catalogResult([]));
-    await request(makeApp()).get("/api/marketplace/plugins?kind=bogus");
-    expect(listCatalog).toHaveBeenCalledWith({
-      q: undefined,
-      kind: undefined,
-      sourceId: undefined,
-    });
-  });
-
-  // #962: the source filter chip scopes the merged multi-source list to one
-  // source, so the chosen id is threaded through to the service.
-  it("passes through sourceId so the list can be scoped to one source", async () => {
-    listCatalog.mockResolvedValue(catalogResult([]));
-    await request(makeApp()).get("/api/marketplace/plugins?sourceId=acme-example-1a2b3c4d");
-    expect(listCatalog).toHaveBeenCalledWith({
-      q: undefined,
-      kind: undefined,
-      sourceId: "acme-example-1a2b3c4d",
-    });
-  });
-
-  // #962: the per-source status rows ride back on the response so the client
-  // can render one filter chip per source and call out only the failed one.
-  it("forwards the per-source status of every source in the fan-out", async () => {
-    const acme: MarketplaceSourceStatus = {
-      id: "marketplace-acme-example-1a2b3c4d",
-      url: "https://marketplace.acme.example/catalog.json",
-      label: "marketplace.acme.example",
-      source: "cache",
-      fetchedAt: null,
-      unavailable: true,
-    };
-    listCatalog.mockResolvedValue(
-      catalogResult([LISTING], "network", FETCHED_AT, [FIRST_PARTY_STATUS, acme]),
-    );
-    const res = await request(makeApp()).get("/api/marketplace/plugins");
-    expect(res.status).toBe(200);
-    expect(res.body.sources).toEqual([FIRST_PARTY_STATUS, acme]);
-    // A dead third-party source never flips the first-party offline banner.
-    expect(res.body.source).toBe("network");
-  });
-
-  it("returns 500 on an unexpected error", async () => {
-    listCatalog.mockRejectedValue(new Error("boom"));
-    const res = await request(makeApp()).get("/api/marketplace/plugins");
-    expect(res.status).toBe(500);
-    expect(res.body.code).toBe("internal");
+  it("takes the plugin from the source that the request names", async () => {
+    await publish([released(id)]);
+    const sourceId = await addCatalog([released(id, {}, "acme.example")]);
+    const { body } = await post({ sourceId }).expect(200);
+    expect(body.source.assetUrl).toBe(`https://acme.example/${id}.tgz`);
   });
 });
 
-describe("POST /api/marketplace/plugins/:id/install", () => {
-  it("returns the install preview for a known catalog id", async () => {
-    install.mockResolvedValue(PREVIEW);
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(200);
-    expect(res.body.stagingToken).toBe(PREVIEW.stagingToken);
-    // No body, so no explicit source choice: the id must resolve from exactly one
-    // source (#966).
-    expect(install).toHaveBeenCalledWith("redis", undefined);
-  });
-
-  it("rejects an invalid id with 400", async () => {
-    const res = await request(makeApp()).post("/api/marketplace/plugins/Bad_Id/install");
-    expect(res.status).toBe(400);
-    expect(install).not.toHaveBeenCalled();
-  });
-
-  it("returns 404 for an unknown catalog id", async () => {
-    resolveEntry.mockResolvedValue(null);
-    const res = await request(makeApp()).post("/api/marketplace/plugins/ghost/install");
-    expect(res.status).toBe(404);
-    expect(install).not.toHaveBeenCalled();
-  });
-
-  it("maps an InstallError code to its status", async () => {
-    install.mockRejectedValue(new pluginInstaller.InstallError("clone-failed", "nope"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("clone-failed");
-  });
-
-  // CP-TC-107/108: a tampered/unsigned package fails the integrity check; 422.
-  it("maps integrity-failed to 422", async () => {
-    install.mockRejectedValue(new pluginInstaller.InstallError("integrity-failed", "tampered"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("integrity-failed");
-  });
-
-  // CP-TC-109: a revoked entry is rejected; 410 Gone.
-  it("maps revoked to 410", async () => {
-    install.mockRejectedValue(new pluginInstaller.InstallError("revoked", "withdrawn"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(410);
-    expect(res.body.code).toBe("revoked");
-  });
-
-  // Built-artifact install codes (#849): download-failed maps to 400,
-  // unpack-failed to 422.
-  it("maps download-failed to 400", async () => {
-    resolveEntry.mockReturnValue(ENTRY);
-    install.mockRejectedValue(new pluginInstaller.InstallError("download-failed", "HTTP 404"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("download-failed");
-  });
-
-  it("maps unpack-failed to 422", async () => {
-    resolveEntry.mockReturnValue(ENTRY);
-    install.mockRejectedValue(new pluginInstaller.InstallError("unpack-failed", "zip-slip"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("unpack-failed");
-  });
-
-  // CPHMTP-TC-051 (#961): a third-party entry with no usable per-artifact
-  // digest is uninstallable, and the installer refuses it before fetching the
-  // artifact. The route surfaces that refusal as 422 missing-integrity.
-  it("maps missing-integrity to 422", async () => {
-    resolveEntry.mockReturnValue(ENTRY);
-    install.mockRejectedValue(
-      new pluginInstaller.InstallError("missing-integrity", "no per-artifact digest"),
-    );
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("missing-integrity");
-  });
-
-  // CPHM-TC-045/050/051: a new install while the marketplace is unreachable is
-  // paused; the route maps marketplace-unreachable to 503.
-  it("maps marketplace-unreachable to 503", async () => {
-    install.mockRejectedValue(
-      new pluginInstaller.InstallError("marketplace-unreachable", "offline"),
-    );
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/install");
-    expect(res.status).toBe(503);
-    expect(res.body.code).toBe("marketplace-unreachable");
-  });
+it("installs no plugin that is there, and updates none that is not", async () => {
+  await publish([released("redis"), released("valkey")]);
+  const there = await request(app).post("/plugins/redis/install").expect(409);
+  expect(there.body.code).toBe("duplicate-id");
+  const missing = await request(app).post("/plugins/valkey/update").expect(404);
+  expect(missing.body.code).toBe("update-target-missing");
 });
 
-describe("POST /api/marketplace/plugins/:id/update", () => {
-  it("returns the update preview for a known catalog id", async () => {
-    update.mockResolvedValue(PREVIEW);
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(200);
-    expect(update).toHaveBeenCalledWith("redis", undefined);
-  });
-
-  it("rejects an invalid id with 400", async () => {
-    const res = await request(makeApp()).post("/api/marketplace/plugins/Bad_Id/update");
-    expect(res.status).toBe(400);
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("returns 404 for an unknown catalog id", async () => {
-    resolveEntry.mockResolvedValue(null);
-    const res = await request(makeApp()).post("/api/marketplace/plugins/ghost/update");
-    expect(res.status).toBe(404);
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("maps update-target-missing to 404", async () => {
-    update.mockRejectedValue(new pluginInstaller.InstallError("update-target-missing", "gone"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe("update-target-missing");
-  });
-
-  // CP-TC-112: a tampered update package fails integrity; 422.
-  it("maps integrity-failed to 422 on update", async () => {
-    update.mockRejectedValue(new pluginInstaller.InstallError("integrity-failed", "tampered"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("integrity-failed");
-  });
-
-  // #961: an unsigned entry with no usable digest is equally un-updatable.
-  it("maps missing-integrity to 422 on update", async () => {
-    update.mockRejectedValue(
-      new pluginInstaller.InstallError("missing-integrity", "no per-artifact digest"),
+describe("/sources", () => {
+  const add = (body: object) =>
+    request(app)
+      .post("/sources")
+      .send({ url: ACME, ...body });
+  const remove = (id: string) => request(app).delete(`/sources/${id}`);
+  const sources = async () => (await request(app).get("/sources").expect(200)).body.sources;
+  const stateFile = () => path.join(getRouboDir(), "marketplace-sources.json");
+  const listed = async () =>
+    (await request(app).get("/plugins").expect(200)).body.listings.map(
+      (listing: { id: string }) => listing.id,
     );
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("missing-integrity");
-  });
 
-  // CP-TC-109: a revoked entry cannot be updated; 410.
-  it("maps revoked to 410 on update", async () => {
-    update.mockRejectedValue(new pluginInstaller.InstallError("revoked", "withdrawn"));
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(410);
-    expect(res.body.code).toBe("revoked");
-  });
-
-  it("maps marketplace-unreachable to 503 on update", async () => {
-    update.mockRejectedValue(
-      new pluginInstaller.InstallError("marketplace-unreachable", "offline"),
-    );
-    const res = await request(makeApp()).post("/api/marketplace/plugins/redis/update");
-    expect(res.status).toBe(503);
-    expect(res.body.code).toBe("marketplace-unreachable");
-  });
-});
-
-// Third-party source registry endpoints (#955; CPHMTP-FR-001,
-// CPHMTP-FR-003, CPHMTP-NFR-002, CPHMTP-NFR-003). Persistence, id generation, and
-// credential handling are exercised in marketplace-sources-state.test.ts; here we
-// assert only the HTTP status/shape mapping the route owns.
-const SUMMARY = {
-  id: "example-com-0a1b2c3d",
-  url: "https://example.com/catalog.json",
-  hasCredential: true,
-  registeredAt: "2026-07-16T00:00:00.000Z",
-};
-
-describe("GET /api/marketplace/sources", () => {
-  it("returns the source summaries (first-party plus registered)", async () => {
-    const firstParty = {
-      id: "first-party",
-      url: "https://davidpoxon.github.io/roubo-plugins/catalog.json",
+  it("has the source of Roubo, and each one that the user added", async () => {
+    const { body: added } = await add({}).expect(201);
+    expect(added).toEqual({
+      id: expect.stringMatching(/^acme-example-/),
+      url: ACME,
       hasCredential: false,
-      registeredAt: "1970-01-01T00:00:00.000Z",
-    };
-    listSourceSummaries.mockReturnValue([firstParty, SUMMARY]);
-    const res = await request(makeApp()).get("/api/marketplace/sources");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ sources: [firstParty, SUMMARY] });
-  });
-});
-
-describe("POST /api/marketplace/sources", () => {
-  it("registers a new source with 201 and passes the body through", async () => {
-    addSource.mockResolvedValue({ outcome: "created", source: SUMMARY });
-    const res = await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: SUMMARY.url, credential: "tok", allowHttp: false });
-    expect(res.status).toBe(201);
-    expect(res.body).toEqual(SUMMARY);
-    expect(addSource).toHaveBeenCalledWith({
-      url: SUMMARY.url,
-      credential: "tok",
-      allowHttp: false,
+      registeredAt: isoTime,
     });
+    expect(await sources()).toEqual([
+      expect.objectContaining({ id: FIRST_PARTY_SOURCE_ID, hasCredential: false }),
+      added,
+    ]);
   });
 
-  it("rejects an invalid URL with 400", async () => {
-    addSource.mockResolvedValue({ outcome: "invalid-url" });
-    const res = await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: "not a url" });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("invalid-url");
+  // CPHMTP-NFR-002 and CPHMTP-NFR-003
+  it("saves the credential in the keychain only, and sends no request", async () => {
+    const { body } = await add({ credential: "tok-secret" }).expect(201);
+    expect(body.hasCredential).toBe(true);
+    expect(keychain.secret(`source:${body.id}`, "token")).toBe("tok-secret");
+    expect(JSON.stringify([body, await sources()])).not.toContain("tok-secret");
+    expect(fs.readFileSync(stateFile(), "utf8")).not.toContain("tok-secret");
+    expect(requests).toEqual([]);
   });
 
-  it("returns 409 for an already-registered URL (credential replaced, no new row)", async () => {
-    addSource.mockResolvedValue({ outcome: "replaced", source: SUMMARY });
-    const res = await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: SUMMARY.url, credential: "rotated" });
-    expect(res.status).toBe(409);
-    expect(res.body).toEqual(SUMMARY);
+  it.each([{ url: "not a url" }, { url: "http://acme.example/catalog.json" }, { url: 7 }])(
+    "refuses %j",
+    async (body) => {
+      const res = await add(body).expect(400);
+      expect(res.body).toEqual({ error: "Invalid source URL", code: "invalid-url" });
+      expect(await sources()).toHaveLength(1);
+    },
+  );
+
+  it("takes a source over http only when the user allows it", async () => {
+    const res = await add({ url: "http://acme.example/catalog.json", allowHttp: true }).expect(201);
+    expect(res.body.url).toBe("http://acme.example/catalog.json");
   });
 
-  // A cached client captured the OLD credential at construction, and a rotation
-  // changes neither the id nor the url, so the registry write is the only place
-  // that knows the client is stale (#962).
-  it("drops the source's cached client when a rotation replaces its credential", async () => {
-    addSource.mockResolvedValue({ outcome: "replaced", source: SUMMARY });
-    await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: SUMMARY.url, credential: "rotated" });
-    expect(invalidateSourceClient).toHaveBeenCalledWith(SUMMARY.id);
+  // #962: the app keeps the client of a source, with the credential that it had.
+  it("reads a source with its new credential after the user adds it again", async () => {
+    putOnline(ACME, unsignedCatalog([catalogEntry("redis")]), "new");
+    consoleLines();
+    const { body: first } = await add({ credential: "old" }).expect(201);
+    expect(await listed()).toEqual([]);
+
+    const again = await add({ credential: "new" }).expect(409);
+
+    expect(again.body).toEqual(first);
+    expect(await sources()).toHaveLength(2);
+    expect(await listed()).toEqual(["redis"]);
   });
 
-  it("drops any client left over from a same-URL row on a fresh registration", async () => {
-    addSource.mockResolvedValue({ outcome: "created", source: SUMMARY });
-    await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: SUMMARY.url, credential: "tok" });
-    expect(invalidateSourceClient).toHaveBeenCalledWith(SUMMARY.id);
+  it("adds no source when the keychain refuses its credential", async () => {
+    keychain.refuse("the keychain is locked");
+    const res = await add({ credential: "tok" }).expect(500);
+    expect(res.body).toEqual({ error: "the keychain is locked", code: "internal" });
+    expect(await sources()).toHaveLength(1);
   });
 
-  it("returns 500 when the store throws (e.g. keyring unavailable)", async () => {
-    addSource.mockRejectedValue(new Error("keyring unavailable"));
-    const res = await request(makeApp())
-      .post("/api/marketplace/sources")
-      .send({ url: SUMMARY.url, credential: "tok" });
+  it("removes a source, and reads its catalog again when the user adds it again", async () => {
+    const id = await addCatalog([catalogEntry("redis")]);
+    expect(await listed()).toEqual(["redis"]);
+
+    await remove(id).expect(204);
+
+    expect(await sources()).toHaveLength(1);
+    expect(await listed()).toEqual([]);
+    await addCatalog([catalogEntry("mysql")]);
+    expect(await listed()).toEqual(["mysql"]);
+  });
+
+  it("reads the catalog again when the user adds a source that they removed by hand", async () => {
+    await addCatalog([catalogEntry("redis")]);
+    expect(await listed()).toEqual(["redis"]);
+    fs.rmSync(stateFile());
+    putOnline(ACME, unsignedCatalog([catalogEntry("mysql")]));
+
+    await add({}).expect(201);
+
+    expect(await listed()).toEqual(["mysql"]);
+  });
+
+  it("does not remove the source of Roubo, or one that is not there", async () => {
+    const roubo = await remove(FIRST_PARTY_SOURCE_ID).expect(403);
+    expect(roubo.body.code).toBe("forbidden");
+    const missing = await remove("ghost-00000000").expect(404);
+    expect(missing.body).toEqual({ error: "Unknown source: ghost-00000000", code: "not-found" });
+  });
+
+  it("keeps a source when the removal cannot be saved", async () => {
+    const { body } = await add({}).expect(201);
+    const res = await whileWriteFails(stateFile(), async () => remove(body.id));
     expect(res.status).toBe(500);
     expect(res.body.code).toBe("internal");
-    expect(invalidateSourceClient).not.toHaveBeenCalled();
-  });
-});
-
-describe("DELETE /api/marketplace/sources/:id", () => {
-  it("removes a registered source with 204 and drops its cached client", async () => {
-    removeSource.mockResolvedValue("removed");
-    const res = await request(makeApp()).delete(`/api/marketplace/sources/${SUMMARY.id}`);
-    expect(res.status).toBe(204);
-    expect(removeSource).toHaveBeenCalledWith(SUMMARY.id);
-    // The client would otherwise outlive a same-URL re-registration.
-    expect(invalidateSourceClient).toHaveBeenCalledWith(SUMMARY.id);
-  });
-
-  it("refuses to remove the first-party source with 403", async () => {
-    removeSource.mockResolvedValue("first-party");
-    const res = await request(makeApp()).delete("/api/marketplace/sources/first-party");
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe("forbidden");
-  });
-
-  it("returns 404 for an unknown source id", async () => {
-    removeSource.mockResolvedValue("not-found");
-    const res = await request(makeApp()).delete("/api/marketplace/sources/ghost-00000000");
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe("not-found");
-  });
-});
-
-// #966 (CPHMTP-FR-005): a cross-source id collision surfaces as a typed 409
-// carrying the contributing source ids, at BOTH the install and update paths. It
-// is deliberately not an InstallError: that channel flattens to { error, code }
-// and would drop the sourceIds the client needs to offer the pick-a-source choices.
-describe("ambiguous-source refusal (#966)", () => {
-  const SOURCE_IDS = [FIRST_PARTY_SOURCE_ID, "marketplace-acme-example-1a2b3c4d"];
-
-  function ambiguous(): Error {
-    return new marketplace.AmbiguousSourceError("database", SOURCE_IDS);
-  }
-
-  it("maps an ambiguous install to 409 with the source ids", async () => {
-    install.mockRejectedValue(ambiguous());
-    const res = await request(makeApp()).post("/api/marketplace/plugins/database/install");
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("ambiguous-source");
-    // The payload the client renders its install-from choices from; a flattened
-    // body would leave it with nothing to offer.
-    expect(res.body.sourceIds).toEqual(SOURCE_IDS);
-    expect(res.body.error).toContain("database");
-  });
-
-  // AC3: enforced at the update path too, not only install.
-  it("maps an ambiguous update to 409 with the source ids", async () => {
-    update.mockRejectedValue(ambiguous());
-    const res = await request(makeApp()).post("/api/marketplace/plugins/database/update");
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("ambiguous-source");
-    expect(res.body.sourceIds).toEqual(SOURCE_IDS);
-  });
-
-  it("forwards an explicit sourceId from the install body", async () => {
-    install.mockResolvedValue(PREVIEW);
-    const res = await request(makeApp())
-      .post("/api/marketplace/plugins/database/install")
-      .send({ sourceId: "marketplace-acme-example-1a2b3c4d" });
-    expect(res.status).toBe(200);
-    expect(install).toHaveBeenCalledWith("database", "marketplace-acme-example-1a2b3c4d");
-  });
-
-  it("forwards an explicit sourceId from the update body", async () => {
-    update.mockResolvedValue(PREVIEW);
-    const res = await request(makeApp())
-      .post("/api/marketplace/plugins/database/update")
-      .send({ sourceId: "marketplace-acme-example-1a2b3c4d" });
-    expect(res.status).toBe(200);
-    expect(update).toHaveBeenCalledWith("database", "marketplace-acme-example-1a2b3c4d");
-  });
-
-  // A malformed sourceId is not a 400: it reads as "no choice", and the service
-  // rejects it against the sources that actually serve the id.
-  it("treats a non-string sourceId as no choice", async () => {
-    install.mockResolvedValue(PREVIEW);
-    const res = await request(makeApp())
-      .post("/api/marketplace/plugins/database/install")
-      .send({ sourceId: 42 });
-    expect(res.status).toBe(200);
-    expect(install).toHaveBeenCalledWith("database", undefined);
+    expect(await sources()).toHaveLength(2);
   });
 });

@@ -1,10 +1,6 @@
 // The plan confirmation selectors (DCB-WU-009; DCB-TC-038, DCB-TC-041,
 // DCB-TC-042, DCB-TC-044, DCB-TC-132, DCB-TC-133).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { DeliveryV3Control, DeliveryV3Record } from "../contract";
 import {
   PERMISSION_DENIAL_TEXT,
   SOFT_BUDGET_ERROR,
@@ -27,29 +23,8 @@ import {
   waitingPlanConfirm,
   waitingPlanEdits,
 } from "./plan";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const RECORD = path.resolve(here, "../fixtures/delivery-record.running.valid.json");
-
-function record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(RECORD, "utf8")) as DeliveryV3Record;
-}
-
-function control(
-  seq: number,
-  kind: DeliveryV3Control["kind"],
-  data: Record<string, unknown>,
-): DeliveryV3Control {
-  return {
-    contract: "3.0.0",
-    control_seq: seq,
-    at: "2026-12-15T09:00:00Z",
-    author: "Ada",
-    kind,
-    target: null,
-    data,
-  } as DeliveryV3Control;
-}
+import { deliveryV3Record as record } from "../../test/delivery.js";
+import { v3Control as control } from "../../test/delivery-v3.js";
 
 describe("selectPlan", () => {
   it("dcb_wu_009_shows_the_stacks_the_units_the_roles_the_limit_and_the_estimates", () => {

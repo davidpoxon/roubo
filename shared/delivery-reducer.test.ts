@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   validateDeliveryRecord,
   type DeliveryEvent,
   type DeliveryRecord,
@@ -25,17 +22,9 @@ import { selectProvisionalMarks, selectReviewStack } from "./delivery-selectors.
 import type { GateLifecycle } from "./gate-evaluator.js";
 import type { Resolution } from "./lifecycle-resolver.js";
 import type { Case, CaseResult, CaseStatus, TestCasesPlan } from "./testbench-contracts.js";
+import { deliveryRecord as fixtureRecord, deliveryEvent } from "./test/delivery.js";
 
 // ── Fixtures ──
-
-const fixtureRecord = (): DeliveryRecord => {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL("./__fixtures__/delivery-record.json", import.meta.url), "utf8"),
-  );
-  const parsed = validateDeliveryRecord(raw);
-  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
-  return parsed.data;
-};
 
 // The fixture's `last_event_seq` is 7, so its stream continues at 8.
 let nextSeq = 8;
@@ -47,16 +36,7 @@ function event(
 ): DeliveryEvent {
   const seq = options.seq ?? nextSeq;
   if (options.seq === undefined) nextSeq += 1;
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    payload,
-    ...(options.unit_id !== undefined ? { unit_id: options.unit_id } : {}),
-  };
+  return deliveryEvent(seq, type, payload, options.unit_id);
 }
 
 // Build a run of events with consecutive seqs from 8.

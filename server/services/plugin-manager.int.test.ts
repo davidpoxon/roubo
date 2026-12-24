@@ -10,14 +10,16 @@ import type {
   PluginRecord,
 } from "@roubo/shared";
 import type { ConnectionStatus } from "@roubo/plugin-sdk";
-import { oneTurn, quiet } from "../test/waits.js";
+import { oneTurn, quiet, waitFor } from "../test/waits.js";
 
 vi.mock("./project-registry.js", () => ({
   getProjects: vi.fn(() => []),
 }));
+
 vi.mock("./active-plugin.js", () => ({
   resolveActivePlugin: vi.fn(() => null),
 }));
+
 // FR-004 / NFR-001: uninstall/disable evict the persistent disk cache. Mock the
 // query service so the call-site is asserted without touching the real on-disk
 // cache or pulling its module graph into the plugin-manager unit tests.
@@ -25,6 +27,7 @@ const cutListMocks = vi.hoisted(() => ({
   evictPlugin: vi.fn<(id: string) => void>(),
   evictProject: vi.fn<(id: string) => void>(),
 }));
+
 vi.mock("./cut-list-query-service.js", () => ({
   cutListQueryService: cutListMocks,
 }));
@@ -43,6 +46,7 @@ const enableStateMocks = vi.hoisted(() => {
     removePlugin: vi.fn<(id: string) => void>(),
   };
 });
+
 vi.mock("./plugin-enable-state.js", () => enableStateMocks);
 
 // #884 (CP-TC-096): uninstall drops the plugin's ConsentRecord. Mock the
@@ -53,6 +57,7 @@ const consentStateMocks = vi.hoisted(() => ({
   removeConsent: vi.fn<(id: string) => void>(),
   hasConsent: vi.fn<(id: string) => boolean>(() => true),
 }));
+
 vi.mock("./plugin-consent-state.js", () => consentStateMocks);
 
 // #966 (CPHMTP-FR-005/006): makeRecord stamps a rebuilt record with the
@@ -66,23 +71,18 @@ const provenanceStateMocks = vi.hoisted(() => ({
   removeProvenance: vi.fn<(id: string) => void>(),
   markOrphanedBySource: vi.fn<(sourceId: string) => number>(() => 0),
 }));
+
 vi.mock("./plugin-provenance-state.js", () => provenanceStateMocks);
 
 // dockerode is lazy-imported by the real isolation probe (#684) and by
 // ensureImage (#742). Mock it so the boot-install and image-pull branches can
 // be exercised without a live daemon. Individual mocks are reassigned per test.
 let dockerPingMock: () => Promise<unknown> = () => Promise.reject(new Error("no daemon"));
+
 // ensureImage mocks: inspect resolves when the image is present, rejects when absent.
 let dockerInspectMock: () => Promise<unknown> = () =>
   Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
-let dockerPullMock: (
-  image: string,
-  cb: (err: Error | null, stream: { pipe: () => void } | null) => void,
-) => void = (_image, cb) => cb(null, { pipe: () => {} });
-let dockerFollowProgressMock: (stream: unknown, cb: (err: Error | null) => void) => void = (
-  _stream,
-  cb,
-) => cb(null);
+
 // removeSandboxContainer mock (#1501): a stop of a docker-tier plugin
 // force-removes its named container through getContainer(name).remove().
 let dockerRemoveMock: (name: string, opts: unknown) => Promise<unknown> = () => Promise.resolve();
@@ -125,6 +125,7 @@ const childProcessControl = vi.hoisted(() => ({
   override: null as SpawnFn | null,
   real: null as SpawnFn | null,
 }));
+
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   childProcessControl.real = actual.spawn;
@@ -152,6 +153,7 @@ const hostHandlersControl = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   failOnClose: false,
 }));
+
 vi.mock("./plugin-host-api.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./plugin-host-api.js")>();
   return {
@@ -190,6 +192,7 @@ const manifestSchemaControl = vi.hoisted(() => ({
   preFloor: false,
   drop: ["choiceProbes"] as string[],
 }));
+
 vi.mock("../../shared/plugin-manifest-schema.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../shared/plugin-manifest-schema.js")>();
   const { z } = await import("zod");
@@ -214,6 +217,7 @@ vi.mock("../../shared/plugin-manifest-schema.js", async (importOriginal) => {
 // test can leave a stopped child alive and deliver its exit later (#1387).
 // One-shot and off by default: every other call is the real tree-kill.
 const treeKillControl = vi.hoisted(() => ({ failNextSigkill: false }));
+
 vi.mock("tree-kill", async (importOriginal) => {
   const real = (await importOriginal<typeof import("tree-kill")>()).default;
   return {
@@ -258,6 +262,12 @@ beforeEach(() => {
 import * as pluginManager from "./plugin-manager.js";
 import * as projectRegistry from "./project-registry.js";
 import * as activePlugin from "./active-plugin.js";
+import { need } from "../../shared/test/items.js";
+import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
+import { methodNotFound } from "../test/plugins.js";
+
+let dockerPullMock = pullsAtOnce;
+let dockerFollowProgressMock = progressEnds;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_ROOT = path.join(here, "__fixtures__", "plugins");
@@ -309,15 +319,6 @@ async function makeSandbox(opts: { bundled?: string[]; user?: string[] }): Promi
   };
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
-}
-
 async function waitForProcessGone(pid: number): Promise<void> {
   await waitFor(() => {
     try {
@@ -327,13 +328,6 @@ async function waitForProcessGone(pid: number): Promise<void> {
       return true;
     }
   }, 5_000);
-}
-
-function need<T>(value: T | undefined | null, label: string): T {
-  if (value === null || value === undefined) {
-    throw new Error(`expected ${label} to be defined`);
-  }
-  return value;
 }
 
 function findRecord(records: PluginRecord[], id: string, source?: string): PluginRecord {
@@ -3207,12 +3201,6 @@ describe("getConnectionStatus (IP-WU-044)", () => {
   type InvokerArgs = [string, string, unknown, { timeoutMs?: number } | undefined];
   let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;
 
-  function methodNotFound(method: string): Error & { code: string } {
-    const err = new Error(`Method not found: ${method}`) as Error & { code: string };
-    err.code = "MethodNotFound";
-    return err;
-  }
-
   beforeEach(() => {
     pluginManager.__test.reset();
     vi.useFakeTimers();
@@ -3854,8 +3842,8 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
       vi.spyOn(os, "arch").mockReturnValue("x64");
       // Default: image already present (no pull), ping succeeds.
       dockerInspectMock = () => Promise.resolve({ Id: "sha256:abc" });
-      dockerPullMock = (_image, cb) => cb(null, { pipe: () => {} });
-      dockerFollowProgressMock = (_stream, cb) => cb(null);
+      dockerPullMock = pullsAtOnce;
+      dockerFollowProgressMock = progressEnds;
     });
 
     afterEach(() => {
@@ -3867,8 +3855,8 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
       dockerPingMock = () => Promise.reject(new Error("no daemon"));
       dockerInspectMock = () =>
         Promise.reject(Object.assign(new Error("No such image"), { statusCode: 404 }));
-      dockerPullMock = (_image, cb) => cb(null, { pipe: () => {} });
-      dockerFollowProgressMock = (_stream, cb) => cb(null);
+      dockerPullMock = pullsAtOnce;
+      dockerFollowProgressMock = progressEnds;
     });
 
     it("falls back to the broker-only floor (plugin starts on floor) when ensureImage fails (#742)", async () => {

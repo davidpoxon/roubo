@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import type { AuditEntry, BrokerContext, BrokerPermissionCategory } from "@roubo/shared";
 import {
   registerBrokerHandlers,
@@ -8,6 +8,7 @@ import {
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as benchManager from "./bench-manager.js";
+import { makeConnection } from "../test/plugin-broker.js";
 
 // End-to-end wiring for #686: a privileged broker call made over a
 // component plugin's live connection must accumulate an AuditEntry into the
@@ -16,24 +17,6 @@ import * as benchManager from "./bench-manager.js";
 // uses: the broker's per-call BrokerContextResolver -> the plugin-manager
 // registry -> bench-manager's recordAuditEntry sink -> queryAuditLog. It uses a
 // fake JSON-RPC connection (no spawned plugin) so the test is hermetic.
-
-function makeConnection(): JsonRpcConnection & {
-  handlers: Map<string, (params: unknown) => unknown>;
-} {
-  const handlers = new Map<string, (params: unknown) => unknown>();
-  return {
-    sendRequest: vi.fn(),
-    sendNotification: vi.fn(),
-    onRequest: vi.fn((method: string, handler: (params: unknown) => unknown) => {
-      handlers.set(method, handler);
-    }),
-    onNotification: vi.fn(),
-    onError: vi.fn(),
-    onClose: vi.fn(),
-    dispose: vi.fn(),
-    handlers,
-  } as unknown as JsonRpcConnection & { handlers: Map<string, (params: unknown) => unknown> };
-}
 
 const PROJECT = "wiring-project";
 const OTHER_PROJECT = "other-wiring-project";

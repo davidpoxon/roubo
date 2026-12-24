@@ -25,13 +25,7 @@ import {
   WRITTEN_CONTROL_DATA as DATA,
   writtenControl,
 } from "./test/written-controls";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../test/items.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(here, "fixtures");

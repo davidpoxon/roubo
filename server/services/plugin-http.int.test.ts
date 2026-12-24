@@ -3,13 +3,16 @@ import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { Agent, EnvHttpProxyAgent } from "undici";
-import type { PluginManifest } from "@roubo/shared";
 import {
   createPluginFetcher,
   PluginPermissionDeniedError,
   PluginUnsupportedResponseError,
   type PluginHttpLogLine,
 } from "./plugin-http.js";
+import { makeManifest, makePermissions } from "../test/plugins.js";
+
+const manifest = (hosts: string[]) =>
+  makeManifest({ permissions: makePermissions({ network: { hosts } }) });
 
 // Self-signed cert for localhost, generated at planning time. Used only by the
 // TLS opt-in test. Embedded to keep the test hermetic (no openssl shellout).
@@ -63,24 +66,6 @@ lqjpW2C/97KzUYMrd4HSCYP2iktXFeM7pvTVdNVnnB2BjO/6NESp1Qqgaa7sVYZx
 vcGapDyrafTKZgHDtXrKbLU=
 -----END PRIVATE KEY-----
 `;
-
-function manifest(hosts: string[]): PluginManifest {
-  return {
-    id: "test-plugin",
-    name: "Test plugin",
-    version: "0.0.1",
-    description: "Test plugin",
-    kind: "integration",
-    roubo: "1.0.0",
-    entry: "index.js",
-    permissions: {
-      network: { hosts },
-      credentials: { slots: [] },
-      filesystem: { paths: [] },
-      processes: false,
-    },
-  };
-}
 
 interface RunningServer<T extends http.Server | https.Server> {
   server: T;

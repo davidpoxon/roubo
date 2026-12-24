@@ -17,7 +17,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EventEmitter } from "node:events";
 import type { AgentLaunchFailure, PluginManifest, PluginRecord } from "@roubo/shared";
 import type { JsonRpcConnection } from "./plugin-rpc.js";
 
@@ -35,9 +34,11 @@ const pluginManagerMocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   HOST_API_VERSION: "1.4.0",
 }));
+
 vi.mock("./plugin-manager.js", () => pluginManagerMocks);
 vi.mock("./plugin-consent-state.js", () => ({ hasConsent: vi.fn(() => true) }));
 vi.mock("./agent-overrides.js", () => ({ getEffectiveAgentConfig: vi.fn(() => ({})) }));
+
 vi.mock("./agent-project-overrides.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agent-project-overrides.js")>();
   return { ...actual, getProjectAgentOverrides: vi.fn(() => ({})) };
@@ -47,13 +48,16 @@ const stateMocks = vi.hoisted(() => ({
   atomicWrite: vi.fn(),
   getRouboDir: () => path.join(os.tmpdir(), "roubo-launch-failure-e2e"),
 }));
+
 vi.mock("./state.js", () => stateMocks);
+
 vi.mock("./notification.js", () => ({
   dismissBySession: vi.fn(),
   createNotification: vi.fn(),
   dismissWaitingForSession: vi.fn().mockReturnValue(false),
   WAITING_NOTIFICATION_TYPES: new Set(["terminal-waiting", "agent-waiting"]),
 }));
+
 vi.mock("./bench-manager.js", () => ({ getBench: vi.fn(() => undefined) }));
 
 const execMocks = vi.hoisted(() => ({ runCommand: vi.fn() }));
@@ -61,6 +65,7 @@ vi.mock("./exec.js", () => execMocks);
 
 /** The agent CLI's own `--version` output, simulated at the probe runner's spawn (#1266). */
 const probeSpawnMocks = vi.hoisted(() => ({ spawnProbe: vi.fn() }));
+
 vi.mock("./probe-spawn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./probe-spawn.js")>()),
   ...probeSpawnMocks,
@@ -69,6 +74,7 @@ vi.mock("./probe-spawn.js", async (importOriginal) => ({
 const envMocks = vi.hoisted(() => ({
   resolveAgentCommand: vi.fn((command: string) => command),
 }));
+
 vi.mock("./env.js", () => ({
   AgentCommandNotFoundError: class AgentCommandNotFoundError extends Error {
     constructor(
@@ -99,6 +105,7 @@ import {
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
 import { resetAgentVersionProbeCache } from "./agent-version-probe.js";
 import { AgentCommandNotFoundError } from "./env.js";
+import { createMockPty as mockPty } from "../test/terminal.js";
 
 const VERSION_PROBE = {
   args: ["--version"],
@@ -107,23 +114,6 @@ const VERSION_PROBE = {
   testedCeiling: "2.1.205",
 };
 
-function mockPty() {
-  const emitter = new EventEmitter();
-  return {
-    write: vi.fn(),
-    resize: vi.fn(),
-    kill: vi.fn(),
-    onData: (fn: (data: string) => void) => {
-      emitter.on("data", fn);
-      return { dispose: () => emitter.removeListener("data", fn) };
-    },
-    onExit: (fn: (e: { exitCode: number }) => void) => {
-      emitter.on("exit", fn);
-      return { dispose: () => emitter.removeListener("exit", fn) };
-    },
-    _emit: (event: string, data: unknown) => emitter.emit(event, data),
-  };
-}
 type MockPty = ReturnType<typeof mockPty>;
 
 function lastPty(): MockPty {

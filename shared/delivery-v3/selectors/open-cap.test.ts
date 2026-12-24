@@ -11,6 +11,7 @@ import { openLayersText, selectV3Header } from "../view";
 import { MERGE_BUTTON_TEXT } from "./can-merge";
 import { openCapPromptShows, openCapText, selectOpenCapPrompt } from "./open-cap";
 import { selectStrip } from "./strip";
+import { afterMergeOfWu002 } from "../../test/delivery-v3.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NOW = "2026-12-15T09:40:00Z";
@@ -64,29 +65,6 @@ function recordOf(
   };
 }
 
-/** The ready-cap record after the merge of WU-002 on the forge. */
-function afterMergeOfWu002(): DeliveryV3Record {
-  const record = readyCap();
-  return {
-    ...record,
-    stacks: record.stacks.map((stack) => ({
-      ...stack,
-      layers: stack.layers.map((entry) =>
-        entry.unit === "WU-002" ? { ...entry, state: "merged" as const, wait: null } : entry,
-      ),
-    })),
-    units: record.units.map((unit) =>
-      unit.id === "WU-002" ? { ...unit, status: "merged" as const } : unit,
-    ),
-    open: {
-      count: 4,
-      cap: 5,
-      units: ["WU-003", "WU-004", "WU-005", "WU-006"],
-      ready_units: ["WU-004"],
-    },
-  };
-}
-
 describe("DCB-TC-015 the prompt at the open cap of five", () => {
   it("test_dcb_tc_015_names_each_ready_layer_from_the_lowest_up_with_its_merge_button", () => {
     const record = readyCap();
@@ -130,7 +108,7 @@ describe("DCB-TC-015 the prompt at the open cap of five", () => {
   });
 
   it("test_dcb_tc_015_after_a_merge_on_the_forge_shows_no_prompt_and_4_of_5_open", () => {
-    const record = afterMergeOfWu002();
+    const record = afterMergeOfWu002(readyCap());
     expect(selectOpenCapPrompt(record, NOW)).toBeNull();
     expect(selectV3Header(record).openText).toBe("4 of 5 open · 1 ready");
     const items = selectStrip(record, NO_SESSION, NOW);

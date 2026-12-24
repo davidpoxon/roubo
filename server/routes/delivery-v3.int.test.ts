@@ -2,57 +2,21 @@
 // workspace on disk (DCB-FR-002, DCB-FR-005; DCB-TC-004, DCB-TC-005,
 // DCB-TC-007, DCB-TC-008, DCB-TC-010).
 //
-// What runs for real: GET /view and GET /v3/timeline (routes/delivery-v3.ts),
-// the old delivery routes (routes/delivery.ts) for the controls of the old
-// contract, the event endpoint with its body parser (routes/delivery-hooks.ts),
-// the record service, the v3 event log, the old control outbox and the record
-// loader. The bench manager, the state file write, the terminal service and the
-// operator's git identity are stand-ins.
+// The server runs for real, with its state file and git. Only the process of a
+// terminal session is a stand-in.
+import { openSession, useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  isBenchLive: vi.fn(() => true),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-vi.mock("../services/state.js", async (importOriginal) => ({
-  updateBench: vi.fn(),
-  toPersistedBench: (await importOriginal<typeof import("../services/state.js")>())
-    .toPersistedBench,
-}));
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-  getSessionAttention: vi.fn(() => null),
-}));
-vi.mock("../services/git-helpers.js", () => ({
-  resolveGitIdentity: vi.fn(),
-}));
-vi.mock("../services/project-registry.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/project-registry.js")>();
-  return { ...actual, getProject: vi.fn(actual.getProject) };
-});
-
-import * as benchManager from "../services/bench-manager.js";
-import { getSession, getSessionAttention } from "../services/terminal.js";
-import { resolveGitIdentity } from "../services/git-helpers.js";
-import * as projectRegistry from "../services/project-registry.js";
+import { getSessionAttention, noteWaitingNotification } from "../services/terminal.js";
 import {
   deliveryControlsOf,
   forgetDeliveryControlMemory,
@@ -62,46 +26,28 @@ import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
 import { _resetV3EventLogsForTest } from "../services/delivery-v3/event-log.js";
-import { makeBench } from "../test/fixtures.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import deliveryRouter from "./delivery.js";
 import deliveryV3Router from "./delivery-v3.js";
-
-// The item at `index`, which the test knows is there.
-function at<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`no item at ${index}`);
-  return item;
-}
+import { at } from "../../shared/test/items.js";
+import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { useLiveProjects } from "../test/live-projects.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const V3_RECORD = path.resolve(
-  here,
-  "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-);
 const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 
 const TOKEN = "delivery-token-for-the-v3-routes";
-
-function v3Record(): DeliveryV3Record {
-  return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as DeliveryV3Record;
-}
 
 function oldRecord(): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")) as Record<string, unknown>;
 }
 
-let tmp: string;
+const live = useLiveProjects();
+useLiveTerminal();
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
-
-function writeRecord(record: unknown): void {
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-}
 
 // A record whose layer WU-002 has the state `state`.
 function withLayerState(record: DeliveryV3Record, state: "published" | "ready"): DeliveryV3Record {
@@ -144,25 +90,15 @@ function boardState(body: DeliveryView): string | undefined {
 }
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-v3-routes-"));
-  specFolder = path.join(tmp, ".specifications", "demo-spec");
+  specFolder = path.join(live.dir, ".specifications", "demo-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = makeBench({
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
-    workspacePath: tmp,
+    workspacePath: live.dir,
     variant: "specbench",
-    focusedSpecPath: path.join(tmp, ".specifications", "demo-spec"),
+    focusedSpecPath: specFolder,
     deliveryBindMode: "launch",
     deliveryTokenHash: hashDeliveryToken(TOKEN),
-  });
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, id) =>
-    projectId === "demo" && id === 1 ? bench : undefined,
-  );
-  vi.mocked(getSession).mockReturnValue(undefined);
-  vi.mocked(resolveGitIdentity).mockResolvedValue({
-    name: "Ada Operator",
-    email: "ada@example.test",
   });
   forgetDeliveryEventLog();
   forgetDeliveryControlMemory();
@@ -179,12 +115,11 @@ beforeEach(() => {
 
 afterEach(() => {
   _resetRecordServiceForTest();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("GET /view", () => {
   it("answers v3 with now, the record, the controls, the history and the session for a record of contract 3", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     const body = await view();
     expect(body.contract).toBe("v3");
     if (body.contract !== "v3") return;
@@ -206,57 +141,46 @@ describe("GET /view", () => {
     expect(Number.isNaN(Date.parse(body.now))).toBe(false);
   });
 
-  it("dcb_wu_029_gives_the_forge_origin_of_the_project_from_its_repo_and_not_from_the_record", async () => {
-    const config = { project: { repo: "https://ghe.example.com/acme/app" } };
-    vi.mocked(projectRegistry.getProject).mockImplementation(
-      (projectId) =>
-        (projectId === "demo" ? { config } : undefined) as ReturnType<
-          typeof projectRegistry.getProject
-        >,
-    );
-    try {
-      writeRecord(v3Record());
+  it.each([
+    ["https://ghe.example.com/acme/app", "https://ghe.example.com"],
+    ["acme/app", "https://github.com"],
+  ])(
+    "dcb_wu_029_gives_the_forge_origin_of_the_project_repo_%s_and_not_of_the_record",
+    async (repo, origin) => {
+      live.addProject("demo", { project: { name: "demo", displayName: "Demo", repo } });
+      writeDeliveryRecord(specFolder, v3Record());
       const body = await view();
-      expect(body.contract === "v3" && body.forgeOrigin).toBe("https://ghe.example.com");
-
-      config.project.repo = "acme/app";
-      _resetRecordServiceForTest();
-      const next = await view();
-      expect(next.contract === "v3" && next.forgeOrigin).toBe("https://github.com");
-    } finally {
-      vi.mocked(projectRegistry.getProject).mockRestore();
-    }
-  });
+      expect(body.contract === "v3" && body.forgeOrigin).toBe(origin);
+    },
+  );
 
   it("names the live main session of the bench", async () => {
-    bench.deliverySessionId = "s-1";
-    vi.mocked(getSession).mockReturnValue({ id: "s-1", status: "live" } as ReturnType<
-      typeof getSession
-    >);
-    writeRecord(v3Record());
+    const { id } = openSession(bench);
+    bench.deliverySessionId = id;
+    writeDeliveryRecord(specFolder, v3Record());
     const body = await view();
     expect(body.contract === "v3" && body.session).toEqual({
-      id: "s-1",
+      id,
       state: "live",
       attention: null,
     });
   });
 
   it("dcb_tc_101 names what the live main session asks of the operator", async () => {
-    bench.deliverySessionId = "s-1";
-    vi.mocked(getSession).mockReturnValue({ id: "s-1", status: "live" } as ReturnType<
-      typeof getSession
-    >);
-    const attention = { kind: "asks" as const, since: "2026-12-15T09:00:00.000Z" };
-    vi.mocked(getSessionAttention).mockReturnValueOnce(attention);
-    writeRecord(v3Record());
+    const { id } = openSession(bench);
+    bench.deliverySessionId = id;
+    noteWaitingNotification(bench, id, "permission_prompt");
+    writeDeliveryRecord(specFolder, v3Record());
     const body = await view();
-    expect(getSessionAttention).toHaveBeenCalledWith("s-1");
-    expect(body.contract === "v3" && body.session).toEqual({ id: "s-1", state: "live", attention });
+    expect(body.contract === "v3" && body.session).toEqual({
+      id,
+      state: "live",
+      attention: { kind: "asks", since: getSessionAttention(id)?.since },
+    });
   });
 
   it("answers invalid for a record with no readable version", async () => {
-    writeRecord({ delivery_id: "x" });
+    writeDeliveryRecord(specFolder, { delivery_id: "x" });
     const body = await view();
     expect(body.contract).toBe("invalid");
   });
@@ -279,7 +203,7 @@ describe("DCB-TC-007: a bench with no delivery", () => {
 
 describe("DCB-TC-004: a record of the old contract is read by its major version", () => {
   it("dcb_tc_004 answers old for a record of version 1.4.0, and the old routes read it as today", async () => {
-    writeRecord(oldRecord());
+    writeDeliveryRecord(specFolder, oldRecord());
     expect(await view()).toEqual({ contract: "old" });
     const snapshot = await request(app).get("/api/projects/demo/benches/1/delivery");
     expect(snapshot.status).toBe(200);
@@ -288,7 +212,7 @@ describe("DCB-TC-004: a record of the old contract is read by its major version"
   });
 
   it("dcb_tc_004 an answer to the decision has the shape of the old contract and lands in the old control store only", async () => {
-    writeRecord(oldRecord());
+    writeDeliveryRecord(specFolder, oldRecord());
     const res = await request(app)
       .post("/api/projects/demo/benches/1/delivery/decisions/decision-1/answer")
       .send({ option: "one file per stack" });
@@ -309,12 +233,12 @@ describe("DCB-TC-004: a record of the old contract is read by its major version"
 
 describe("DCB-TC-005: a record of major 4", () => {
   it("dcb_tc_005 names the version and the majors Roubo reads, with no delivery data", async () => {
-    writeRecord({ ...v3Record(), contract: "4.0.0" });
+    writeDeliveryRecord(specFolder, { ...v3Record(), contract: "4.0.0" });
     expect(await view()).toEqual({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
   });
 
   it("dcb_tc_005 the API refuses a control for the bench, and the control store gets no entry", async () => {
-    writeRecord({ ...v3Record(), contract: "4.0.0" });
+    writeDeliveryRecord(specFolder, { ...v3Record(), contract: "4.0.0" });
     const pause = await request(app).post("/api/projects/demo/benches/1/delivery/pause").send({});
     expect(pause.status).toBe(409);
     expect(pause.body.code).toBe("DELIVERY_VERSION_MISMATCH");
@@ -327,7 +251,7 @@ describe("DCB-TC-005: a record of major 4", () => {
   });
 
   it("the old routes refuse a record of contract 3 the same way", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     const res = await request(app).get("/api/projects/demo/benches/1/delivery");
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "DELIVERY_VERSION_MISMATCH", found: "3.0.0" });
@@ -336,7 +260,7 @@ describe("DCB-TC-005: a record of major 4", () => {
 
 describe("DCB-TC-008: each fact comes from the record and not from an event", () => {
   it("dcb_tc_008 an event that says ready changes no view while the record says published", async () => {
-    writeRecord(withLayerState(v3Record(), "published"));
+    writeDeliveryRecord(specFolder, withLayerState(v3Record(), "published"));
     expect(boardState(await view())).toBe("published");
 
     const posted = await postEvents(layerEvent(43, "ready"));
@@ -352,14 +276,14 @@ describe("DCB-TC-008: each fact comes from the record and not from an event", ()
     ]);
     expect(boardState(await view())).toBe("published");
 
-    writeRecord(withLayerState(v3Record(), "ready"));
+    writeDeliveryRecord(specFolder, withLayerState(v3Record(), "ready"));
     expect(boardState(await view())).toBe("ready");
   });
 });
 
 describe("the event endpoint with events of contract 3", () => {
   it("selects the v3 log by the version of the events and refuses no event because of a gap", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     expect((await postEvents({ events: [layerEvent(50, "ready")] })).body).toEqual({
       acceptedSeq: 50,
     });
@@ -374,7 +298,7 @@ describe("the event endpoint with events of contract 3", () => {
   });
 
   it("gives the events of one unit, newest last", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     const decision = { ...at(v3Record().decisions, 0) };
     await postEvents({
       events: [
@@ -429,11 +353,11 @@ describe("the event endpoint with events of contract 3", () => {
   });
 
   it("answers 409 for a timeline while the view is not v3, and 400 for an empty unit", async () => {
-    writeRecord(oldRecord());
+    writeDeliveryRecord(specFolder, oldRecord());
     const res = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline");
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     const empty = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline?unit=");
     expect(empty.status).toBe(400);
   });
@@ -441,16 +365,16 @@ describe("the event endpoint with events of contract 3", () => {
 
 describe("DCB-TC-010: a later delivery with another contract changes the reader", () => {
   it("dcb_tc_010 shows nothing of the earlier delivery after each change of the record file", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
     await postEvents(layerEvent(43, "ready"));
     const first = await view();
     expect(first.contract === "v3" && first.record.decisions).toHaveLength(1);
 
-    writeRecord({ ...oldRecord(), delivery_id: "demo-delivery-old" });
+    writeDeliveryRecord(specFolder, { ...oldRecord(), delivery_id: "demo-delivery-old" });
     expect(await view()).toEqual({ contract: "old" });
 
     const third = { ...v3Record(), delivery_id: "demo-delivery-third", decisions: [], seq: 1 };
-    writeRecord(third);
+    writeDeliveryRecord(specFolder, third);
     const body = await view();
     expect(body.contract).toBe("v3");
     if (body.contract !== "v3") return;

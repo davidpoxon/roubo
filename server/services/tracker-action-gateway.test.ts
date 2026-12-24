@@ -8,31 +8,14 @@ import {
   reopenGate,
   type TrackerActionGatewayDeps,
 } from "./tracker-action-gateway.js";
-import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import type { CreateIssueResult } from "@roubo/plugin-sdk";
-import type { Tracker } from "@roubo/shared/work-units-contract";
+import { gate as gateOf, trackerOf } from "../test/gates.js";
+
+const makeGate = (ref: string | null = "o/r#451") =>
+  gateOf("WU-040", ["TC-001"], ref === null ? {} : { tracker: trackerOf(ref) });
 
 const PROJECT = "proj-1";
 const PLUGIN = "github-com";
-
-function makeGate(trackerRef: string | null = "o/r#451"): VerifyUnit {
-  const tracker: Tracker | undefined =
-    trackerRef === null
-      ? undefined
-      : { system: "github", ref: trackerRef, url: "https://x", blocked_by_refs: [] };
-  return {
-    id: "WU-040",
-    title: "Verify gate",
-    type: "task",
-    kind: "verify",
-    description: "Gate",
-    acceptance_criteria: [],
-    depends_on: [],
-    covers: [],
-    implements: { requirement_ids: [], user_story_ids: [], test_case_ids: ["TC-001"] },
-    ...(tracker ? { tracker } : {}),
-  };
-}
 
 // A deps factory with everything consented + capable by default; each test
 // overrides only the seam it exercises.

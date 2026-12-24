@@ -5,16 +5,13 @@
 // splits the delivery's elapsed time (#1671).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bench, RegisteredProject, RouboConfig } from "@roubo/shared";
+import type { Bench } from "@roubo/shared";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
   type DeliveryEvent,
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
@@ -26,77 +23,28 @@ import {
   type TestCasesPlan,
 } from "@roubo/shared/testbench-contracts";
 
-vi.mock("../services/bench-manager.js", () => ({
-  getBench: vi.fn(),
-  whenWorkspaceProvisioned: vi.fn(async () => undefined),
-}));
-
-// The read routes launch nothing; the launcher is mocked so its own
-// collaborators (terminals, the token registry) stay out of this file.
-vi.mock("../services/delivery-session-launcher.js", () => ({
-  DeliveryAgentParamUndeclaredError: class extends Error {},
-  DeliveryLaunchBlockedError: class extends Error {},
-  deliveryLaunchBlock: vi.fn(),
-  handOutDeliveryToken: vi.fn(),
-  launchDeliverySession: vi.fn(),
-  whenDeliveryBound: vi.fn(async () => undefined),
-}));
-
-// The diff read looks the unit's head up across the project's mapped
-// submodules in a meta-repo workspace.
-vi.mock("../services/project-registry.js", () => ({
-  getProject: vi.fn(),
-}));
-
-// The discussion thread reads whether the main session is live; the terminal
-// service and its PTYs stay out of this file.
-vi.mock("../services/terminal.js", () => ({
-  getSession: vi.fn(),
-}));
-
-import * as benchManager from "../services/bench-manager.js";
-import * as projectRegistry from "../services/project-registry.js";
 import { forgetDeliveryEventLog, ingestDeliveryEvents } from "../services/delivery-event-log.js";
+import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { computePlanHash } from "../lib/testbench-store.js";
 import { canonicalizeCase } from "@roubo/shared/testbench-canonicalize";
 import router from "./delivery.js";
-
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
-
-function fixtureRecord(): DeliveryRecord {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-}
+import { deliveryRecord as fixtureRecord, deliveryEvent } from "../../shared/test/delivery.js";
+import { writeDeliveryRecord } from "../test/delivery-workspace.js";
+import { useDeliveryLaunches } from "../test/delivery-launches.js";
+import { useLiveProjects } from "../test/live-projects.js";
+import { useRepository } from "../test/repository.js";
 
 function recordWithout(section: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fixtureRecord()).filter(([key]) => key !== section));
 }
 
-let tmp: string;
+const live = useLiveProjects();
 let specFolder: string;
 let bench: Bench;
 let app: express.Express;
 
-function writeRecord(record: unknown): void {
-  fs.writeFileSync(
-    path.join(specFolder, "delivery-observation.json"),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
-}
-
-function event(seq: number, unitId: string | undefined, status = "running"): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type: "unit.changed",
-    seq,
-    ts: "2026-10-16T09:40:00Z",
-    ...(unitId !== undefined && { unit_id: unitId }),
-    payload: { status },
-  };
-}
+const event = (seq: number, unitId: string | undefined, status = "running") =>
+  deliveryEvent(seq, "unit.changed", { status }, unitId);
 
 // One row of the delivery tooling's outbox, `<spec>/delivery/outbox.jsonl`.
 function outboxRow(envelope: DeliveryEvent): Record<string, unknown> {
@@ -126,23 +74,17 @@ function accept(events: DeliveryEvent[]): void {
 const base = "/api/projects/demo/benches/1/delivery";
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "delivery-routes-"));
-  const workspace = path.join(tmp, "workspace");
+  const workspace = path.join(live.dir, "workspace");
   specFolder = path.join(workspace, ".specifications", "fixture-spec");
   fs.mkdirSync(specFolder, { recursive: true });
-  bench = {
-    id: 1,
+  bench = live.addBench({
     projectId: "demo",
     variant: "specbench",
     focusedSpecPath: "/repo/.specifications/fixture-spec",
     workspacePath: workspace,
     // The mode the fixture record states, so a load has no mode to move.
     deliveryDecisionMode: "auto",
-  } as Bench;
-  vi.mocked(benchManager.getBench).mockImplementation((projectId, benchId) =>
-    projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-  );
-  vi.mocked(projectRegistry.getProject).mockReturnValue(undefined);
+  });
   forgetDeliveryEventLog();
   app = express();
   // The server parses JSON bodies for every route (server/index.ts).
@@ -152,12 +94,11 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetDeliveryEventLog();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("GET /:projectId/benches/:id/delivery", () => {
   it("answers 200 with the snapshot folded from the record and the accepted events", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([event(8, "C"), event(9, "D", "done")]);
 
     const res = await request(app).get(base);
@@ -206,8 +147,10 @@ describe("GET /:projectId/benches/:id/delivery", () => {
     it("SB-TC-022 serves the cases met, the requirements covered and each case's verify record and pull request", async () => {
       const hash = computePlanHash(plan);
       const record = fixtureRecord();
-      writeRecord({
+      writeDeliveryRecord(specFolder, {
         ...record,
+        // The fold of the other tests is kept for a record of the same delivery.
+        delivery_id: "demo-delivery-with-a-pull-request",
         plan_hash: hash,
         units: record.units.map((unit) =>
           unit.id === "B" ? { ...unit, pr_url: "https://github.com/demo/demo/pull/2" } : unit,
@@ -233,7 +176,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
 
     it("SB-TC-022 counts nothing met when the results were written for another plan", async () => {
       const hash = computePlanHash(plan);
-      writeRecord({ ...fixtureRecord(), plan_hash: hash });
+      writeDeliveryRecord(specFolder, { ...fixtureRecord(), plan_hash: hash });
       writeSpec("an-older-plan-hash");
 
       const res = await request(app).get(base);
@@ -248,7 +191,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
     // through the stale stamp.
     it("judges a gate by its current cases when the results file carries an older plan hash", async () => {
       const hash = computePlanHash(plan);
-      writeRecord({ ...fixtureRecord(), plan_hash: hash });
+      writeDeliveryRecord(specFolder, { ...fixtureRecord(), plan_hash: hash });
       writeSpec("an-older-plan-hash");
       const resultsPath = path.join(specFolder, "test-results.json");
       const file = JSON.parse(fs.readFileSync(resultsPath, "utf8"));
@@ -275,7 +218,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
         ),
       };
       const hash = computePlanHash(retiredPlan);
-      writeRecord({ ...fixtureRecord(), plan_hash: hash });
+      writeDeliveryRecord(specFolder, { ...fixtureRecord(), plan_hash: hash });
       fs.writeFileSync(path.join(specFolder, "test-cases.json"), JSON.stringify(retiredPlan));
       fs.writeFileSync(
         path.join(specFolder, "test-results.json"),
@@ -305,7 +248,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
     });
 
     it("SB-TC-022 reports no totals while the workspace has no plan", async () => {
-      writeRecord(fixtureRecord());
+      writeDeliveryRecord(specFolder, fixtureRecord());
 
       const res = await request(app).get(base);
 
@@ -319,8 +262,8 @@ describe("GET /:projectId/benches/:id/delivery", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
-    writeRecord(fixtureRecord());
+    bench.variant = undefined;
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(base);
 
@@ -337,7 +280,7 @@ describe("GET /:projectId/benches/:id/delivery", () => {
   });
 
   it("answers 409 DELIVERY_NONCONFORMANT naming the missing section", async () => {
-    writeRecord(recordWithout("budget"));
+    writeDeliveryRecord(specFolder, recordWithout("budget"));
 
     const res = await request(app).get(base);
 
@@ -402,7 +345,7 @@ describe("GET /:projectId/benches/:id/delivery/spec-summary", () => {
 
 describe("GET /:projectId/benches/:id/delivery/events", () => {
   it("answers every accepted event above the record with the accepted seq", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([event(8, "C"), event(9, "D"), event(10, undefined)]);
 
     const res = await request(app).get(`${base}/events`);
@@ -413,7 +356,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("answers the accepted seq of the record when no event was accepted yet", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/events`);
 
@@ -422,7 +365,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("filters to the unit by the envelope unit_id, in seq order", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([event(8, "C"), event(9, "D"), event(10, "C", "done"), event(11, undefined)]);
 
     const res = await request(app).get(`${base}/events?unit=C`);
@@ -437,9 +380,9 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("SB-FR-013 counts the unit's events the record carries apart from no events", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([event(8, "C"), event(9, "D"), event(10, "C", "done")]);
-    writeRecord({ ...fixtureRecord(), last_event_seq: 9 });
+    writeDeliveryRecord(specFolder, { ...fixtureRecord(), last_event_seq: 9 });
 
     const carried = await request(app).get(`${base}/events?unit=C`);
     expect(carried.body.events.map((e: DeliveryEvent) => e.seq)).toEqual([10]);
@@ -454,7 +397,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("honours after, alone and with unit", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([event(8, "C"), event(9, "D"), event(10, "C"), event(11, "C")]);
 
     const above = await request(app).get(`${base}/events?after=9`);
@@ -469,7 +412,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("reads the spill file as well as memory, in seq order", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     fs.writeFileSync(
       path.join(specFolder, DELIVERY_EVENT_SPILL_FILE),
       `${JSON.stringify(event(8, "C"))}\n${JSON.stringify(event(9, "D"))}\n`,
@@ -483,7 +426,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
 
   describe("#1659 the unit's events the record carries, from the delivery outbox", () => {
     it("lists them before the accepted events above the record, for the unit only", async () => {
-      writeRecord(fixtureRecord());
+      writeDeliveryRecord(specFolder, fixtureRecord());
       writeOutbox([
         outboxRow(event(1, "C")),
         outboxRow(event(2, "D")),
@@ -505,7 +448,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
     });
 
     it("honours after over the outbox events", async () => {
-      writeRecord(fixtureRecord());
+      writeDeliveryRecord(specFolder, fixtureRecord());
       writeOutbox([outboxRow(event(1, "C")), outboxRow(event(3, "C"))]);
 
       const res = await request(app).get(`${base}/events?unit=C&after=2`);
@@ -514,7 +457,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
     });
 
     it("leaves out a row above the record, a torn line, a foreign delivery and a bad envelope", async () => {
-      writeRecord(fixtureRecord());
+      writeDeliveryRecord(specFolder, fixtureRecord());
       const foreign = { ...event(2, "C"), delivery_id: "another-delivery" };
       const lines = [
         JSON.stringify(outboxRow(event(1, "C"))),
@@ -536,9 +479,9 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
     });
 
     it("counts an event once that the outbox and the unit span both hold", async () => {
-      writeRecord(fixtureRecord());
+      writeDeliveryRecord(specFolder, fixtureRecord());
       accept([event(8, "C"), event(9, "C")]);
-      writeRecord({ ...fixtureRecord(), last_event_seq: 9 });
+      writeDeliveryRecord(specFolder, { ...fixtureRecord(), last_event_seq: 9 });
       writeOutbox([outboxRow(event(8, "C")), outboxRow(event(9, "C"))]);
 
       const res = await request(app).get(`${base}/events?unit=C`);
@@ -549,7 +492,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it.each(["-1", "1.5", "abc", ""])("answers 400 INVALID_QUERY for after=%s", async (after) => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/events?after=${after}`);
 
@@ -559,7 +502,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("answers 400 INVALID_QUERY for a unit given twice", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/events?unit=C&unit=D`);
 
@@ -568,8 +511,8 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
-    writeRecord(fixtureRecord());
+    bench.variant = undefined;
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/events`);
 
@@ -578,7 +521,7 @@ describe("GET /:projectId/benches/:id/delivery/events", () => {
   });
 
   it("answers 409 DELIVERY_NONCONFORMANT naming the missing section", async () => {
-    writeRecord(recordWithout("lifecycle"));
+    writeDeliveryRecord(specFolder, recordWithout("lifecycle"));
 
     const res = await request(app).get(`${base}/events`);
 
@@ -625,16 +568,16 @@ function commitFile(name: string, content: string, repo = bench.workspacePath): 
   return gitIn(repo, "rev-parse", "HEAD");
 }
 
-function stackRepo(repo = bench.workspacePath): { trunk: string; layerA: string; layerB: string } {
-  fs.mkdirSync(repo, { recursive: true });
-  gitIn(repo, "init", "-q", "-b", "main");
+const copyStack = useRepository((repo) => {
+  gitIn(repo, "init", "-q", "-b", "main", "--template=");
   const trunk = commitFile("trunk.txt", "trunk\n", repo);
   gitIn(repo, "checkout", "-q", "-b", "stack");
   const layerA = commitFile("layer-a.txt", "the base layer\n", repo);
   const layerB = commitFile("layer-b.txt", "the second layer\n", repo);
   gitIn(repo, "checkout", "-q", "main");
   return { trunk, layerA, layerB };
-}
+});
+const stackRepo = (repo = bench.workspacePath) => copyStack(repo);
 
 // A meta-repo workspace: its own repository, and the stack in the repository of
 // the mapped submodule `app` inside it, as a delivery's units commit there.
@@ -642,12 +585,9 @@ function metaRepoStack(): { trunk: string; layerA: string; layerB: string } {
   git("init", "-q", "-b", "main");
   commitFile("meta.txt", "the meta-repo\n");
   const stack = stackRepo(path.join(bench.workspacePath, "app"));
-  const config = { layout: { type: "meta-repo", submodules: { app: "app" } } } as RouboConfig;
-  vi.mocked(projectRegistry.getProject).mockImplementation((projectId) =>
-    projectId === bench.projectId
-      ? ({ id: projectId, config } as unknown as RegisteredProject)
-      : undefined,
-  );
+  live.addProject(bench.projectId, {
+    layout: { type: "meta-repo", submodules: { app: "app" } },
+  });
   return stack;
 }
 
@@ -680,7 +620,7 @@ describe("GET /:projectId/benches/:id/delivery/time (#1671)", () => {
   it("splits the record's events from the outbox and the ones above it from the log, once each", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-16T10:00:00Z"));
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     writeOutbox([
       outboxRow(at("lifecycle.changed", 1, "2026-10-16T09:00:00Z", { state: "running" })),
       outboxRow(at("unit.changed", 2, "2026-10-16T09:10:00Z", { status: "running" }, "C")),
@@ -708,7 +648,7 @@ describe("GET /:projectId/benches/:id/delivery/time (#1671)", () => {
   });
 
   it("answers 404 NOT_SPEC_BENCH for a bench that is not a Spec Bench", async () => {
-    bench = { ...bench, variant: "default" } as Bench;
+    bench.variant = undefined;
     const res = await request(app).get(`${base}/time`);
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("NOT_SPEC_BENCH");
@@ -724,7 +664,7 @@ describe("GET /:projectId/benches/:id/delivery/time (#1671)", () => {
 describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
   it("answers the diff from the head of the layer below to the unit's head", async () => {
     const { layerA, layerB } = stackRepo();
-    writeRecord(recordWithHeads({ A: layerA, B: layerB }));
+    writeDeliveryRecord(specFolder, recordWithHeads({ A: layerA, B: layerB }));
 
     const res = await request(app).get(`${base}/units/B/diff`);
 
@@ -737,7 +677,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
 
   it("answers the diff from the stack base for the unit at the base of its stack", async () => {
     const { trunk, layerA, layerB } = stackRepo();
-    writeRecord(recordWithHeads({ A: layerA, B: layerB }));
+    writeDeliveryRecord(specFolder, recordWithHeads({ A: layerA, B: layerB }));
 
     const res = await request(app).get(`${base}/units/A/diff`);
 
@@ -748,7 +688,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
   });
 
   it("answers an empty diff while the unit has no head", async () => {
-    writeRecord(recordWithHeads({}));
+    writeDeliveryRecord(specFolder, recordWithHeads({}));
 
     const res = await request(app).get(`${base}/units/D/diff`);
 
@@ -757,7 +697,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
   });
 
   it("answers 409 DELIVERY_DIFF_UNAVAILABLE for a head that is not a commit id", async () => {
-    writeRecord(recordWithHeads({ A: "--output=/tmp/x" }));
+    writeDeliveryRecord(specFolder, recordWithHeads({ A: "--output=/tmp/x" }));
 
     const res = await request(app).get(`${base}/units/A/diff`);
 
@@ -767,7 +707,10 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
 
   it("answers 409 DELIVERY_DIFF_UNAVAILABLE when the workspace does not hold the commits", async () => {
     stackRepo();
-    writeRecord(recordWithHeads({ A: "0123456789abcdef0123456789abcdef01234567" }));
+    writeDeliveryRecord(
+      specFolder,
+      recordWithHeads({ A: "0123456789abcdef0123456789abcdef01234567" }),
+    );
 
     const res = await request(app).get(`${base}/units/A/diff`);
 
@@ -777,7 +720,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
 
   it("#1659 answers the diff in the mapped submodule that holds the unit's commits", async () => {
     const { trunk, layerA, layerB } = metaRepoStack();
-    writeRecord(recordWithHeads({ A: layerA, B: layerB }));
+    writeDeliveryRecord(specFolder, recordWithHeads({ A: layerA, B: layerB }));
 
     const upper = await request(app).get(`${base}/units/B/diff`);
     expect(upper.status).toBe(200);
@@ -794,7 +737,10 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
 
   it("#1659 names the repositories it searched when none holds the head", async () => {
     metaRepoStack();
-    writeRecord(recordWithHeads({ A: "0123456789abcdef0123456789abcdef01234567" }));
+    writeDeliveryRecord(
+      specFolder,
+      recordWithHeads({ A: "0123456789abcdef0123456789abcdef01234567" }),
+    );
 
     const res = await request(app).get(`${base}/units/A/diff`);
 
@@ -807,7 +753,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
   it("#1659 names the checkout of the head when the head below is not in it", async () => {
     const { layerB } = metaRepoStack();
     // A's head is a commit of the meta-repo, B's of the submodule `app`.
-    writeRecord(recordWithHeads({ A: git("rev-parse", "HEAD"), B: layerB }));
+    writeDeliveryRecord(specFolder, recordWithHeads({ A: git("rev-parse", "HEAD"), B: layerB }));
 
     const res = await request(app).get(`${base}/units/B/diff`);
 
@@ -818,7 +764,7 @@ describe("GET /:projectId/benches/:id/delivery/units/:unitId/diff", () => {
   });
 
   it("answers 404 UNIT_NOT_FOUND for a unit the record does not carry", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
 
     const res = await request(app).get(`${base}/units/Z/diff`);
 
@@ -833,7 +779,7 @@ function timedEvent(seq: number, unitId: string, ts: string): DeliveryEvent {
 
 describe("the unit span file of the folded events", () => {
   it("SB-TC-031 keeps a folded unit's timeline count across a server restart", async () => {
-    writeRecord(fixtureRecord());
+    writeDeliveryRecord(specFolder, fixtureRecord());
     accept([
       timedEvent(8, "A", "2026-10-16T09:40:00Z"),
       timedEvent(9, "B", "2026-10-16T09:42:00Z"),
@@ -841,16 +787,13 @@ describe("the unit span file of the folded events", () => {
     ]);
     // The record passes A's events, so they leave the log, and the span file
     // beside the spill file holds their span.
-    writeRecord({ ...fixtureRecord(), last_event_seq: 10 });
+    writeDeliveryRecord(specFolder, { ...fixtureRecord(), last_event_seq: 10 });
     expect(fs.existsSync(path.join(specFolder, DELIVERY_UNIT_SPANS_FILE))).toBe(true);
 
     // Roubo restarts: a fresh event-log module, and the routes over it.
     vi.resetModules();
     const fresh = await import("./delivery.js");
-    const freshBenches = await import("../services/bench-manager.js");
-    vi.mocked(freshBenches.getBench).mockImplementation((projectId, benchId) =>
-      projectId === bench.projectId && benchId === bench.id ? bench : undefined,
-    );
+    (await import("../services/bench-manager.js")).initialize();
     const restarted = express();
     restarted.use("/api/projects", fresh.default);
 
@@ -861,7 +804,7 @@ describe("the unit span file of the folded events", () => {
   });
 
   it("ignores a span file of another delivery after a restart", async () => {
-    writeRecord({ ...fixtureRecord(), last_event_seq: 10 });
+    writeDeliveryRecord(specFolder, { ...fixtureRecord(), last_event_seq: 10 });
     fs.writeFileSync(
       path.join(specFolder, DELIVERY_UNIT_SPANS_FILE),
       JSON.stringify({
@@ -883,8 +826,8 @@ describe("the unit span file of the folded events", () => {
 
 // DCB-WU-008: launch, resume and attach read the major version of the record
 // first, so a record of contract 3 is a record of the new core and not a
-// version mismatch. The launcher is mocked: the skill of the relaunch is
-// covered in services/delivery-session-launcher-kernel.test.ts.
+// version mismatch. The launch port stands in for the terminal, and the skill of
+// the relaunch is covered in services/delivery-session-launcher-kernel.test.ts.
 describe("launch, resume and attach over a record of contract 3", () => {
   const V3_RECORD = fileURLToPath(
     new URL(
@@ -897,47 +840,39 @@ describe("launch, resume and attach over a record of contract 3", () => {
     return JSON.parse(fs.readFileSync(V3_RECORD, "utf8")) as Record<string, unknown>;
   }
 
-  beforeEach(async () => {
-    const launcher = await import("../services/delivery-session-launcher.js");
-    vi.mocked(launcher.launchDeliverySession).mockReset();
-    vi.mocked(launcher.launchDeliverySession).mockResolvedValue({ sessionId: "session-9" });
-    vi.mocked(launcher.deliveryLaunchBlock).mockReturnValue(undefined);
-    vi.mocked(launcher.handOutDeliveryToken).mockReturnValue({
-      eventUrl: "http://localhost/e",
-      controlsUrl: "http://localhost/c",
-      token: "token-9",
-    });
-  });
+  const launches = useDeliveryLaunches();
 
   it("dcb_tc_111 resume accepts a v3 record and resumes its delivery", async () => {
     const record = v3Record();
-    writeRecord(record);
-    const launcher = await import("../services/delivery-session-launcher.js");
+    writeDeliveryRecord(specFolder, record);
 
     const res = await request(app).post(`${base}/resume`);
 
     expect(res.status).toBe(202);
-    expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "session-9" });
-    expect(launcher.launchDeliverySession).toHaveBeenCalledWith(bench, {
-      resume: record.delivery_id,
-      kernel: "next",
-    });
+    expect(res.body).toEqual({ resume: record.delivery_id, sessionId: "host-2" });
+    expect(launches.requests).toMatchObject([
+      {
+        workspacePath: bench.workspacePath,
+        specSlug: "fixture-spec",
+        kernel: "next",
+        descriptor: { resume: record.delivery_id },
+      },
+    ]);
   });
 
   it("resume refuses a complete v3 delivery with its phase", async () => {
-    writeRecord({ ...v3Record(), phase: "complete" });
-    const launcher = await import("../services/delivery-session-launcher.js");
+    writeDeliveryRecord(specFolder, { ...v3Record(), phase: "complete" });
 
     const res = await request(app).post(`${base}/resume`);
 
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: "WRONG_LIFECYCLE_STATE", state: "complete" });
-    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
   });
 
   it("launch answers DELIVERY_RECORD_PRESENT for a v3 record", async () => {
     bench.deliveryBindMode = "launch";
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
 
     const res = await request(app).post(`${base}/launch`);
 
@@ -946,18 +881,17 @@ describe("launch, resume and attach over a record of contract 3", () => {
   });
 
   it("attach hands out the token for a v3 record", async () => {
-    writeRecord(v3Record());
+    writeDeliveryRecord(specFolder, v3Record());
 
     const res = await request(app).post(`${base}/attach`);
 
     expect(res.status).toBe(201);
-    expect(res.body.token).toBe("token-9");
+    expect(live.persisted("demo", 1)?.deliveryTokenHash).toBe(hashDeliveryToken(res.body.token));
   });
 
   it("dcb_tc_111 launch and resume answer DELIVERY_INVALID with the error of a v3 record that fails its check", async () => {
     bench.deliveryBindMode = "launch";
-    writeRecord({ ...v3Record(), phase: 123 });
-    const launcher = await import("../services/delivery-session-launcher.js");
+    writeDeliveryRecord(specFolder, { ...v3Record(), phase: 123 });
 
     const launch = await request(app).post(`${base}/launch`);
     const resume = await request(app).post(`${base}/resume`);
@@ -967,11 +901,11 @@ describe("launch, resume and attach over a record of contract 3", () => {
       expect(res.body.code).toBe("DELIVERY_INVALID");
       expect(res.body.error).toMatch(/^The delivery record of contract 3\.\d+\.\d+ is invalid/);
     }
-    expect(launcher.launchDeliverySession).not.toHaveBeenCalled();
+    expect(launches.requests).toEqual([]);
   });
 
   it("attach and resume refuse a record of a major that Roubo does not read", async () => {
-    writeRecord({ ...v3Record(), contract: "4.0.0" });
+    writeDeliveryRecord(specFolder, { ...v3Record(), contract: "4.0.0" });
 
     const attach = await request(app).post(`${base}/attach`);
     const resume = await request(app).post(`${base}/resume`);

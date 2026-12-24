@@ -1,39 +1,6 @@
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { deriveDeliveryDigest } from "./delivery-digest";
-import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "./delivery-observation-contract";
-
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("./__fixtures__/delivery-record.json", import.meta.url),
-);
-
-function record(): DeliveryRecord {
-  return JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-}
-
-function event(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-  unitId?: string,
-): DeliveryEvent {
-  return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: record().delivery_id,
-    type,
-    seq,
-    ts: "2026-10-16T10:00:00Z",
-    ...(unitId !== undefined && { unit_id: unitId }),
-    payload,
-  };
-}
+import { deliveryEvent as event, deliveryRecord as record } from "./test/delivery.js";
 
 function keys(entries: readonly { kind: string; id: string }[]): string[] {
   return entries.map((entry) => `${entry.kind}:${entry.id}`);

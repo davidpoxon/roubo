@@ -74,9 +74,20 @@ A new spec case gets one owning test, at the lowest level that can see the behav
 | [gate-external-id.test.ts](../server/services/gate-external-id.test.ts)                   | Unit. One small builder, no mock, and each title says a rule of the function.                                                                                                                                 |
 | [CutListGroupByControl.test.tsx](../client/src/components/CutListGroupByControl.test.tsx) | DOM. It finds each control by role and name, acts as a user does, and asserts on what the control reports.                                                                                                    |
 | [worktree-registry.int.test.ts](../server/services/worktree-registry.int.test.ts)         | Integration. Real git in a temp directory, because the defect that it guards against shows only there.                                                                                                        |
-| [migration.int.test.ts](../server/routes/migration.int.test.ts)                           | Integration, a route. The service is a fake, so the test is only about status codes, bodies and bad input.                                                                                                    |
+| [delivery-v3-digest.int.test.ts](../server/routes/delivery-v3-digest.int.test.ts)         | Integration, a route. The services run over a temp directory, and a write is checked in the state file.                                                                                                       |
 | [gate-merge.journey.test.ts](../server/services/gate-merge.journey.test.ts)               | Journey in the test process. The production modules of the verify gate run together, the only fake is the plugin at the edge, and each step asserts on what production code returned or asked the plugin for. |
 | [config-flow.spec.ts](../e2e/e2e-flow/config-flow.spec.ts)                                | Journey in a browser. One spec case in one test, each step on the page as a user takes it, and then the saved state.                                                                                          |
+
+## A route test runs the real services
+
+A route test sends a request, and the services behind the route run as in the app. When a service is a fake, the test passes also when the route and the service do not agree. Eight breaks that were planted in the services passed the older delivery route tests, and the tests over the real services fail on each one (#1978).
+
+- `useLiveProjects()` of `server/test/live-projects.ts` gives each test a temp directory, and registers projects and benches there. Assert on the answer, and on what `persisted()` reads from the state file, not on a call of `state.ts`.
+- Use a stand-in only for what leaves the server: a process, git, Docker, a terminal, the network. Put it as far out as you can. `live-terminal.ts` replaces the process of a terminal and not the terminal service, `live-keychain.ts` replaces the keychain of the machine and not the routes that use it, and `useDeliveryLaunches()` replaces the start of an agent and not the launcher.
+- `useLiveAgents()` installs agent plugins from their manifests, so a manifest that the app refuses also fails the test. With `useScriptedAgent()`, the test also writes the launch that the plugin answers, and reads what the server asked for. `useLiveTracker()` does the same for an integration plugin whose issues are in a file: put an issue there, send the request, and read the issue again.
+- `server/test/live-catalogs.ts` replaces the network of the marketplace: a test puts a catalog or a release at an address, and each other address is out of reach. The signature check and the installer are the real ones, with a key of the test.
+- `useRepository()` of `server/test/repository.ts` makes a git repository one time for the file, and each test gets a copy. To make one takes longer than the rest of most tests.
+- `server/test/spec-folder.ts` writes the files of a spec: the plan, the results, the work units and the manifest.
 
 ## Wait on a condition, not for a time
 
@@ -138,5 +149,5 @@ For each break in the issue, decide one of these: write the missing test, delete
 
 ## Where a helper or a guard goes
 
-- A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).
+- A helper that tests of more than one part need goes in `shared/test/`. A helper for server tests goes in `server/test/`, for client tests in `client/src/test/`, and for the browser journeys of one folder in its `_support/`. Look there before you write one. When a second file needs a helper, move it there. Older copies remain (#1837).
 - A check of source text, a document, a configuration or a schema file is not a test. When ESLint can state it, it is a rule in `eslint.config.js`. Otherwise it is a guard: `scripts/<subject>-guard.mjs`, or `.ts` when it imports production code, a `lint:<subject>` script in `package.json`, a step in the `lint` job of `pr-check` (or the `schema-drift` job, for a schema), and a line in [CLAUDE.md](../CLAUDE.md#ci-gates-you-cannot-infer-from-the-code). A guard has no test.
