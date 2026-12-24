@@ -15,8 +15,9 @@ import type { MarketplaceCatalogSource } from "@roubo/shared";
 //
 // The banner states three things (the CPHM-TC-043 S002 observations):
 //   (a) the marketplace is unreachable and the last verified catalog is shown,
-//   (b) how stale that catalog is ("fetched 2h ago"); a listing with no fetch has
-//       a null `fetchedAt` and the staleness clause is omitted,
+//   (b) how stale that catalog is ("fetched 2h ago"). A null `fetchedAt` means
+//       that there is no saved catalog, as on a first launch with no network, so
+//       (a) and (b) say that in place of a catalog that is not there (#2015),
 //   (c) installed plugins remain available, new installs are paused until the
 //       marketplace is reachable again.
 // It renders only when `source !== "network"`; on reconnect the source flips back
@@ -24,8 +25,8 @@ import type { MarketplaceCatalogSource } from "@roubo/shared";
 
 /**
  * Format an ISO fetch timestamp as a coarse "ago" string ("just now", "5m ago",
- * "2h ago", "3d ago"). Returns null for a missing or unparseable timestamp (a
- * listing with no fetch), so the caller omits the staleness clause.
+ * "2h ago", "3d ago"). Returns null when there is no timestamp that can be read,
+ * so the caller says that there is no saved catalog.
  */
 function formatFetchedAgo(fetchedAt: string | null): string | null {
   if (fetchedAt === null) return null;
@@ -42,11 +43,10 @@ function formatFetchedAgo(fetchedAt: string | null): string | null {
 }
 
 const STRINGS = {
-  // (a) unreachable + last verified catalog shown. The staleness clause (b) is
-  // appended when a fetch timestamp is known (cache), omitted when there was none.
+  // (a) unreachable + last verified catalog shown, with its staleness (b).
   unreachableWithFetch: (ago: string) =>
     `The marketplace is unreachable. Showing the last verified catalog, fetched ${ago}.`,
-  unreachableNoFetch: "The marketplace is unreachable. Showing the last verified catalog.",
+  unreachableNoCatalog: "The marketplace is unreachable, and there is no saved catalog to show.",
   // (c) installed plugins stay available, new installs paused until reconnect.
   availability:
     "Installed plugins remain available; new installs are paused until you're back online.",
@@ -64,7 +64,7 @@ export default function MarketplaceOfflineBanner({
   if (source === "network") return null;
 
   const ago = formatFetchedAgo(fetchedAt);
-  const lead = ago === null ? STRINGS.unreachableNoFetch : STRINGS.unreachableWithFetch(ago);
+  const lead = ago === null ? STRINGS.unreachableNoCatalog : STRINGS.unreachableWithFetch(ago);
 
   return (
     <div
