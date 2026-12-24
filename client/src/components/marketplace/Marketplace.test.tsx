@@ -667,12 +667,12 @@ describe("Marketplace catalog", () => {
     });
 
     // #2015: a first launch with no network has no catalog to show.
-    it("says that there is no saved catalog when nothing was fetched before", () => {
+    it("says that no copy of the catalog is saved when nothing was fetched before", () => {
       setCatalog([], "cache", null);
       render(<Marketplace />);
       const banner = screen.getByTestId("marketplace-offline-banner");
       expect(banner).toHaveTextContent(
-        "The marketplace is unreachable, and there is no saved catalog to show.",
+        "The marketplace is unreachable, and there is no saved copy of its catalog.",
       );
       expect(banner).not.toHaveTextContent(/last verified catalog/i);
       expect(banner).toHaveTextContent(/new installs are paused/i);
