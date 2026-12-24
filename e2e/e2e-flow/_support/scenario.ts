@@ -525,6 +525,13 @@ export async function fetchPluginRecord(
   return body.plugins.find((p) => p.id === pluginId);
 }
 
+/** Each plugin that the server knows. */
+export async function listPlugins(request: APIRequestContext): Promise<PluginRecord[]> {
+  const res = await request.get("/api/plugins");
+  expect(res.status(), "GET /api/plugins").toBe(200);
+  return ((await res.json()) as { plugins: PluginRecord[] }).plugins;
+}
+
 /**
  * IP-TC-163 (#272): SIGKILL the named plugin's live child via the
  * `/test/__crash-plugin` ROUBO_E2E-gated endpoint so the supervisor sees an

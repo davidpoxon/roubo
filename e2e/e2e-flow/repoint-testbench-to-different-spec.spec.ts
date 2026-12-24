@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   loadAppShell,
   registerFixtureProject,
@@ -12,6 +12,7 @@ import {
   TC_007_SPEC_A_SLUG,
   TC_007_SPEC_B_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList, fetchPlanAndResults } from "./_support/testbench-page.js";
 
 // E2E (#486): the authoritative `e2e_flow` drift guard for the
 // "re-point a TestBench to a different spec, preserve results per spec" journey
@@ -51,48 +52,6 @@ const SPEC_B_CASE_ID = TC_007_PLAN_B.cases[0].id;
 const SPEC_A_PATH_RE = new RegExp(`\\.specifications/${TC_007_SPEC_A_SLUG}/test-cases\\.json$`);
 const SPEC_B_PATH_RE = new RegExp(`\\.specifications/${TC_007_SPEC_B_SLUG}/test-cases\\.json$`);
 
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), OWNING_SLICES_TC007.enable).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), `${OWNING_SLICES_TC007.enable}: PUT /api/settings testBench.enabled`).toBe(
-    200,
-  );
-  const body = (await res.json()) as { testBench?: { enabled?: boolean } };
-  expect(body.testBench?.enabled, OWNING_SLICES_TC007.enable).toBe(true);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
-
-// Read the testbench plan + results for a bench. The panel renders off this same
-// payload, so it is the canonical evidence for the per-spec result isolation
-// assertions (AC3): results are keyed by case id under the currently focused
-// spec, so switching focus swaps the entire result set.
-async function fetchPlanAndResults(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<{
-  plan: { specSlug: string; cases: Array<{ id: string }> };
-  results: { caseResults: Record<string, unknown> } | null;
-}> {
-  const res = await request.get(`/api/projects/${projectId}/benches/${benchId}/testbench/plan`);
-  expect(res.status()).toBe(200);
-  return (await res.json()) as {
-    plan: { specSlug: string; cases: Array<{ id: string }> };
-    results: { caseResults: Record<string, unknown> } | null;
-  };
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
@@ -103,7 +62,7 @@ test("TC-007: re-point a TestBench to a different spec, preserving each spec's r
 }) => {
   // ── Preconditions: feature enabled, project with two discoverable specs ──────
   await test.step("Precondition: enable the TestBench feature (#456)", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, OWNING_SLICES_TC007.enable);
   });
 
   await test.step("Precondition: register a project carrying two discoverable specs (spec-A, spec-B)", async () => {

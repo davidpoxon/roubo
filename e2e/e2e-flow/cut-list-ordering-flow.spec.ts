@@ -1,7 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { registerProject, expectRefsVisible, expectRefsAbsent } from "./_support/cut-list.js";
 
 // #641: the integration-level drift guard for the US-004 journey "deterministic
 // ordering via the sort picker, stable across pages". It spans the sort slices
@@ -83,34 +84,6 @@ const prevButton = (page: Page) => page.getByRole("button", { name: "Previous pa
 const nextButton = (page: Page) => page.getByRole("button", { name: "Next page" });
 const sortButton = (page: Page) => page.getByRole("button", { name: "Sort cut list" });
 
-async function expectRefsVisible(
-  page: Page,
-  refs: readonly string[],
-  step: string,
-  slice: string,
-): Promise<void> {
-  for (const ref of refs) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-035, slice ${slice}): expected cut ${ref} on this page`,
-    ).toBeVisible();
-  }
-}
-
-async function expectRefsAbsent(
-  page: Page,
-  refs: readonly string[],
-  step: string,
-  slice: string,
-): Promise<void> {
-  for (const ref of refs) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-035, slice ${slice}): cut ${ref} should not be on this page`,
-    ).toHaveCount(0);
-  }
-}
-
 // Open the picker, select a field by its option label, then dismiss the
 // popover. The shipped picker (CutListSortControl) does NOT auto-close on
 // selection, so its React Aria dismiss underlay stays mounted over the body and
@@ -133,18 +106,12 @@ async function selectSortField(page: Page, optionLabel: string): Promise<void> {
   await expect(option).toHaveCount(0);
 }
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-ordering fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
+/** A step, with its case and its owner, as a failure names it. */
+const at = (step: string, slice: string) => `${step} (TC-035, slice ${slice})`;
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
 });
 
 test.afterEach(async ({ request }) => {
@@ -173,15 +140,15 @@ test("TC-035: deterministic ordering via the sort picker, stable across pages", 
     page.getByRole("button", { name: "Sort cut list by Key, ascending" }),
     `S001 (TC-035, slice ${SORT_SLICE}): expected the sort trigger to show "Key" ascending after selection`,
   ).toBeVisible();
-  await expectRefsVisible(page, KEY_ASC_PAGE_1, "S001 page 1 key-asc content", SORT_SLICE);
+  await expectRefsVisible(page, KEY_ASC_PAGE_1, at("S001 page 1 key-asc content", SORT_SLICE));
 
   await nextButton(page).click();
   await expect(
     indicator(page),
     `S001 (TC-035, slice ${PAGE_SLICE}): after one Next the indicator must read "Page 2", got "${await indicator(page).textContent()}"`,
   ).toContainText("Page 2");
-  await expectRefsVisible(page, KEY_ASC_PAGE_2, "S001 page 2 key-asc content", PAGE_SLICE);
-  await expectRefsAbsent(page, KEY_ASC_PAGE_1, "S001 page 2 excludes page 1", PAGE_SLICE);
+  await expectRefsVisible(page, KEY_ASC_PAGE_2, at("S001 page 2 key-asc content", PAGE_SLICE));
+  await expectRefsAbsent(page, KEY_ASC_PAGE_1, at("S001 page 2 excludes page 1", PAGE_SLICE));
 
   // S002: open the picker and select "Recently updated". The list reorders by
   // last-updated and paging resets to page 1 (S002-O01/O02). The reset is
@@ -201,12 +168,15 @@ test("TC-035: deterministic ordering via the sort picker, stable across pages", 
     `S002 (TC-035, slice ${SORT_SLICE}): the live region must announce the reset as "Page 1" (no sort-specific announcement is shipped)`,
   ).toHaveText("Page 1");
   // Page 1 is now in updated-ASCENDING order (oldest first): #302 then #304.
-  await expectRefsVisible(page, UPDATED_ASC_PAGE_1, "S002 page 1 updated-asc content", SORT_SLICE);
+  await expectRefsVisible(
+    page,
+    UPDATED_ASC_PAGE_1,
+    at("S002 page 1 updated-asc content", SORT_SLICE),
+  );
   await expectRefsAbsent(
     page,
     UPDATED_DESC_PAGE_1,
-    "S002 updated-asc differs from updated-desc on page 1",
-    SORT_SLICE,
+    at("S002 updated-asc differs from updated-desc on page 1", SORT_SLICE),
   );
 
   // S003: re-select "Recently updated" to toggle the direction to descending
@@ -232,14 +202,12 @@ test("TC-035: deterministic ordering via the sort picker, stable across pages", 
   await expectRefsVisible(
     page,
     UPDATED_DESC_PAGE_1,
-    "S003 page 1 updated-desc content (reversed vs S002)",
-    SORT_SLICE,
+    at("S003 page 1 updated-desc content (reversed vs S002)", SORT_SLICE),
   );
   await expectRefsAbsent(
     page,
     UPDATED_ASC_PAGE_1,
-    "S003 updated-desc differs from updated-asc on page 1",
-    SORT_SLICE,
+    at("S003 updated-desc differs from updated-asc on page 1", SORT_SLICE),
   );
 
   // S004: click Next. Page 2 continues the updated-DESCENDING order (#304 then
@@ -253,13 +221,14 @@ test("TC-035: deterministic ordering via the sort picker, stable across pages", 
   await expectRefsVisible(
     page,
     UPDATED_DESC_PAGE_2,
-    "S004 page 2 continues updated-desc order",
-    PAGE_SLICE,
+    at("S004 page 2 continues updated-desc order", PAGE_SLICE),
   );
   await expectRefsAbsent(
     page,
     UPDATED_DESC_PAGE_1,
-    "S004 no page-1 cut reappears on page 2 (dedupe / stable ordering across the boundary)",
-    PAGE_SLICE,
+    at(
+      "S004 no page-1 cut reappears on page 2 (dedupe / stable ordering across the boundary)",
+      PAGE_SLICE,
+    ),
   );
 });

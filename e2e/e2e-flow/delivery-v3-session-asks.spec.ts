@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { screenFixturePath } from "./_support/scripted-kernel.js";
+import { expect, test } from "@playwright/test";
+import { openScreen } from "./_support/delivery-page.js";
 
 // The `session-asks` screen of the v3 Delivery tab, in the BUILT app
 // (DCB-WU-027): the host session asks for a permission, so the line "Main
@@ -9,19 +9,7 @@ import { screenFixturePath } from "./_support/scripted-kernel.js";
 // from its fixture file. server/routes/hooks-attention.int.test.ts drives the same
 // state from a `permission_prompt` notification of a live host.
 
-const ENTRY = "DCB-WU-027 session asks";
-
 test.use({ viewport: { width: 1440, height: 900 } });
-
-async function openScreen(page: Page, screen: string): Promise<void> {
-  const res = await page.goto(screenFixturePath(screen));
-  expect(res?.status(), `${ENTRY}: the path of ${screen} loads`).toBe(200);
-  await expect(page.getByRole("tab", { name: "Delivery" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-    { timeout: 20_000 },
-  );
-}
 
 test("dcb_tc_101 the session-asks screen shows the line in the state asks and the permission request first in the strip", async ({
   page,

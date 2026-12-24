@@ -1,6 +1,11 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "./_support/step-runner.js";
-import { loadAppShell, registerFixtureProject } from "../e2e-flow/_support/scenario.js";
+import {
+  loadAppShell,
+  registerFixtureProject,
+  listPlugins,
+} from "../e2e-flow/_support/scenario.js";
+import type { PluginRecord } from "@roubo/shared";
 
 // CPHM-TC-081 / CPHM-TC-082 (#875) - E2E: configure a component via a plugin
 // binding, and an errored component plugin's banner guides recovery.
@@ -64,14 +69,6 @@ const ENTRY_PATH_FRAGMENT = "dist/index.js";
 // on the rendered banner.
 const MARKETPLACE_RECOVERY_COPY = "reinstall it from the marketplace";
 
-interface PluginListEntry {
-  id: string;
-  status: string;
-  lastError: { code?: string; message?: string } | null;
-  restartHistory: unknown[];
-  manifest: { kind?: string } | null;
-}
-
 interface ComponentConfigShape {
   plugin?: { id?: string };
   type?: string;
@@ -129,19 +126,12 @@ const STEPS_082: Record<string, JourneyStep> = {
   },
 };
 
-async function listPlugins(request: APIRequestContext): Promise<PluginListEntry[]> {
-  const res = await request.get("/api/plugins");
-  expect(res.status(), "GET /api/plugins").toBe(200);
-  const body = (await res.json()) as { plugins: PluginListEntry[] };
-  return body.plugins;
-}
-
 // Drive the errored fixture into its `errored` / missing-entry state via the
 // real production enable -> spawn -> #760 host-check path. Enabling a disabled
 // plugin whose entry file is missing fails the spawn, so the enable route
 // returns 409, but the in-memory record transitions to `errored` with the real
 // missing-entry lastError. We tolerate the 409 and assert on the record itself.
-async function seedErroredComponentPlugin(request: APIRequestContext): Promise<PluginListEntry> {
+async function seedErroredComponentPlugin(request: APIRequestContext): Promise<PluginRecord> {
   await request.post(`/api/plugins/${ERRORED_PLUGIN_ID}/enable`, { data: {} });
   const entry = (await listPlugins(request)).find((p) => p.id === ERRORED_PLUGIN_ID);
   if (!entry) {

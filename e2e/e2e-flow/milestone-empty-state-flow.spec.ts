@@ -1,7 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { registerProject } from "./_support/cut-list.js";
 
 // The integration-level drift guard for CLI-TC-065, the
 // exhausted-milestone empty state. It closes the S001-O03 fixture gap the
@@ -84,18 +85,9 @@ const filterButton = (page: Page) => page.getByRole("button", { name: /^Filter c
 const popover = (page: Page) => page.getByRole("dialog");
 const pager = (page: Page) => page.getByTestId("cut-list-pager");
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-milestone-empty fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
 });
 
 test.afterEach(async ({ request }) => {

@@ -1,13 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { DeliveryV3Decision, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
   scriptedLayer,
-  type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // The talk with the agent of the v3 Delivery tab, in the BUILT app
 // (DCB-WU-010).
@@ -33,14 +33,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
-}
 
 const STACKS: ScriptedStack[] = [
   {

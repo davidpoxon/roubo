@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
@@ -9,9 +9,9 @@ import {
   scriptedLayer,
   stacksOfSize,
   waitSince,
-  type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab, mapNode } from "./_support/delivery-page.js";
 
 // The dependency map of the v3 Delivery tab, in the BUILT app (DCB-WU-020).
 //
@@ -41,20 +41,8 @@ const STRIP_BUTTON = (unit: string) => `Merge ${unit} on GitHub, opens in the br
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-function mapNode(page: Page, unit: string): Locator {
-  return page.locator(`[data-testid="map-node"][data-unit="${unit}"]`);
-}
-
 function mapBar(page: Page): Locator {
   return page.getByTestId("map-bar");
-}
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab")).toBeVisible({ timeout: 20_000 });
 }
 
 /** Records each URL that the browser opens on the forge, and opens none. */

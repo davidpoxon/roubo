@@ -97,6 +97,11 @@ export interface ScriptedStack {
   layers: DeliveryV3Layer[];
 }
 
+/** One stack: `lower`, and the open layer of the unit `upper` on it. */
+export function stackOfTwo(lower: DeliveryV3Layer, upper: string): ScriptedStack[] {
+  return [{ id: "s1", layers: [lower, scriptedLayer(upper, "open", { base: lower.unit })] }];
+}
+
 /**
  * `stacks` stacks of `perStack` layers (DCB-TC-031, DCB-TC-036): 50 units in
  * 10 stacks by default. In each stack the first layer is merged or ready on

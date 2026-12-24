@@ -1,18 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 import {
   KERNEL_SPEC_SLUG,
   ScriptedKernel,
   createScriptedBench,
-  screenFixturePath,
   scriptedLayer,
   waitSince,
   type ScriptedBench,
 } from "./_support/scripted-kernel.js";
+import { openScreen, selectDeliveryTab } from "./_support/delivery-page.js";
 
 // The reader of the Delivery tab, in the BUILT app (DCB-WU-004).
 //
@@ -39,12 +39,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-async function openBench(page: Page, bench: ScriptedBench): Promise<void> {
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-}
 
 /**
  * A second Spec Bench of the project of `first`, which attaches to its
@@ -119,12 +113,12 @@ test.describe("DCB-TC-001", () => {
     }
 
     await test.step("S001: open the Delivery tab of bench A: the tab shows the views of the old contract", async () => {
-      await openBench(page, benchA);
+      await selectDeliveryTab(page, benchA);
       await expectOldViews("bench A shows the old tab");
     });
 
     await test.step('S002: open the Delivery tab of bench B: the header, the line "Main session" and the stack board, with each stack and each layer of the record', async () => {
-      await openBench(page, benchB);
+      await selectDeliveryTab(page, benchB);
       await expect(page.getByTestId("v3-delivery-tab"), VIEW).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('[data-region="header"]'), VIEW).toBeVisible();
       const line = page.getByRole("region", { name: "Main session" });
@@ -148,7 +142,7 @@ test.describe("DCB-TC-001", () => {
     });
 
     await test.step("S003: open the Delivery tab of bench A again: the views of the old contract, with no part of bench B", async () => {
-      await openBench(page, benchA);
+      await selectDeliveryTab(page, benchA);
       await expectOldViews("bench A shows the old tab again");
       await expect(page.locator('[data-testid="stack-layer"]'), VIEW).toHaveCount(0);
       await expect(page.getByRole("region", { name: "Needs you" }), VIEW).toHaveCount(0);
@@ -157,18 +151,6 @@ test.describe("DCB-TC-001", () => {
 });
 
 // ── The screens of this unit, from their fixture files ──
-
-const SCREENS = "DCB-WU-004 screens";
-
-async function openScreen(page: Page, screen: string): Promise<void> {
-  const res = await page.goto(screenFixturePath(screen));
-  expect(res?.status(), `${SCREENS}: the path of ${screen} loads`).toBe(200);
-  await expect(page.getByRole("tab", { name: "Delivery" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-    { timeout: 20_000 },
-  );
-}
 
 test("the session-long screen shows the line with its one piece of work and the note of a long run", async ({
   page,

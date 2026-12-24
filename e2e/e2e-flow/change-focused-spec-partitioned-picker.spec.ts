@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import {
   loadAppShell,
   registerFixtureProject,
@@ -15,6 +15,7 @@ import {
   TSPF_PASSED_PLAN,
   TSPF_PASSED_SPEC_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList, fetchPlanAndResults } from "./_support/testbench-page.js";
 
 // E2E (#942): the authoritative `e2e_flow` drift guard for TSPF-TC-011, the
 // "change an active TestBench's focused spec through the identical partitioned
@@ -77,48 +78,6 @@ const PASSED_SUMMARY = `All ${TSPF_PASSED_PLAN.cases.length} passed`;
 interface PartitionSignature {
   needsAttention: string[];
   allPassedCount: number;
-}
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), OWNING_SLICES_TSPF_TC011.enable).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(
-    res.status(),
-    `${OWNING_SLICES_TSPF_TC011.enable}: PUT /api/settings testBench.enabled`,
-  ).toBe(200);
-  const body = (await res.json()) as { testBench?: { enabled?: boolean } };
-  expect(body.testBench?.enabled, OWNING_SLICES_TSPF_TC011.enable).toBe(true);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
-
-// Read the testbench plan + results for a bench. The panel renders off this same
-// payload, so it is the canonical evidence for the per-spec result isolation
-// assertions: results are keyed by case id under the currently focused spec.
-async function fetchPlanAndResults(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<{
-  plan: { specSlug: string; cases: Array<{ id: string }> };
-  results: { caseResults: Record<string, unknown> } | null;
-}> {
-  const res = await request.get(`/api/projects/${projectId}/benches/${benchId}/testbench/plan`);
-  expect(res.status()).toBe(200);
-  return (await res.json()) as {
-    plan: { specSlug: string; cases: Array<{ id: string }> };
-    results: { caseResults: Record<string, unknown> } | null;
-  };
 }
 
 // Poll the plan endpoint until the newly created bench's worktree is provisioned
@@ -279,7 +238,7 @@ test("TSPF-TC-011: change an active TestBench's focused spec through the identic
 }) => {
   // ── Preconditions: feature enabled, project carrying both classifications ─────
   await test.step("Precondition: enable the TestBench feature (#456)", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, OWNING_SLICES_TSPF_TC011.enable);
   });
 
   await test.step("Precondition: register a project whose repo carries both needs-attention and all-passed specs", async () => {

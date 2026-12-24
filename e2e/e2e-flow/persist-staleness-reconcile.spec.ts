@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   loadAppShell,
   readTestResults,
@@ -14,6 +14,7 @@ import {
   TC_043_PLAN_AFTER_EDIT,
   TESTBENCH_SPEC_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, createSpecBoundBench } from "./_support/testbench-page.js";
 
 // E2E (#487): the authoritative `e2e_flow` drift guard for the
 // "persist results -> detect staleness -> reconcile without data loss" journey
@@ -42,51 +43,6 @@ import {
 const SCENARIO = "default";
 const NOW = "2026-06-08T09:00:00.000Z";
 const PROJECT_ID = "tc-043-persist-reconcile";
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), TC_043_OWNING_SLICES.enable).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), `${TC_043_OWNING_SLICES.enable}: PUT /api/settings testBench.enabled`).toBe(
-    200,
-  );
-}
-
-async function createSpecBoundBench(page: Page, projectId: string): Promise<number> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-  await expect(page.getByText("Bench 1")).toBeVisible();
-
-  // Empty-slot menu -> Create a TestBench -> select the seeded spec -> Create.
-  await page.getByText("Bench 1").locator("xpath=ancestor::button[1]").click();
-  await page.getByRole("button", { name: "Create a TestBench" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create a TestBench" });
-  await expect(dialog, `${TC_043_OWNING_SLICES.create}: spec-picker modal opens`).toBeVisible();
-  const specRow = dialog.getByRole("radio", { name: new RegExp(`^${TESTBENCH_SPEC_SLUG}`) });
-  await specRow.click();
-  await dialog.getByRole("button", { name: "Create TestBench" }).click();
-  await expect(dialog, `${TC_043_OWNING_SLICES.create}: modal closes on Create`).toBeHidden();
-  await expect(
-    page,
-    `${TC_043_OWNING_SLICES.create}: navigates to the new bench's detail view`,
-  ).toHaveURL(new RegExp(`/projects/${projectId}/benches/\\d+$`));
-
-  // The created bench id (first bench => 1) is needed for the harness reads/writes.
-  const url = page.url();
-  const match = url.match(/\/benches\/(\d+)$/);
-  const benchId = match ? Number(match[1]) : Number.NaN;
-  expect(
-    Number.isInteger(benchId),
-    `${TC_043_OWNING_SLICES.create}: bench id resolvable from the URL`,
-  ).toBe(true);
-  return benchId;
-}
 
 // Resolve the case-detail notes surface, returning the "Notes" complementary
 // landmark (the same `<aside aria-label="Notes">` in both layouts). As of #525
@@ -122,7 +78,7 @@ test("TC-043: persist results, detect staleness, reconcile without data loss", a
   // ── Preconditions: feature enabled, project with the three-case spec, a real
   // spec-bound TestBench created through the UI ───────────────────────────────
   await test.step("Precondition: enable the TestBench feature (#456)", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, TC_043_OWNING_SLICES.enable);
   });
 
   await test.step("Precondition: register a project carrying the TC-043 spec", async () => {
@@ -137,7 +93,12 @@ test("TC-043: persist results, detect staleness, reconcile without data loss", a
   await loadAppShell(page);
 
   await test.step("Precondition: create a spec-bound TestBench via the empty-slot flow", async () => {
-    benchId = await createSpecBoundBench(page, PROJECT_ID);
+    benchId = await createSpecBoundBench(
+      page,
+      PROJECT_ID,
+      TESTBENCH_SPEC_SLUG,
+      TC_043_OWNING_SLICES.create,
+    );
   });
 
   await test.step("Precondition: open the TestBench tab with the three seeded cases", async () => {

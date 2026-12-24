@@ -1,13 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
   createScriptedBench,
   scriptedLayer,
   waitSince,
-  type ScriptedBench,
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
+import { openDeliveryTab, stackLayer } from "./_support/delivery-page.js";
 
 // The stack board of the v3 Delivery tab, in the BUILT app (DCB-WU-002).
 //
@@ -22,9 +22,6 @@ import {
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
-// The units the journeys span: the reader of the record and the view of the
-// tab (DCB-WU-001), and the board with its unit view (DCB-WU-002).
-const VIEW = "DCB-WU-001 delivery view";
 const BOARD = "DCB-WU-002 stack board";
 const UNIT_VIEW = "DCB-WU-002 unit view";
 
@@ -33,20 +30,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
-
-async function openDeliveryTab(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("v3-delivery-tab"), `${VIEW}: the v3 tab shows`).toBeVisible({
-    timeout: 20_000,
-  });
-}
-
-function layer(page: Page, unit: string): Locator {
-  return page.locator(`[data-testid="stack-layer"][data-unit="${unit}"]`);
-}
 
 function column(page: Page, stack: string): Locator {
   return page.locator(`[data-testid="stack-column"][data-stack="${stack}"]`);
@@ -84,12 +67,12 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     await expect(column(page, "s1"), BOARD).toBeVisible();
     await expect(column(page, "s2"), BOARD).toBeVisible();
     // The second layer of the record stands above the first one.
-    const lower = await boxOf(layer(page, "WU-003"));
-    const upper = await boxOf(layer(page, "WU-004"));
+    const lower = await boxOf(stackLayer(page, "WU-003"));
+    const upper = await boxOf(stackLayer(page, "WU-004"));
     expect(upper.y, `${BOARD}: WU-004 stands above WU-003`).toBeLessThan(lower.y);
     const trunk = await boxOf(page.getByTestId("board-trunk"));
     expect(trunk.y, `${BOARD}: the trunk is under the layers`).toBeGreaterThan(lower.y);
-    await expect(layer(page, "WU-001"), BOARD).toHaveAttribute("data-state", "planned");
+    await expect(stackLayer(page, "WU-001"), BOARD).toHaveAttribute("data-state", "planned");
   });
 
   await test.step("S002: the kernel moves WU-001 to coding, published and ready: the layer shows each state, its wait and the age of the wait", async () => {
@@ -125,20 +108,20 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
     ];
     for (const step of steps) {
       kernel.writeStacks(stacksWith(step.layer));
-      await expect(layer(page, "WU-001"), `${BOARD}: WU-001 is ${step.state}`).toHaveAttribute(
+      await expect(stackLayer(page, "WU-001"), `${BOARD}: WU-001 is ${step.state}`).toHaveAttribute(
         "data-state",
         step.state,
         { timeout: 15_000 },
       );
       await expect(
-        layer(page, "WU-001").getByTestId(step.waitTestId ?? "layer-wait"),
+        stackLayer(page, "WU-001").getByTestId(step.waitTestId ?? "layer-wait"),
         BOARD,
       ).toHaveText(step.wait);
     }
-    await expect(layer(page, "WU-001").getByTestId("layer-owed"), BOARD).toHaveText(
+    await expect(stackLayer(page, "WU-001").getByTestId("layer-owed"), BOARD).toHaveText(
       "owes merge · you",
     );
-    await expect(layer(page, "WU-001"), BOARD).toHaveAttribute("data-can-merge", "true");
+    await expect(stackLayer(page, "WU-001"), BOARD).toHaveAttribute("data-can-merge", "true");
   });
 
   await test.step("S003: the kernel records the merge of WU-001: the trunk shows it, and the next layer is the lowest open layer", async () => {
@@ -160,16 +143,16 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
       },
     );
     await expect(trunk, BOARD).toContainText("1 merged");
-    await expect(layer(page, "WU-001"), BOARD).toHaveCount(0);
+    await expect(stackLayer(page, "WU-001"), BOARD).toHaveCount(0);
     await expect(column(page, "s1").getByTestId("stack-layer").first(), BOARD).toHaveAttribute(
       "data-unit",
       "WU-002",
     );
-    await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "open");
+    await expect(stackLayer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "open");
   });
 
   await test.step("Beyond the e2e_flow of DCB-TC-025: a selected layer opens the unit view with its timeline and its obligation", async () => {
-    await layer(page, "WU-002").getByRole("button").click();
+    await stackLayer(page, "WU-002").getByRole("button").click();
     await expect(
       page.getByRole("heading", { name: "Timeline of WU-002" }),
       UNIT_VIEW,
@@ -183,7 +166,7 @@ test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
       UNIT_VIEW,
     ).toBeVisible();
     await page.getByRole("button", { name: "Back to the board" }).click();
-    await expect(layer(page, "WU-002"), UNIT_VIEW).toBeVisible();
+    await expect(stackLayer(page, "WU-002"), UNIT_VIEW).toBeVisible();
   });
 });
 
@@ -246,7 +229,7 @@ test("DCB-TC-028: the board fills the window, keeps its scroll position and keep
       return element.scrollTop;
     });
     kernel.writeStacks(stacks("published"));
-    await expect(layer(page, "WU-1-30"), BOARD).toHaveAttribute("data-state", "published", {
+    await expect(stackLayer(page, "WU-1-30"), BOARD).toHaveAttribute("data-state", "published", {
       timeout: 15_000,
     });
     expect(await scroller.evaluate((element) => element.scrollTop), BOARD).toBe(top);
@@ -305,14 +288,14 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
     for (const fold of await page.getByTestId("stack-fold").all()) await fold.click();
     await expect(page.getByTestId("stack-layer"), BOARD).toHaveCount(41);
     for (const unit of units) {
-      const item = layer(page, unit);
+      const item = stackLayer(page, unit);
       await item.scrollIntoViewIfNeeded();
       await expect(item, `${BOARD}: ${unit} is reached`).toBeInViewport();
     }
   });
 
   await test.step("S001-O02, S001-O03: the label of 57 characters stays inside its item, overlaps nothing, and keeps its full text", async () => {
-    const item = layer(page, "WU-002");
+    const item = stackLayer(page, "WU-002");
     await item.scrollIntoViewIfNeeded();
     const title = item.getByTestId("layer-title");
     await expect(title, BOARD).toHaveAttribute("title", LONG);
@@ -328,7 +311,9 @@ test("DCB-TC-032: the Delivery home screen shows a fixture of 41 items and a lab
     expect(state.y, BOARD).toBeGreaterThanOrEqual(button.y);
     // No two items of a column overlap.
     for (const stack of stacks) {
-      const boxes = await Promise.all(stack.layers.map((each) => boxOf(layer(page, each.unit))));
+      const boxes = await Promise.all(
+        stack.layers.map((each) => boxOf(stackLayer(page, each.unit))),
+      );
       const sorted = boxes.sort((a, b) => a.y - b.y);
       for (let index = 1; index < sorted.length; index += 1) {
         const above = sorted[index - 1] as (typeof sorted)[number];
@@ -357,10 +342,10 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
     kernel.writeStacks(stacks("published"));
     const last = kernel.writeStacks(stacks("ready"));
     expect(last.seq, BOARD).toBe(3);
-    await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "ready", {
+    await expect(stackLayer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "ready", {
       timeout: 15_000,
     });
-    await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-can-merge", "true");
+    await expect(stackLayer(page, "WU-002"), BOARD).toHaveAttribute("data-can-merge", "true");
     await expect(page.getByTestId("board-trunk"), BOARD).toHaveAttribute("data-merged", "WU-001");
     await expect(page.getByRole("alert"), BOARD).toHaveCount(0);
     // The kernel reads the controls of the bench: there is none.
@@ -385,7 +370,7 @@ test("DCB-TC-009: the board shows the last record when no event reached the benc
       status: 202,
       body: { acceptedSeq: 7 },
     });
-    await expect(layer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "ready");
+    await expect(stackLayer(page, "WU-002"), BOARD).toHaveAttribute("data-state", "ready");
     await expect(page.getByRole("alert"), BOARD).toHaveCount(0);
   });
 });

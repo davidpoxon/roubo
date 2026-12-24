@@ -1,12 +1,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   loadAppShell,
   readCutListCacheFile,
   resetWithScenario,
   setCutListDiskCacheEnabled,
 } from "./_support/scenario.js";
+import { registerProject, expectRefsVisible } from "./_support/cut-list.js";
 
 // #595: the integration-level drift guard for the US-001 journey "warm cut list
 // loads instantly after restart, then revalidates". It spans the slices #576,
@@ -84,31 +85,16 @@ const PROJECT_ID = "e2e-cut-list-refresh";
 // The scenario's three To Do cuts, in stable externalId order.
 const CUT_REFS = ["#301", "#302", "#303"] as const;
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-refresh fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 const cacheBadge = (page: Page) => page.getByTestId("cut-list-cache-state");
 const lastUpdated = (page: Page) => page.getByTestId("cut-list-last-updated");
 const refreshButton = (page: Page) => page.getByRole("button", { name: "Refresh cut list" });
 
-async function expectRefsVisible(page: Page, step: string): Promise<void> {
-  for (const ref of CUT_REFS) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-001, slices ${OWNING_SLICES}): expected cut ${ref} to be visible`,
-    ).toBeVisible();
-  }
-}
+/** A step, with its case and its owner, as a failure names it. */
+const at = (step: string) => `${step} (TC-001, slices ${OWNING_SLICES})`;
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
   // Un-bypass the disk cache so the warm-snapshot serve is reachable (see the
   // header note); /test/__reset in the next spec's beforeEach restores the
   // default.
@@ -129,7 +115,7 @@ test("TC-001: warm cut list loads instantly after restart, then revalidates", as
   // RPC and persists the first page. Assert the rows so the snapshot is written
   // from a fully loaded list before we reload to warm-serve it.
   await page.goto(`/projects/${PROJECT_ID}`);
-  await expectRefsVisible(page, "priming open (cache miss writes the snapshot)");
+  await expectRefsVisible(page, CUT_REFS, at("priming open (cache miss writes the snapshot)"));
 
   // S001 (warm open after restart). `page.reload()` is the e2e stand-in for
   // "relaunched" (see header): the client remounts with an empty React Query
@@ -142,7 +128,11 @@ test("TC-001: warm cut list loads instantly after restart, then revalidates", as
   await page.reload();
 
   // S001-O01: the warm serve renders the snapshot rows.
-  await expectRefsVisible(page, "S001-O01 warm serve renders snapshot rows after restart");
+  await expectRefsVisible(
+    page,
+    CUT_REFS,
+    at("S001-O01 warm serve renders snapshot rows after restart"),
+  );
   // S001-O02 / S001-O04 proxy: the cache-state badge reads "warm" on the warm
   // serve. Because the badge only reads `warm` when the row data came from the
   // persisted disk snapshot (a cold miss shows no chip), the `warm` badge over
@@ -194,7 +184,8 @@ test("TC-001: warm cut list loads instantly after restart, then revalidates", as
   // skeleton/loading flash).
   await expectRefsVisible(
     page,
-    "S002-O03 rows stay visible during revalidation (no skeleton flash)",
+    CUT_REFS,
+    at("S002-O03 rows stay visible during revalidation (no skeleton flash)"),
   );
 
   // Release the held background request so revalidation completes. The route
@@ -215,7 +206,11 @@ test("TC-001: warm cut list loads instantly after restart, then revalidates", as
   ).toHaveAttribute("data-state", "warm");
   // S002-O03 (after): fresh data is swapped in without a skeleton flash; the
   // rows remain present after the swap.
-  await expectRefsVisible(page, "S002-O03 fresh data swapped in without a skeleton flash");
+  await expectRefsVisible(
+    page,
+    CUT_REFS,
+    at("S002-O03 fresh data swapped in without a skeleton flash"),
+  );
 
   // S003 (on-disk cache file). Read the persisted snapshot file through the
   // ROUBO_E2E-gated harness route and assert its mode is exactly 0600 and the

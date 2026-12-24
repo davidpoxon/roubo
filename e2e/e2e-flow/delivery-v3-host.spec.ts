@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
@@ -13,6 +13,8 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
+import { liveSessions, destroyAllSessions } from "./_support/benches.js";
+import type { TerminalSession } from "@roubo/shared";
 
 // The host session of a delivery of contract 3 and its relaunch, in the BUILT
 // app (DCB-WU-011).
@@ -42,32 +44,6 @@ const HOST = "DCB-WU-011 host session";
 const FIXTURES = "DCB-WU-011 screen fixtures";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-interface SessionEntry {
-  id: string;
-  status?: string;
-}
-
-async function benchSessions(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<SessionEntry[]> {
-  const res = await request.get(`/api/projects/${projectId}/benches/${benchId}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as unknown;
-  return Array.isArray(body) ? (body as SessionEntry[]) : [];
-}
-
-async function liveSessions(
-  request: APIRequestContext,
-  projectId: string,
-  benchId: number,
-): Promise<SessionEntry[]> {
-  return (await benchSessions(request, projectId, benchId)).filter(
-    (session) => session.status === "live",
-  );
-}
 
 async function openScreen(page: Page, screen: string): Promise<void> {
   const res = await page.goto(screenFixturePath(screen));
@@ -117,11 +93,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
   test.afterEach(async ({ request }) => {
     // The stub idles: end its sessions so they do not outlive the run.
     if (benchId === undefined) return;
-    for (const session of await benchSessions(request, PROJECT_ID, benchId)) {
-      await request.delete(
-        `/api/projects/${PROJECT_ID}/benches/${benchId}/terminals/${session.id}`,
-      );
-    }
+    await destroyAllSessions(request, { projectId: PROJECT_ID, benchId });
   });
 
   test("DCB-TC-097 dcb_tc_097 start a stopped host again from the bench", async ({
@@ -172,11 +144,11 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       };
 
       // The host session that the bench launched starts, then ends.
-      let first: SessionEntry[] = [];
+      let first: TerminalSession[] = [];
       await expect
         .poll(
           async () => {
-            first = await liveSessions(request, PROJECT_ID, body.id);
+            first = await liveSessions(request, { projectId: PROJECT_ID, benchId: body.id });
             return first.length;
           },
           { message: `${HOST}: the bench launches its host session`, timeout: 30_000 },
@@ -189,10 +161,14 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
         expect(ended.ok(), `${HOST}: the host session ends`).toBe(true);
       }
       await expect
-        .poll(async () => (await liveSessions(request, PROJECT_ID, body.id)).length, {
-          message: `${HOST}: no host session runs`,
-          timeout: 20_000,
-        })
+        .poll(
+          async () =>
+            (await liveSessions(request, { projectId: PROJECT_ID, benchId: body.id })).length,
+          {
+            message: `${HOST}: no host session runs`,
+            timeout: 20_000,
+          },
+        )
         .toBe(0);
       clearCapturedArgv();
 
@@ -249,10 +225,15 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
         })
         .toBe(prompt);
       await expect
-        .poll(async () => (await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).length, {
-          message: `${HOST}: one host session runs on the bench`,
-          timeout: 20_000,
-        })
+        .poll(
+          async () =>
+            (await liveSessions(request, { projectId: PROJECT_ID, benchId: bench?.benchId ?? -1 }))
+              .length,
+          {
+            message: `${HOST}: one host session runs on the bench`,
+            timeout: 20_000,
+          },
+        )
         .toBe(1);
     });
 
@@ -269,7 +250,9 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       await expect(line.getByRole("button", { name: "Open the terminal" })).toBeVisible();
       await expect(stoppedItem, `${HOST}: the strip has no stopped host`).toHaveCount(0);
       // The relaunch started one session, and the beat started no other.
-      expect(await liveSessions(request, PROJECT_ID, bench?.benchId ?? -1)).toHaveLength(1);
+      expect(
+        await liveSessions(request, { projectId: PROJECT_ID, benchId: bench?.benchId ?? -1 }),
+      ).toHaveLength(1);
     });
   });
 });

@@ -4,6 +4,9 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
+import { enableProcessPlugin, noticeTexts } from "./_support/input-changes.js";
+import { readBenches } from "../e2e-flow/_support/benches.js";
+import type { Bench } from "@roubo/shared";
 
 // HR-TC-001 / HR-TC-045 (HR-US-001): the integration-level drift guard for the
 // hot-reload journey "save roubo.yaml and set up a new bench with the new
@@ -139,12 +142,6 @@ async function openWithStream(page: Page, url: string): Promise<void> {
   await stream;
 }
 
-/** The text of each notice on screen, for the actual side of a divergence. */
-async function noticeTexts(page: Page): Promise<string> {
-  const texts = await page.getByTestId("input-change-notices").getByRole("status").allInnerTexts();
-  return texts.length === 0 ? "no notice" : texts.map((t) => JSON.stringify(t)).join(", ");
-}
-
 /** The component names the Project setup tile lists. */
 async function setupTileText(page: Page): Promise<string> {
   const tile = page.getByRole("region", { name: "Project setup", exact: true });
@@ -203,19 +200,6 @@ function projectConfigEvents(frames: StreamFrame[]): StreamFrame[] {
   );
 }
 
-interface BenchWire {
-  id: number;
-  status: string;
-  error?: string;
-  components: Record<string, { status: string; error?: string }>;
-}
-
-async function listBenches(request: APIRequestContext): Promise<BenchWire[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches`);
-  expect(res.status(), `GET /api/projects/${PROJECT_ID}/benches`).toBe(200);
-  return (await res.json()) as BenchWire[];
-}
-
 // Precondition of HR-TC-001 S004: "Click Set up bench" both sets the bench up
 // and starts it, which is the app's behaviour with auto-start on. The setting
 // is global, so the test that turns it on puts the old value back.
@@ -241,23 +225,6 @@ async function enableAutoStart(request: APIRequestContext): Promise<void> {
   expect(res.status(), "precondition: PUT /api/settings benches.autoStartComponents").toBe(200);
 }
 
-// Precondition of HR-TC-001 S004's start leg: the 'worker' component is bound to
-// the `process` component plugin. The e2e harness swaps the bundled plugins for
-// its overlays, and the `process` overlay
-// (e2e/fixtures/bundled-overlays/process/) is installed, and the reset
-// disables it, so this test opts in: it enables the overlay and records
-// the consent a user gives before a first start. Like the real plugin, the
-// overlay declares no permission category, so the consent acknowledges none.
-// The next reset disables it again.
-async function enableProcessPlugin(request: APIRequestContext): Promise<void> {
-  const enable = await request.post("/api/plugins/process/enable");
-  expect(enable.status(), "precondition: POST /api/plugins/process/enable").toBe(204);
-  const res = await request.post("/api/plugins/process/consent", {
-    data: { acknowledgedCategories: [] },
-  });
-  expect(res.status(), "precondition: POST /api/plugins/process/consent").toBe(200);
-}
-
 test.beforeEach(async ({ request }) => {
   const res = await request.post("/test/__reset", { data: {} });
   expect(res.status(), "POST /test/__reset").toBe(200);
@@ -267,7 +234,7 @@ test.afterEach(async ({ request }) => {
   // Stop any bench the journey set up, so its worker does not outlive the test.
   const benches = await request.get(`/api/projects/${PROJECT_ID}/benches`);
   if (benches.ok()) {
-    for (const bench of (await benches.json()) as BenchWire[]) {
+    for (const bench of (await benches.json()) as Bench[]) {
       await request.post(`/api/projects/${PROJECT_ID}/benches/${bench.id}/stop`, { data: {} });
     }
   }
@@ -389,10 +356,10 @@ test("HR-TC-001: Set up bench sets up a new bench with the new definition and st
     await dialog.getByRole("button", { name: "Set up", exact: true }).click();
     await expect(dialog, "the Set up bench dialog closes on Set up").toBeHidden();
 
-    let benches: BenchWire[] = [];
+    let benches: Bench[] = [];
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-      benches = await listBenches(request);
+      benches = await readBenches(request, PROJECT_ID);
       if (benches.length > 0) break;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -413,7 +380,7 @@ test("HR-TC-001: Set up bench sets up a new bench with the new definition and st
     let worker = bench.components.worker;
     const startDeadline = Date.now() + 45_000;
     while (Date.now() < startDeadline) {
-      const live = (await listBenches(request)).find((b) => b.id === bench.id);
+      const live = (await readBenches(request, PROJECT_ID)).find((b) => b.id === bench.id);
       worker = live?.components.worker ?? worker;
       if (worker.status === "running" || worker.status === "error") break;
       await new Promise((resolve) => setTimeout(resolve, 250));

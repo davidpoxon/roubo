@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { readBenches } from "../../e2e-flow/_support/benches.js";
 
 // Shared setup for the agent-plugin e2e specs (#1101).
 //
@@ -134,6 +135,22 @@ export async function setDefaultJig(
     },
   });
   expect(res.status(), `PUT /api/settings (default jig = ${jigId ?? "none"})`).toBe(200);
+}
+
+/** Set the app-level jig settings, and keep the default agent. No `defaultJigId` clears it. */
+export async function setJigSettings(
+  request: APIRequestContext,
+  jigs: { autoInject: boolean; autoExecute: boolean; defaultJigId?: string },
+): Promise<void> {
+  const current = await readSettings(request);
+  const defaultAgentPluginId = current.jigs?.defaultAgentPluginId;
+  const res = await request.put("/api/settings", {
+    data: {
+      theme: current.theme ?? "dark",
+      jigs: { ...jigs, ...(defaultAgentPluginId != null && { defaultAgentPluginId }) },
+    },
+  });
+  expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
 }
 
 /** Replace the app-level agent tool presets. Pass `[]` to clear them. */
@@ -376,25 +393,6 @@ export async function createProjectJig(
   expect(stored.status(), `GET /api/projects/${projectId}/jigs/${id}`).toBe(200);
   const detail = (await stored.json()) as { content: string };
   return { id, content: detail.content };
-}
-
-/** One bench as the real benches route reports it. */
-export interface BenchSnapshot {
-  id: number;
-  workspacePath: string;
-  status: string;
-  notifications: { id: string; type: string; sourceSessionId?: string }[];
-}
-
-/** Every bench of a project, read through the route the bench screens use. */
-export async function readBenches(
-  request: APIRequestContext,
-  projectId: string,
-): Promise<BenchSnapshot[]> {
-  const res = await request.get(`/api/projects/${projectId}/benches`);
-  expect(res.status(), `GET /api/projects/${projectId}/benches`).toBe(200);
-  const body = (await res.json()) as BenchSnapshot[];
-  return Array.isArray(body) ? body : [];
 }
 
 /**

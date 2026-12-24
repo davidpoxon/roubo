@@ -1,7 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { registerProject } from "./_support/cut-list.js";
 
 // #640: the integration-level drift guard for the US-006 journey "milestone
 // filter offers only live values and filters the list". It spans the slices
@@ -99,18 +100,9 @@ async function closeFilterPopover(page: Page, step: string): Promise<void> {
   ).toHaveCount(0);
 }
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-milestone fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
 });
 
 test.afterEach(async ({ request }) => {

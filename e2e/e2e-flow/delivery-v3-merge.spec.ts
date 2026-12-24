@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/argv-log.js";
 import { consentAgent, waitForAvailableAgents } from "../agent-plugins/_support/agent-env.js";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
@@ -7,9 +7,11 @@ import {
   createScriptedBench,
   scriptedLayer,
   waitSince,
-  type ScriptedBench,
   type ScriptedStack,
+  stackOfTwo,
 } from "./_support/scripted-kernel.js";
+import { stackLayer } from "./_support/delivery-page.js";
+import { listSessions } from "./_support/benches.js";
 
 // The merge of a layer on the forge, in the BUILT app (DCB-WU-029).
 //
@@ -48,19 +50,6 @@ test.beforeEach(async ({ request }) => {
   clearCapturedArgv();
 });
 
-function layer(page: Page, unit: string): Locator {
-  return page.locator(`[data-testid="stack-layer"][data-unit="${unit}"]`);
-}
-
-async function benchSessions(request: APIRequestContext, bench: ScriptedBench): Promise<unknown[]> {
-  const res = await request.get(
-    `/api/projects/${bench.projectId}/benches/${bench.benchId}/terminals`,
-  );
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as unknown;
-  return Array.isArray(body) ? body : [];
-}
-
 function wu002Ready(): ScriptedStack["layers"][number] {
   return scriptedLayer("WU-002", "ready", {
     pr: { number: 412, url: PR_URL },
@@ -80,22 +69,13 @@ function wu002Ready(): ScriptedStack["layers"][number] {
   });
 }
 
-function stacksWith(wu002: ScriptedStack["layers"][number]): ScriptedStack[] {
-  return [
-    {
-      id: "s1",
-      layers: [wu002, scriptedLayer("WU-003", "open", { base: "WU-002" })],
-    },
-  ];
-}
-
 test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the bench", async ({
   page,
   request,
 }) => {
   const bench = await createScriptedBench(request, "dcb-tc-121-merge");
   const kernel = new ScriptedKernel(bench, request);
-  kernel.writeStacks(stacksWith(wu002Ready()));
+  kernel.writeStacks(stackOfTwo(wu002Ready(), "WU-003"));
 
   // The fake opener of outside links and the fake forge.
   const opened: string[] = [];
@@ -125,7 +105,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
     await expect(page.getByTestId("v3-delivery-tab"), `${MERGE}: the v3 tab shows`).toBeVisible({
       timeout: 20_000,
     });
-    const wu002 = layer(page, "WU-002");
+    const wu002 = stackLayer(page, "WU-002");
     await expect(
       wu002.getByRole("link", { name: BUTTON }),
       `${MERGE}: the layer has the button`,
@@ -150,7 +130,7 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
   });
 
   await test.step("2. press the button of WU-002: the opener has its URL, and no control and no process start", async () => {
-    await layer(page, "WU-002").getByRole("link", { name: BUTTON }).click();
+    await stackLayer(page, "WU-002").getByRole("link", { name: BUTTON }).click();
     await expect
       .poll(() => opened, { message: `${MERGE}: the opener has one URL`, timeout: 15_000 })
       .toEqual([PR_URL]);
@@ -160,19 +140,19 @@ test("DCB-TC-121 dcb_tc_121 merge a layer on the forge from the button of the be
     );
     expect(controlsAfter.latestSeq, MERGE).toBe(controlsBefore.latestSeq);
     expect(readCapturedArgv(), `${MERGE}: the fake program has 0 starts`).toBeNull();
-    expect(await benchSessions(request, bench), `${MERGE}: no session runs`).toEqual([]);
+    expect(await listSessions(request, bench), `${MERGE}: no session runs`).toEqual([]);
     expect(forgeCalls, `${MERGE}: the bench makes no call to the forge`).toEqual([]);
   });
 
   await test.step("3. the kernel records WU-002 as merged: the trunk shows it, and the board has no button and no wait for it", async () => {
-    kernel.writeStacks(stacksWith(scriptedLayer("WU-002", "merged")));
+    kernel.writeStacks(stackOfTwo(scriptedLayer("WU-002", "merged"), "WU-003"));
     const trunk = page.getByTestId("board-trunk");
     await expect(trunk, `${MERGE}: the trunk shows WU-002 as merged`).toHaveAttribute(
       "data-merged",
       "WU-002",
       { timeout: 15_000 },
     );
-    await expect(layer(page, "WU-002"), MERGE).toHaveCount(0);
+    await expect(stackLayer(page, "WU-002"), MERGE).toHaveCount(0);
     const board = page.locator('[data-region="stack-board"]');
     await expect(board.getByRole("link", { name: BUTTON }), MERGE).toHaveCount(0);
     await expect(board.getByText("Waits for the merge"), MERGE).toHaveCount(0);

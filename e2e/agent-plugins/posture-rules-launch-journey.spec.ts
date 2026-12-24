@@ -12,8 +12,11 @@ import {
   readBenchWorkspacePath,
   setDefaultAgent,
   waitForAvailableAgents,
+  setJigSettings,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import { describeSessions, waitForCaptured, waitForLiveSession } from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-038".
@@ -46,6 +49,7 @@ const observe = makeObserve("APCC-TC-038");
 
 const PROJECT_ID = "apcc-us-005-cursor-permissions-journey";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 const PERMISSIONS_PATH = `/projects/${PROJECT_ID}/settings/permissions`;
 
 /** The command the `cursor-cli` overlay's launch descriptor names. */
@@ -136,13 +140,6 @@ interface PermissionsCapabilities {
   ruleTiers?: string[];
 }
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
 async function readPermissions(request: APIRequestContext): Promise<PermissionsRecord> {
   const res = await request.get(`/api/projects/${PROJECT_ID}/permissions`);
   expect(res.status(), "GET permissions").toBe(200);
@@ -166,51 +163,6 @@ async function clearPermissions(request: APIRequestContext): Promise<void> {
     data: { allow: [], deny: [], ask: [] },
   });
   expect(res.status(), "PUT empty permissions").toBe(200);
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are NOT
- * cleared by `/test/__reset`, so a session from an earlier run would shadow the
- * one under test and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/**
- * Set the app-level jig behaviour. With auto-inject off no jig rides the argv as
- * a trailing positional, so the captured argv is the generated flags plus the
- * posture's and nothing else.
- */
-async function setJigSettings(
-  request: APIRequestContext,
-  jigs: { autoInject: boolean; autoExecute: boolean },
-): Promise<void> {
-  const current = (await (await request.get("/api/settings")).json()) as {
-    theme?: string;
-    jigs?: { defaultAgentPluginId?: string };
-  };
-  const res = await request.put("/api/settings", {
-    data: {
-      theme: current.theme ?? "dark",
-      jigs: {
-        ...jigs,
-        ...(current.jigs?.defaultAgentPluginId != null && {
-          defaultAgentPluginId: current.jigs.defaultAgentPluginId,
-        }),
-      },
-    },
-  });
-  expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
 }
 
 /** The labels a React Aria Select lists once its trigger is opened. */
@@ -321,7 +273,7 @@ function readRulesFile(workspace: string): { doc?: Record<string, unknown>; erro
 test.beforeEach(async ({ request }) => {
   test.setTimeout(180_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   // Claude Code as well, so that the default agent decides which agent the
   // project uses: with one available agent, the server takes that one.
@@ -378,7 +330,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await clearPermissions(request);
   await setJigSettings(request, { autoInject: true, autoExecute: true });
   await setDefaultAgent(request, null);
@@ -502,22 +454,15 @@ test(
     // wait is tolerated: a launch that never happens has to fail through
     // `observe` so the block names S005 and its owning slices.
     const launch = await launchFromAllAgents(page);
-    const sessions = await pollUntil(
-      () => listSessions(request),
-      (seen) => seen.some((s) => s.agentPluginId === CURSOR_PLUGIN_ID && s.status === "live"),
-    );
-    const live = sessions.find((s) => s.agentPluginId === CURSOR_PLUGIN_ID && s.status === "live");
-    const argv = await pollUntil(
-      async () => readCapturedCursorArgv(),
-      (captured) => captured !== null,
-    );
+    const { live, seen } = await waitForLiveSession(request, BENCH, CURSOR_PLUGIN_ID);
+    const argv = await waitForCaptured(readCapturedCursorArgv);
     observe(
       STEPS.S005,
       "S005-O01",
       live?.command === CURSOR_COMMAND && argv !== null && containsRun(argv, GUARDED_FLAGS),
       `a live ${CURSOR_PLUGIN_ID} session runs ${CURSOR_COMMAND}, and its argv carries the ` +
         `guarded posture flags ${JSON.stringify(GUARDED_FLAGS)}`,
-      `launch response=${launch}, sessions=${JSON.stringify(sessions)}, ` +
+      `launch response=${launch}, sessions=${describeSessions(seen)}, ` +
         `captured argv=${JSON.stringify(argv)}`,
     );
 

@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { clearCapturedArgv, readCapturedArgv } from "./_support/argv-log.js";
+import { clearCapturedArgv } from "./_support/argv-log.js";
 import {
   CLAUDE_AGENT_NAME,
   CLAUDE_PLUGIN_ID,
@@ -15,6 +15,16 @@ import {
   waitForBenchNotification,
   waitForNoBenchNotification,
 } from "./_support/agent-env.js";
+import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import type { TerminalSession } from "@roubo/shared";
+import {
+  describeSessions,
+  waitForLiveSession,
+  waitForCapturedArgv,
+  openTerminalTab,
+  sessionTab,
+  clickIfPresent,
+} from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-055".
@@ -60,6 +70,7 @@ const PROJECT_ID = "ap-tc-055-jig-session";
 // The case's precondition names bench 2, so the fixture seeds two and the
 // journey runs on the second.
 const BENCH_ID = 2;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The jig AP-TC-055 names, bound to the agent whose session it drives. */
 const JIG_NAME = "Refactor pass";
@@ -127,101 +138,8 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  label: string;
-  status: string;
-  agentPluginId?: string;
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions are held
- * in a module-level map keyed by project + bench and are NOT cleared by
- * `/test/__reset`, so a session from an earlier run would shadow "a new session
- * opened" and leave an idling stub behind (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until an agent session for `pluginId` is live, or give up after 10s. */
-async function waitForLiveAgentSession(
-  request: APIRequestContext,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === CLAUDE_PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return { seen };
-}
-
-/** Poll until the spawned child has written its argv, or give up after 10s. */
-async function waitForCapturedArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const argv = readCapturedArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map(
-          (session) => `${session.label}: status=${session.status}, agent=${session.agentPluginId}`,
-        )
-        .join("; ");
-}
-
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
-/**
- * Click a target the journey has already TOLERATED a wait for.
- *
- * A bare `click()` on a locator that never appeared blocks until the whole test
- * times out, and a timeout reports nothing: it loses the FR-020 attribution AND
- * takes the per-spec teardown with it, so the next spec inherits this one's
- * app-level presets. The observation that follows each of these clicks is the
- * thing meant to report a missing target, so a missing target is skipped and
- * left to it.
- */
-async function clickIfPresent(locator: Locator): Promise<void> {
-  if ((await locator.count()) === 1) await locator.click();
-}
-
-/** One session tab, located by its short label (the tab bar's own text). */
-function sessionTab(page: Page, label: string) {
-  // The label span's parent IS the tab: `..` walks to it without depending on
-  // any styling class, and the tab carries no test id of its own.
-  return page.getByText(label, { exact: true }).locator("..");
-}
-
 test.beforeEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -284,7 +202,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   await setAppAgentTools(request, []);
   await setDefaultAgent(request, null);
   await clearAgentConfig(request, CLAUDE_PLUGIN_ID);
@@ -299,7 +217,7 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   // round-trips, so the default 30s budget is not the thing under test.
   test.setTimeout(180_000);
 
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
 
   // --- S001: launching the jig-bound preset opens a labelled agent tab -------
   // Unlink first so the argv read below can only be this launch's.
@@ -314,7 +232,7 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   await presetRow.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   await clickIfPresent(presetRow);
 
-  const { live, seen } = await waitForLiveAgentSession(request);
+  const { live, seen } = await waitForLiveSession(request, BENCH, CLAUDE_PLUGIN_ID);
   const agentTab = sessionTab(page, AGENT_TAB_LABEL);
   await agentTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   // Counts are read ONCE so the boolean and the reported actual can never
@@ -385,7 +303,7 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   // Re-open the bench screen so the new session is fetched now rather than on
   // the tab list's own 5s poll: under load that poll is the difference between a
   // second tab and a step with nothing to click.
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
   const shellTab = sessionTab(page, SHELL_TAB_LABEL);
   await shellTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   await clickIfPresent(shellTab);
@@ -487,15 +405,15 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
     `bench notifications: ${exited.seen}`,
   );
 
-  let ended: TerminalSessionEntry | undefined;
+  let ended: TerminalSession | undefined;
   for (let attempt = 0; attempt < 40 && ended === undefined; attempt += 1) {
-    ended = (await listSessions(request)).find(
+    ended = (await listSessions(request, BENCH)).find(
       (session) => session.id === sessionId && session.status === "ended",
     );
     if (ended === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
   }
 
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
   const endedTab = sessionTab(page, AGENT_TAB_LABEL);
   await endedTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   // The pane's own exit line, replayed from the session record on reattach, is

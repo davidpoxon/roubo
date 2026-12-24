@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { injectAxe, scanBothThemes } from "./_support/axe-contrast.js";
 import { loadAppShell, registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import {
@@ -7,6 +7,7 @@ import {
   TSPF_TC_010_NEEDS_ATTENTION_PLAN,
   TSPF_TC_010_NEEDS_ATTENTION_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList } from "./_support/testbench-page.js";
 
 // E2E (#943): the real-rendering WCAG AA color-contrast guard for the partitioned
 // spec picker (SpecPickerModal), closing the coverage gap left by the jsdom
@@ -26,24 +27,6 @@ import {
 
 const SCENARIO = "default";
 const NOW = "2026-07-10T09:00:00.000Z";
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), "precondition: read settings").toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), "precondition: PUT /api/settings testBench.enabled").toBe(200);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);

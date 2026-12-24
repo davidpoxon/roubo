@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { loadAppShell, registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import {
   TSPF_TC_010_ALL_PASSED_CASE_COUNT,
@@ -8,6 +8,7 @@ import {
   TSPF_TC_010_NEEDS_ATTENTION_SLUG,
   TSPF_TC_010_OWNING_SLICES,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList } from "./_support/testbench-page.js";
 
 // E2E (#940): the authoritative `e2e_flow` drift guard for the "create a TestBench
 // from the PARTITIONED spec picker, selecting an all-passed spec from the
@@ -38,26 +39,6 @@ import {
 const SCENARIO = "default";
 const NOW = "2026-07-10T09:00:00.000Z";
 const PROJECT_ID = "tspf-tc-010-partitioned";
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), "precondition: read settings").toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), "precondition: PUT /api/settings testBench.enabled").toBe(200);
-  const body = (await res.json()) as { testBench?: { enabled?: boolean } };
-  expect(body.testBench?.enabled, "precondition: TestBench feature enabled").toBe(true);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);

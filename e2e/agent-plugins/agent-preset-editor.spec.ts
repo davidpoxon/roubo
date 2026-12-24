@@ -12,6 +12,7 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { openSettingsTab } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-025".
@@ -38,7 +39,6 @@ const observe = makeObserve("AP-TC-025");
 // #1104 decided that in favour of the case, and the helper now delegates to
 // `config-schema-utils.ts`'s `enumOptions`, which reads both spellings.
 
-const SETTINGS_PATH = "/settings";
 const PRESET_NAME = "AP-TC-025 deep work";
 
 /** The overrides S002 sets. All three are valid values in Claude Code's schema. */
@@ -132,15 +132,6 @@ async function setParamField(
   };
 }
 
-/** Open Settings and switch to the Jigs tab, which hosts the Agent tools list. */
-async function openJigsTab(page: Page): Promise<void> {
-  const res = await page.goto(SETTINGS_PATH);
-  expect(res?.status(), `GET ${SETTINGS_PATH}`).toBe(200);
-  const tab = page.getByRole("tab", { name: "Jigs" });
-  await expect(tab, "the Jigs settings tab renders").toBeVisible();
-  await tab.click();
-}
-
 test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -179,7 +170,7 @@ test("AP-TC-025: bind an agent tool to the default agent, override params, save 
   page,
   request,
 }) => {
-  await openJigsTab(page);
+  await openSettingsTab(page, "Jigs");
 
   // --- S001: the editor opens bound to the default agent ---------------------
   const newTool = page.getByRole("button", { name: "New agent tool" });

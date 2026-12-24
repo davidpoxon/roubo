@@ -1,6 +1,7 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loadAppShell, registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { TC_069, TC_069_OWNING_SLICES } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList } from "./_support/testbench-page.js";
 
 // E2E (#485): the authoritative `e2e_flow` drift guard for the
 // "toggle TestBench off, verify the surface is hidden, toggle back on, verify it
@@ -36,26 +37,6 @@ const PROJECT_ID = "tc-069-toggle-testbench";
 const DISABLED_HELPER_TEXT =
   "Disabled. The create-TestBench option and the TestBench surface are hidden.";
 
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body. This makes the precondition
-  // explicit and deterministic regardless of the persisted default (#462 owns the
-  // testBench.enabled persistence this round-trips through).
-  const current = await request.get("/api/settings");
-  expect(current.status(), TC_069_OWNING_SLICES.persistence).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(
-    res.status(),
-    `${TC_069_OWNING_SLICES.persistence}: PUT /api/settings testBench.enabled`,
-  ).toBe(200);
-  const body = (await res.json()) as { testBench?: { enabled?: boolean } };
-  expect(body.testBench?.enabled, TC_069_OWNING_SLICES.persistence).toBe(true);
-}
-
 async function gotoSettingsTestBenchTab(page: Page): Promise<void> {
   // "Open app settings" + "Navigate to the 'TestBench' tab". Settings is the
   // global `/settings` page; the deep-link hash pre-selects the TestBench tab.
@@ -68,14 +49,6 @@ async function gotoSettingsTestBenchTab(page: Page): Promise<void> {
     tab,
     `${TC_069_OWNING_SLICES.toggle}: the TestBench settings tab is selected`,
   ).toHaveAttribute("aria-selected", "true");
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  // "Close app settings and inspect the main UI": settings is a page, so closing
-  // it == navigating to the project's bench list.
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-  await expect(page.getByText("Bench 1")).toBeVisible();
 }
 
 // Click the Enable TestBench switch. React Aria renders the switch as a
@@ -120,7 +93,7 @@ test("TC-069: toggle TestBench off and on, surface hidden then restored", async 
 }) => {
   // ── Preconditions: feature enabled, project registered, app shell loaded ─────
   await test.step("Precondition: TestBench is enabled (toggle ON) (#456/#462)", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, TC_069_OWNING_SLICES.persistence);
   });
 
   await test.step("Precondition: register a project (no spec/worktree needed)", async () => {
@@ -168,6 +141,7 @@ test("TC-069: toggle TestBench off and on, surface hidden then restored", async 
   // ── Step 3: close settings -> create-TestBench option absent / surface gone (AC3) ─
   await test.step("Step 3: close settings -> create-TestBench option absent, surface not accessible (AC3, #467/#459)", async () => {
     await gotoBenchList(page, PROJECT_ID);
+    await expect(page.getByText("Bench 1")).toBeVisible();
     await openEmptySlotMenu(page);
     await expect(
       page.getByRole("button", { name: "Create a TestBench" }),
@@ -194,6 +168,7 @@ test("TC-069: toggle TestBench off and on, surface hidden then restored", async 
   // ── Step 5: close settings -> create-TestBench option visible again (AC4) ─────
   await test.step("Step 5: close settings -> create-TestBench option visible again, surface accessible (AC4, #467/#459)", async () => {
     await gotoBenchList(page, PROJECT_ID);
+    await expect(page.getByText("Bench 1")).toBeVisible();
     await openEmptySlotMenu(page);
     await expect(
       page.getByRole("button", { name: "Create a TestBench" }),

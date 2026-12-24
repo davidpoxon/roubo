@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   CLAUDE_AGENT_NAME,
@@ -11,6 +11,7 @@ import {
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
+import { openSettingsTab } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-018".
@@ -50,8 +51,6 @@ const observe = makeObserve("AP-TC-018");
 // AP-TC-087's single-available-agent fallback depends on (NFR-018). This spec
 // opts in.
 
-const SETTINGS_PATH = "/settings";
-
 // The slices that own this behaviour, used by the FR-020 failure-output
 // contract to attribute a divergence.
 const SLICE = {
@@ -68,15 +67,6 @@ const STEPS: Record<string, JourneyStep> = {
     owners: [SLICE.picker, SLICE.gate],
   },
 };
-
-/** Open Settings and switch to the Jigs tab, where the picker lives. */
-async function openJigsTab(page: Page): Promise<void> {
-  const res = await page.goto(SETTINGS_PATH);
-  expect(res?.status(), `GET ${SETTINGS_PATH}`).toBe(200);
-  const tab = page.getByRole("tab", { name: "Jigs" });
-  await expect(tab, "the Jigs settings tab renders").toBeVisible();
-  await tab.click();
-}
 
 test.beforeEach(async ({ request }) => {
   const reset = await request.post("/test/__reset", { data: { plugins: ["claude-code"] } });
@@ -103,7 +93,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test("AP-TC-018: selecting the Codex CLI tile moves the default agent (S001)", async ({ page }) => {
-  await openJigsTab(page);
+  await openSettingsTab(page, "Jigs");
 
   const group = page.getByRole("radiogroup", { name: "Default agent" });
   const claudeTile = page.getByTestId(`default-agent-tile-${CLAUDE_PLUGIN_ID}`);

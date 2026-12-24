@@ -1,8 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { openConfigureDialog, save } from "./_support/picker.js";
 import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
+import { registerProject, pinStubPlugin } from "./_support/cut-list.js";
 
 // #639 (CLI-TC-046): the only-To-Do-default end-to-end journey. This is
 // the integration-level drift guard for the journey "only-To-Do default,
@@ -45,35 +46,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_PATH = path.resolve(__dirname, "..", "fixtures", "cut-list-only-todo-project");
 const PROJECT_ID = "e2e-cut-list-only-todo";
 
-// Register the only-To-Do fixture project. Its committed roubo.yaml carries the
-// root `excludedStatusCategories: ["In Progress", "Done"]`, which is the
-// only-To-Do default the journey starts from. The Configure dialog edits write
-// a per-user integration override, and `beforeEach`'s reset (`/test/__reset`)
-// wipes that override so reruns start from the committed default again.
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register only-To-Do fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-
-  // Pin the plugin in a per-user override so the Configure dialog's Save
-  // (PUT /integration/config) is accepted: that route refuses to write config
-  // for a project with no active integration in its override. The override
-  // carries ONLY the plugin, and the integration deep-merge replaces arrays
-  // wholesale only when the override names the key, so the committed
-  // `excludedStatusCategories` (the only-To-Do default) still resolves through
-  // the merge until the dialog explicitly rewrites it.
-  const override = await request.put(`/api/projects/${PROJECT_ID}/integration/override`, {
-    data: { plugin: "e2e-stub" },
-  });
-  expect(override.status(), "pin e2e-stub override").toBe(200);
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
+  await pinStubPlugin(request, PROJECT_ID);
 });
 
 test.afterEach(async ({ request }) => {

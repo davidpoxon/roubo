@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { clearCapturedArgv, readCapturedArgv } from "../agent-plugins/_support/argv-log.js";
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { KERNEL_SPEC_SLUG, screenFixtureRecord } from "./_support/scripted-kernel.js";
 import { TC_006_PLAN } from "./_support/testbench-plan.js";
+import { findSpecBench, destroyAllSessions, liveSessions } from "./_support/benches.js";
+import type { Bench } from "@roubo/shared";
 
 // DCB-TC-109: set up a delivery on the new delivery core with a model and an
 // effort, in the BUILT app (DCB-WU-008, DCB-WU-009). The operator sets up a
@@ -33,33 +35,6 @@ const PLAN = "DCB-WU-009 plan confirmation";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-interface SessionEntry {
-  id: string;
-  status?: string;
-}
-
-interface SpecBenchRow {
-  id: number;
-  variant?: string;
-  workspacePath: string;
-  deliveryKernel?: string;
-  deliveryAgentParams?: { model?: string; effort?: string };
-}
-
-async function benchSessions(request: APIRequestContext, benchId: number): Promise<SessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${benchId}/terminals`);
-  if (res.status() !== 200) return [];
-  const body = (await res.json()) as unknown;
-  return Array.isArray(body) ? (body as SessionEntry[]) : [];
-}
-
-async function findSpecBench(request: APIRequestContext): Promise<SpecBenchRow | undefined> {
-  const list = await request.get(`/api/projects/${PROJECT_ID}/benches`);
-  if (list.status() !== 200) return undefined;
-  const benches = (await list.json()) as SpecBenchRow[];
-  return benches.find((b) => b.variant === "specbench");
-}
-
 let createdBenchId: number | undefined;
 
 test.beforeEach(async ({ request }) => {
@@ -75,11 +50,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // The stub idles: end its session so it does not outlive the run.
   if (createdBenchId === undefined) return;
-  for (const session of await benchSessions(request, createdBenchId)) {
-    await request.delete(
-      `/api/projects/${PROJECT_ID}/benches/${createdBenchId}/terminals/${session.id}`,
-    );
-  }
+  await destroyAllSessions(request, { projectId: PROJECT_ID, benchId: createdBenchId });
 });
 
 // The first record that the new core writes: the record of the `plan` screen
@@ -150,11 +121,11 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
       timeout: 20_000,
     });
 
-    let bench: SpecBenchRow | undefined;
+    let bench: Bench | undefined;
     await expect
       .poll(
         async () => {
-          bench = await findSpecBench(request);
+          bench = await findSpecBench(request, PROJECT_ID);
           return bench !== undefined;
         },
         { message: `${SETUP}: the Spec Bench is created`, timeout: 20_000 },
@@ -183,7 +154,7 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
     expect(argv, `${SETUP}: the session runs the effort high`).toContain("--effort");
     expect(flag("--effort")).toBe("high");
     // A session that an earlier run ended stays in the list as ended.
-    const live = (await benchSessions(request, bench.id)).filter((s) => s.status === "live");
+    const live = await liveSessions(request, { projectId: PROJECT_ID, benchId: bench.id });
     expect(live, `${SETUP}: one live session`).toHaveLength(1);
 
     const specFolder = path.join(bench.workspacePath, ".specifications", KERNEL_SPEC_SLUG);

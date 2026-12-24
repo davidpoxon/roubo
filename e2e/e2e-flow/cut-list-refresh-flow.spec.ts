@@ -1,11 +1,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   loadAppShell,
   resetWithScenario,
   setCutListDiskCacheEnabled,
 } from "./_support/scenario.js";
+import { registerProject, expectRefsVisible } from "./_support/cut-list.js";
 
 // #590: the integration-level drift guard for the US-002 journey "cut list
 // refresh shows progress and updates the last-updated indicator". It spans the
@@ -67,32 +68,17 @@ const PROJECT_ID = "e2e-cut-list-refresh";
 // The scenario's three To Do cuts, in stable externalId order.
 const CUT_REFS = ["#301", "#302", "#303"] as const;
 
-async function registerProject(request: APIRequestContext): Promise<void> {
-  const cleanup = await request.delete(`/api/projects/${PROJECT_ID}?force=true`);
-  expect([204, 404]).toContain(cleanup.status());
-  const res = await request.post("/api/projects", { data: { repoPath: REPO_PATH } });
-  expect(res.status(), "register cut-list-refresh fixture project").toBe(201);
-  const body = (await res.json()) as { id: string };
-  expect(body.id).toBe(PROJECT_ID);
-}
-
 const cacheBadge = (page: Page) => page.getByTestId("cut-list-cache-state");
 const lastUpdated = (page: Page) => page.getByTestId("cut-list-last-updated");
 const refreshButton = (page: Page) => page.getByRole("button", { name: "Refresh cut list" });
 const refreshIcon = (page: Page) => refreshButton(page).locator("svg");
 
-async function expectRefsVisible(page: Page, step: string): Promise<void> {
-  for (const ref of CUT_REFS) {
-    await expect(
-      page.getByText(ref, { exact: true }),
-      `${step} (TC-017, slices ${OWNING_SLICES}): expected cut ${ref} to be visible`,
-    ).toBeVisible();
-  }
-}
+/** A step, with its case and its owner, as a failure names it. */
+const at = (step: string) => `${step} (TC-017, slices ${OWNING_SLICES})`;
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["e2e-stub"] });
-  await registerProject(request);
+  await registerProject(request, PROJECT_ID, REPO_PATH);
   // Un-bypass the disk cache so the warm-snapshot serve is reachable (see the
   // header note); /test/__reset in the next spec's beforeEach restores the
   // default.
@@ -112,7 +98,7 @@ test("TC-017: open a warm cut list, refresh, watch progress, see the indicator s
   // RPC and persists the first page. Assert the rows so the snapshot is written
   // from a fully loaded list before we reload to warm-serve it.
   await page.goto(`/projects/${PROJECT_ID}`);
-  await expectRefsVisible(page, "priming open (cache miss writes the snapshot)");
+  await expectRefsVisible(page, CUT_REFS, at("priming open (cache miss writes the snapshot)"));
 
   // S001: open the cut list against the now-warm snapshot. The reload serves the
   // persisted snapshot immediately (cacheStatus 'revalidating' -> the `warm`
@@ -121,7 +107,7 @@ test("TC-017: open a warm cut list, refresh, watch progress, see the indicator s
   // shipped warm path keys on the client's just-completed fetch and reads
   // "updated just now". Divergence tracked by #596.)
   await page.reload();
-  await expectRefsVisible(page, "S001 warm serve renders cached rows");
+  await expectRefsVisible(page, CUT_REFS, at("S001 warm serve renders cached rows"));
   await expect(
     cacheBadge(page),
     `S001-O03 (TC-017, slices ${OWNING_SLICES}): the cache-state badge must read "warm" on the warm serve, got "${await cacheBadge(page).textContent()}"`,
@@ -171,7 +157,7 @@ test("TC-017: open a warm cut list, refresh, watch progress, see the indicator s
   ).toHaveAttribute("data-state", "revalidating");
   // S002-O03: existing rows remain visible during revalidation (keepPreviousData,
   // no blank flash).
-  await expectRefsVisible(page, "S002-O03 rows stay visible during revalidation");
+  await expectRefsVisible(page, CUT_REFS, at("S002-O03 rows stay visible during revalidation"));
 
   // S003: release the held refetch so revalidation completes. The route handler
   // stays registered (subsequent requests fall through its `route.continue()`
@@ -196,5 +182,9 @@ test("TC-017: open a warm cut list, refresh, watch progress, see the indicator s
     cacheBadge(page),
     `S004-O03 (TC-017, slices ${OWNING_SLICES}): the cache-state badge must return to "warm" after revalidation, got "${await cacheBadge(page).textContent()}"`,
   ).toHaveAttribute("data-state", "warm");
-  await expectRefsVisible(page, "S004-O04 rows reflect fresh data after revalidation");
+  await expectRefsVisible(
+    page,
+    CUT_REFS,
+    at("S004-O04 rows reflect fresh data after revalidation"),
+  );
 });

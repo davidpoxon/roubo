@@ -1,5 +1,5 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { MarketplaceListing, PluginRecord } from "@roubo/shared";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { MarketplaceListing, PluginRecord, PluginPermissions } from "@roubo/shared";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   clearAgentConfig,
@@ -8,6 +8,15 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
 } from "./_support/agent-env.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import {
+  ALL_AGENTS_SECTION,
+  allAgentsRow,
+  describeSessions,
+  openLaunchMenu,
+  waitForLiveSession,
+} from "./_support/agent-launch.js";
+import { selectSettingsTab, selectChoice, summarisePrivileges } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "AP-TC-115".
@@ -106,12 +115,10 @@ const PLUGIN_ID = "gemini-cli";
 const AGENT_NAME = "Gemini CLI";
 const PROJECT_ID = "ap-tc-115-marketplace-install-launch";
 const BENCH_ID = 1;
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The command the `gemini-cli` overlay's launch descriptor names. */
 const AGENT_COMMAND = "roubo-e2e-gemini-stub";
-
-/** The launch menu section every installed, available agent is listed under. */
-const ALL_AGENTS_SECTION = "All agents";
 
 // The compatibility window the overlay declares, which is AP-TC-115 S002's
 // worked example verbatim.
@@ -193,76 +200,6 @@ const STEPS: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
-interface DeclaredPermissions {
-  network?: { hosts?: unknown[] };
-  credentials?: { slots?: unknown[] };
-  filesystem?: { paths?: unknown[] };
-  processes?: boolean;
-  ports?: boolean;
-  docker?: boolean;
-}
-
-/**
- * The declared privilege set as one comparable line, so the consent prompt's
- * contents (S003-O01) are asserted against one rendering of it rather than a
- * hand-rolled comparison per category.
- */
-function summarisePrivileges(permissions: DeclaredPermissions | undefined): string {
-  return [
-    `network.hosts=${JSON.stringify(permissions?.network?.hosts ?? [])}`,
-    `credentials.slots=${JSON.stringify(permissions?.credentials?.slots ?? [])}`,
-    `filesystem.paths=${JSON.stringify(permissions?.filesystem?.paths ?? [])}`,
-    `processes=${permissions?.processes === true}`,
-    `ports=${permissions?.ports === true}`,
-    `docker=${permissions?.docker === true}`,
-  ].join(", ");
-}
-
-/** Pick one closed-choice control on a schema-driven form by its option label. */
-async function selectChoice(
-  page: Page,
-  scope: Locator,
-  field: string,
-  label: string,
-): Promise<void> {
-  // React Aria's Select renders the trigger as a Button inside the testid'd root
-  // and portals its ListBox to the document body, so the option is located at
-  // page level rather than within the field.
-  await scope.getByTestId(`config-field-${field}`).locator("button").click();
-  await page.getByRole("option", { name: label, exact: true }).click();
-}
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench.
- *
- * Live PTY sessions are held in a module-level map keyed by project + bench and
- * are NOT among the things `/test/__reset` clears, so a session opened by an
- * earlier run of this spec (against the same fixed project id and bench id)
- * would still be listed here. Clearing them at both ends of the test is what
- * keeps "a new session opened" observable rather than shadowed by a leftover
- * (NFR-018), and keeps the idling stub from outliving the run.
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
 /** Every agent-kind listing the marketplace actually serves. */
 async function readAgentListings(request: APIRequestContext): Promise<MarketplaceListing[]> {
   const res = await request.get("/api/marketplace/plugins?kind=agent");
@@ -271,55 +208,11 @@ async function readAgentListings(request: APIRequestContext): Promise<Marketplac
   return body.listings ?? [];
 }
 
-/**
- * Open the split button's grouped launch menu. With no sessions open the tab bar
- * and the empty state each render one chevron, so there are two identical
- * triggers; the first is the one in the tab bar.
- */
-async function openLaunchMenu(page: Page): Promise<Locator> {
-  const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
-  await expect(trigger, "the Agent split button offers a launch menu").toBeVisible();
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  // A TOLERATED wait, not an assertion: a menu that never opens leaves the
-  // observations below to report the divergence through the FR-020 block rather
-  // than failing here as an unattributed Playwright timeout.
-  await menu.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  // The menu is data-INDEPENDENT: every MenuSection renders before the agent
-  // inventory resolves, and the chevron that opens it is never disabled. So
-  // waiting on the menu alone would let the rows below be read against an empty
-  // "All agents" list. Wait for the first agent row too, also TOLERATED.
-  await menu
-    .getByTestId("launch-agent-item")
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .catch(() => {});
-  return menu;
-}
-
-/**
- * The "All agents" row for one agent. Every row carries the same
- * `launch-agent-item` test id, so the row is identified by its accessible name,
- * which AgentItem builds as `<agent name>: <effective params or blocker>`.
- */
-function allAgentsRow(page: Page, agentName: string): Locator {
-  return page
-    .getByRole("group", { name: ALL_AGENTS_SECTION })
-    .getByRole("menuitem", { name: new RegExp(`^${agentName}:`) });
-}
-
-/** Select the AI Agents settings tab on an already-loaded settings page. */
-async function selectAgentsTab(page: Page): Promise<void> {
-  const tab = page.getByRole("tab", { name: "AI Agents" });
-  await expect(tab, "the AI Agents settings tab renders").toBeVisible();
-  await tab.click();
-}
-
 /** Navigate to the AI Agents settings screen. */
 async function openAgentsTab(page: Page): Promise<void> {
   const res = await page.goto("/settings#ai-agents");
   expect(res?.status(), "GET /settings").toBe(200);
-  await selectAgentsTab(page);
+  await selectSettingsTab(page, "AI Agents");
 }
 
 /**
@@ -332,15 +225,15 @@ async function openAgentsTab(page: Page): Promise<void> {
 async function reloadAgentsTab(page: Page): Promise<void> {
   const reloaded = await page.reload();
   expect(reloaded?.status(), "reload /settings").toBe(200);
-  await selectAgentsTab(page);
+  await selectSettingsTab(page, "AI Agents");
 }
 
 test.beforeEach(async ({ request }) => {
   // Every tolerated wait in this guard is time an observation is allowed to take
   // before it reports a divergence, and on a failing run they add up well past
-  // the config's 30s per-test default: the ten 15s waits below, plus
-  // `waitForAvailableAgents` and the S007 session poll (40 x 250ms each). An
-  // S006 divergence alone spends 45s across `openLaunchMenu` and the row wait. A
+  // the config's 30s per-test default: the 15s waits below and in the shared
+  // launch helpers, plus `waitForAvailableAgents` (40 x 250ms). An S006
+  // divergence alone spends 45s across `openLaunchMenu` and the row wait. A
   // budget that expired mid-step would abort the test before `observe` ran,
   // replacing the FR-020 attribution block with a bare unattributed timeout,
   // which is precisely the failure-output contract this unit exists to deliver.
@@ -349,7 +242,7 @@ test.beforeEach(async ({ request }) => {
   // journey runs in a second or two.
   test.setTimeout(180_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -393,7 +286,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   // Hand the environment back the way it was found (NFR-018): the default agent
   // lives in settings.json and the saved defaults in `agents/_global/`, neither
   // of which /test/__reset clears.
@@ -497,7 +390,7 @@ test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, confi
   const consentRes = await request.get(`/api/plugins/${PLUGIN_ID}/consent`);
   expect(consentRes.status(), `GET /api/plugins/${PLUGIN_ID}/consent`).toBe(200);
   const consentBody = (await consentRes.json()) as {
-    declared?: DeclaredPermissions;
+    declared?: PluginPermissions;
     firstParty?: boolean;
   };
   const declaredPrivileges = summarisePrivileges(consentBody.declared);
@@ -652,27 +545,12 @@ test("AP-TC-115: install the Gemini CLI agent plugin from the marketplace, confi
   // --- S007: launching it opens a PTY session for this agent -----------------
   if (rowCount === 1) await row.click();
 
-  let sessions: TerminalSessionEntry[] = [];
-  let live: TerminalSessionEntry | undefined;
-  for (let attempt = 0; attempt < 40 && live === undefined; attempt += 1) {
-    sessions = await listSessions(request);
-    live = sessions.find(
-      (session) => session.agentPluginId === PLUGIN_ID && session.status === "live",
-    );
-    if (live === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  const { live, seen } = await waitForLiveSession(request, BENCH, PLUGIN_ID);
   observe(
     STEPS.S007,
     "S007-O01",
     live !== undefined && live.command === AGENT_COMMAND,
     `a PTY terminal session for ${AGENT_NAME} opens in the bench (status=live, agentPluginId=${PLUGIN_ID}), running the CLI the overlay's descriptor names, "${AGENT_COMMAND}"`,
-    sessions.length === 0
-      ? "no terminal session was created"
-      : sessions
-          .map(
-            (session) =>
-              `${session.id}: status=${session.status}, agent=${session.agentPluginId}, command=${session.command}`,
-          )
-          .join("; "),
+    describeSessions(seen),
   );
 });

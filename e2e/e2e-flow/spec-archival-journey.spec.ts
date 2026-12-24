@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   loadAppShell,
   readSpecManifest,
@@ -16,6 +16,7 @@ import {
   SATCA_TC045_SUBJECT_PLAN,
   SATCA_TC045_SUBJECT_SLUG,
 } from "./_support/testbench-plan.js";
+import { enableTestBench, gotoBenchList, defaultRow } from "./_support/testbench-page.js";
 
 // E2E (#1177): the authoritative `e2e_flow` drift guard for SATCA-TC-045, the
 // spec archival JOURNEY (SATCA-FR-013/FR-015/FR-016, SATCA-US-004/US-005/US-011).
@@ -63,24 +64,6 @@ const PROJECT_ID = "satca-tc-045-archival-journey";
 
 // The subject spec's single case, listed in the panel once the bench loads it.
 const SUBJECT_CASE_ID = SATCA_TC045_SUBJECT_PLAN.cases[0].id;
-
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), "precondition: read settings").toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(res.status(), "precondition: PUT /api/settings testBench.enabled").toBe(200);
-}
-
-async function gotoBenchList(page: Page, projectId: string): Promise<void> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-}
 
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
@@ -140,15 +123,6 @@ test("SATCA-TC-045: archiving a spec removes it from the picker and the control 
   const repointDialog = page.getByRole("dialog", { name: "Change focused spec" });
   const archiveDialog = page.getByRole("dialog", { name: "Archive this specification" });
 
-  // A row in the picker's DEFAULT list, i.e. one that is not inside a disclosed
-  // group. The archived group (like the all-passed one) is a role="group" child of
-  // the selection group, so excluding those children is what distinguishes "listed
-  // by default" from "revealed behind a control": once the reveal is on, an
-  // archived row is still a visible radio, just not a default-list one.
-  const defaultRow = (dialog: Locator, slug: string) =>
-    dialog
-      .locator('[role="radiogroup"] > div:not([role="group"])')
-      .getByRole("radio", { name: new RegExp(`^${slug}`) });
   const revealControl = (dialog: Locator) => dialog.getByRole("button", { name: /^Show archived/ });
   const archivedRegion = (dialog: Locator) => dialog.locator('[aria-label="Archived specs"]');
   const archivedRow = (dialog: Locator, slug: string) =>

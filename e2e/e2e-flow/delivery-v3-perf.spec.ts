@@ -1,11 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
-import {
-  ScriptedKernel,
-  createScriptedBench,
-  stacksOfSize,
-  type ScriptedBench,
-} from "./_support/scripted-kernel.js";
+import { expect, test } from "@playwright/test";
+import { resetWithScenario } from "./_support/scenario.js";
+import { ScriptedKernel, createScriptedBench, stacksOfSize } from "./_support/scripted-kernel.js";
+import { openDeliveryTab } from "./_support/delivery-page.js";
 
 // DCB-TC-031: the board and the map of a generated record with 50 units in
 // 10 stacks each open in at most 1 second, in each of 20 runs, in the BUILT
@@ -32,14 +28,6 @@ test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
 
-async function openBench(page: Page, bench: ScriptedBench): Promise<void> {
-  await loadAppShell(page);
-  const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
-  expect(res?.status()).toBe(200);
-  await page.getByRole("tab", { name: "Delivery" }).click();
-  await expect(page.getByTestId("stack-column")).toHaveCount(STACKS, { timeout: 20_000 });
-}
-
 test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", async ({
   page,
   request,
@@ -52,7 +40,8 @@ test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", asy
   const shown = record.stacks.flatMap((stack) =>
     stack.layers.filter((layer) => layer.state !== "merged"),
   ).length;
-  await openBench(page, bench);
+  await openDeliveryTab(page, bench);
+  await expect(page.getByTestId("stack-column")).toHaveCount(STACKS, { timeout: 20_000 });
 
   await test.step("1. open the Delivery tab 20 times: each time to the full board is at most 1 second", async () => {
     const times: number[] = [];

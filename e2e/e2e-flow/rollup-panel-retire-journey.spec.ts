@@ -1,10 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import {
-  loadAppShell,
-  registerFixtureProject,
-  resetWithScenario,
-  showTestBenchCasesView,
-} from "./_support/scenario.js";
+import { expect, test } from "@playwright/test";
+import { loadAppShell, registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 import { markCase } from "./_support/testbench-marks.js";
 import {
   SATCA_TC020_FAILED_CASE_ID,
@@ -16,6 +11,11 @@ import {
   SATCA_TC020_SPEC_SLUG,
   satcaTc020OverallLabel,
 } from "./_support/testbench-plan.js";
+import {
+  enableTestBench,
+  createSpecBoundBench,
+  openCasesReview,
+} from "./_support/testbench-page.js";
 
 // E2E (#1176): the integrated drift guard for the ROLLUP AND PANEL retirement
 // journey (SATCA-TC-020, SATCA-FR-005/FR-006/FR-007, SATCA-US-003/US-011). It runs
@@ -48,65 +48,6 @@ const SCENARIO = "default";
 const NOW = "2026-07-11T09:00:00.000Z";
 const PROJECT_ID = "satca-tc-020-rollup-panel";
 
-async function enableTestBench(request: APIRequestContext): Promise<void> {
-  // PUT /api/settings replaces the whole preferences object and validates a
-  // required `theme`, so round-trip the current settings with testBench.enabled
-  // flipped on rather than sending a partial body.
-  const current = await request.get("/api/settings");
-  expect(current.status(), `${SATCA_TC020_OWNING_SLICES.enable}: read settings`).toBe(200);
-  const settings = (await current.json()) as Record<string, unknown>;
-  const res = await request.put("/api/settings", {
-    data: { ...settings, testBench: { enabled: true } },
-  });
-  expect(
-    res.status(),
-    `${SATCA_TC020_OWNING_SLICES.enable}: PUT /api/settings testBench.enabled`,
-  ).toBe(200);
-}
-
-// Create a spec-bound TestBench through the real empty-slot create flow and
-// return its id.
-async function createSpecBoundBench(page: Page, projectId: string): Promise<number> {
-  const res = await page.goto(`/projects/${projectId}`);
-  expect(res?.status()).toBe(200);
-  await expect(page.getByText("Bench 1")).toBeVisible();
-
-  await page.getByText("Bench 1").locator("xpath=ancestor::button[1]").click();
-  await page.getByRole("button", { name: "Create a TestBench" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create a TestBench" });
-  await expect(
-    dialog,
-    `${SATCA_TC020_OWNING_SLICES.create}: spec-picker modal opens`,
-  ).toBeVisible();
-  await dialog.getByRole("radio", { name: new RegExp(`^${SATCA_TC020_SPEC_SLUG}`) }).click();
-  await dialog.getByRole("button", { name: "Create TestBench" }).click();
-  await expect(dialog, `${SATCA_TC020_OWNING_SLICES.create}: modal closes on Create`).toBeHidden();
-  await expect(
-    page,
-    `${SATCA_TC020_OWNING_SLICES.create}: navigates to the new bench's detail view`,
-  ).toHaveURL(new RegExp(`/projects/${projectId}/benches/\\d+$`));
-
-  const match = page.url().match(/\/benches\/(\d+)$/);
-  const benchId = match ? Number(match[1]) : Number.NaN;
-  expect(
-    Number.isInteger(benchId),
-    `${SATCA_TC020_OWNING_SLICES.create}: bench id resolvable from the URL`,
-  ).toBe(true);
-  return benchId;
-}
-
-// Open the bench's TestBench tab on the Cases review. The view toggle opens on the
-// verify-gate "Batches" surface by default (#842), and this journey reads the
-// Overall rollup, the live case list and the archived section.
-async function openCasesReview(page: Page): Promise<void> {
-  await page
-    .getByRole("tablist")
-    .getByRole("tab", { name: /^TestBench/ })
-    .click();
-  await expect(page.getByRole("tabpanel")).toBeVisible();
-  await showTestBenchCasesView(page);
-}
-
 test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW);
 });
@@ -116,7 +57,7 @@ test("SATCA-TC-020: retiring from the panel moves a case out of the rollup and i
   request,
 }) => {
   await test.step("Precondition: enable the TestBench feature", async () => {
-    await enableTestBench(request);
+    await enableTestBench(request, SATCA_TC020_OWNING_SLICES.enable);
   });
 
   await test.step("Precondition: register a project carrying a spec with three live cases", async () => {
@@ -134,7 +75,12 @@ test("SATCA-TC-020: retiring from the panel moves a case out of the rollup and i
   await loadAppShell(page);
 
   await test.step("Precondition: create a spec-bound TestBench and confirm all three cases are live", async () => {
-    await createSpecBoundBench(page, PROJECT_ID);
+    await createSpecBoundBench(
+      page,
+      PROJECT_ID,
+      SATCA_TC020_SPEC_SLUG,
+      SATCA_TC020_OWNING_SLICES.create,
+    );
     await openCasesReview(page);
     const panel = page.getByRole("tabpanel");
     for (const id of [

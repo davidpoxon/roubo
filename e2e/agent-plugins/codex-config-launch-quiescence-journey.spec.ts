@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import {
   CODEX_ARGV_LOG_PATH,
@@ -16,8 +16,22 @@ import {
   setAgentConfig,
   setDefaultAgent,
   waitForAvailableAgents,
+  setJigSettings,
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
+import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
+import type { BenchNotification } from "@roubo/shared";
+import {
+  describeSessions,
+  waitForLiveSession,
+  waitForCaptured,
+  openTerminalTab,
+  openLaunchMenu,
+  allAgentsRow,
+  describeNotifications,
+  readNotifications,
+} from "./_support/agent-launch.js";
+import { selectChoice } from "./_support/agent-settings.js";
 
 // AP-TC-056 + AP-TC-105 (#1128, AP-WU-031) - E2E: a Codex session launches with
 // the configured settings, injects the jig through the plugin's declared
@@ -95,8 +109,7 @@ const PROJECT_ID = "ap-us-009-codex-journey";
 // so two seeded benches is what makes bench 2 exist. AP-TC-105 asks only for "a
 // bench is active", which the same bench satisfies.
 const BENCH_ID = 2;
-
-const ALL_AGENTS_SECTION = "All agents";
+const BENCH = { projectId: PROJECT_ID, benchId: BENCH_ID };
 
 /** The command the `codex-cli` overlay's launch descriptor names. */
 const CODEX_COMMAND = "roubo-e2e-codex-stub";
@@ -241,89 +254,8 @@ const STEPS_105: Record<string, JourneyStep> = {
   },
 };
 
-interface TerminalSessionEntry {
-  id: string;
-  status: string;
-  createdAt: string;
-  command?: string;
-  agentPluginId?: string;
-}
-
-interface NotificationEntry {
-  id: string;
-  type: string;
-  createdAt: string;
-  sourceSessionId?: string;
-}
-
 /** The jig id minted by beforeEach, read back from the 201 rather than slugged. */
 let jigId = "";
-
-async function listSessions(request: APIRequestContext): Promise<TerminalSessionEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals`);
-  expect(res.status(), "GET terminals").toBe(200);
-  // The route answers with a bare array of TerminalSession, not an envelope.
-  const body = (await res.json()) as TerminalSessionEntry[];
-  return Array.isArray(body) ? body : [];
-}
-
-/**
- * Drop every terminal session on this spec's bench. Live PTY sessions live in a
- * module-level map keyed by project + bench and are NOT cleared by
- * `/test/__reset`, so a session from an earlier run would shadow "a new session
- * opened", carry its own stale notifications, and leave an idling stub behind
- * (NFR-018).
- */
-async function destroyAllSessions(request: APIRequestContext): Promise<void> {
-  for (const session of await listSessions(request)) {
-    await request.delete(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}/terminals/${session.id}`);
-  }
-}
-
-/** Poll until a live Codex session exists, or give up after 15s. */
-async function waitForLiveCodexSession(
-  request: APIRequestContext,
-): Promise<{ live?: TerminalSessionEntry; seen: TerminalSessionEntry[] }> {
-  let seen: TerminalSessionEntry[] = [];
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    seen = await listSessions(request);
-    const live = seen.find(
-      (session) => session.agentPluginId === CODEX_PLUGIN_ID && session.status === "live",
-    );
-    if (live !== undefined) return { live, seen };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return { seen };
-}
-
-/** Poll until the spawned child has written its argv, or give up after 15s. */
-async function waitForCapturedCodexArgv(): Promise<string[] | null> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const argv = readCapturedCodexArgv();
-    if (argv !== null) return argv;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return null;
-}
-
-function describeSessions(sessions: TerminalSessionEntry[]): string {
-  return sessions.length === 0
-    ? "no terminal session was created"
-    : sessions
-        .map(
-          (session) =>
-            `${session.id}: status=${session.status}, agent=${session.agentPluginId}, command=${session.command}`,
-        )
-        .join("; ");
-}
-
-/** The bench's notifications, read back through the real bench route. */
-async function readNotifications(request: APIRequestContext): Promise<NotificationEntry[]> {
-  const res = await request.get(`/api/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res.status(), "GET the bench").toBe(200);
-  const body = (await res.json()) as { notifications?: NotificationEntry[] };
-  return body.notifications ?? [];
-}
 
 /**
  * Every notification raised for one session. Filtered on `sourceSessionId` so a
@@ -333,8 +265,8 @@ async function readNotifications(request: APIRequestContext): Promise<Notificati
 async function notificationsForSession(
   request: APIRequestContext,
   sessionId: string,
-): Promise<NotificationEntry[]> {
-  return (await readNotifications(request)).filter((n) => n.sourceSessionId === sessionId);
+): Promise<BenchNotification[]> {
+  return (await readNotifications(request, BENCH)).filter((n) => n.sourceSessionId === sessionId);
 }
 
 /**
@@ -347,7 +279,7 @@ async function waitForSessionNotification(
   sessionId: string,
   type: string,
   timeoutMs: number,
-): Promise<NotificationEntry[]> {
+): Promise<BenchNotification[]> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const seen = await notificationsForSession(request, sessionId);
@@ -355,12 +287,6 @@ async function waitForSessionNotification(
     if (Date.now() >= deadline) return seen;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-}
-
-function describeNotifications(notifications: NotificationEntry[]): string {
-  return notifications.length === 0
-    ? "no notification was raised for this session"
-    : notifications.map((n) => `${n.type}@${n.createdAt}`).join("; ");
 }
 
 /** Whether `tokens` appear in `argv` in this relative order, each its own element. */
@@ -377,52 +303,6 @@ function containsInOrder(argv: string[], tokens: string[]): boolean {
 /** Whether `argv` carries `first` immediately followed by `second`. */
 function hasAdjacentPair(argv: string[], first: string, second: string): boolean {
   return argv.some((token, index) => token === first && argv[index + 1] === second);
-}
-
-/** Open the bench's Terminal tab. */
-async function openTerminalTab(page: Page): Promise<void> {
-  const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-  expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
-  await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
-  await tab.click();
-}
-
-/**
- * Open the split button's grouped launch menu. With no sessions open the tab bar
- * and the empty state each render one chevron, so there are two identical
- * triggers; the first is the one in the tab bar. Every wait here is TOLERATED,
- * not an assertion: a menu that never opens leaves the caller's observation to
- * report the divergence through the FR-020 block rather than failing here as an
- * unattributed Playwright timeout.
- */
-async function openLaunchMenu(page: Page): Promise<void> {
-  const trigger = page.getByRole("button", { name: "Choose launch option" }).first();
-  await trigger.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  if ((await trigger.count()) === 0) return;
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  await menu.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-  // The menu is data-INDEPENDENT: all three MenuSections render before the agent
-  // inventory resolves, and the chevron that opens it is never disabled. So
-  // waiting on the menu alone would let the row below be read against an empty
-  // "All agents" list.
-  await menu
-    .getByTestId("launch-agent-item")
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .catch(() => {});
-}
-
-/**
- * The "All agents" row for one agent. Every row carries the same
- * `launch-agent-item` test id, so the row is identified by its accessible name,
- * which AgentItem builds as `<agent name>: <effective params or blocker>`.
- */
-function allAgentsRow(page: Page, agentName: string): Locator {
-  return page
-    .getByRole("group", { name: ALL_AGENTS_SECTION })
-    .getByRole("menuitem", { name: new RegExp(`^${agentName}:`) });
 }
 
 /**
@@ -452,54 +332,6 @@ async function launchCodexFromAllAgents(
     jigInjected?: boolean;
     jigScheduled?: boolean;
   } | null;
-}
-
-/**
- * Pick one closed-choice control on the schema-driven form by its option label.
- *
- * Scoped to the agent's own card, because `config-field-<key>` ids are unique
- * only WITHIN a card: `AgentPluginCard` mounts each disclosure open, so every
- * installed agent renders its form at once and a page-wide locator would match
- * the Claude Code card's `model` control too.
- */
-async function selectChoice(
-  page: Page,
-  card: Locator,
-  field: string,
-  optionLabel: string,
-): Promise<void> {
-  // React Aria's Select renders the trigger as a Button inside the testid'd root
-  // and portals its ListBox to the document body, so the option is located at
-  // page level rather than within the field.
-  await card.getByTestId(`config-field-${field}`).locator("button").click();
-  await page.getByRole("option", { name: optionLabel, exact: true }).click();
-}
-
-/**
- * Set the app-level jig behaviour. Called BEFORE {@link setDefaultAgent}, whose
- * own payload preserves whatever `autoInject` / `autoExecute` / `defaultJigId`
- * it reads back, so the two writes compose rather than clobber.
- */
-async function setJigSettings(
-  request: APIRequestContext,
-  jigs: { autoInject: boolean; autoExecute: boolean; defaultJigId?: string },
-): Promise<void> {
-  const current = (await (await request.get("/api/settings")).json()) as {
-    theme?: string;
-    jigs?: { defaultAgentPluginId?: string };
-  };
-  const res = await request.put("/api/settings", {
-    data: {
-      theme: current.theme ?? "dark",
-      jigs: {
-        ...jigs,
-        ...(current.jigs?.defaultAgentPluginId != null && {
-          defaultAgentPluginId: current.jigs.defaultAgentPluginId,
-        }),
-      },
-    },
-  });
-  expect(res.status(), "PUT /api/settings (jig settings)").toBe(200);
 }
 
 /** The Codex card's compatibility verdict, as GET /api/agents reports it. */
@@ -545,7 +377,7 @@ test.beforeEach(async ({ request }) => {
   // playwright.config.ts so the other agent-plugin specs keep the tighter budget.
   test.setTimeout(180_000);
 
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
 
   const reset = await request.post("/test/__reset", { data: {} });
   expect(reset.status(), "POST /test/__reset").toBe(200);
@@ -612,7 +444,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await destroyAllSessions(request);
+  await destroyAllSessions(request, BENCH);
   // Settings first: `DELETE /api/jigs/:id` answers 409 for a jig that is still
   // referenced as the app-level default, so the reference has to go before the
   // jig does.
@@ -666,7 +498,7 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
     data: {},
   });
   expect(shell.status(), "POST a plain shell session to hold the foreground").toBe(201);
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
   const shellTab = page.getByText(`Terminal 1`, { exact: true });
   await shellTab.waitFor({ state: "visible", timeout: 15_000 });
 
@@ -684,7 +516,7 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
     .catch(() => {});
   await shellTab.click().catch(() => {});
 
-  const { live, seen } = await waitForLiveCodexSession(request);
+  const { live, seen } = await waitForLiveSession(request, BENCH, CODEX_PLUGIN_ID);
   observe(
     STEPS_056.S001,
     "S001-O01",
@@ -695,7 +527,7 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
       : `${live.id}: status=${live.status}, agent=${live.agentPluginId}, command=${live.command}`,
   );
 
-  const argv = await waitForCapturedCodexArgv();
+  const argv = await waitForCaptured(readCapturedCodexArgv);
   observe(
     STEPS_056.S001,
     "S001-O02",
@@ -909,12 +741,12 @@ test("AP-TC-105: configure Codex defaults, launch, and verify the assembled argv
   );
 
   // --- S004: launching Codex from the All agents menu opens a PTY session -----
-  await openTerminalTab(page);
+  await openTerminalTab(page, BENCH);
   // Unlink first so the argv read in S005 can only be this launch's.
   clearCapturedCodexArgv();
   await launchCodexFromAllAgents(page);
 
-  const { live, seen } = await waitForLiveCodexSession(request);
+  const { live, seen } = await waitForLiveSession(request, BENCH, CODEX_PLUGIN_ID);
   observe(
     STEPS_105.S004,
     "S004-O01",
@@ -926,7 +758,7 @@ test("AP-TC-105: configure Codex defaults, launch, and verify the assembled argv
   );
 
   // --- S005: the argv the spawned CLI actually received ----------------------
-  const argv = await waitForCapturedCodexArgv();
+  const argv = await waitForCaptured(readCapturedCodexArgv);
   observe(
     STEPS_105.S005,
     "S005-O01",
