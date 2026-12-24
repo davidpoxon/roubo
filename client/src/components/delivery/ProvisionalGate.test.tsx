@@ -20,34 +20,23 @@ import {
 } from "@roubo/shared/testbench-contracts";
 import { unitEvent, autoModeRecord } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { refusal, server } from "../../test/fake-server";
+import {
+  noDeliveryCrossCheck,
+  noDeliveryDigest,
+  noDeliveryTime,
+} from "../../test/delivery-fixtures";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchTerminals: vi.fn(),
-    fetchTestbenchPlan: vi.fn(),
-    setStatusOverride: vi.fn(),
-    openDeliverySitting: vi.fn(),
-    closeDeliverySitting: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryView: vi.fn(async () => ({ contract: "old" as const })),
-    fetchGates: vi.fn(async () => ({ gates: [], invalidSpecs: [] })),
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-    fetchDeliveryCrossCheck: vi.fn(async () => quiet.noDeliveryCrossCheck()),
-    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
-    markDeliveryDigestSeen: vi.fn(async () => undefined),
-  };
-});
-import * as api from "../../lib/api";
 import ReviewPile from "./ReviewPile";
 import SpecBenchTestBench from "./SpecBenchTestBench";
 import { stubDeliveryStream } from "../../test/event-source";
 import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
 import { openCase } from "../../test/delivery-views";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const OPEN_DELIVERY_SITTING = "POST /projects/:projectId/benches/:benchId/delivery/sittings";
+const SET_STATUS_OVERRIDE =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/status";
 
 const bench = {
   id: 3,
@@ -94,7 +83,7 @@ function confirmed(seq: number, cases: string[]): DeliveryEvent {
 // Posts events: the server folds them and sends a frame at the last seq.
 let postFrame: ReturnType<typeof stubDeliveryStream>;
 function post(record: ReturnType<typeof autoRecord>, events: DeliveryEvent[]) {
-  vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events }));
+  server.answer(FETCH_DELIVERY, foldDelivery({ record, events }));
   act(() => postFrame(events[events.length - 1].seq));
 }
 
@@ -129,11 +118,22 @@ function planOf(cases: string[]): TestCasesPlan {
 }
 
 beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", {
+    contract: "old" as const,
+  });
+  server.answer("GET /projects/:projectId/gates", { gates: [], invalidSpecs: [] });
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/crosscheck",
+    noDeliveryCrossCheck(),
+  );
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
   localStorage.clear();
   results = {};
   postFrame = stubDeliveryStream();
-  vi.mocked(api.fetchTerminals).mockResolvedValue([]);
-  vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => ({
+  server.answer("GET /projects/:projectId/benches/:benchId/terminals", []);
+  server.answer("GET /projects/:projectId/benches/:benchId/testbench/plan", () => ({
     plan: planOf([X, Y]),
     results: { caseResults: { ...results }, updatedAt: "2026-10-16T10:00:00Z" },
     stale: false,
@@ -141,33 +141,32 @@ beforeEach(() => {
     recovered: false,
   }));
   // The results writer stamps the operator as author.
-  vi.mocked(api.setStatusOverride).mockImplementation(async (_p, _b, caseId, override) => {
+  server.answer(SET_STATUS_OVERRIDE, ({ params, body }) => {
     const result: CaseResult = {
       observationMarks: {},
       derivedStatus: "not_started",
       statusOverride: {
-        status: override as CaseStatus,
+        status: (body as { override: string }).override as CaseStatus,
         author: OPERATOR,
         timestamp: "2026-10-16T10:00:00Z",
       },
       notes: [],
     };
-    results[caseId] = result;
+    results[params.caseId] = result;
     return result;
   });
-  vi.mocked(api.openDeliverySitting).mockResolvedValue({ gateId: GATE, state: "open" });
+  server.answer(OPEN_DELIVERY_SITTING, { gateId: GATE, state: "open" });
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 describe("A provisional gate", () => {
   it("SB-TC-093 shows on the map with the preparing dot and the count to confirm, gains a review card, and holds the draft of the unit above it", async () => {
     const record = autoRecord([X, Y, Z]);
-    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [] }));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events: [] }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await screen.findByTestId("delivery-graph");
     expect(screen.queryByTestId(`review-card-${GATE}`)).not.toBeInTheDocument();
@@ -212,7 +211,7 @@ describe("A provisional gate", () => {
         [Z, "met"],
       ]),
     ];
-    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events }));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     await screen.findByRole("group", { name: "Delivery graph" });
 
@@ -246,11 +245,11 @@ describe("A provisional gate", () => {
     });
     // The server opens the sitting, and the delivery it serves then carries it.
     let sittingOpen = false;
-    vi.mocked(api.openDeliverySitting).mockImplementation(async () => {
+    server.answer(OPEN_DELIVERY_SITTING, () => {
       sittingOpen = true;
       return { gateId: GATE, state: "open" };
     });
-    vi.mocked(api.fetchDelivery).mockImplementation(async () =>
+    server.answer(FETCH_DELIVERY, () =>
       sittingOpen ? { ...snapshot, sitting: { gateId: GATE, state: "open" } } : snapshot,
     );
     renderWithProviders(
@@ -296,7 +295,9 @@ describe("A provisional gate", () => {
     // sitting open with the gate's cases, the opening is announced, and the
     // bench is told so it shows the sitting.
     await user.click(within(card).getByRole("button", { name: "Open sitting" }));
-    expect(api.openDeliverySitting).toHaveBeenCalledWith("demo", 3, GATE);
+    expect(server.requests(OPEN_DELIVERY_SITTING)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/sittings", body: { gateId: "gate-after-b" } },
+    ]);
     const list = await screen.findByRole("list", { name: `Escalated cases of gate ${GATE}` });
     expect(
       within(list)
@@ -316,8 +317,12 @@ describe("A provisional gate", () => {
   it("SB-TC-094 Open sitting shows why the sitting could not open, and the bench is not told it opened", async () => {
     const user = userEvent.setup();
     const onSittingOpened = vi.fn();
-    vi.mocked(api.openDeliverySitting).mockRejectedValue(
-      new api.ApiError("A sitting is open already on gate gate-after-c", 409, "SITTING_OPEN"),
+    server.answer(
+      OPEN_DELIVERY_SITTING,
+      refusal(409, {
+        error: "A sitting is open already on gate gate-after-c",
+        code: "SITTING_OPEN",
+      }),
     );
     const snapshot = foldDelivery({
       record: autoRecord([X, Y]),
@@ -328,7 +333,7 @@ describe("A provisional gate", () => {
         ]),
       ],
     });
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
+    server.answer(FETCH_DELIVERY, snapshot);
     renderWithProviders(
       <ReviewPile
         projectId="demo"
@@ -405,7 +410,7 @@ describe("A provisional gate", () => {
 
   /** The sitting on the gate after B, with X marked met and Y marked not met. */
   async function openProvisionalSitting(): Promise<HTMLElement> {
-    vi.mocked(api.fetchDelivery).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, {
       ...foldDelivery({
         record: autoRecord([X, Y]),
         events: [
@@ -440,7 +445,14 @@ describe("A provisional gate", () => {
     // Step 4: Confirm writes the mark through the case status route, the
     // existing results writer, which stamps the operator as author.
     await user.click(within(caseX).getByRole("button", { name: `Confirm ${X}` }));
-    await waitFor(() => expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, X, "passed"));
+    await waitFor(() =>
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-001/status",
+          body: { override: "passed" },
+        },
+      ]),
+    );
     await waitFor(() => expect(badgeX).toHaveTextContent("Met · confirmed"));
     expect(badgeX).toHaveClass("bg-success-surface", "text-success-text");
     await waitFor(() =>
@@ -463,7 +475,14 @@ describe("A provisional gate", () => {
     expect(badgeY).toHaveTextContent("Not met · provisional");
     await user.click(within(caseY).getByRole("button", { name: /Case status/ }));
     await user.click(await screen.findByRole("option", { name: "Passed" }));
-    await waitFor(() => expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, Y, "passed"));
+    await waitFor(() =>
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/status",
+          body: { override: "passed" },
+        },
+      ]),
+    );
     await waitFor(() => expect(badgeY).toHaveTextContent("Met · changed"));
     expect(badgeY).toHaveClass("bg-success-surface", "text-success-text");
     expect(within(caseY).getByTestId(`provisional-mark-author-${Y}`)).toHaveTextContent(
@@ -474,7 +493,7 @@ describe("A provisional gate", () => {
   // A sitting on the gate after B, with the case results the results writer
   // holds.
   function renderSitting(snapshot: DeliverySnapshotResponse) {
-    vi.mocked(api.fetchDelivery).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, {
       ...snapshot,
       sitting: { gateId: GATE, state: "open" },
     });
@@ -581,7 +600,14 @@ describe("A provisional gate", () => {
     expect(badgeY).toHaveClass("bg-bg-hover");
 
     await user.click(within(caseY).getByRole("button", { name: `Confirm ${Y}` }));
-    await waitFor(() => expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, Y, "failed"));
+    await waitFor(() =>
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/status",
+          body: { override: "failed" },
+        },
+      ]),
+    );
     await waitFor(() => expect(badgeY).toHaveTextContent("Not met · confirmed"));
     expect(badgeY).toHaveClass("bg-danger-surface", "text-danger-text");
     expect(badgeY).not.toHaveClass("bg-bg-hover");
@@ -601,7 +627,7 @@ describe("A provisional gate", () => {
       }),
       sitting: { gateId: GATE, state: "ready" },
     };
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
+    server.answer(FETCH_DELIVERY, snapshot);
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: `Escalated cases of gate ${GATE}` });
     const caseX = await openCase(user, list, X);
@@ -611,7 +637,7 @@ describe("A provisional gate", () => {
     const confirm = within(caseX).getByRole("button", { name: `Confirm ${X}` });
     expect(confirm).toBeDisabled();
     await user.click(confirm);
-    expect(api.setStatusOverride).not.toHaveBeenCalled();
+    expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([]);
   });
 
   it("SB-TC-094 gate.confirmed for both cases takes the gate out of the provisional state on the map and removes its card", async () => {
@@ -620,7 +646,7 @@ describe("A provisional gate", () => {
       [X, "met"],
       [Y, "not_met"],
     ]);
-    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [marked] }));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events: [marked] }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     const marker = await screen.findByTestId(`gate-marker-${GATE}`);
     expect(marker).toHaveAttribute("data-gate-kind", "provisional");

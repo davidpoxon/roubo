@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  DELIVERY_CONTROL_SCHEMA_ID,
-  DELIVERY_CONTROL_SCHEMA_VERSION,
-  type DeliveryControl,
+import type {
+  DeliveryControl,
+  DeliveryControlStatus,
 } from "@roubo/shared/delivery-control-contract";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import type { DeliveryOutboxControl } from "@roubo/shared";
 import {
+  deliveryControl,
   unitChanged,
   autoModeRecord,
   decided,
@@ -17,47 +16,18 @@ import {
   unitEvent,
 } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    acceptDeliveryDecision: vi.fn(),
-    overturnDeliveryDecision: vi.fn(),
-    fetchDelivery: vi.fn(),
-  };
-});
-import * as api from "../../lib/api";
 import ReviewPile, { REVIEW_THREAD_UNAVAILABLE } from "./ReviewPile";
 import { timelineTime } from "./delivery-timeline-model";
+import { server } from "../../test/fake-server";
+
+const ACCEPT_DELIVERY_DECISION =
+  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/accept";
 
 const OPTIONS = ["one file per unit", "one file per stack"];
 
-// An operator's review action on the decision in the outbox, as the snapshot
-// carries it.
-function reviewControl(
-  decisionId: string,
-  status = "pending",
-  kind: "review_accept" | "overturn" = "review_accept",
-  option?: string,
-): DeliveryControl {
-  return {
-    $schema: DELIVERY_CONTROL_SCHEMA_ID,
-    schemaVersion: DELIVERY_CONTROL_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    control_seq: 1,
-    kind,
-    target_id: decisionId,
-    body: option === undefined ? {} : { option },
-    durability: "durable",
-    issued_at: "2026-10-16T10:20:00Z",
-    status,
-  } as DeliveryControl;
-}
-
-function acceptControl(decisionId: string, status = "pending"): DeliveryControl {
-  return reviewControl(decisionId, status);
-}
+/** The operator's accept of the decision, as the snapshot carries it. */
+const acceptControl = (decisionId: string, status?: DeliveryControlStatus) =>
+  deliveryControl("review_accept", decisionId, {}, status);
 
 const snapshotOf = (events: DeliveryEvent[], controls: DeliveryControl[] = []) =>
   foldDelivery({ record: autoModeRecord(), events, controls });
@@ -66,21 +36,11 @@ const pileOf = (...log: Parameters<typeof snapshotOf>) => (
 );
 
 beforeEach(() => {
-  vi.mocked(api.acceptDeliveryDecision).mockReset();
-  vi.mocked(api.overturnDeliveryDecision).mockReset();
-  vi.mocked(api.acceptDeliveryDecision).mockImplementation(
-    async (_p, _b, id) =>
-      ({
-        ...reviewControl(id),
-        author: { name: "Ada", email: "ada@example.test" },
-      }) as DeliveryOutboxControl,
-  );
-  vi.mocked(api.overturnDeliveryDecision).mockImplementation(
-    async (_p, _b, id, option) =>
-      ({
-        ...reviewControl(id, "pending", "overturn", option),
-        author: { name: "Ada", email: "ada@example.test" },
-      }) as DeliveryOutboxControl,
+  server.answer(ACCEPT_DELIVERY_DECISION, ({ params }) => acceptControl(params.decisionId));
+  server.answer(
+    "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/overturn",
+    ({ params, body }) =>
+      deliveryControl("overturn", params.decisionId, body as { option: string }),
   );
 });
 
@@ -227,7 +187,9 @@ describe("ReviewPile", () => {
 
     // Step 1: Accept on D-1 sends the accept, then the card reads queued.
     await user.click(within(card("D-1")).getByRole("button", { name: "Accept" }));
-    expect(api.acceptDeliveryDecision).toHaveBeenCalledWith("demo", 1, "D-1");
+    expect(server.requests(ACCEPT_DELIVERY_DECISION)).toEqual([
+      { path: "/projects/demo/benches/1/delivery/decisions/D-1/accept", body: {} },
+    ]);
     rerender(pileOf(events, [acceptControl("D-1")]));
     expect(within(card("D-1")).getByTestId("review-badge")).toHaveTextContent("D-1 · queued");
     expect(within(card("D-1")).getByTestId("review-queued")).toHaveTextContent("accept queued");
@@ -244,7 +206,16 @@ describe("ReviewPile", () => {
     // Step 3: D-2's Overturn for its other option, named by it, sends it.
     const choices = within(card("D-2")).getByRole("group", { name: "Overturn D-2 with" });
     await user.click(within(choices).getByRole("button", { name: `Overturn: ${OPTIONS[0]}` }));
-    expect(api.overturnDeliveryDecision).toHaveBeenCalledWith("demo", 1, "D-2", OPTIONS[0]);
+    expect(
+      server.requests(
+        "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/overturn",
+      ),
+    ).toEqual([
+      {
+        path: "/projects/demo/benches/1/delivery/decisions/D-2/overturn",
+        body: { option: "one file per unit" },
+      },
+    ]);
   });
 
   it("puts the day in front of the time of a thread message from an earlier day", async () => {
@@ -303,7 +274,9 @@ describe("ReviewPile", () => {
     // Step 2: Accept queues the action until the next boundary, unit D.
     const user = userEvent.setup();
     await user.click(within(top).getByRole("button", { name: "Accept" }));
-    expect(api.acceptDeliveryDecision).toHaveBeenCalledWith("demo", 1, "D-1");
+    expect(server.requests(ACCEPT_DELIVERY_DECISION)).toEqual([
+      { path: "/projects/demo/benches/1/delivery/decisions/D-1/accept", body: {} },
+    ]);
     rerender(pileOf(events, [acceptControl("D-1")]));
     expect(within(card("D-1")).getByTestId("review-queued")).toHaveTextContent(
       "accept queued · next boundary: D finishes",

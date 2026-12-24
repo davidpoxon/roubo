@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
@@ -16,27 +16,15 @@ import {
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { server } from "../../test/fake-server";
+import { noDeliveryTime } from "../../test/delivery-fixtures";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchDeliveryCrossCheck: vi.fn(),
-    fetchDeliveryDigest: vi.fn(),
-    markDeliveryDigestSeen: vi.fn(),
-    fetchTerminals: vi.fn(),
-    fetchDeliveryEvents: vi.fn(),
-    fetchDeliveryUnitDiff: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-  };
-});
-import * as api from "../../lib/api";
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { returnToMap } from "../../test/delivery-views";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const FETCH_DELIVERY_DIGEST = "GET /projects/:projectId/benches/:benchId/delivery/digest";
+const MARK_DELIVERY_DIGEST_SEEN = "POST /projects/:projectId/benches/:benchId/delivery/digest/seen";
 
 const bench = {
   id: 3,
@@ -128,7 +116,7 @@ function decisionsRecord(): DeliveryRecord {
         detected_at: "2026-10-16T09:30:00Z",
       },
     ],
-  } as DeliveryRecord;
+  };
 }
 
 function handDigest(entries: DeliveryDigestEntry[]): DeliveryDigest {
@@ -147,27 +135,30 @@ function decisionDigestEntry(id: string, status: string): DeliveryDigestEntry {
 }
 
 beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
   localStorage.clear();
-  vi.mocked(api.fetchDelivery).mockResolvedValue(
-    foldDelivery({ record: fourUnitRecord(), events: EVENTS }),
-  );
-  vi.mocked(api.fetchDeliveryCrossCheck).mockResolvedValue({
+  server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: EVENTS }));
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/crosscheck", {
     disagreements: [],
     refreshedAt: null,
     sourceError: null,
   });
-  vi.mocked(api.fetchDeliveryDigest).mockReset();
-  vi.mocked(api.markDeliveryDigestSeen).mockReset();
-  vi.mocked(api.markDeliveryDigestSeen).mockResolvedValue(undefined);
-  vi.mocked(api.fetchTerminals).mockResolvedValue([]);
-  vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [], acceptedSeq: 11 });
-  vi.mocked(api.fetchDeliveryUnitDiff).mockImplementation(async (_p, _b, unit) => ({
-    unit,
-    base: null,
-    head: null,
-    diff: "",
-    truncated: false,
-  }));
+  server.answer(MARK_DELIVERY_DIGEST_SEEN);
+  server.answer("GET /projects/:projectId/benches/:benchId/terminals", []);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/events", {
+    events: [],
+    acceptedSeq: 11,
+  });
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
+    ({ params }) => ({
+      unit: params.unitId,
+      base: null,
+      head: null,
+      diff: "",
+      truncated: false,
+    }),
+  );
 });
 
 afterEach(() => {
@@ -176,7 +167,7 @@ afterEach(() => {
 
 describe("Since-you-left digest", () => {
   it("SB-TC-023 lists the changes since the last view grouped by unit, decision and gate", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(7));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     // Step 2: on reopen the digest lists the three kinds of change.
@@ -189,11 +180,11 @@ describe("Since-you-left digest", () => {
     expect(within(digest).getByTestId("delivery-digest-gate")).toHaveTextContent("gate-after-b");
     expect(within(digest).queryByTestId("delivery-digest-drift")).not.toBeInTheDocument();
     // A digest with entries is not marked seen until it is dismissed.
-    expect(api.markDeliveryDigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([]);
   });
 
   it("SB-TC-023 a unit entry and a gate entry each open their drill-in, and the return to the map gives the focus back", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(7));
     const user = userEvent.setup();
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const digest = await screen.findByRole("region", { name: "Since you left" });
@@ -213,7 +204,7 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 a decision entry opens the decisions view and puts its card on top of the pile", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(7));
     const user = userEvent.setup();
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const digest = await screen.findByRole("region", { name: "Since you left" });
@@ -234,8 +225,7 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 a dismissed digest does not reappear until new events arrive", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValueOnce(digestAt(7));
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(11));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(7), digestAt(11));
     const user = userEvent.setup();
     const queryClient = makeQueryClient();
     const first = renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
@@ -243,23 +233,25 @@ describe("Since-you-left digest", () => {
     // Step 3: dismiss the digest; it is marked seen at the seq it was read at.
     const digest = await screen.findByTestId("delivery-digest");
     await user.click(within(digest).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(api.markDeliveryDigestSeen).toHaveBeenCalledWith("demo", 3, 11));
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/3/delivery/digest/seen", body: { seq: 11 } },
+      ]),
+    );
     await waitFor(() => expect(screen.queryByTestId("delivery-digest")).not.toBeInTheDocument());
 
     // Reopened with no new event, it stays away.
     first.unmount();
     renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
     await screen.findByTestId("delivery-snapshot");
-    await waitFor(() => expect(api.fetchDeliveryDigest).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(server.requests(FETCH_DELIVERY_DIGEST)).toHaveLength(3));
     expect(screen.queryByTestId("delivery-digest")).not.toBeInTheDocument();
     cleanup();
 
     // A new event arrives, and the next reopen shows it.
     const later = [...EVENTS, event(12, "unit.changed", { status: "running" }, "B")];
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: later }),
-    );
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(11, later));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: later }));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(11, later));
     renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
     const again = await screen.findByTestId("delivery-digest");
     expect(within(again).getByRole("button", { name: "Open unit B" })).toBeInTheDocument();
@@ -267,10 +259,9 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 a decision that left the pile links to its unit, never to another decision's card", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: decisionsRecord(), events: [] }),
-    );
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: decisionsRecord(), events: [] }));
+    server.answer(
+      FETCH_DELIVERY_DIGEST,
       handDigest([
         decisionDigestEntry("decision-3", "open"),
         decisionDigestEntry("decision-1", "answered"),
@@ -300,10 +291,9 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 an unreviewed agent decision links to its review card", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: decisionsRecord(), events: [] }),
-    );
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: decisionsRecord(), events: [] }));
+    server.answer(
+      FETCH_DELIVERY_DIGEST,
       handDigest([decisionDigestEntry("decision-5", "decided")]),
     );
     const user = userEvent.setup();
@@ -325,10 +315,9 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 a drift entry brings the drift ledger into view and focus", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: decisionsRecord(), events: [] }),
-    );
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: decisionsRecord(), events: [] }));
+    server.answer(
+      FETCH_DELIVERY_DIGEST,
       handDigest([
         {
           kind: "drift",
@@ -358,7 +347,7 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 a digest read from the record says so", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_DIGEST, {
       ...digestAt(7),
       lastViewedSeq: 3,
       source: "record",
@@ -372,45 +361,49 @@ describe("Since-you-left digest", () => {
   });
 
   it("SB-TC-023 the events that arrive while no digest shows are marked seen as the tab closes", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(11));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(11));
     const queryClient = makeQueryClient();
     const view = renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
     await screen.findByTestId("delivery-snapshot");
-    await waitFor(() => expect(api.fetchDeliveryDigest).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(FETCH_DELIVERY_DIGEST)).toHaveLength(1));
     // The digest lists nothing and the server holds this seq: nothing to mark.
-    expect(api.markDeliveryDigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([]);
 
     // An event arrives live while the tab is open.
     const later = [...EVENTS, event(12, "unit.changed", { status: "running" }, "B")];
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: later }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: later }));
     await queryClient.invalidateQueries({ queryKey: ["delivery", "demo", 3] });
     await waitFor(() =>
       expect(queryClient.getQueryData<{ seq: number }>(["delivery", "demo", 3])?.seq).toBe(12),
     );
-    expect(api.markDeliveryDigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([]);
 
     view.unmount();
-    expect(api.markDeliveryDigestSeen).toHaveBeenCalledWith("demo", 3, 12);
-    expect(api.markDeliveryDigestSeen).toHaveBeenCalledTimes(1);
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/digest/seen", body: { seq: 12 } },
+    ]);
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toHaveLength(1);
   });
 
   it("SB-TC-023 a digest left on screen is not marked seen as the tab closes", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(7));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(7));
     const view = renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await screen.findByTestId("delivery-digest");
     view.unmount();
-    expect(api.markDeliveryDigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([]);
   });
 
   it("SB-TC-023 the first view marks the delivery seen, so the next digest starts from it", async () => {
-    vi.mocked(api.fetchDeliveryDigest).mockResolvedValue(digestAt(null));
+    server.answer(FETCH_DELIVERY_DIGEST, digestAt(null));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     await screen.findByTestId("delivery-snapshot");
-    await waitFor(() => expect(api.markDeliveryDigestSeen).toHaveBeenCalledWith("demo", 3, 11));
-    expect(api.markDeliveryDigestSeen).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/3/delivery/digest/seen", body: { seq: 11 } },
+      ]),
+    );
+    expect(server.requests(MARK_DELIVERY_DIGEST_SEEN)).toHaveLength(1);
     expect(screen.queryByTestId("delivery-digest")).not.toBeInTheDocument();
   });
 });

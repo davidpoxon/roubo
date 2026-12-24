@@ -6,6 +6,14 @@ import {
   type DeliveryEvent,
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
+import {
+  DELIVERY_CONTROL_SCHEMA_ID,
+  DELIVERY_CONTROL_SCHEMA_VERSION,
+  type DeliveryControl,
+  type DeliveryControlKind,
+  type DeliveryControlStatus,
+} from "@roubo/shared/delivery-control-contract";
+import type { DeliveryOutboxControl } from "@roubo/shared";
 import type {
   DeliveryCrossCheckResponse,
   DeliveryEventsResponse,
@@ -193,6 +201,30 @@ export const decided = (...[seq, ...decision]: [number, ...Parameters<typeof dec
 // test reaches the network. For a read that the suite does not look at, the
 // mock gives the answer of the server for a delivery where that read has
 // nothing to show.
+
+type ControlOf<K extends DeliveryControlKind> = Extract<DeliveryControl, { kind: K }>;
+
+/** The first control of the operator in the outbox of the bench, of `kind` with its `body`. */
+export function deliveryControl<K extends DeliveryControlKind>(
+  kind: K,
+  targetId: string,
+  body: ControlOf<K>["body"],
+  status: DeliveryControlStatus = "pending",
+): ControlOf<K> & Pick<DeliveryOutboxControl, "author"> {
+  const envelope = {
+    $schema: DELIVERY_CONTROL_SCHEMA_ID,
+    schemaVersion: DELIVERY_CONTROL_SCHEMA_VERSION,
+    delivery_id: "demo-delivery-1",
+    control_seq: 1,
+    target_id: targetId,
+    durability: "durable",
+    issued_at: "2026-10-16T10:20:00Z",
+    status,
+    author: { name: "Ada", email: "ada@example.test" },
+  } satisfies Omit<DeliveryOutboxControl, "kind" | "body">;
+  // The compiler cannot pair an open `kind` with its `body`; the parameters do.
+  return { ...envelope, kind, body } as ControlOf<K> & Pick<DeliveryOutboxControl, "author">;
+}
 
 /** What `GET /delivery` answers for the four units, at `seq`. */
 export function deliverySnapshot(

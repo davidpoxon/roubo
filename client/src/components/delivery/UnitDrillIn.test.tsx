@@ -21,30 +21,15 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import { fourUnitRecord, unitEvent } from "../../test/delivery-fixtures";
 import { HELD_DRAFT_LABEL } from "./delivery-map-model";
 import { timelineTime } from "./delivery-timeline-model";
+import { server } from "../../test/fake-server";
+import { noDeliveryCrossCheck, noDeliveryDigest } from "../../test/delivery-fixtures";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchDeliveryEvents: vi.fn(),
-    fetchDeliveryUnitDiff: vi.fn(),
-    fetchDeliveryTime: vi.fn(),
-    fetchTerminals: vi.fn(),
-    resumeDelivery: vi.fn(),
-    launchDelivery: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryCrossCheck: vi.fn(async () => quiet.noDeliveryCrossCheck()),
-    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
-    markDeliveryDigestSeen: vi.fn(async () => undefined),
-  };
-});
-
-import * as api from "../../lib/api";
 import { stubDeliveryStream } from "../../test/event-source";
 import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
+
+const FETCH_DELIVERY_EVENTS = "GET /projects/:projectId/benches/:benchId/delivery/events";
+const FETCH_DELIVERY_UNIT_DIFF =
+  "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff";
 
 const bench = {
   id: 3,
@@ -96,38 +81,39 @@ function timelineOrder(): string[] {
 }
 
 beforeEach(() => {
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/crosscheck",
+    noDeliveryCrossCheck(),
+  );
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
   localStorage.clear();
   postFrame = stubDeliveryStream();
   record = fourUnitRecord();
   log = [];
   decorate = (snapshot) => snapshot;
-  vi.mocked(api.fetchDelivery).mockReset();
-  vi.mocked(api.fetchDelivery).mockImplementation(async () =>
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery", () =>
     decorate(foldDelivery({ record, events: [...log] })),
   );
-  vi.mocked(api.fetchDeliveryEvents).mockReset();
-  vi.mocked(api.fetchDeliveryEvents).mockImplementation(async (_p, _b, query = {}) => ({
+  server.answer(FETCH_DELIVERY_EVENTS, ({ query }) => ({
     events: log.filter(
       (event) =>
-        (query.unit === undefined || event.unit_id === query.unit) &&
-        (query.after === undefined || event.seq > query.after),
+        (!query.has("unit") || event.unit_id === query.get("unit")) &&
+        event.seq > Number(query.get("after") ?? -1),
     ),
     acceptedSeq: log.at(-1)?.seq ?? record.last_event_seq,
   }));
-  vi.mocked(api.fetchDeliveryUnitDiff).mockReset();
-  vi.mocked(api.fetchDeliveryUnitDiff).mockImplementation(async (_p, _b, unit) => ({
-    unit,
+  server.answer(FETCH_DELIVERY_UNIT_DIFF, ({ params }) => ({
+    unit: params.unitId,
     base: null,
     head: null,
     diff: "",
     truncated: false,
   }));
-  vi.mocked(api.fetchDeliveryTime).mockReset();
-  vi.mocked(api.fetchDeliveryTime).mockImplementation(async () =>
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", () =>
     deriveDeliveryTimeSplit({ record, events: [...log], now: Date.parse("2026-10-16T10:00:00Z") }),
   );
-  vi.mocked(api.fetchTerminals).mockReset();
-  vi.mocked(api.fetchTerminals).mockResolvedValue([]);
+  server.answer("GET /projects/:projectId/benches/:benchId/terminals", []);
 });
 
 afterEach(() => {
@@ -143,7 +129,7 @@ describe("Unit drill-in", () => {
       unitEvent(9, "A", "unit.changed", { status: "done" }, at(41)),
       unitEvent(10, "B", "pull_request.opened", { text: "Draft opened on stack A" }, at(42)),
     ];
-    const passed = { observationMarks: {}, derivedStatus: "passed", notes: [] } as CaseResult;
+    const passed: CaseResult = { observationMarks: {}, derivedStatus: "passed", notes: [] };
     decorate = (snapshot) => ({
       ...snapshot,
       progress: {
@@ -160,7 +146,7 @@ describe("Unit drill-in", () => {
         ],
       },
     });
-    vi.mocked(api.fetchDeliveryUnitDiff).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_UNIT_DIFF, {
       unit: "B",
       base: "0a1b2c3d4e5f",
       head: "1b2c3d4e5f60",
@@ -196,7 +182,9 @@ describe("Unit drill-in", () => {
     // Step 2: the timeline reads GET /delivery/events?unit=B and shows only B's
     // events, the newest first.
     await waitFor(() => expect(timelineOrder()).toEqual(["event:10", "event:8"]));
-    expect(api.fetchDeliveryEvents).toHaveBeenCalledWith("demo", 3, { unit: "B" });
+    expect(server.requests(FETCH_DELIVERY_EVENTS)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/events?unit=B" },
+    ]);
     expect(timeline).toHaveTextContent("Draft opened on stack A");
     expect(timeline).toHaveTextContent("Status running");
     expect(within(timeline).queryByTestId("timeline-event-9")).not.toBeInTheDocument();
@@ -205,7 +193,9 @@ describe("Unit drill-in", () => {
     expect(await within(diff).findByTestId("unit-diff-text")).toHaveTextContent(
       "+the second layer",
     );
-    expect(api.fetchDeliveryUnitDiff).toHaveBeenCalledWith("demo", 3, "B");
+    expect(server.requests(FETCH_DELIVERY_UNIT_DIFF)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/units/B/diff" },
+    ]);
 
     // Step 4: the Verify tab shows the result of the case B implements.
     await userEvent.click(within(tabs).getByRole("tab", { name: "Verify" }));
@@ -358,10 +348,10 @@ describe("Unit drill-in", () => {
       unitEvent(8, "A", "unit.changed", { status: "running" }, at(40)),
       unitEvent(9, "A", "unit.changed", { status: "done" }, at(45)),
     ];
-    vi.mocked(api.fetchDeliveryEvents).mockImplementation(async (_p, _b, query = {}) => ({
-      events: query.unit === "A" ? carried : [],
+    server.answer(FETCH_DELIVERY_EVENTS, ({ query }) => ({
+      events: query.get("unit") === "A" ? carried : [],
       acceptedSeq: 9,
-      ...(query.unit !== undefined && { folded: query.unit === "A" ? 2 : 0 }),
+      ...(query.has("unit") && { folded: query.get("unit") === "A" ? 2 : 0 }),
     }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
@@ -401,10 +391,10 @@ describe("Unit drill-in", () => {
     // The session wrote the record past A's two events and the outbox holds
     // none of them: the server counts them as folded.
     record = { ...withStatus(fourUnitRecord(), { A: "done" }), last_event_seq: 9 };
-    vi.mocked(api.fetchDeliveryEvents).mockImplementation(async (_p, _b, query = {}) => ({
+    server.answer(FETCH_DELIVERY_EVENTS, ({ query }) => ({
       events: [],
       acceptedSeq: 9,
-      ...(query.unit !== undefined && { folded: query.unit === "A" ? 2 : 0 }),
+      ...(query.has("unit") && { folded: query.get("unit") === "A" ? 2 : 0 }),
     }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
@@ -427,15 +417,15 @@ describe("Unit drill-in", () => {
       unitEvent(11, "A", "unit.changed", { status: "done" }, at(43)),
     ];
     record = { ...withStatus(fourUnitRecord(), { A: "running" }), last_event_seq: recordSeq };
-    vi.mocked(api.fetchDeliveryEvents).mockImplementation(async (_p, _b, query = {}) => {
+    server.answer(FETCH_DELIVERY_EVENTS, ({ query }) => {
       const carried = outbox.filter(
         (event) =>
-          event.seq <= recordSeq && (query.unit === undefined || event.unit_id === query.unit),
+          event.seq <= recordSeq && (!query.has("unit") || event.unit_id === query.get("unit")),
       );
       return {
-        events: carried.filter((event) => query.after === undefined || event.seq > query.after),
+        events: carried.filter((event) => event.seq > Number(query.get("after") ?? -1)),
         acceptedSeq: recordSeq,
-        ...(query.unit !== undefined && { folded: carried.length }),
+        ...(query.has("unit") && { folded: carried.length }),
       };
     });
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
@@ -450,7 +440,9 @@ describe("Unit drill-in", () => {
     await waitFor(() =>
       expect(timelineOrder()).toEqual(["event:11", "event:10", "event:9", "event:8"]),
     );
-    expect(api.fetchDeliveryEvents).toHaveBeenLastCalledWith("demo", 3, { after: 9, unit: "A" });
+    expect(server.requests(FETCH_DELIVERY_EVENTS).at(-1)).toEqual({
+      path: "/projects/demo/benches/3/delivery/events?after=9&unit=A",
+    });
   });
 
   it("SB-TC-032 shows a posted event within 2 seconds", async () => {
@@ -603,18 +595,26 @@ describe("Unit drill-in", () => {
   });
 
   it("lists the verify results as rows under their gate, each opening its evidence (#1659)", async () => {
-    const result = {
+    const result: CaseResult = {
       observationMarks: {},
       derivedStatus: "passed",
-      notes: [{ text: "Checked by hand on the bench" }],
+      notes: [
+        {
+          id: "note-1",
+          text: "Checked by hand on the bench",
+          author: { name: "Ada", email: "ada@example.test" },
+          timestamp: at(50),
+          statusAtWrite: "passed",
+        },
+      ],
       verification: {
         tier: "a",
         confidence: "high",
         evidence: ["vitest client/src/components/delivery/UnitDrillIn.test.tsx passes"],
-        author: "verify",
+        author: { name: "verify", email: "verify@example.test" },
         timestamp: at(50),
       },
-    } as unknown as CaseResult;
+    };
     decorate = (snapshot) => ({
       ...snapshot,
       progress: {

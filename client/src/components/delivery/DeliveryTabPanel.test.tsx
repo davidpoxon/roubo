@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
@@ -8,35 +8,10 @@ import type { DeliveryReadError } from "@roubo/shared/delivery-bench";
 import type { CaseResult, TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
 import { passTime, useFakeClock } from "../../test/fake-clock";
+import { refusal, server } from "../../test/fake-server";
+import { ApiError, type TestbenchPlanResponse } from "../../lib/api";
+import { noDeliveryDigest, noDeliveryEvents, noDeliveryTime } from "../../test/delivery-fixtures";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchDeliveryCrossCheck: vi.fn(),
-    resumeDelivery: vi.fn(),
-    launchDelivery: vi.fn(),
-    fetchTerminals: vi.fn(),
-    fetchTestbenchPlan: vi.fn(),
-    fetchDeliverySpecSummary: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
-    markDeliveryDigestSeen: vi.fn(async () => undefined),
-    fetchDeliveryUnitDiff: vi.fn(async (_projectId: string, _benchId: number, unit: string) => ({
-      unit,
-      base: null,
-      head: null,
-      diff: "",
-      truncated: false,
-    })),
-    fetchDeliveryEvents: vi.fn(async () => quiet.noDeliveryEvents()),
-  };
-});
-import * as api from "../../lib/api";
 import {
   DELIVERY_CROSS_CHECK_REFETCH_MS,
   DELIVERY_CROSS_CHECK_RETRIES,
@@ -53,6 +28,12 @@ import {
   returnToMap,
 } from "../../test/delivery-views";
 import { secondUnitRecord } from "../../test/delivery-fixtures";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const FETCH_DELIVERY_CROSS_CHECK = "GET /projects/:projectId/benches/:benchId/delivery/crosscheck";
+const FETCH_DELIVERY_SPEC_SUMMARY =
+  "GET /projects/:projectId/benches/:benchId/delivery/spec-summary";
+const FETCH_TERMINALS = "GET /projects/:projectId/benches/:benchId/terminals";
 
 const bench = {
   id: 3,
@@ -78,9 +59,7 @@ function snapshot() {
   return createDeliveryReducer().fold({ record: record(), events: [] });
 }
 
-function readError(error: DeliveryReadError): api.ApiError {
-  return new api.ApiError(error.error, 409, error.code, error);
-}
+const readError = (error: DeliveryReadError) => refusal(409, { ...error });
 
 function expectNoControls() {
   for (const id of [
@@ -95,16 +74,26 @@ function expectNoControls() {
 }
 
 beforeEach(() => {
-  vi.mocked(api.fetchDelivery).mockReset();
-  vi.mocked(api.resumeDelivery).mockReset();
-  vi.mocked(api.launchDelivery).mockReset();
-  vi.mocked(api.fetchTerminals).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new Error("no plan in this test"));
-  vi.mocked(api.fetchDeliverySpecSummary).mockReset();
-  vi.mocked(api.fetchDeliverySpecSummary).mockRejectedValue(new Error("no summary in this test"));
-  vi.mocked(api.fetchDeliveryCrossCheck).mockReset();
-  vi.mocked(api.fetchDeliveryCrossCheck).mockResolvedValue({
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
+    ({ params }) => ({
+      unit: params.unitId,
+      base: null,
+      head: null,
+      diff: "",
+      truncated: false,
+    }),
+  );
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/events", noDeliveryEvents());
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(500, { error: "Internal server error" }),
+  );
+  server.answer(FETCH_DELIVERY_SPEC_SUMMARY, refusal(500, { error: "no summary in this test" }));
+  server.answer(FETCH_DELIVERY_CROSS_CHECK, {
     disagreements: [],
     refreshedAt: null,
     sourceError: null,
@@ -113,7 +102,8 @@ beforeEach(() => {
 
 describe("DeliveryTabPanel", () => {
   it("shows the conformance error naming budget and no control, then the snapshot and controls once restored", async () => {
-    vi.mocked(api.fetchDelivery).mockRejectedValueOnce(
+    server.answer(
+      FETCH_DELIVERY,
       readError({
         code: "DELIVERY_NONCONFORMANT",
         error: "The delivery record is missing its budget section",
@@ -130,7 +120,7 @@ describe("DeliveryTabPanel", () => {
     expectNoControls();
 
     // Step 4: the section is restored and the tab reads again.
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     await act(() => queryClient.invalidateQueries());
 
     await waitFor(() => expect(screen.getByTestId("delivery-snapshot")).toBeInTheDocument());
@@ -150,7 +140,8 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("shows the validation error naming units and exposes no control", async () => {
-    vi.mocked(api.fetchDelivery).mockRejectedValueOnce(
+    server.answer(
+      FETCH_DELIVERY,
       readError({
         code: "DELIVERY_INVALID",
         error: "The delivery record has an invalid units: Invalid input: expected array",
@@ -166,7 +157,8 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("shows the version mismatch and exposes no control", async () => {
-    vi.mocked(api.fetchDelivery).mockRejectedValueOnce(
+    server.answer(
+      FETCH_DELIVERY,
       readError({
         code: "DELIVERY_VERSION_MISMATCH",
         error: "The delivery record is at contract version 2.0.0",
@@ -199,7 +191,7 @@ describe("DeliveryTabPanel", () => {
     };
 
     beforeEach(() => {
-      vi.mocked(api.fetchDelivery).mockRejectedValue(missing());
+      server.answer(FETCH_DELIVERY, missing());
     });
 
     it("shows the delivery's start-up as a neutral status, not a fault, with no control", async () => {
@@ -218,7 +210,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("shows the units and gates of the spec in the bench workspace", async () => {
-      vi.mocked(api.fetchDeliverySpecSummary).mockResolvedValue({
+      server.answer(FETCH_DELIVERY_SPEC_SUMMARY, {
         slug: "fixture-spec",
         units: 4,
         gates: 1,
@@ -228,11 +220,13 @@ describe("DeliveryTabPanel", () => {
       expect(await screen.findByTestId("delivery-startup-counts")).toHaveTextContent(
         "4 units and 1 gate in this spec",
       );
-      expect(api.fetchDeliverySpecSummary).toHaveBeenCalledWith("demo", 3);
+      expect(server.requests(FETCH_DELIVERY_SPEC_SUMMARY)).toEqual([
+        { path: "/projects/demo/benches/3/delivery/spec-summary" },
+      ]);
     });
 
     it("plans the delivery while the session runs, with no launch control", async () => {
-      vi.mocked(api.fetchTerminals).mockResolvedValue([liveSession]);
+      server.answer(FETCH_TERMINALS, [liveSession]);
       renderWithProviders(
         <DeliveryTabPanel bench={launchBench({ deliverySessionId: "session-1" })} />,
       );
@@ -255,7 +249,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("waits for the operator in the Terminal, which one press opens", async () => {
-      vi.mocked(api.fetchTerminals).mockResolvedValue([liveSession]);
+      server.answer(FETCH_TERMINALS, [liveSession]);
       const onOpenTerminal = vi.fn();
       renderWithProviders(
         <DeliveryTabPanel
@@ -287,10 +281,10 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("offers the launch again once the session ended without the record, and launches on press", async () => {
-      vi.mocked(api.fetchTerminals).mockResolvedValue([
-        { ...liveSession, status: "ended", exitCode: 1 },
-      ]);
-      vi.mocked(api.launchDelivery).mockResolvedValue({ sessionId: "session-2" });
+      server.answer(FETCH_TERMINALS, [{ ...liveSession, status: "ended", exitCode: 1 }]);
+      server.answer("POST /projects/:projectId/benches/:benchId/delivery/launch", {
+        sessionId: "session-2",
+      });
       renderWithProviders(
         <DeliveryTabPanel bench={launchBench({ deliverySessionId: "session-1" })} />,
       );
@@ -301,11 +295,15 @@ describe("DeliveryTabPanel", () => {
       // Launching is the only control: the record's controls still wait for it.
       expect(screen.queryByTestId("delivery-lifecycle-controls")).not.toBeInTheDocument();
       await userEvent.click(launch);
-      await waitFor(() => expect(api.launchDelivery).toHaveBeenCalledWith("demo", 3));
+      await waitFor(() =>
+        expect(
+          server.requests("POST /projects/:projectId/benches/:benchId/delivery/launch"),
+        ).toEqual([{ path: "/projects/demo/benches/3/delivery/launch", body: {} }]),
+      );
     });
 
     it("offers the launch again once the session was closed from the Terminal", async () => {
-      vi.mocked(api.fetchTerminals).mockResolvedValue([]);
+      server.answer(FETCH_TERMINALS, []);
       renderWithProviders(
         <DeliveryTabPanel bench={launchBench({ deliverySessionId: "session-1" })} />,
       );
@@ -321,7 +319,7 @@ describe("DeliveryTabPanel", () => {
       // launch recorded its session; the next read has not answered yet.
       const queryClient = makeQueryClient();
       queryClient.setQueryData(["terminals", "demo", 3], []);
-      vi.mocked(api.fetchTerminals).mockReturnValue(new Promise(() => {}));
+      server.hold(FETCH_TERMINALS);
       renderWithProviders(
         <DeliveryTabPanel bench={launchBench({ deliverySessionId: "session-1" })} />,
         { queryClient },
@@ -393,7 +391,8 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("offers no launch control on a launch-mode bench whose record does not conform", async () => {
-    vi.mocked(api.fetchDelivery).mockRejectedValueOnce(
+    server.answer(
+      FETCH_DELIVERY,
       readError({
         code: "DELIVERY_NONCONFORMANT",
         error: "The delivery record is missing its budget section",
@@ -478,7 +477,7 @@ describe("DeliveryTabPanel", () => {
       });
     }
 
-    function planResponse(snapshot: ReturnType<typeof progressSnapshot>) {
+    function planResponse(snapshot: ReturnType<typeof progressSnapshot>): TestbenchPlanResponse {
       return {
         plan: {
           $schema: "https://roubo.dev/schema/testbench/test-cases/v1.2.0.json",
@@ -506,11 +505,11 @@ describe("DeliveryTabPanel", () => {
         stale: false,
         planHash: "fixture",
         recovered: false,
-      } as unknown as Awaited<ReturnType<typeof api.fetchTestbenchPlan>>;
+      };
     }
 
     it("SB-TC-022 reads 3 of 10 cases met, counts covered requirements, and reads no units done", async () => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(progressSnapshot());
+      server.answer(FETCH_DELIVERY, progressSnapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       expect(await screen.findByTestId("delivery-header-progress")).toHaveTextContent(
@@ -532,7 +531,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("opens the cases view from the rail's Cases figure and returns to the map", async () => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(progressSnapshot());
+      server.answer(FETCH_DELIVERY, progressSnapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       const figure = await screen.findByTestId("delivery-rail-stat-cases");
@@ -546,7 +545,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("opens the cases view from the header's progress and gives the focus back to it", async () => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(progressSnapshot());
+      server.answer(FETCH_DELIVERY, progressSnapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       await openCasesView();
@@ -560,8 +559,11 @@ describe("DeliveryTabPanel", () => {
 
     it("SB-TC-022 opens a met case's verify record and links the pull request of the unit that met it", async () => {
       const snapshot = progressSnapshot();
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
-      vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(planResponse(snapshot));
+      server.answer(FETCH_DELIVERY, snapshot);
+      server.answer(
+        "GET /projects/:projectId/benches/:benchId/testbench/plan",
+        planResponse(snapshot),
+      );
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       await openCasesView();
@@ -601,7 +603,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("says a gating case that is not met has no unit that met it yet", async () => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(progressSnapshot());
+      server.answer(FETCH_DELIVERY, progressSnapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       await openCasesView();
@@ -612,7 +614,7 @@ describe("DeliveryTabPanel", () => {
     });
 
     it("shows the case id and its verify record when the test plan cannot be read", async () => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(progressSnapshot());
+      server.answer(FETCH_DELIVERY, progressSnapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       await openCasesView();
@@ -627,7 +629,7 @@ describe("DeliveryTabPanel", () => {
       snapshot.progress.caseList = snapshot.progress.caseList.map((entry) =>
         entry.met ? { ...entry, prUrl: "javascript:alert(1)" } : entry,
       );
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
+      server.answer(FETCH_DELIVERY, snapshot);
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
       await openCasesView();
@@ -641,19 +643,25 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("resumes the delivery from the lifecycle controls", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
-    vi.mocked(api.resumeDelivery).mockResolvedValue({ resume: "demo-delivery-1" });
+    server.answer(FETCH_DELIVERY, snapshot());
+    server.answer("POST /projects/:projectId/benches/:benchId/delivery/resume", {
+      resume: "demo-delivery-1",
+    });
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     await openCostView();
     await userEvent.click(await screen.findByRole("button", { name: "Resume" }));
-    await waitFor(() => expect(api.resumeDelivery).toHaveBeenCalledWith("demo", 3));
+    await waitFor(() =>
+      expect(server.requests("POST /projects/:projectId/benches/:benchId/delivery/resume")).toEqual(
+        [{ path: "/projects/demo/benches/3/delivery/resume", body: {} }],
+      ),
+    );
   });
 
   it.each(["clearing", "error"] as const)(
     "disables Resume while the bench is %s",
     async (status) => {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      server.answer(FETCH_DELIVERY, snapshot());
       renderWithProviders(<DeliveryTabPanel bench={{ ...bench, status }} />);
 
       await openCostView();
@@ -662,8 +670,8 @@ describe("DeliveryTabPanel", () => {
   );
 
   it("disables Resume while the session the bench launched is live, and enables it once it ends", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
-    vi.mocked(api.fetchTerminals).mockResolvedValueOnce([
+    server.answer(FETCH_DELIVERY, snapshot());
+    server.answer(FETCH_TERMINALS, [
       { id: "session-1", benchKey: "demo:3", label: "agent", createdAt: "now", status: "live" },
     ]);
     const queryClient = makeQueryClient();
@@ -674,9 +682,11 @@ describe("DeliveryTabPanel", () => {
 
     await openCostView();
     await waitFor(() => expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled());
-    expect(api.fetchTerminals).toHaveBeenCalledWith("demo", 3);
+    expect(server.requests(FETCH_TERMINALS)).toEqual([
+      { path: "/projects/demo/benches/3/terminals" },
+    ]);
 
-    vi.mocked(api.fetchTerminals).mockResolvedValue([
+    server.answer(FETCH_TERMINALS, [
       { id: "session-1", benchKey: "demo:3", label: "agent", createdAt: "now", status: "ended" },
     ]);
     await act(() => queryClient.invalidateQueries({ queryKey: ["terminals"] }));
@@ -684,7 +694,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("heads the snapshot with the spec slug, the case progress, the rail and the mode, then the source paths", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     const header = await screen.findByTestId("delivery-header");
@@ -703,7 +713,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("names the spec in the intro while the snapshot is read", () => {
-    vi.mocked(api.fetchDelivery).mockReturnValue(new Promise(() => undefined));
+    server.hold(FETCH_DELIVERY);
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     expect(screen.getByText(/^Delivering/)).toBeInTheDocument();
@@ -711,8 +721,8 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("SB-TC-075 shows a source it could not read on the chip and in the rail when no disagreement was found", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
-    vi.mocked(api.fetchDeliveryCrossCheck).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, snapshot());
+    server.answer(FETCH_DELIVERY_CROSS_CHECK, {
       disagreements: [],
       refreshedAt: "2026-10-16T10:00:05Z",
       sourceError: { source: "github", message: "fetch failed" },
@@ -730,7 +740,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("brings the decision pile into view from the rail's Decisions panel", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     const rail = await screen.findByRole("complementary", { name: "Delivery summary" });
@@ -739,7 +749,7 @@ describe("DeliveryTabPanel", () => {
   });
 
   it("SB-TC-074 reads the cross-check with the snapshot and lists every disagreement on the rail", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     const classes = [
       "branch-missing",
       "head-commit-differs",
@@ -751,7 +761,7 @@ describe("DeliveryTabPanel", () => {
       "plan-hash-mismatch",
       "record-stale",
     ];
-    vi.mocked(api.fetchDeliveryCrossCheck).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_CROSS_CHECK, {
       disagreements: classes.map((cls) => ({
         class: cls,
         blocking: false,
@@ -771,7 +781,9 @@ describe("DeliveryTabPanel", () => {
     await waitFor(() =>
       expect(within(rail).getAllByTestId("delivery-crosscheck-row")).toHaveLength(9),
     );
-    expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledWith("demo", 3);
+    expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/crosscheck" },
+    ]);
     expect(within(rail).getByTestId("delivery-crosscheck-source-error")).toHaveTextContent(
       "GitHub could not be read",
     );
@@ -786,7 +798,7 @@ describe("DeliveryTabPanel", () => {
   it("shows a record that changed on disk within 5 seconds, with no reload", async () => {
     useFakeClock();
     try {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      server.answer(FETCH_DELIVERY, snapshot());
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
       await passTime(0);
       await openCostView(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
@@ -796,9 +808,7 @@ describe("DeliveryTabPanel", () => {
 
       const ended = record();
       ended.lifecycle = { ...ended.lifecycle, state: "complete" };
-      vi.mocked(api.fetchDelivery).mockResolvedValue(
-        createDeliveryReducer().fold({ record: ended, events: [] }),
-      );
+      server.answer(FETCH_DELIVERY, createDeliveryReducer().fold({ record: ended, events: [] }));
       await passTime(5_000);
       await waitFor(() => expect(state).toHaveTextContent("complete"));
     } finally {
@@ -812,7 +822,7 @@ describe("DeliveryTabPanel", () => {
     // real, so reads resolve and render on their own.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      server.answer(FETCH_DELIVERY, snapshot());
       const nine = [
         "branch-missing",
         "head-commit-differs",
@@ -832,31 +842,33 @@ describe("DeliveryTabPanel", () => {
         source: "git" as const,
       }));
       // The first read lists nothing yet; every read after it lists the nine.
-      vi.mocked(api.fetchDeliveryCrossCheck)
-        .mockResolvedValueOnce({ disagreements: [], refreshedAt: null, sourceError: null })
-        .mockResolvedValue({
+      server.answer(
+        FETCH_DELIVERY_CROSS_CHECK,
+        { disagreements: [], refreshedAt: null, sourceError: null },
+        {
           disagreements: nine,
           refreshedAt: "2026-10-16T10:00:05Z",
           sourceError: null,
-        });
+        },
+      );
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
       const rail = await screen.findByRole("complementary", { name: "Delivery summary" });
-      await waitFor(() => expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(1));
       await act(() => vi.advanceTimersByTimeAsync(0));
       expect(within(rail).queryAllByTestId("delivery-crosscheck-row")).toHaveLength(0);
 
       // Not before the interval.
       await act(() => vi.advanceTimersByTimeAsync(4_999));
-      expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(1);
+      expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(1);
       expect(within(rail).queryAllByTestId("delivery-crosscheck-row")).toHaveLength(0);
 
       // At the interval, the second read lists all nine.
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(2);
+      expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(2);
       await waitFor(() =>
         expect(within(rail).getAllByTestId("delivery-crosscheck-row")).toHaveLength(9),
       );
-      expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(2);
+      expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }
@@ -866,7 +878,7 @@ describe("DeliveryTabPanel", () => {
     // The retry delay passes on a fake clock, so the test does not wait for it.
     useFakeClock();
     try {
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+      server.answer(FETCH_DELIVERY, snapshot());
       const nine = [
         "branch-missing",
         "head-commit-differs",
@@ -885,21 +897,19 @@ describe("DeliveryTabPanel", () => {
         observed: "observed",
         source: "git" as const,
       }));
-      // The server is down for the first read, and back for the next.
-      vi.mocked(api.fetchDeliveryCrossCheck)
-        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-        .mockResolvedValue({
-          disagreements: nine,
-          refreshedAt: "2026-10-16T10:00:05Z",
-          sourceError: null,
-        });
+      // The server restarts at the first read, and is back for the next.
+      server.answer(FETCH_DELIVERY_CROSS_CHECK, refusal(500, { error: "Internal server error" }), {
+        disagreements: nine,
+        refreshedAt: "2026-10-16T10:00:05Z",
+        sourceError: null,
+      });
       const started = Date.now();
       renderWithProviders(<DeliveryTabPanel bench={bench} />);
-      await waitFor(() => expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(1));
       await passTime(DELIVERY_CROSS_CHECK_RETRY_MS);
       await waitFor(() => expect(screen.getAllByTestId("delivery-crosscheck-row")).toHaveLength(9));
       expect(Date.now() - started).toBeLessThan(5_000);
-      expect(api.fetchDeliveryCrossCheck).toHaveBeenCalledTimes(2);
+      expect(server.requests(FETCH_DELIVERY_CROSS_CHECK)).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }
@@ -908,14 +918,11 @@ describe("DeliveryTabPanel", () => {
   it("SB-TC-074 retries a cross-check read only when the server could not answer it", () => {
     expect(DELIVERY_CROSS_CHECK_RETRY_MS).toBe(1_000);
     expect(shouldRetryDeliveryCrossCheck(0, new TypeError("Failed to fetch"))).toBe(true);
-    expect(shouldRetryDeliveryCrossCheck(0, new api.ApiError("Bad Gateway", 502))).toBe(true);
+    expect(shouldRetryDeliveryCrossCheck(0, new ApiError("Bad Gateway", 502))).toBe(true);
     expect(
       shouldRetryDeliveryCrossCheck(
         0,
-        readError({
-          code: "DELIVERY_RECORD_MISSING",
-          error: "No delivery record",
-        } as DeliveryReadError),
+        new ApiError("No delivery record", 409, "DELIVERY_RECORD_MISSING"),
       ),
     ).toBe(false);
     expect(
@@ -927,7 +934,7 @@ describe("DeliveryTabPanel", () => {
 describe("DeliveryTabPanel gate sitting", () => {
   it("SB-TC-058 shows the gate waiting for build while its smoke check has not passed, then ready to sit once it passed", async () => {
     // Step 1: gate.reached with the build down.
-    vi.mocked(api.fetchDelivery).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, {
       ...snapshot(),
       sitting: {
         gateId: "gate-after-b",
@@ -960,7 +967,7 @@ describe("DeliveryTabPanel gate sitting", () => {
     );
 
     // Step 2: the build is up and the smoke check passed.
-    vi.mocked(api.fetchDelivery).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, {
       ...snapshot(),
       sitting: {
         gateId: "gate-after-b",
@@ -979,7 +986,7 @@ describe("DeliveryTabPanel gate sitting", () => {
   });
 
   it("SB-TC-058 shows no gate sitting while the bench has none", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient: makeQueryClient() });
     await screen.findByTestId("delivery-snapshot");
     expect(screen.queryByTestId("delivery-gate-sitting")).not.toBeInTheDocument();
@@ -990,7 +997,7 @@ describe("The Delivery tab's views (#1620)", () => {
   const breadcrumb = () => screen.getByRole("navigation", { name: "Breadcrumb" });
 
   it("opens decisions and steering from the rail, and its Delivery crumb returns to the map with the focus on the link", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const link = await screen.findByRole("button", { name: "Open the decision pile" });
 
@@ -1015,7 +1022,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("opens decisions and steering from the rail's Next boundary panel with the focus in the steering note, and the crumb returns to the link", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const link = await openSteeringView();
 
@@ -1031,7 +1038,8 @@ describe("The Delivery tab's views (#1620)", () => {
 
   it("focuses the steering panel when no unit boundary is ahead and the note is disabled", async () => {
     const done = record();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY,
       createDeliveryReducer().fold({
         record: { ...done, units: done.units.map((unit) => ({ ...unit, status: "done" })) },
         events: [],
@@ -1045,7 +1053,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("opens cost, health and controls from the rail, and its Bench crumb also returns to the map", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const link = await screen.findByRole("button", { name: "Cost, health and controls" });
     // The role matrix, the mode switch and the lifecycle buttons live in the
@@ -1076,7 +1084,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("reads attached in the cost view's health line while the attached bench holds no session (#1623)", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await openCostView();
     expect(screen.getByTestId("delivery-health-line")).toHaveAttribute("data-health", "attached");
@@ -1087,9 +1095,7 @@ describe("The Delivery tab's views (#1620)", () => {
     jammed.units = jammed.units.map((unit) =>
       unit.id === "B" ? { ...unit, status: "jammed" } : unit,
     );
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      createDeliveryReducer().fold({ record: jammed, events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, createDeliveryReducer().fold({ record: jammed, events: [] }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await openCostView();
     const jam = screen.getByTestId("delivery-jam-row-B");
@@ -1101,7 +1107,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("opens a gate's drill-in as a view, and Close returns to the map with the focus on the gate", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const marker = await screen.findByTestId("gate-marker-gate-after-b");
 
@@ -1118,7 +1124,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("focuses the map when the view it returns from was not opened from the map", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     const onDecisionPileFocused = vi.fn();
     renderWithProviders(
       <DeliveryTabPanel
@@ -1137,7 +1143,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("focuses the map after a link from outside the tab, even when a map node opened the view before it", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     const { rerender } = renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const node = await screen.findByTestId("unit-node-B");
 
@@ -1156,7 +1162,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("opens a unit's drill-in from a list row, and the return gives the row the focus back", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await userEvent.click(await screen.findByRole("button", { name: "List" }));
     const row = screen.getByTestId("unit-row-C");
@@ -1172,7 +1178,7 @@ describe("The Delivery tab's views (#1620)", () => {
   });
 
   it("keeps an unsent steering note while the operator goes to the map and back", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
+    server.answer(FETCH_DELIVERY, snapshot());
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await userEvent.click(await screen.findByRole("button", { name: "Open the decision pile" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Steering note" }), "Keep it short");

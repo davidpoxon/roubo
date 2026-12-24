@@ -13,17 +13,11 @@ import { fourUnitRecord, unitChanged } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { formatElapsed } from "./delivery-health-model";
 import { deriveDeliveryTimeSplit } from "@roubo/shared/delivery-time-split";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return { ...actual, fetchDeliveryTime: vi.fn() };
-});
-import * as api from "../../lib/api";
 import DeliveryCostView from "./DeliveryCostView";
+import { server } from "../../test/fake-server";
 
 beforeEach(() => {
-  vi.mocked(api.fetchDeliveryTime).mockReset();
-  vi.mocked(api.fetchDeliveryTime).mockImplementation(async () =>
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", () =>
     deriveDeliveryTimeSplit({
       record: fourUnitRecord(),
       events: [unitChanged(8, "B", "running")],

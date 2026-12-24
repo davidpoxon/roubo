@@ -22,27 +22,9 @@ import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { pasteInto } from "../../test/fields";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchTestbenchPlan: vi.fn(),
-    setStatusOverride: vi.fn(),
-    markObservation: vi.fn(),
-    stageTestbenchCase: vi.fn(),
-    openDeliverySitting: vi.fn(),
-    closeDeliverySitting: vi.fn(),
-    fetchGates: vi.fn(),
-    // Not looked at here. The view says the record is of the old contract, as
-    // the record of each test here is (#1840).
-    fetchDeliveryView: vi.fn(async () => ({ contract: "old" as const })),
-  };
-});
+import { refusal, server } from "../../test/fake-server";
 
 import { DELIVERY_REFETCH_MS } from "../../hooks/useDelivery";
-import * as api from "../../lib/api";
 import SpecBenchTestBench, {
   DELIVERY_STARTING_NOTICE,
   DELIVERY_STOPPED_NOTICE,
@@ -53,6 +35,15 @@ import SpecBenchTestBench, {
 import { LAUNCH_GRACE_MS } from "./delivery-startup";
 import { specCasesPath } from "./spec-cases-path";
 import { openCase } from "../../test/delivery-views";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const MARK_OBSERVATION =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/observations/:observationId";
+const STAGE_TESTBENCH_CASE =
+  "POST /projects/:projectId/benches/:benchId/testbench/cases/:caseId/stage";
+const SET_STATUS_OVERRIDE =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/status";
+const FETCH_TESTBENCH_PLAN = "GET /projects/:projectId/benches/:benchId/testbench/plan";
 
 const bench = {
   id: 3,
@@ -111,21 +102,24 @@ function setReducedMotion(reduced: boolean): void {
 }
 
 beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", {
+    contract: "old" as const,
+  });
   setReducedMotion(false);
   localStorage.clear();
-  vi.mocked(api.fetchGates).mockResolvedValue({ gates: [], invalidSpecs: [] });
-  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+  server.answer("GET /projects/:projectId/gates", { gates: [], invalidSpecs: [] });
+  server.answer(FETCH_TESTBENCH_PLAN, {
     plan,
     results: null,
     stale: false,
     planHash: "hash",
     recovered: false,
   });
-  vi.mocked(api.setStatusOverride).mockImplementation(async (_p, _b, _caseId, override) => ({
+  server.answer(SET_STATUS_OVERRIDE, ({ body }) => ({
     observationMarks: {},
     derivedStatus: "not_started",
     statusOverride: {
-      status: override as CaseStatus,
+      status: (body as { override: string }).override as CaseStatus,
       author: { name: "Ada Operator", email: "ada@example.test" },
       timestamp: "2026-10-16T10:00:00Z",
     },
@@ -135,15 +129,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
 });
 
 describe("Spec Bench test bench tab", () => {
   /** The view with the sitting of the gate open, and its list of cases. */
   async function openSitting(): Promise<HTMLElement> {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     return screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
   }
@@ -184,13 +175,18 @@ describe("Spec Bench test bench tab", () => {
     await user.click(within(first).getByRole("button", { name: /Case status/ }));
     await user.click(await screen.findByRole("option", { name: "Passed" }));
     await waitFor(() =>
-      expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-001", "passed"),
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-001/status",
+          body: { override: "passed" },
+        },
+      ]),
     );
   });
 
   it("SB-TC-063 marks a case Not met with a note through the case status route, and shows a fix unit that could not be filed on that case only", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.setStatusOverride).mockResolvedValue({
+    server.answer(SET_STATUS_OVERRIDE, {
       observationMarks: {},
       derivedStatus: "not_started",
       statusOverride: {
@@ -213,9 +209,12 @@ describe("Spec Bench test bench tab", () => {
     await pasteInto(user, within(form).getByRole("textbox", { name: "Note" }), "Broken banner.");
     await user.click(within(form).getByRole("button", { name: "Mark Not met" }));
     await waitFor(() =>
-      expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "failed", {
-        note: "Broken banner.",
-      }),
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/status",
+          body: { override: "failed", evidence: { note: "Broken banner." } },
+        },
+      ]),
     );
     // A fix unit the server could not file shows as an alert on that case only.
     expect(await within(second).findByRole("alert")).toHaveTextContent(
@@ -228,16 +227,13 @@ describe("Spec Bench test bench tab", () => {
 
   it("SB-TC-062 the case surface shows the staged state after the stage route answers 200, and says the case opened cold after 404", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    vi.mocked(api.stageTestbenchCase).mockImplementation(async (_p, _b, caseId) => {
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    server.answer(STAGE_TESTBENCH_CASE, ({ params: { caseId } }) => {
       if (caseId === "FX-TC-002") {
-        throw new api.ApiError(
-          "Case FX-TC-002 has no state recipe, so it opens cold",
-          404,
-          "RECIPE_NOT_FOUND",
-        );
+        return refusal(404, {
+          error: "Case FX-TC-002 has no state recipe, so it opens cold",
+          code: "RECIPE_NOT_FOUND",
+        });
       }
       return {
         caseId,
@@ -263,7 +259,9 @@ describe("Spec Bench test bench tab", () => {
     const first = await openCase(user, list, "FX-TC-001");
     await user.click(within(first).getByRole("button", { name: "Stage FX-TC-001" }));
     await waitFor(() =>
-      expect(api.stageTestbenchCase).toHaveBeenCalledWith("demo", 3, "FX-TC-001"),
+      expect(server.requests(STAGE_TESTBENCH_CASE)).toEqual([
+        { path: "/projects/demo/benches/3/testbench/cases/FX-TC-001/stage" },
+      ]),
     );
     const staged = await within(first).findByRole("region", {
       name: "Staged state of FX-TC-001",
@@ -290,33 +288,27 @@ describe("Spec Bench test bench tab", () => {
 
   it("SB-TC-062 shows the server's message naming the pin commit after 409, and the step report after 422", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    server.answer(STAGE_TESTBENCH_CASE, ({ params: { caseId } }) =>
+      caseId === "FX-TC-001"
+        ? refusal(409, {
+            error:
+              "The state recipe of case FX-TC-001 was recorded at commit fedcba9, not at the pin commit 0123456789",
+            code: "RECIPE_COMMIT_MISMATCH",
+          })
+        : refusal(422, {
+            error: "Step 0 (command) of the state recipe failed: exited 3",
+            code: "RECIPE_STEP_FAILED",
+            caseId,
+            unitId: "FX-UNIT-B",
+            commit: "0123456",
+            observation: { description: "The banner reads staged" },
+            steps: [
+              { index: 0, kind: "command", status: "failed", detail: "exited 3, expected 0" },
+              { index: 1, kind: "open-url", status: "skipped" },
+            ],
+          }),
     );
-    vi.mocked(api.stageTestbenchCase).mockImplementation(async (_p, _b, caseId) => {
-      if (caseId === "FX-TC-001") {
-        throw new api.ApiError(
-          "The state recipe of case FX-TC-001 was recorded at commit fedcba9, not at the pin commit 0123456789",
-          409,
-          "RECIPE_COMMIT_MISMATCH",
-        );
-      }
-      throw new api.ApiError(
-        "Step 0 (command) of the state recipe failed: exited 3",
-        422,
-        "RECIPE_STEP_FAILED",
-        {
-          caseId,
-          unitId: "FX-UNIT-B",
-          commit: "0123456",
-          observation: { description: "The banner reads staged" },
-          steps: [
-            { index: 0, kind: "command", status: "failed", detail: "exited 3, expected 0" },
-            { index: 1, kind: "open-url", status: "skipped" },
-          ],
-        },
-      );
-    });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
 
@@ -341,7 +333,8 @@ describe("Spec Bench test bench tab", () => {
 
   it("shows the gate blocked while a fix unit holds it, and the stage control opens a ready sitting", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY,
       snapshot({
         gateId: "gate-after-b",
         state: "ready",
@@ -351,7 +344,9 @@ describe("Spec Bench test bench tab", () => {
         blocked: true,
       }),
     );
-    vi.mocked(api.openDeliverySitting).mockResolvedValue({ gateId: "gate-after-b" });
+    server.answer("POST /projects/:projectId/benches/:benchId/delivery/sittings", {
+      gateId: "gate-after-b",
+    });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const banner = await screen.findByRole("region", { name: "Gate gate-after-b sitting" });
     expect(banner).toHaveAttribute("data-state", "ready");
@@ -398,7 +393,11 @@ describe("Spec Bench test bench tab", () => {
     ).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Open the sitting" }));
     await waitFor(() =>
-      expect(api.openDeliverySitting).toHaveBeenCalledWith("demo", 3, "gate-after-b"),
+      expect(
+        server.requests("POST /projects/:projectId/benches/:benchId/delivery/sittings"),
+      ).toEqual([
+        { path: "/projects/demo/benches/3/delivery/sittings", body: { gateId: "gate-after-b" } },
+      ]),
     );
   });
 
@@ -485,7 +484,7 @@ describe("Spec Bench test bench tab", () => {
   it("labels the chosen case Stale when its result was judged against an earlier version of the case (#1696)", async () => {
     const user = userEvent.setup();
     const failed = { observationMarks: {}, derivedStatus: "failed" as const, notes: [] };
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+    server.answer(FETCH_TESTBENCH_PLAN, {
       plan,
       results: { caseResults: { "FX-TC-001": failed, "FX-TC-002": failed }, updatedAt: "t" },
       stale: true,
@@ -493,9 +492,7 @@ describe("Spec Bench test bench tab", () => {
       recovered: false,
       currentCaseIds: ["FX-TC-001"],
     });
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     const stalePanel = await openCase(user, list, "FX-TC-002");
@@ -506,28 +503,32 @@ describe("Spec Bench test bench tab", () => {
 
   it("the Mark row marks the chosen case Met and Still blocked through the case status route", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     const panel = await openCase(user, list, "FX-TC-002");
     await user.click(within(panel).getByRole("button", { name: "Mark FX-TC-002 Met" }));
     await waitFor(() =>
-      expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "passed"),
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/status",
+          body: { override: "passed" },
+        },
+      ]),
     );
     await user.click(within(panel).getByRole("button", { name: "Mark FX-TC-002 Still blocked" }));
     await waitFor(() =>
-      expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "blocked"),
+      expect(server.requests(SET_STATUS_OVERRIDE)[1]).toEqual({
+        path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/status",
+        body: { override: "blocked" },
+      }),
     );
   });
 
   it("counts the cases that automation passed, lists the escalated ones by default, and the whole gating set on its tab", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    server.answer(FETCH_TESTBENCH_PLAN, {
       plan,
       results: {
         updatedAt: "2026-10-16T10:00:00Z",
@@ -576,9 +577,7 @@ describe("Spec Bench test bench tab", () => {
 
   it("says when no case of the gate is escalated, and the Case column says where to choose one", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     const passed = {
       observationMarks: {},
       derivedStatus: "passed" as const,
@@ -591,7 +590,7 @@ describe("Spec Bench test bench tab", () => {
         timestamp: "2026-10-16T10:00:00Z",
       },
     };
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue({
+    server.answer(FETCH_TESTBENCH_PLAN, {
       plan,
       results: {
         updatedAt: "2026-10-16T10:00:00Z",
@@ -619,7 +618,8 @@ describe("Spec Bench test bench tab", () => {
 
   it("the banner says the build is coming up while the sitting prepares, and names a failed smoke check", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY,
       snapshot({
         gateId: "gate-after-b",
         state: "preparing",
@@ -688,7 +688,7 @@ describe("Spec Bench test bench tab", () => {
         ]),
       );
     let caseResults = passed(["FX-TC-001"]);
-    vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => ({
+    server.answer(FETCH_TESTBENCH_PLAN, () => ({
       plan,
       results: { updatedAt: "2026-10-16T10:00:00Z", caseResults },
       stale: false,
@@ -701,7 +701,7 @@ describe("Spec Bench test bench tab", () => {
       record.stack.gates = record.stack.gates.map((gate) => ({ ...gate, cases: CASES }));
       return { ...foldDelivery({ record, events: [] }), sitting: { gateId, state: "open" } };
     };
-    vi.mocked(api.fetchDelivery).mockResolvedValue(twoGates("gate-after-b"));
+    server.answer(FETCH_DELIVERY, twoGates("gate-after-b"));
     const queryClient = makeQueryClient();
     const { unmount } = renderWithProviders(<SpecBenchTestBench bench={bench} />, { queryClient });
     expect(await screen.findByTestId("sitting-counts")).toHaveTextContent(
@@ -711,7 +711,7 @@ describe("Spec Bench test bench tab", () => {
     // Verification passes FX-TC-002 too, and the sitting moves to the gate
     // after C: its split is read from the new results, not held from B's.
     caseResults = passed(CASES);
-    vi.mocked(api.fetchDelivery).mockResolvedValue(twoGates("gate-after-c"));
+    server.answer(FETCH_DELIVERY, twoGates("gate-after-c"));
     await queryClient.invalidateQueries();
     await waitFor(() =>
       expect(screen.getByTestId("sitting-counts")).toHaveTextContent(
@@ -733,10 +733,8 @@ describe("Spec Bench test bench tab", () => {
 
   it("a case keeps its staged state and its evidence draft while another case is chosen", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    vi.mocked(api.stageTestbenchCase).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    server.answer(STAGE_TESTBENCH_CASE, {
       caseId: "FX-TC-001",
       unitId: "FX-UNIT-B",
       commit: "0123456",
@@ -786,31 +784,23 @@ describe("Spec Bench test bench tab", () => {
     expect(screen.getByTestId("not-met-screenshot-chosen")).toHaveTextContent(
       "Screenshot chosen: banner.png",
     );
-    expect(api.stageTestbenchCase).toHaveBeenCalledTimes(1);
+    expect(server.requests(STAGE_TESTBENCH_CASE)).toHaveLength(1);
   });
 
   it("records a stage answer that lands while another case is chosen for the case that was staged", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    let answer: (report: Awaited<ReturnType<typeof api.stageTestbenchCase>>) => void = () => {};
-    vi.mocked(api.stageTestbenchCase).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    const staging = server.hold(STAGE_TESTBENCH_CASE);
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     const first = await openCase(user, list, "FX-TC-001");
     await user.click(within(first).getByRole("button", { name: "Stage FX-TC-001" }));
-    await waitFor(() => expect(api.stageTestbenchCase).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests(STAGE_TESTBENCH_CASE)).toHaveLength(1));
 
     // The answer lands while the second case is chosen.
     const second = await openCase(user, list, "FX-TC-002");
     await act(async () => {
-      answer({
+      staging.release({
         caseId: "FX-TC-001",
         unitId: "FX-UNIT-B",
         commit: "0123456",
@@ -829,16 +819,8 @@ describe("Spec Bench test bench tab", () => {
 
   it("keeps a mark in flight and a refused mark's error with their own case", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
-    let refuse: (error: Error) => void = () => {};
-    vi.mocked(api.setStatusOverride).mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          refuse = reject;
-        }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
+    const marking = server.hold(SET_STATUS_OVERRIDE);
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     const first = await openCase(user, list, "FX-TC-001");
@@ -854,7 +836,7 @@ describe("Spec Bench test bench tab", () => {
     // The refusal lands while the second case is chosen: its error stays with
     // the first case.
     await act(async () => {
-      refuse(new api.ApiError("FX-TC-001 cannot be marked now", 409, "CONFLICT"));
+      marking.release(refusal(409, { error: "FX-TC-001 cannot be marked now", code: "CONFLICT" }));
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
@@ -869,9 +851,7 @@ describe("Spec Bench test bench tab", () => {
 
   it("shows the first case of the new list when the chosen case is not in it", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     // The results writer: FX-TC-001 passed by automation, and each mark written
     // over the case's result, so a read after a mark returns it.
     const caseResults: Record<string, CaseResult> = {
@@ -888,15 +868,15 @@ describe("Spec Bench test bench tab", () => {
         },
       },
     };
-    vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => ({
+    server.answer(FETCH_TESTBENCH_PLAN, () => ({
       plan,
       results: { updatedAt: "2026-10-16T10:00:00Z", caseResults: { ...caseResults } },
       stale: false,
       planHash: "hash",
       recovered: false,
     }));
-    vi.mocked(api.setStatusOverride).mockImplementation(async (_p, _b, caseId, override) => {
-      const before: CaseResult = caseResults[caseId] ?? {
+    server.answer(SET_STATUS_OVERRIDE, ({ params, body }) => {
+      const before: CaseResult = caseResults[params.caseId] ?? {
         observationMarks: {},
         derivedStatus: "not_started",
         notes: [],
@@ -904,12 +884,12 @@ describe("Spec Bench test bench tab", () => {
       const result: CaseResult = {
         ...before,
         statusOverride: {
-          status: override as CaseStatus,
+          status: (body as { override: string }).override as CaseStatus,
           author: { name: "Ada Operator", email: "ada@example.test" },
           timestamp: "2026-10-16T10:05:00Z",
         },
       };
-      caseResults[caseId] = result;
+      caseResults[params.caseId] = result;
       return result;
     });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
@@ -933,7 +913,12 @@ describe("Spec Bench test bench tab", () => {
     );
     await user.click(screen.getByRole("button", { name: "Mark FX-TC-001 Still blocked" }));
     await waitFor(() =>
-      expect(api.setStatusOverride).toHaveBeenCalledWith("demo", 3, "FX-TC-001", "blocked"),
+      expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-001/status",
+          body: { override: "blocked" },
+        },
+      ]),
     );
     await waitFor(() =>
       expect(
@@ -955,9 +940,7 @@ describe("Spec Bench test bench tab", () => {
 
   it("keeps an escalated case escalated, and the counts and the chosen case, when the operator marks its observations Pass", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     const verification = {
       tier: "b" as const,
       confidence: "high" as const,
@@ -972,34 +955,33 @@ describe("Spec Bench test bench tab", () => {
       "FX-TC-001": { observationMarks: {}, derivedStatus: "passed", notes: [], verification },
       "FX-TC-002": { observationMarks: {}, derivedStatus: "in_progress", notes: [], verification },
     };
-    vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => ({
+    server.answer(FETCH_TESTBENCH_PLAN, () => ({
       plan,
       results: { updatedAt: "2026-10-16T10:00:00Z", caseResults: { ...caseResults } },
       stale: false,
       planHash: "hash",
       recovered: false,
     }));
-    vi.mocked(api.markObservation).mockImplementation(
-      async (_p, _b, caseId, observationId, result) => {
-        const before = caseResults[caseId];
-        // This test only marks, it never clears a mark.
-        if (result === null) throw new Error("unexpected clear");
-        const next: CaseResult = {
-          ...before,
-          observationMarks: {
-            ...before.observationMarks,
-            [observationId]: {
-              result,
-              author: { name: "Ada Operator", email: "ada@example.test" },
-              timestamp: "2026-10-16T10:05:00Z",
-            },
+    server.answer(MARK_OBSERVATION, ({ params: { caseId, observationId }, body }) => {
+      const { result } = body as { result: "pass" | "fail" | null };
+      const before = caseResults[caseId];
+      // This test only marks, it never clears a mark.
+      if (result === null) throw new Error("unexpected clear");
+      const next: CaseResult = {
+        ...before,
+        observationMarks: {
+          ...before.observationMarks,
+          [observationId]: {
+            result,
+            author: { name: "Ada Operator", email: "ada@example.test" },
+            timestamp: "2026-10-16T10:05:00Z",
           },
-          derivedStatus: result === "pass" ? "passed" : "failed",
-        };
-        caseResults[caseId] = next;
-        return next;
-      },
-    );
+        },
+        derivedStatus: result === "pass" ? "passed" : "failed",
+      };
+      caseResults[caseId] = next;
+      return next;
+    });
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     expect(await screen.findByTestId("sitting-counts")).toHaveTextContent(
@@ -1014,7 +996,12 @@ describe("Spec Bench test bench tab", () => {
       ).getByRole("radio", { name: "Pass" }),
     );
     await waitFor(() =>
-      expect(api.markObservation).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "o1", "pass"),
+      expect(server.requests(MARK_OBSERVATION)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/observations/o1",
+          body: { result: "pass" },
+        },
+      ]),
     );
     await waitFor(() =>
       expect(within(list).getByRole("button", { name: /^FX-TC-002 ·/ })).toHaveTextContent(
@@ -1035,9 +1022,7 @@ describe("Spec Bench test bench tab", () => {
 
   it("with the app's 2 second cache, reads the plan again on mount, keeps Stage and the marks disabled until the split is held, and a mark then keeps its case escalated", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     const verification = {
       tier: "b" as const,
       confidence: "high" as const,
@@ -1056,26 +1041,25 @@ describe("Spec Bench test bench tab", () => {
       planHash: "hash",
       recovered: false,
     });
-    vi.mocked(api.fetchTestbenchPlan).mockImplementation(async () => read());
-    vi.mocked(api.markObservation).mockImplementation(
-      async (_p, _b, caseId, observationId, result) => {
-        // This test only marks, it never clears a mark.
-        if (result === null) throw new Error("unexpected clear");
-        const next: CaseResult = {
-          ...caseResults[caseId],
-          observationMarks: {
-            [observationId]: {
-              result,
-              author: { name: "Ada Operator", email: "ada@example.test" },
-              timestamp: "2026-10-16T10:05:00Z",
-            },
+    server.answer(FETCH_TESTBENCH_PLAN, () => read());
+    server.answer(MARK_OBSERVATION, ({ params: { caseId, observationId }, body }) => {
+      const { result } = body as { result: "pass" | "fail" | null };
+      // This test only marks, it never clears a mark.
+      if (result === null) throw new Error("unexpected clear");
+      const next: CaseResult = {
+        ...caseResults[caseId],
+        observationMarks: {
+          [observationId]: {
+            result,
+            author: { name: "Ada Operator", email: "ada@example.test" },
+            timestamp: "2026-10-16T10:05:00Z",
           },
-          derivedStatus: result === "pass" ? "passed" : "failed",
-        };
-        caseResults[caseId] = next;
-        return next;
-      },
-    );
+        },
+        derivedStatus: result === "pass" ? "passed" : "failed",
+      };
+      caseResults[caseId] = next;
+      return next;
+    });
     // The app's cache keeps a read fresh for 2 seconds (main.tsx).
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: 2000 } },
@@ -1088,14 +1072,8 @@ describe("Spec Bench test bench tab", () => {
 
     // The tab mounts again while the cached read is still fresh. It reads the
     // plan again, and until that read is in, nothing can be staged or marked.
-    let release: () => void = () => undefined;
-    vi.mocked(api.fetchTestbenchPlan).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(read());
-        }),
-    );
-    const calls = vi.mocked(api.fetchTestbenchPlan).mock.calls.length;
+    const again = server.hold(FETCH_TESTBENCH_PLAN);
+    const calls = server.requests(FETCH_TESTBENCH_PLAN).length;
     renderWithProviders(<SpecBenchTestBench bench={bench} />, { queryClient });
     const list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
     const panel = await openCase(user, list, "FX-TC-002");
@@ -1106,19 +1084,25 @@ describe("Spec Bench test bench tab", () => {
         }),
       ).getByRole("radio", { name: "Pass" });
     await waitFor(() =>
-      expect(vi.mocked(api.fetchTestbenchPlan).mock.calls.length).toBeGreaterThan(calls),
+      expect(server.requests(FETCH_TESTBENCH_PLAN).length).toBeGreaterThan(calls),
     );
     expect(pass()).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Stage FX-TC-002" })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Mark FX-TC-002 Met" })).toBeDisabled();
-    release();
+    again.release(read());
+    server.answer(FETCH_TESTBENCH_PLAN, () => read());
     await waitFor(() => expect(pass()).toBeEnabled());
     expect(within(panel).getByRole("button", { name: "Stage FX-TC-002" })).toBeEnabled();
 
     // A mark now changes the case's status, not the split.
     await user.click(pass());
     await waitFor(() =>
-      expect(api.markObservation).toHaveBeenCalledWith("demo", 3, "FX-TC-002", "o1", "pass"),
+      expect(server.requests(MARK_OBSERVATION)).toEqual([
+        {
+          path: "/projects/demo/benches/3/testbench/cases/FX-TC-002/observations/o1",
+          body: { result: "pass" },
+        },
+      ]),
     );
     await waitFor(() =>
       expect(within(list).getByRole("button", { name: /^FX-TC-002 ·/ })).toHaveTextContent(
@@ -1136,7 +1120,8 @@ describe("Spec Bench test bench tab", () => {
   });
 
   it("the open banner shows the pinned commit and a live build, and names every fix unit that blocks the gate", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY,
       snapshot({
         gateId: "gate-after-b",
         state: "open",
@@ -1159,9 +1144,7 @@ describe("Spec Bench test bench tab", () => {
   });
 
   it("an open sitting with no smoke check recorded reads its build live", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      snapshot({ gateId: "gate-after-b", state: "open" }),
-    );
+    server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
     renderWithProviders(<SpecBenchTestBench bench={bench} />);
     const banner = await screen.findByRole("region", { name: "Gate gate-after-b sitting" });
     expect(banner).toHaveTextContent("build live");
@@ -1173,7 +1156,7 @@ describe("Spec Bench test bench tab", () => {
   describe("the full TestBench (#1653)", () => {
     it("shows the read-only TestBench of the spec, scoped to its slug, while no sitting is open", async () => {
       const user = userEvent.setup();
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(undefined));
+      server.answer(FETCH_DELIVERY, snapshot(undefined));
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
 
       expect(await screen.findByTestId("specbench-no-sitting")).toHaveTextContent(
@@ -1181,7 +1164,11 @@ describe("Spec Bench test bench tab", () => {
       );
       // The header names the spec, and the batches are scoped to its slug.
       expect(screen.getByText("fixture-spec")).toBeInTheDocument();
-      await waitFor(() => expect(api.fetchGates).toHaveBeenCalledWith("demo", "fixture-spec"));
+      await waitFor(() =>
+        expect(server.requests("GET /projects/:projectId/gates")).toEqual([
+          { path: "/projects/demo/gates?slug=fixture-spec" },
+        ]),
+      );
       expect(screen.queryByRole("button", { name: "Change focused spec" })).toBeNull();
       expect(screen.queryByRole("tab", { name: "Gate sitting" })).toBeNull();
 
@@ -1198,9 +1185,7 @@ describe("Spec Bench test bench tab", () => {
 
     it("shows the sitting first and the read-only TestBench under All cases while a sitting is open", async () => {
       const user = userEvent.setup();
-      vi.mocked(api.fetchDelivery).mockResolvedValue(
-        snapshot({ gateId: "gate-after-b", state: "open" }),
-      );
+      server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
 
       const sittingTab = await screen.findByRole("tab", { name: "Gate sitting" });
@@ -1221,9 +1206,7 @@ describe("Spec Bench test bench tab", () => {
 
     it("keeps the sitting's draft, its counts and the chosen case of All cases across a switch of view", async () => {
       const user = userEvent.setup();
-      vi.mocked(api.fetchDelivery).mockResolvedValue(
-        snapshot({ gateId: "gate-after-b", state: "open" }),
-      );
+      server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
       const list = await screen.findByRole("list", {
         name: "Escalated cases of gate gate-after-b",
@@ -1258,7 +1241,7 @@ describe("Spec Bench test bench tab", () => {
         ),
       ).toHaveValue("Half typed.");
       expect(screen.getByTestId("sitting-counts").textContent).toBe(counts);
-      expect(api.fetchDelivery).toHaveBeenCalledTimes(1);
+      expect(server.requests(FETCH_DELIVERY)).toHaveLength(1);
 
       await user.click(screen.getByRole("tab", { name: "All cases" }));
       expect(
@@ -1267,8 +1250,9 @@ describe("Spec Bench test bench tab", () => {
     });
 
     it("shows the read-only TestBench under the error when the delivery record cannot be read, with no claim about the sitting", async () => {
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new api.ApiError("Delivery record is not valid", 409, "DELIVERY_NONCONFORMANT"),
+      server.answer(
+        FETCH_DELIVERY,
+        refusal(409, { error: "Delivery record is not valid", code: "DELIVERY_NONCONFORMANT" }),
       );
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
       expect(await screen.findByRole("alert")).toHaveTextContent("Delivery record is not valid");
@@ -1281,11 +1265,9 @@ describe("Spec Bench test bench tab", () => {
 
     it("shows the delivery as starting, not as an error, while the session has not written its record, with the cases readable", async () => {
       const user = userEvent.setup();
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new api.ApiError("No delivery record yet", 409, "DELIVERY_RECORD_MISSING", {
-          code: "DELIVERY_RECORD_MISSING",
-          error: "No delivery record yet",
-        }),
+      server.answer(
+        FETCH_DELIVERY,
+        refusal(409, { code: "DELIVERY_RECORD_MISSING", error: "No delivery record yet" }),
       );
       const onOpenDelivery = vi.fn();
       renderWithProviders(<SpecBenchTestBench bench={bench} onOpenDelivery={onOpenDelivery} />);
@@ -1305,20 +1287,21 @@ describe("Spec Bench test bench tab", () => {
     it("keeps the cases mounted while it reads the record again, and says when the session has not started", async () => {
       useFakeClock();
       try {
-        // The read answers after 50 ms, as a read over the network does.
-        const missing = new api.ApiError("No delivery record yet", 409, "DELIVERY_RECORD_MISSING", {
+        const missing = refusal(409, {
           code: "DELIVERY_RECORD_MISSING",
           error: "No delivery record yet",
         });
-        vi.mocked(api.fetchDelivery).mockImplementation(
-          () => new Promise((_, reject) => setTimeout(() => reject(missing), 50)),
-        );
+        server.answer(FETCH_DELIVERY, missing);
         renderWithProviders(<SpecBenchTestBench bench={bench} />);
         expect(await screen.findByText("Starting the delivery")).toBeInTheDocument();
         const cases = screen.getByRole("group", { name: "TestBench view" });
 
-        await passTime(LAUNCH_GRACE_MS + DELIVERY_REFETCH_MS);
+        const read = server.hold(FETCH_DELIVERY);
+        await passTime(DELIVERY_REFETCH_MS);
+        expect(cases).toBeInTheDocument();
 
+        read.release(missing);
+        await passTime(LAUNCH_GRACE_MS);
         expect(cases).toBeInTheDocument();
         expect(screen.getByText("The delivery session has not started")).toBeInTheDocument();
       } finally {
@@ -1327,11 +1310,9 @@ describe("Spec Bench test bench tab", () => {
     });
 
     it("does not show a failed launch as a wait", async () => {
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new api.ApiError("No delivery record yet", 409, "DELIVERY_RECORD_MISSING", {
-          code: "DELIVERY_RECORD_MISSING",
-          error: "No delivery record yet",
-        }),
+      server.answer(
+        FETCH_DELIVERY,
+        refusal(409, { code: "DELIVERY_RECORD_MISSING", error: "No delivery record yet" }),
       );
       renderWithProviders(
         <SpecBenchTestBench
@@ -1357,17 +1338,13 @@ describe("Spec Bench test bench tab", () => {
     });
 
     it("titles a typed read error by its cause", async () => {
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new api.ApiError(
-          "The record is missing its budget section",
-          409,
-          "DELIVERY_NONCONFORMANT",
-          {
-            code: "DELIVERY_NONCONFORMANT",
-            error: "The record is missing its budget section",
-            section: "budget",
-          },
-        ),
+      server.answer(
+        FETCH_DELIVERY,
+        refusal(409, {
+          code: "DELIVERY_NONCONFORMANT",
+          error: "The record is missing its budget section",
+          section: "budget",
+        }),
       );
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -1378,9 +1355,7 @@ describe("Spec Bench test bench tab", () => {
 
     it("offers the lifecycle actions and the add-note form on a sitting case only once the sitting is open", async () => {
       const user = userEvent.setup();
-      vi.mocked(api.fetchDelivery).mockResolvedValue(
-        snapshot({ gateId: "gate-after-b", state: "ready" }),
-      );
+      server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "ready" }));
       const view = renderWithProviders(<SpecBenchTestBench bench={bench} />);
       let list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
       let panel = await openCase(user, list, "FX-TC-001");
@@ -1389,9 +1364,7 @@ describe("Spec Bench test bench tab", () => {
       expect(within(panel).queryByRole("textbox", { name: "Add a note" })).toBeNull();
       view.unmount();
 
-      vi.mocked(api.fetchDelivery).mockResolvedValue(
-        snapshot({ gateId: "gate-after-b", state: "open" }),
-      );
+      server.answer(FETCH_DELIVERY, snapshot({ gateId: "gate-after-b", state: "open" }));
       renderWithProviders(<SpecBenchTestBench bench={bench} />);
       list = await screen.findByRole("list", { name: "Escalated cases of gate gate-after-b" });
       panel = await openCase(user, list, "FX-TC-001");
