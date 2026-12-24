@@ -384,6 +384,50 @@ describe("the dialogs of the relaunch", () => {
   });
 });
 
+describe("the agent and the setting that a relaunch starts with", () => {
+  function renderModelDialog(props: Partial<Parameters<typeof RelaunchModelDialog>[0]>) {
+    const onStart = vi.fn();
+    renderWithProviders(
+      <RelaunchModelDialog
+        projectId="demo"
+        agentPluginId="agent-x"
+        savedParams={undefined}
+        pluginError={null}
+        error={null}
+        isStarting={false}
+        onClose={vi.fn()}
+        onStart={onStart}
+        {...props}
+      />,
+    );
+    return onStart;
+  }
+
+  it("names the one agent that can run when the bench chose none", async () => {
+    vi.mocked(api.fetchAgentPlugins).mockResolvedValue({
+      agents: [{ ...AGENT, id: "agent-off", name: "Agent off", unavailable: "disabled" }, AGENT],
+    } as Awaited<ReturnType<typeof api.fetchAgentPlugins>>);
+    renderModelDialog({ agentPluginId: undefined });
+    expect(await screen.findByRole("button", { name: /Model$/ })).toBeInTheDocument();
+    expect(screen.getByTestId("relaunch-agent")).toHaveTextContent("Delivery agent: Agent X");
+  });
+
+  it("drops the kept model once the operator goes back to the setting of the project", async () => {
+    vi.mocked(api.fetchProjectAgents).mockResolvedValueOnce({
+      agents: [{ id: "agent-x", overrides: { model: "model-b" }, appDefaults: {} }],
+      orphanedOverrides: [],
+    } as unknown as Awaited<ReturnType<typeof api.fetchProjectAgents>>);
+    const onStart = renderModelDialog({ savedParams: { model: "model-a", effort: "high" } });
+    const user = userEvent.setup();
+    const model = await screen.findByRole("button", { name: /Model$/ });
+    expect(model).toHaveTextContent("Model A");
+    await user.click(model);
+    await user.click(await screen.findByRole("option", { name: "From the project: model-b" }));
+    await user.click(screen.getByRole("button", { name: "Start the host" }));
+    expect(onStart.mock.calls).toEqual([[{ effort: "high" }]]);
+  });
+});
+
 describe("the choice of the model while a choice probe has no answer", () => {
   // The agent X whose model comes from a choice probe in `state`: its schema
   // declares the efforts only.

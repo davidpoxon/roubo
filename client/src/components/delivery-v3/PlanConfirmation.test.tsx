@@ -299,6 +299,40 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
   });
 });
 
+describe("what the kernel gets from the plan", () => {
+  it("sends the new model of a role", async () => {
+    renderWithProviders(plan(viewOf(record())));
+    await userEvent.selectOptions(screen.getByLabelText("Model of the role coder"), "model-b");
+    const coder = screen
+      .getAllByTestId("plan-role")
+      .find((row) => row.getAttribute("data-role") === "coder");
+    await userEvent.click(within(coder as HTMLElement).getByRole("button"));
+    await waitFor(() =>
+      expect(vi.mocked(api.sendDeliveryV3Control).mock.calls).toEqual([
+        [
+          "demo",
+          1,
+          {
+            kind: "plan.edit",
+            target: null,
+            data: { role: "coder", model: "model-b", effort: "medium" },
+          },
+        ],
+      ]),
+    );
+  });
+
+  it("takes no second confirmation while the first one waits for the kernel", async () => {
+    renderWithProviders(plan(viewOf(record())));
+    await userEvent.click(confirmButton());
+    expect(await screen.findByText(/^The confirmation is sent\./)).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+    // Enter in the budget field confirms too.
+    await userEvent.type(screen.getByLabelText("Soft budget in USD"), "{Enter}");
+    expect(api.confirmDeliveryV3Plan).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("DCB-WU-009: the review fixes of the plan edits", () => {
   const editOf = (seq: number) =>
     ({

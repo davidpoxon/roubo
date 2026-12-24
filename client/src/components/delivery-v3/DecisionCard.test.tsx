@@ -299,6 +299,28 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by you");
   });
 
+  it("sends the new answer and the reason of an overturn for a decision with no option", async () => {
+    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 4 });
+    renderWithProviders(card({ ...taken, options: [] }));
+    await userEvent.click(screen.getByRole("button", { name: "Overturn" }));
+    await pasteInto(userEvent, screen.getByLabelText("New answer"), "unit_id");
+    await pasteInto(
+      userEvent,
+      screen.getByLabelText("Reason for the overturn, if any"),
+      "The API says unit_id",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send the overturn" }));
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          kind: "decision.overturn",
+          target: "D-7",
+          data: { text: "unit_id", reason: "The API says unit_id" },
+        },
+      ]),
+    );
+  });
+
   it("test_dcb_tc_084_a_refused_overturn_shows_the_reason_and_the_old_answer", async () => {
     vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 5 });
     const { rerender } = renderWithProviders(card(taken));

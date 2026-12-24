@@ -250,5 +250,69 @@ describe("the unit view", () => {
     expect(factOf("Needed by")).toHaveTextContent(/^WU-006$/);
     // What the unit cost so far, against the estimate of the plan.
     expect(factOf("Cost")).toHaveTextContent(/^USD 0\.80 of 2\.50$/);
+    expect(factOf("Checks")).toHaveTextContent(/^none$/);
+  });
+
+  it("shows the stack of a unit whose layer is the first one, and of a unit with no layer", () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const [first] = record.plan.units;
+    if (first === undefined) throw new Error("no unit in the plan");
+    const unit = { ...first, id: "WU-099", stack: "s2" };
+    const open = (id: string) =>
+      renderWithProviders(
+        <V3DeliveryTab
+          view={{
+            ...v3View(),
+            record: { ...record, plan: { ...record.plan, units: [...record.plan.units, unit] } },
+          }}
+          projectId="demo"
+          benchId={4}
+          initialView={{ name: "unit", unit: id }}
+        />,
+      );
+    const onTrunk = open("WU-004");
+    expect(screen.getByText("Stack").nextElementSibling).toHaveTextContent(/^s2, on the trunk$/);
+    onTrunk.unmount();
+    open("WU-099");
+    expect(screen.getByText("Stack").nextElementSibling).toHaveTextContent(/^s2$/);
+  });
+
+  it("says what a unit has not, for a unit that the plan names and the record does not", () => {
+    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    const record = v3FixtureRecord();
+    const [first] = record.plan.units;
+    if (first === undefined) throw new Error("no unit in the plan");
+    const unit = {
+      ...first,
+      id: "WU-099",
+      stack: null,
+      depends_on: [],
+      role: null,
+      model: null,
+      effort: null,
+    };
+    renderWithProviders(
+      <V3DeliveryTab
+        view={{
+          ...v3View(),
+          record: { ...record, plan: { ...record.plan, units: [...record.plan.units, unit] } },
+        }}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "unit", unit: "WU-099" }}
+      />,
+    );
+    const factOf = (label: string) =>
+      screen.getByText(label, { selector: "dt" }).nextElementSibling;
+    expect(factOf("State")).toHaveTextContent(/^not in the record$/);
+    expect(factOf("Waits for")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Owes")).toHaveTextContent(/^nothing$/);
+    expect(factOf("Stack")).toHaveTextContent(/^no stack$/);
+    expect(factOf("Agent")).toHaveTextContent(/^no agent in the plan$/);
+    expect(factOf("Cost")).toHaveTextContent(/^no cost in the record$/);
+    expect(factOf("Needs")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Needed by")).toHaveTextContent(/^no unit$/);
+    expect(factOf("Layer")).toHaveTextContent(/^no layer$/);
   });
 });
