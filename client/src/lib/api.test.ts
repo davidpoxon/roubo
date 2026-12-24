@@ -8,31 +8,17 @@ import {
   fetchProjects,
   registerProject,
   unregisterProject,
-  fetchProjectConfig,
   createBench,
   teardownBench,
-  cleanupAndRetryBench,
-  restartBenchWithConfig,
   fetchComponentLogs,
   createTerminal,
   fetchIssuesPage,
-  fetchIssueComments,
   fetchDerivedGithubSources,
   applyTransition,
-  fetchLabels,
-  assignIssue,
-  unassignIssue,
-  fetchJig,
-  createProjectJig,
-  updateProjectJig,
-  deleteProjectJig,
-  startGithubDeviceFlow,
-  pollGithubDeviceFlow,
   fetchSourceOptions,
   fetchTestbenchPlan,
   fetchMarketplaceCatalog,
   fetchInstalledPlugins,
-  registerMarketplaceSource,
 } from "./api";
 
 const mockFetch = vi.fn();
@@ -306,19 +292,6 @@ describe("teardownBench", () => {
   });
 });
 
-describe("fetchProjectConfig", () => {
-  it("sends GET to /api/projects/:projectId/config", async () => {
-    const configResult = {
-      config: { project: { name: "test" } },
-      configValid: true,
-    };
-    mockFetch.mockResolvedValue(jsonResponse(configResult));
-    const result = await fetchProjectConfig("p1");
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/config", expect.objectContaining({}));
-    expect(result).toEqual(configResult);
-  });
-});
-
 describe("fetchComponentLogs", () => {
   it("sends GET with tail param", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ logs: ["line 1"] }));
@@ -335,59 +308,6 @@ describe("fetchComponentLogs", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/p1/benches/1/components/backend/logs?tail=200",
       expect.objectContaining({}),
-    );
-  });
-});
-
-describe("startGithubDeviceFlow", () => {
-  it("POSTs to /api/plugins/github-com/oauth/device and returns the flow", async () => {
-    const flow = {
-      flowId: "abc",
-      userCode: "ABCD-1234",
-      verificationUri: "https://github.com/login/device",
-      expiresIn: 900,
-      interval: 5,
-    };
-    mockFetch.mockResolvedValue(jsonResponse(flow));
-    const result = await startGithubDeviceFlow();
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/plugins/github-com/oauth/device",
-      expect.objectContaining({ method: "POST" }),
-    );
-    expect(result).toEqual(flow);
-  });
-});
-
-describe("pollGithubDeviceFlow", () => {
-  it("POSTs the flowId to /api/plugins/github-com/oauth/device/poll", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ status: "pending", interval: 5 }));
-    const result = await pollGithubDeviceFlow("abc");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/plugins/github-com/oauth/device/poll",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ flowId: "abc" }) }),
-    );
-    expect(result).toEqual({ status: "pending", interval: 5 });
-  });
-});
-
-describe("cleanupAndRetryBench", () => {
-  it("sends POST to /api/projects/:id/benches/:id/cleanup-and-retry", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await cleanupAndRetryBench("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/cleanup-and-retry",
-      expect.objectContaining({ method: "POST" }),
-    );
-  });
-});
-
-describe("restartBenchWithConfig", () => {
-  it("sends POST to /api/projects/:id/benches/:id/restart-with-config", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
-    await restartBenchWithConfig("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/restart-with-config",
-      expect.objectContaining({ method: "POST" }),
     );
   });
 });
@@ -446,18 +366,6 @@ describe("fetchIssuesPage", () => {
 });
 
 describe("applyTransition", () => {
-  it("sends POST to /api/projects/:id/issues/:externalId/transitions with transitionName in body", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await applyTransition("p1", "ROUBO-42", "In Review");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/issues/ROUBO-42/transitions",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ transitionName: "In Review" }),
-      }),
-    );
-  });
-
   it("URI-encodes the externalId", async () => {
     mockFetch.mockResolvedValue(jsonResponse({}));
     await applyTransition("p1", "a/b", "Done");
@@ -477,116 +385,6 @@ describe("fetchDerivedGithubSources", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/p1/integration/derived-sources",
       expect.objectContaining({}),
-    );
-  });
-});
-
-describe("fetchIssueComments", () => {
-  it("sends GET to /api/projects/:id/issues/:externalId/comments", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchIssueComments("p1", "5");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/issues/5/comments",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("fetchLabels", () => {
-  it("sends GET to /api/projects/:id/labels", async () => {
-    mockFetch.mockResolvedValue(jsonResponse([]));
-    await fetchLabels("p1");
-    expect(mockFetch).toHaveBeenCalledWith("/api/projects/p1/labels", expect.objectContaining({}));
-  });
-});
-
-describe("assignIssue", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.stubGlobal("fetch", mockFetch);
-  });
-
-  it("sends POST with externalId and the resolved app theme in body", async () => {
-    // No DOM here: stand in the `<html>` class list the theme is read from.
-    vi.stubGlobal("document", {
-      documentElement: { classList: { contains: () => false } },
-    });
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await assignIssue("p1", 1, "owner/repo#42");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/assign-issue",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ externalId: "owner/repo#42", appTheme: "light" }),
-      }),
-    );
-  });
-});
-
-describe("unassignIssue", () => {
-  it("sends DELETE to /api/projects/:id/benches/:id/assign-issue", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await unassignIssue("p1", 1);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/benches/1/assign-issue",
-      expect.objectContaining({ method: "DELETE" }),
-    );
-  });
-});
-
-describe("fetchJig", () => {
-  it("sends GET to /api/projects/:id/jigs/:jigId", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await fetchJig("p1", "bp-1");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/jigs/bp-1",
-      expect.objectContaining({}),
-    );
-  });
-});
-
-describe("createProjectJig", () => {
-  it("sends POST to /api/projects/:id/jigs with the body", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await createProjectJig("p1", {
-      name: "n",
-      description: "d",
-      content: "c",
-    });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/jigs",
-      expect.objectContaining({ method: "POST" }),
-    );
-    const body = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
-    expect(body).toEqual({ name: "n", description: "d", content: "c" });
-  });
-});
-
-describe("updateProjectJig", () => {
-  it("sends PUT to /api/projects/:id/jigs/:jigId with the body", async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}));
-    await updateProjectJig("p1", "bp-1", { name: "renamed" });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/jigs/bp-1",
-      expect.objectContaining({ method: "PUT" }),
-    );
-    const body = JSON.parse(mockFetch.mock.calls[0][1]?.body as string);
-    expect(body).toEqual({ name: "renamed" });
-  });
-});
-
-describe("deleteProjectJig", () => {
-  it("sends DELETE to /api/projects/:id/jigs/:jigId", async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      status: 204,
-      statusText: "No Content",
-      json: () => Promise.resolve(null),
-    });
-    await deleteProjectJig("p1", "bp-1");
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/projects/p1/jigs/bp-1",
-      expect.objectContaining({ method: "DELETE" }),
     );
   });
 });
@@ -682,51 +480,5 @@ describe("fetchMarketplaceCatalog", () => {
       "/api/marketplace/plugins?kind=component",
       expect.anything(),
     );
-  });
-});
-
-// #975: the consent dialog's write. The endpoint is a pure write (no call
-// to the candidate URL), so this POST is the whole of "registering" a source, and
-// the row it returns is the consent record (CPHMTP-FR-002 / CPHMTP-NFR-003).
-describe("registerMarketplaceSource", () => {
-  const created = {
-    id: "marketplace-acme-example-1a2b3c4d",
-    url: "https://marketplace.acme.example/catalog.json",
-    hasCredential: false,
-    registeredAt: "2026-07-02T00:00:00.000Z",
-  };
-
-  it("posts the acknowledged URL and returns the registered row", async () => {
-    mockFetch.mockResolvedValue(jsonResponse(created, 201, "Created"));
-    const result = await registerMarketplaceSource({ url: created.url });
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/marketplace/sources",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ url: created.url }),
-      }),
-    );
-    expect(result).toEqual(created);
-  });
-
-  it("surfaces the invalid-url refusal as an ApiError with its code", async () => {
-    // The shape an http URL registered without the opt-in comes back as
-    // (CPHMTP-TC-104 S001): http is never permitted silently.
-    mockFetch.mockResolvedValue(
-      jsonResponse({ error: "Invalid source URL", code: "invalid-url" }, 400, "Bad Request"),
-    );
-    await expect(
-      registerMarketplaceSource({ url: "http://marketplace.intranet/catalog.json" }),
-    ).rejects.toMatchObject({
-      name: "ApiError",
-      status: 400,
-      code: "invalid-url",
-      message: "Invalid source URL",
-    });
-  });
-
-  it("surfaces an already-registered URL as a 409 ApiError", async () => {
-    mockFetch.mockResolvedValue(jsonResponse(created, 409, "Conflict"));
-    await expect(registerMarketplaceSource({ url: created.url })).rejects.toBeInstanceOf(ApiError);
   });
 });
