@@ -250,7 +250,9 @@ describe("PluginConfigureDialog", () => {
     const icon = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'/>";
     renderDialog({ plugin: makePlugin({ icon }) });
     const header = within(screen.getByTestId("plugin-configure-dialog-header"));
-    expect(header.getByRole("presentation")).toHaveAttribute("src", icon);
+    const image = header.getByRole("presentation");
+    expect(image).toHaveAttribute("src", icon);
+    expect(image).toHaveAttribute("width", "24");
     expect(header.getByRole("heading", { name: /^Configure GitHub/ })).toBeInTheDocument();
     expect(header.getByText("Connected")).toBeInTheDocument();
     expect(test).not.toHaveBeenCalled();

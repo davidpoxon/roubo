@@ -246,6 +246,7 @@ describe("BatchView", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Pass" }));
 
+    expect(mockedApi.markObservation).toHaveBeenCalledWith("p1", 3, "TC-024", "S001-O01", "pass");
     expect(await screen.findByText(/All gating cases passed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign off batch" })).toBeEnabled();
   });

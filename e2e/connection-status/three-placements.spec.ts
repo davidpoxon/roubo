@@ -39,6 +39,15 @@ test("connected chip surfaces on the plugin card and the Configure modal header"
   const header = page.getByTestId("plugin-configure-dialog-header");
   await expect(header).toBeVisible();
   await expectConnectionStatePillState(header, "connected");
+
+  // IP-TC-109: the chip is flush right, so only the padding of the header is
+  // to the right of it.
+  const gap = await header.evaluate((el) => {
+    const last = el.lastElementChild as Element;
+    const padding = Number.parseFloat(getComputedStyle(el).paddingRight);
+    return el.getBoundingClientRect().right - padding - last.getBoundingClientRect().right;
+  });
+  expect(Math.abs(gap)).toBeLessThan(1);
 });
 
 test("connected chip surfaces on the project Issue Source tile header", async ({

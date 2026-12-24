@@ -365,9 +365,15 @@ describe("evaluateGate: empty narrowed gating set reads as no_gating_cases (VG-T
 });
 
 describe("evaluateGate: coveringUnitIds derivation (VG-NFR-004)", () => {
-  it("surfaces covers for unresolved cases", () => {
-    const gate = makeGate(["TC-1"], ["WU-10", "WU-11"]);
-    const state = evaluateGate(gate, results({ "TC-1": caseResult("failed") }), PLAN_HASH);
+  it("a failed gate names its unresolved case and the units that it covers (VG-TC-017)", () => {
+    const gate = makeGate(["TC-1", "TC-2"], ["WU-10", "WU-11"]);
+    const state = evaluateGate(
+      gate,
+      results({ "TC-1": caseResult("failed"), "TC-2": caseResult("passed") }),
+      PLAN_HASH,
+    );
+    expect(state.status).toBe("failed");
+    expect(state.unresolvedCaseIds).toEqual(["TC-1"]);
     expect(state.coveringUnitIds).toEqual(["WU-10", "WU-11"]);
   });
 
