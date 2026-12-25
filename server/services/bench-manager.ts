@@ -2668,8 +2668,7 @@ async function reapComposeProject(composeProject: string): Promise<string> {
     ledger.removeComposeProject(composeProject);
     return `took down ${composeProject} with its volumes`;
   }
-  const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
-  await dockerService.stopRunningContainers(composeProject, assigned);
+  await stopContainersOf(bench);
   const rows = ledger.getAllEntries().filter((row) => row.composeProjects.includes(composeProject));
   for (const { pluginId } of rows) {
     // A row written before #1499 names no project, and the caller drops it.
@@ -2677,6 +2676,13 @@ async function reapComposeProject(composeProject: string): Promise<string> {
     ledger.stopComposeProject(pluginId, bench.projectId, bench.id, composeProject);
   }
   return `stopped the containers of ${composeProject}`;
+}
+
+/** Stops what runs of the compose project of a bench, but for what the user assigned. */
+function stopContainersOf(bench: Bench): Promise<void> {
+  const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
+  const composeProject = dockerService.getComposeProjectName(bench.projectId, bench.id);
+  return dockerService.stopRunningContainers(composeProject, assigned);
 }
 
 /** The ledger rows of a bench, one for each plugin that started something in it. */
@@ -4395,10 +4401,10 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   // when each component was stopped before, and the ledger lists the project as
   // stopped (#2061).
   if (hadContainers) {
-    const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
     try {
-      await dockerService.stopRunningContainers(composeProject, assigned);
+      await stopContainersOf(bench);
     } catch (err) {
+      // Without Docker nothing runs, so a second Stop needs none.
       const isDockerOff = (await dockerService.hasComposeResources(composeProject)) === undefined;
       if (couldBeUp || !isDockerOff) {
         for (const pluginId of composeOwners) {

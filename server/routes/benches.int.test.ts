@@ -792,8 +792,26 @@ describe("the components of a bench", () => {
         expect(running()).toEqual(["of-the-user"]);
       });
 
-      it("say why they do not stop, and stop with the next Stop", async () => {
+      it("do not start after a Stop, when it comes during their start", async () => {
+        await stop().expect(200);
+        fs.writeFileSync(inDocker("pulling-db"), "");
+        const started = start("db").then((res) => res);
+        await waitFor(() => isStartingContainers(getComposeProjectName("p1", 1)));
+        await stop().expect(200);
+
+        fs.rmSync(inDocker("pulling-db"));
+        expect((await started).body.error).toContain("The start was stopped");
+        expect(running()).toEqual([]);
+      });
+
+      it.each([
+        ["", []],
+        [", after each component was stopped", ["cache", "db"]],
+      ])("say why they do not stop, and stop with the next Stop%s", async (_, stopped) => {
         await assign({ containerId: "0123456789ab", component: "cache" }).expect(200);
+        for (const name of stopped) {
+          await request(app).post(`${url}/components/${name}/stop`).expect(200);
+        }
         fs.writeFileSync(inDocker("no-stop"), "");
         const res = await stop().expect(500);
         expect(res.body.error).toBe(noDocker);
