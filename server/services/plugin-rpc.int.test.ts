@@ -1,9 +1,10 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { assert, describe, it, expect, afterEach, beforeEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ResponseError } from "vscode-jsonrpc/node";
-import { oneTurn } from "../test/waits.js";
+import { ErrorCodes, ResponseError } from "vscode-jsonrpc/node";
+import { thrownBy } from "../test/thrown.js";
+import { oneTurn, waitFor } from "../test/waits.js";
 import { createConnection, CancellationTokenSource } from "./plugin-rpc.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -89,57 +90,6 @@ describe("plugin-rpc", () => {
     tokenSource.dispose();
   });
 
-  it("does not crash the host when a write fails after the plugin's pipe breaks (#927)", async () => {
-    const proc = spawnEcho();
-    const conn = createConnection(proc);
-
-    const rpcErrors: Error[] = [];
-    conn.onError((error) => rpcErrors.push(error));
-
-    // Capture any unhandled rejection ourselves. Before #927 a write that failed
-    // because the plugin died mid-write escaped vscode-jsonrpc's async
-    // sendRequest executor as an unhandled rejection, which Node turns into a
-    // fatal uncaught exception that takes down the whole host server.
-    const unhandled: unknown[] = [];
-    const onUnhandled = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on("unhandledRejection", onUnhandled);
-
-    try {
-      // Simulate the plugin process dying mid-write: break its stdin so the next
-      // JSON-RPC write fails (EPIPE / ERR_STREAM_DESTROYED). The child (and its
-      // stdout, hence the reader) stays alive, so the connection is still open,
-      // mirroring an in-flight request write to a just-dead plugin. The request
-      // must be dispatched synchronously, before stdin's async 'close' reaches
-      // the connection, so it exercises the write path rather than a closed one.
-      const { stdin } = proc;
-      if (!stdin) throw new Error("test setup: child stdin should be piped");
-      stdin.destroy();
-      const tokenSource = new CancellationTokenSource();
-      // Guard the request promise the way plugin-manager's invoke() does. With
-      // the fix the write no longer rejects, so this settles when the connection
-      // is disposed below (mirroring proc.on('exit') -> handleChildExit).
-      const pending = conn
-        .sendRequest("echo", { hello: "world" }, tokenSource.token)
-        .catch(() => undefined);
-
-      // The transport error is still routed to onError, so the failure degrades
-      // to this plugin's errored/crashed handling instead of killing the host.
-      await vi.waitFor(() => expect(rpcErrors.length).toBeGreaterThan(0));
-      // Node reports a rejection that nothing handles in the same turn of the
-      // event loop. The host survives: none escaped the failed write.
-      await oneTurn();
-      expect(unhandled).toEqual([]);
-
-      conn.dispose();
-      await pending;
-      tokenSource.dispose();
-    } finally {
-      process.off("unhandledRejection", onUnhandled);
-    }
-  });
-
   it("routes an unregistered method to the star fallback handler end-to-end (#893)", async () => {
     const proc = spawnCaller();
     const conn = createConnection(proc);
@@ -170,6 +120,74 @@ describe("plugin-rpc", () => {
       method: "host.nope.unregistered",
     });
     conn.dispose();
+    tokenSource.dispose();
+  });
+});
+
+// Node turns a rejection that nothing handles into an uncaught exception, which
+// ends the host with every project and bench in it (#927).
+describe("a plugin that dies while the host writes to it", () => {
+  let unhandled: unknown[];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  beforeEach(() => {
+    unhandled = [];
+    process.on("unhandledRejection", onUnhandled);
+  });
+  afterEach(() => {
+    process.off("unhandledRejection", onUnhandled);
+  });
+
+  it("fails a request at once, and the host survives", async () => {
+    const proc = spawnEcho();
+    const conn = createConnection(proc);
+    const rpcErrors: Error[] = [];
+    conn.onError((error) => rpcErrors.push(error));
+    const tokenSource = new CancellationTokenSource();
+
+    // The request goes out before the connection sees the `close` event of stdin.
+    assert(proc.stdin);
+    proc.stdin.destroy();
+    const error = await thrownBy(() =>
+      conn.sendRequest("echo", { hello: "world" }, tokenSource.token),
+    );
+
+    expect(error).toMatchObject({ code: ErrorCodes.MessageWriteError });
+    expect(rpcErrors).toHaveLength(1);
+    // Node reports the rejection in the same turn of the event loop.
+    await oneTurn();
+    expect(unhandled).toEqual([]);
+    conn.dispose();
+    tokenSource.dispose();
+  });
+
+  it("cannot get a reply, and the host survives", async () => {
+    const proc = spawnCaller();
+    const conn = createConnection(proc);
+    const rpcErrors: Error[] = [];
+    conn.onError((error) => rpcErrors.push(error));
+    conn.onRequest("host.example", () => {
+      proc.stdin?.destroy();
+      return { value: "never sent" };
+    });
+    const tokenSource = new CancellationTokenSource();
+    const request = thrownBy(() =>
+      conn.sendRequest(
+        "invokeHost",
+        { method: "host.example", payload: { slot: "abc" } },
+        tokenSource.token,
+      ),
+    );
+
+    // The library writes the reply, and when that fails an error reply. Only the
+    // rejection of the second write can be left with nothing to handle it.
+    await waitFor(() => rpcErrors.length >= 2);
+    expect(rpcErrors).toHaveLength(2);
+    await oneTurn();
+    expect(unhandled).toEqual([]);
+    conn.dispose();
+    await request;
     tokenSource.dispose();
   });
 });
