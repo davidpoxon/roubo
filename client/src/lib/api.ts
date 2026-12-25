@@ -656,7 +656,8 @@ export function sendDeliveryV3Control(
 // The confirmation of the plan of a v3 delivery (DCB-WU-009): 201
 // {control_seq}, or 409 PLAN_CHANGED when the record holds another plan. During
 // a run it confirms the plan that a change of the spec proposes (DCB-WU-039),
-// and 409 PLAN_HASH_UNREAD says that the record gives no hash of that plan.
+// 409 PLAN_HASH_UNREAD says that the record gives no hash of that plan, and 409
+// MODE_PENDING that the kernel has a change of the mode to apply first.
 export function confirmDeliveryV3Plan(
   projectId: string,
   benchId: number,

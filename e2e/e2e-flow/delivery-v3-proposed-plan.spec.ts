@@ -22,7 +22,8 @@ import { planHash, v3Layer, v3Proposal } from "../../shared/test/delivery-v3.js"
 // DCB-WU-035 for the record and the control of contract 3.1.0.
 //
 // Axe gives 0 violations on the dialog in both themes (DCB-TC-192). The keyboard
-// of that case is in ProposedPlan.test.tsx.
+// of that case is in ProposedPlan.test.tsx, but for the focus after the
+// confirmation: only a browser takes it from the button that is disabled then.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -122,7 +123,7 @@ test("DCB-TC-184 dcb_tc_184 confirm a plan that the spec proposes during a run",
   });
 });
 
-test("DCB-TC-192 dcb_tc_192 the dialog of a proposed plan has no axe violation in both themes", async ({
+test("DCB-TC-192 dcb_tc_192 the dialog of a proposed plan has no axe violation and keeps the focus after the confirmation", async ({
   page,
   request,
 }) => {
@@ -130,8 +131,24 @@ test("DCB-TC-192 dcb_tc_192 the dialog of a proposed plan has no axe violation i
   const kernel = new ScriptedKernel(bench, request);
   kernel.write(runningRecord(kernel, "proposed"));
   await openDeliveryTab(page, bench);
-  await strip(page).getByRole("button", { name: OPEN }).click();
-  await expect(planDialog(page), PLAN).toBeVisible();
+  const dialog = planDialog(page);
+  const open = strip(page).getByRole("button", { name: OPEN });
+  await open.click();
+  await expect(dialog, PLAN).toBeVisible();
   await injectAxe(page);
   await expectNoWcagAaViolationsBothThemes(page, `${PLAN}: the dialog`);
+
+  await dialog.getByRole("button", { name: /^Confirm plan/ }).press("Enter");
+  await expect(dialog.getByTestId("proposed-plan-state"), PLAN).toHaveAttribute(
+    "data-control-status",
+    "sent",
+  );
+  await expect
+    .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)), {
+      message: `${PLAN}: the focus is in the dialog`,
+    })
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog, PLAN).toHaveCount(0);
+  await expect(open, `${PLAN}: the focus is back`).toBeFocused();
 });

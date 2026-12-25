@@ -1,7 +1,6 @@
 import { useContext, useMemo, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { lastControlOf, selectControlEntries } from "@roubo/shared/delivery-v3/selectors/lifecycle";
-import type { DeliveryV3Mode } from "@roubo/shared/delivery-v3/contract";
 import type { PlanConfirmRequest } from "@roubo/shared/delivery-v3/selectors/plan";
 import {
   PROPOSAL_MODE_WAITS_TEXT,
@@ -33,8 +32,8 @@ import ControlState from "./ControlState";
 // 409 PLAN_CHANGED, the dialog shows the new text and says that it changed. It
 // then has "Use the new plan" in place of "Confirm plan", as the first
 // confirmation does (see PlanConfirmation): a press that was meant for the
-// earlier plan confirms nothing. An error belongs to the hash and the mode that
-// it was about, so it goes with them.
+// earlier plan confirms nothing. An error goes with the hash that it was about,
+// and once the kernel handles a control: what it says may not hold then.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
@@ -65,7 +64,8 @@ export default function ProposedPlan({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{
     hash: string;
-    mode: DeliveryV3Mode;
+    // The last control that the kernel had handled then.
+    handled: number;
     message: string;
   } | null>(null);
 
@@ -102,7 +102,7 @@ export default function ProposedPlan({
     } catch (err) {
       setError({
         hash: shown,
-        mode: request.mode,
+        handled: record.controls.handled_seq,
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -146,11 +146,14 @@ export default function ProposedPlan({
         ))}
         {proposal.canConfirm && modeWaits && <p role="status">{PROPOSAL_MODE_WAITS_TEXT}</p>}
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
-        {error !== null && error.hash === hash && error.mode === record.mode && !modeWaits && (
-          <p role="alert" className={FIELD_ERROR_CLASS}>
-            {error.message}
-          </p>
-        )}
+        {error !== null &&
+          error.hash === hash &&
+          error.handled === record.controls.handled_seq &&
+          !modeWaits && (
+            <p role="alert" className={FIELD_ERROR_CLASS}>
+              {error.message}
+            </p>
+          )}
       </div>
       <div className={DIALOG_ACTIONS_CLASS}>
         <Button onPress={onClose}>{proposal.canConfirm ? "Not now" : "Close"}</Button>

@@ -173,6 +173,18 @@ describe("a confirmation that the record or the kernel refuses", () => {
     ]);
   });
 
+  it("dcb_wu_039_an_error_about_the_mode_goes_once_the_kernel_handled_the_switch", async () => {
+    const message = "The kernel applies your change of the mode first.";
+    server.answer(PLAN_CONFIRM, refusal(409, { error: message, code: "MODE_PENDING" }));
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    // The kernel refuses the switch, so the record keeps its mode.
+    rerender(tabOf(undefined, v3ControlsOf(1)));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(confirmButton(dialog)).toBeEnabled();
+  });
+
   it("dcb_wu_039_shows_the_reason_of_the_kernel_and_offers_the_confirmation_again", async () => {
     const refused = v3ControlsOf(1, [
       {
