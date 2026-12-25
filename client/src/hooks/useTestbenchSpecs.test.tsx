@@ -9,6 +9,7 @@ import {
   deriveArchivedLabel,
 } from "./useTestbenchSpecs";
 import type { DiscoveredSpec, InvalidSpec, ManualPathValidation } from "../lib/api";
+import { server } from "../test/fake-server";
 
 function spec(over: Partial<DiscoveredSpec> = {}): DiscoveredSpec {
   return {
@@ -20,19 +21,9 @@ function spec(over: Partial<DiscoveredSpec> = {}): DiscoveredSpec {
     ...over,
   };
 }
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return { ...actual, fetchSpecs: vi.fn(), validateSpecPath: vi.fn() };
-});
-import * as api from "../lib/api";
 import { specLifecycle, specVerification } from "../test/testbench-specs";
 
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const VALIDATE_SPEC_PATH = "POST /projects/:projectId/testbench/specs/validate";
 
 describe("useTestbenchSpecs", () => {
   it("returns the discovered specs when enabled", async () => {
@@ -45,12 +36,14 @@ describe("useTestbenchSpecs", () => {
         lifecycle: specLifecycle(),
       },
     ];
-    mockedApi.fetchSpecs.mockResolvedValue({ specs, invalid: [] });
+    server.answer("GET /projects/:projectId/testbench/specs", { specs, invalid: [] });
 
     const { result } = renderHookWithProviders(() => useTestbenchSpecs("p1", true));
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchSpecs).toHaveBeenCalledWith("p1");
+    expect(server.requests("GET /projects/:projectId/testbench/specs")).toEqual([
+      { path: "/projects/p1/testbench/specs" },
+    ]);
     expect(result.current.data).toEqual({ specs, invalid: [] });
   });
 
@@ -62,7 +55,7 @@ describe("useTestbenchSpecs", () => {
         errors: ["cases.0.level: Invalid input"],
       },
     ];
-    mockedApi.fetchSpecs.mockResolvedValue({ specs: [], invalid });
+    server.answer("GET /projects/:projectId/testbench/specs", { specs: [], invalid });
 
     const { result } = renderHookWithProviders(() => useTestbenchSpecs("p1", true));
 
@@ -72,12 +65,12 @@ describe("useTestbenchSpecs", () => {
 
   it("does not fetch while disabled", () => {
     renderHookWithProviders(() => useTestbenchSpecs("p1", false));
-    expect(mockedApi.fetchSpecs).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/testbench/specs")).toEqual([]);
   });
 
   it("does not fetch when projectId is empty", () => {
     renderHookWithProviders(() => useTestbenchSpecs("", true));
-    expect(mockedApi.fetchSpecs).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/testbench/specs")).toEqual([]);
   });
 });
 
@@ -92,7 +85,7 @@ describe("useManualPathValidation", () => {
   it("starts idle for an empty path", () => {
     const { result } = renderHookWithProviders(() => useManualPathValidation("p1", "", true));
     expect(result.current).toEqual({ status: "idle" });
-    expect(mockedApi.validateSpecPath).not.toHaveBeenCalled();
+    expect(server.requests(VALIDATE_SPEC_PATH)).toEqual([]);
   });
 
   it("stays idle while disabled even with a path", () => {
@@ -100,12 +93,12 @@ describe("useManualPathValidation", () => {
       useManualPathValidation("p1", ".specifications/x/test-cases.json", false),
     );
     expect(result.current).toEqual({ status: "idle" });
-    expect(mockedApi.validateSpecPath).not.toHaveBeenCalled();
+    expect(server.requests(VALIDATE_SPEC_PATH)).toEqual([]);
   });
 
   it("transitions idle -> validating -> valid for a contract-valid path", async () => {
     const ok: ManualPathValidation = { ok: true, slug: "testbench", caseCount: 5 };
-    mockedApi.validateSpecPath.mockResolvedValue(ok);
+    server.answer(VALIDATE_SPEC_PATH, ok);
 
     const { result } = renderHookWithProviders(() =>
       useManualPathValidation("p1", ".specifications/testbench/test-cases.json", true),
@@ -123,10 +116,12 @@ describe("useManualPathValidation", () => {
       caseCount: 5,
       path: ".specifications/testbench/test-cases.json",
     });
-    expect(mockedApi.validateSpecPath).toHaveBeenCalledWith(
-      "p1",
-      ".specifications/testbench/test-cases.json",
-    );
+    expect(server.requests(VALIDATE_SPEC_PATH)).toEqual([
+      {
+        path: "/projects/p1/testbench/specs/validate",
+        body: { path: ".specifications/testbench/test-cases.json" },
+      },
+    ]);
   });
 
   it("transitions to invalid with the server-supplied error messages", async () => {
@@ -134,7 +129,7 @@ describe("useManualPathValidation", () => {
       ok: false,
       errors: ["path escapes the project repository"],
     };
-    mockedApi.validateSpecPath.mockResolvedValue(bad);
+    server.answer(VALIDATE_SPEC_PATH, bad);
 
     const { result } = renderHookWithProviders(() =>
       useManualPathValidation("p1", "../outside/test-cases.json", true),
@@ -150,7 +145,11 @@ describe("useManualPathValidation", () => {
   });
 
   it("debounces: a single in-flight request for the final value", async () => {
-    mockedApi.validateSpecPath.mockResolvedValue({ ok: true, slug: "s", caseCount: 1 });
+    server.answer(VALIDATE_SPEC_PATH, {
+      ok: true,
+      slug: "s",
+      caseCount: 1,
+    });
 
     const { rerender } = renderHookWithProviders(
       ({ path }: { path: string }) => useManualPathValidation("p1", path, true),
@@ -162,11 +161,13 @@ describe("useManualPathValidation", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
-    expect(mockedApi.validateSpecPath).toHaveBeenCalledTimes(1);
-    expect(mockedApi.validateSpecPath).toHaveBeenCalledWith(
-      "p1",
-      ".specifications/abc/test-cases.json",
-    );
+    expect(server.requests(VALIDATE_SPEC_PATH)).toHaveLength(1);
+    expect(server.requests(VALIDATE_SPEC_PATH)).toEqual([
+      {
+        path: "/projects/p1/testbench/specs/validate",
+        body: { path: ".specifications/abc/test-cases.json" },
+      },
+    ]);
   });
 });
 

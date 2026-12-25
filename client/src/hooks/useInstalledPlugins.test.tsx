@@ -1,31 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return {
-    ...actual,
-    fetchPlugins: vi.fn(),
-    fetchInstalledPlugins: vi.fn(),
-  };
-});
-
-import * as api from "../lib/api";
 import { useInstalledPlugins } from "./useInstalledPlugins";
 import { usePlugins } from "./usePlugins";
+import { server } from "../test/fake-server";
+import { makeGithubRecord } from "../../../shared/test/plugins";
 
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+const PLUGINS = { hostApiVersion: "1.0.0", plugins: [makeGithubRecord()] };
 
 describe("useInstalledPlugins", () => {
   it("returns the array shape produced by fetchInstalledPlugins", async () => {
-    mockedApi.fetchInstalledPlugins.mockResolvedValue([
-      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
-    ]);
+    server.answer("GET /plugins", PLUGINS);
     const { result } = renderHookWithProviders(() => useInstalledPlugins(true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([
@@ -35,7 +20,7 @@ describe("useInstalledPlugins", () => {
 
   it("does not fetch while disabled", () => {
     renderHookWithProviders(() => useInstalledPlugins(false));
-    expect(mockedApi.fetchInstalledPlugins).not.toHaveBeenCalled();
+    expect(server.requests("GET /plugins")).toEqual([]);
   });
 
   // Regression: usePlugins and useInstalledPlugins previously shared the
@@ -45,10 +30,7 @@ describe("useInstalledPlugins", () => {
   // with "(r ?? []).filter is not a function". The two hooks must use
   // distinct cache keys so neither inherits the other's data.
   it("uses a cache key isolated from usePlugins", async () => {
-    mockedApi.fetchPlugins.mockResolvedValue({ hostApiVersion: "1.0.0", plugins: [] });
-    mockedApi.fetchInstalledPlugins.mockResolvedValue([
-      { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
-    ]);
+    server.answer("GET /plugins", PLUGINS);
     const queryClient = makeQueryClient();
 
     const { result: pluginsResult } = renderHookWithProviders(() => usePlugins(), {
@@ -65,6 +47,6 @@ describe("useInstalledPlugins", () => {
     expect(installedResult.current.data).toEqual([
       { id: "github-com", name: "GitHub.com", status: "enabled", kind: "integration" },
     ]);
-    expect(mockedApi.fetchInstalledPlugins).toHaveBeenCalledTimes(1);
+    expect(server.requests("GET /plugins")).toHaveLength(2);
   });
 });

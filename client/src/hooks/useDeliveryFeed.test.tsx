@@ -7,18 +7,16 @@ import {
 } from "@roubo/shared/delivery-observation-contract";
 import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
-import * as api from "../lib/api";
 import { useDeliveryFeed } from "./useDeliveryFeed";
 import { useNotificationStream } from "./useNotificationStream";
+import { deliverySnapshot } from "../test/delivery-fixtures";
+import { server } from "../test/fake-server";
 
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return { ...actual, fetchDelivery: vi.fn(), fetchDeliveryEvents: vi.fn() };
-});
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const FETCH_DELIVERY_EVENTS = "GET /projects/:projectId/benches/:benchId/delivery/events";
 
-function snapshot(seq: number, gap?: DeliverySnapshot["gap"]): DeliverySnapshot {
-  return { deliveryId: "d1", seq, ...(gap !== undefined && { gap }) } as DeliverySnapshot;
-}
+const snapshot = (seq: number, gap?: DeliverySnapshot["gap"]) =>
+  deliverySnapshot(seq, { deliveryId: "d1", ...(gap !== undefined && { gap }) });
 
 function event(seq: number, unitId = "C", deliveryId = "d1"): DeliveryEvent {
   return {
@@ -55,8 +53,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.mocked(api.fetchDelivery).mockReset();
-  vi.mocked(api.fetchDeliveryEvents).mockReset();
 });
 
 function fireFrame(seq: number): void {
@@ -73,8 +69,8 @@ function fireFrame(seq: number): void {
 
 describe("useDeliveryFeed", () => {
   it("fetches the snapshot and the unit's events on mount", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(9));
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, snapshot(9));
+    server.answer(FETCH_DELIVERY_EVENTS, {
       events: [event(8), event(9)],
       acceptedSeq: 9,
     });
@@ -83,33 +79,37 @@ describe("useDeliveryFeed", () => {
 
     await waitFor(() => expect(result.current.snapshot.data?.seq).toBe(9));
     await waitFor(() => expect(result.current.events.data?.acceptedSeq).toBe(9));
-    expect(api.fetchDelivery).toHaveBeenCalledTimes(1);
-    expect(api.fetchDeliveryEvents).toHaveBeenCalledWith("p1", 1, { unit: "C" });
+    expect(server.requests(FETCH_DELIVERY)).toHaveLength(1);
+    expect(server.requests(FETCH_DELIVERY_EVENTS)).toEqual([
+      { path: "/projects/p1/benches/1/delivery/events?unit=C" },
+    ]);
     expect(result.current.events.data?.events.map((e) => e.seq)).toEqual([8, 9]);
   });
 
   it("reads the snapshot again and the events whole on a stream gap", async () => {
-    vi.mocked(api.fetchDelivery)
-      .mockResolvedValueOnce(snapshot(9, { expected: 10, got: 12 }))
-      .mockResolvedValue(snapshot(12));
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [event(9)], acceptedSeq: 9 });
+    server.answer(FETCH_DELIVERY, snapshot(9, { expected: 10, got: 12 }), snapshot(12));
+    server.answer(FETCH_DELIVERY_EVENTS, {
+      events: [event(9)],
+      acceptedSeq: 9,
+    });
 
     const { result } = renderHookWithProviders(() => useDeliveryFeed("p1", 1));
 
     await waitFor(() => expect(result.current.snapshot.data?.seq).toBe(12));
-    expect(api.fetchDelivery).toHaveBeenCalledTimes(2);
+    expect(server.requests(FETCH_DELIVERY)).toHaveLength(2);
     expect(result.current.snapshot.data?.gap).toBeUndefined();
     // After the reset the list is read with no `after`: none of it is kept.
-    await waitFor(() => expect(api.fetchDeliveryEvents).toHaveBeenCalledTimes(2));
-    for (const call of vi.mocked(api.fetchDeliveryEvents).mock.calls) {
-      expect(call[2]).toEqual({ unit: undefined });
-    }
+    await waitFor(() => expect(server.requests(FETCH_DELIVERY_EVENTS)).toHaveLength(2));
+    expect(server.requests(FETCH_DELIVERY_EVENTS)).toEqual([
+      { path: "/projects/p1/benches/1/delivery/events" },
+      { path: "/projects/p1/benches/1/delivery/events" },
+    ]);
   });
 
   it("applies a delivery frame: the snapshot is read again and the new events appended", async () => {
     const queryClient = makeQueryClient();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(9));
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, snapshot(9));
+    server.answer(FETCH_DELIVERY_EVENTS, {
       events: [event(8), event(9)],
       acceptedSeq: 9,
     });
@@ -123,24 +123,29 @@ describe("useDeliveryFeed", () => {
     );
     await waitFor(() => expect(result.current.events.data?.acceptedSeq).toBe(9));
 
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(11));
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [event(11)], acceptedSeq: 11 });
+    server.answer(FETCH_DELIVERY, snapshot(11));
+    server.answer(FETCH_DELIVERY_EVENTS, {
+      events: [event(11)],
+      acceptedSeq: 11,
+    });
     act(() => fireFrame(11));
 
     await waitFor(() => expect(result.current.snapshot.data?.seq).toBe(11));
     await waitFor(() => expect(result.current.events.data?.acceptedSeq).toBe(11));
-    expect(api.fetchDeliveryEvents).toHaveBeenLastCalledWith("p1", 1, { after: 9, unit: "C" });
+    expect(server.requests(FETCH_DELIVERY_EVENTS)[1].path).toBe(
+      "/projects/p1/benches/1/delivery/events?after=9&unit=C",
+    );
     expect(result.current.events.data?.events.map((e) => e.seq)).toEqual([8, 9, 11]);
 
     // A frame at the seq the client holds changes nothing.
     act(() => fireFrame(11));
-    expect(api.fetchDelivery).toHaveBeenCalledTimes(2);
+    expect(server.requests(FETCH_DELIVERY)).toHaveLength(2);
   });
 
   it("reads the events whole when the bench's log started again", async () => {
     const queryClient = makeQueryClient();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(9));
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValueOnce({
+    server.answer(FETCH_DELIVERY, snapshot(9));
+    server.answer(FETCH_DELIVERY_EVENTS, {
       events: [event(8), event(9)],
       acceptedSeq: 9,
     });
@@ -154,13 +159,15 @@ describe("useDeliveryFeed", () => {
     );
     await waitFor(() => expect(result.current.events.data?.acceptedSeq).toBe(9));
 
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot(12));
-    vi.mocked(api.fetchDeliveryEvents)
-      .mockResolvedValueOnce({ events: [event(10, "C", "d2")], acceptedSeq: 10 })
-      .mockResolvedValueOnce({
+    server.answer(FETCH_DELIVERY, snapshot(12));
+    server.answer(
+      FETCH_DELIVERY_EVENTS,
+      { events: [event(10, "C", "d2")], acceptedSeq: 10 },
+      {
         events: [event(1, "C", "d2"), event(2, "C", "d2")],
         acceptedSeq: 2,
-      });
+      },
+    );
     act(() => fireFrame(12));
 
     await waitFor(() => expect(result.current.events.data?.acceptedSeq).toBe(2));

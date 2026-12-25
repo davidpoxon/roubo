@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import {
@@ -12,106 +12,108 @@ import {
   useStartComponent,
   useStopComponent,
 } from "./useBenches";
+import { server } from "../test/fake-server";
+import { makeBench } from "../test/projects";
 
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const TEARDOWN_BENCH = "DELETE /projects/:projectId/benches/:benchId";
 
 describe("useAllBenches", () => {
   it("calls fetchAllBenches and returns data", async () => {
-    const benches = [{ id: 1, projectId: "p1", branch: "main" }];
-    mockedApi.fetchAllBenches.mockResolvedValue(benches as never);
+    const benches = [makeBench({ id: 1, projectId: "p1", branch: "main" })];
+    server.answer("GET /benches", benches);
     const { result } = renderHookWithProviders(() => useAllBenches());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchAllBenches).toHaveBeenCalled();
+    expect(server.requests("GET /benches")).toHaveLength(1);
     expect(result.current.data).toEqual(benches);
   });
 });
 
 describe("useProjectBenches", () => {
   it("calls fetchBenches when projectId is provided", async () => {
-    const benches = [{ id: 1, projectId: "p1", branch: "main" }];
-    mockedApi.fetchBenches.mockResolvedValue(benches as never);
+    const benches = [makeBench({ id: 1, projectId: "p1", branch: "main" })];
+    server.answer("GET /projects/:projectId/benches", benches);
     const { result } = renderHookWithProviders(() => useProjectBenches("p1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchBenches).toHaveBeenCalledWith("p1");
+    expect(server.requests("GET /projects/:projectId/benches")).toEqual([
+      { path: "/projects/p1/benches" },
+    ]);
   });
 
   it("calls fetchAllBenches when projectId is undefined", async () => {
-    const benches = [{ id: 1, projectId: "p1" }];
-    mockedApi.fetchAllBenches.mockResolvedValue(benches as never);
+    const benches = [makeBench({ id: 1, projectId: "p1" })];
+    server.answer("GET /benches", benches);
     const { result } = renderHookWithProviders(() => useProjectBenches(undefined));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchAllBenches).toHaveBeenCalled();
-    expect(mockedApi.fetchBenches).not.toHaveBeenCalled();
+    expect(server.requests("GET /benches")).toHaveLength(1);
+    expect(server.requests("GET /projects/:projectId/benches")).toEqual([]);
   });
 });
 
 describe("useBenchDetail", () => {
   it("calls fetchBench with projectId and benchId", async () => {
-    const bench = { id: 2, projectId: "p1", branch: "dev" };
-    mockedApi.fetchBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 2, projectId: "p1", branch: "dev" });
+    server.answer("GET /projects/:projectId/benches/:benchId", bench);
     const { result } = renderHookWithProviders(() => useBenchDetail("p1", 2));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchBench).toHaveBeenCalledWith("p1", 2);
+    expect(server.requests("GET /projects/:projectId/benches/:benchId")).toEqual([
+      { path: "/projects/p1/benches/2" },
+    ]);
     expect(result.current.data).toEqual(bench);
   });
 });
 
 describe("useCreateBench", () => {
   it("calls createBench with projectId and branch", async () => {
-    const bench = { id: 1, projectId: "p1", branch: "feat" };
-    mockedApi.createBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 1, projectId: "p1", branch: "feat" });
+    server.answer("POST /projects/:projectId/benches", bench);
     const { result } = renderHookWithProviders(() => useCreateBench());
     result.current.mutate({ projectId: "p1", branch: "feat" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.createBench).toHaveBeenCalledWith("p1", {
-      branch: "feat",
-      externalId: undefined,
-      branchConflictResolution: undefined,
-      variant: undefined,
-      focusedSpecPath: undefined,
-    });
+    expect(server.requests("POST /projects/:projectId/benches")).toEqual([
+      { path: "/projects/p1/benches", body: { branch: "feat" } },
+    ]);
   });
 
   it("calls createBench with externalId for the combined assign flow", async () => {
-    const response = { status: "success", bench: { id: 1 }, terminalSessionId: "term-1" };
-    mockedApi.createBench.mockResolvedValue(response as never);
+    const response = {
+      status: "success" as const,
+      bench: makeBench({ id: 1 }),
+      terminalSessionId: "term-1",
+    };
+    server.answer("POST /projects/:projectId/benches", response);
     const { result } = renderHookWithProviders(() => useCreateBench());
     result.current.mutate({ projectId: "p1", externalId: "owner/repo#42" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.createBench).toHaveBeenCalledWith("p1", {
-      branch: undefined,
-      externalId: "owner/repo#42",
-      branchConflictResolution: undefined,
-      variant: undefined,
-      focusedSpecPath: undefined,
-    });
+    expect(server.requests("POST /projects/:projectId/benches")).toEqual([
+      { path: "/projects/p1/benches", body: { externalId: "owner/repo#42", appTheme: "light" } },
+    ]);
   });
 
   it("calls createBench with externalId for the alert flow", async () => {
-    const response = { status: "success", bench: { id: 1 }, terminalSessionId: "term-1" };
-    mockedApi.createBench.mockResolvedValue(response as never);
+    const response = {
+      status: "success" as const,
+      bench: makeBench({ id: 1 }),
+      terminalSessionId: "term-1",
+    };
+    server.answer("POST /projects/:projectId/benches", response);
     const { result } = renderHookWithProviders(() => useCreateBench());
     result.current.mutate({ projectId: "p1", externalId: "org/repo#code-scanning-117" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.createBench).toHaveBeenCalledWith("p1", {
-      branch: undefined,
-      externalId: "org/repo#code-scanning-117",
-      branchConflictResolution: undefined,
-      variant: undefined,
-      focusedSpecPath: undefined,
-    });
+    expect(server.requests("POST /projects/:projectId/benches")).toEqual([
+      {
+        path: "/projects/p1/benches",
+        body: { externalId: "org/repo#code-scanning-117", appTheme: "light" },
+      },
+    ]);
   });
 
   it("calls createBench with branchConflictResolution", async () => {
-    const response = { status: "success", bench: { id: 1 }, terminalSessionId: "term-1" };
-    mockedApi.createBench.mockResolvedValue(response as never);
+    const response = {
+      status: "success" as const,
+      bench: makeBench({ id: 1 }),
+      terminalSessionId: "term-1",
+    };
+    server.answer("POST /projects/:projectId/benches", response);
     const { result } = renderHookWithProviders(() => useCreateBench());
     result.current.mutate({
       projectId: "p1",
@@ -119,21 +121,29 @@ describe("useCreateBench", () => {
       branchConflictResolution: "resume",
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.createBench).toHaveBeenCalledWith("p1", {
-      branch: undefined,
-      externalId: "owner/repo#42",
-      branchConflictResolution: "resume",
-      variant: undefined,
-      focusedSpecPath: undefined,
-    });
+    expect(server.requests("POST /projects/:projectId/benches")).toEqual([
+      {
+        path: "/projects/p1/benches",
+        body: {
+          externalId: "owner/repo#42",
+          appTheme: "light",
+          branchConflictResolution: "resume",
+        },
+      },
+    ]);
   });
 
   it("handles branchConflict response from createBench", async () => {
     const conflictResponse = {
-      status: "conflict",
-      branchConflict: { branchExists: true, worktreeExists: false, branchName: "issue-42-fix" },
+      status: "conflict" as const,
+      branchConflict: {
+        branchExists: true,
+        worktreeExists: false,
+        workspaceExists: false,
+        branchName: "issue-42-fix",
+      },
     };
-    mockedApi.createBench.mockResolvedValue(conflictResponse as never);
+    server.answer("POST /projects/:projectId/benches", conflictResponse);
     const { result } = renderHookWithProviders(() => useCreateBench());
     result.current.mutate({ projectId: "p1", externalId: "owner/repo#42" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -143,64 +153,76 @@ describe("useCreateBench", () => {
 
 describe("useTeardownBench", () => {
   it("calls teardownBench with projectId, benchId, and removeWorkspace", async () => {
-    const bench = { id: 3, projectId: "p1", status: "stopping", teardownSteps: [] };
-    mockedApi.teardownBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 3, projectId: "p1", status: "clearing" });
+    server.answer(TEARDOWN_BENCH, bench);
     const { result } = renderHookWithProviders(() => useTeardownBench());
     result.current.mutate({ projectId: "p1", benchId: 3, removeWorkspace: false });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.teardownBench).toHaveBeenCalledWith("p1", 3, false, undefined);
+    expect(server.requests(TEARDOWN_BENCH)).toEqual([
+      { path: "/projects/p1/benches/3?removeWorkspace=false" },
+    ]);
   });
 
   it("passes force=true through to teardownBench when specified", async () => {
-    const bench = { id: 3, projectId: "p1", status: "stopping", teardownSteps: [] };
-    mockedApi.teardownBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 3, projectId: "p1", status: "clearing" });
+    server.answer(TEARDOWN_BENCH, bench);
     const { result } = renderHookWithProviders(() => useTeardownBench());
     result.current.mutate({ projectId: "p1", benchId: 3, removeWorkspace: true, force: true });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.teardownBench).toHaveBeenCalledWith("p1", 3, true, true);
+    expect(server.requests(TEARDOWN_BENCH)).toEqual([
+      { path: "/projects/p1/benches/3?removeWorkspace=true&force=true" },
+    ]);
   });
 });
 
 describe("useStartBench", () => {
   it("calls startBench with projectId and benchId", async () => {
-    const bench = { id: 1, projectId: "p1", status: "running" };
-    mockedApi.startBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 1, projectId: "p1", status: "active" });
+    server.answer("POST /projects/:projectId/benches/:benchId/start", bench);
     const { result } = renderHookWithProviders(() => useStartBench());
     result.current.mutate({ projectId: "p1", benchId: 1 });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.startBench).toHaveBeenCalledWith("p1", 1);
+    expect(server.requests("POST /projects/:projectId/benches/:benchId/start")).toEqual([
+      { path: "/projects/p1/benches/1/start" },
+    ]);
   });
 });
 
 describe("useStopBench", () => {
   it("calls stopBench with projectId and benchId", async () => {
-    const bench = { id: 1, projectId: "p1", status: "inactive" };
-    mockedApi.stopBench.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 1, projectId: "p1", status: "idle" });
+    server.answer("POST /projects/:projectId/benches/:benchId/stop", bench);
     const { result } = renderHookWithProviders(() => useStopBench());
     result.current.mutate({ projectId: "p1", benchId: 1 });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.stopBench).toHaveBeenCalledWith("p1", 1);
+    expect(server.requests("POST /projects/:projectId/benches/:benchId/stop")).toEqual([
+      { path: "/projects/p1/benches/1/stop" },
+    ]);
   });
 });
 
 describe("useStartComponent", () => {
   it("calls startComponent with projectId, benchId, and component", async () => {
-    const bench = { id: 1, projectId: "p1", status: "running" };
-    mockedApi.startComponent.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 1, projectId: "p1", status: "active" });
+    server.answer("POST /projects/:projectId/benches/:benchId/components/:component/start", bench);
     const { result } = renderHookWithProviders(() => useStartComponent());
     result.current.mutate({ projectId: "p1", benchId: 1, component: "backend" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.startComponent).toHaveBeenCalledWith("p1", 1, "backend");
+    expect(
+      server.requests("POST /projects/:projectId/benches/:benchId/components/:component/start"),
+    ).toEqual([{ path: "/projects/p1/benches/1/components/backend/start" }]);
   });
 });
 
 describe("useStopComponent", () => {
   it("calls stopComponent with projectId, benchId, and component", async () => {
-    const bench = { id: 1, projectId: "p1", status: "stopped" };
-    mockedApi.stopComponent.mockResolvedValue(bench as never);
+    const bench = makeBench({ id: 1, projectId: "p1", status: "active" });
+    server.answer("POST /projects/:projectId/benches/:benchId/components/:component/stop", bench);
     const { result } = renderHookWithProviders(() => useStopComponent());
     result.current.mutate({ projectId: "p1", benchId: 1, component: "backend" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.stopComponent).toHaveBeenCalledWith("p1", 1, "backend");
+    expect(
+      server.requests("POST /projects/:projectId/benches/:benchId/components/:component/stop"),
+    ).toEqual([{ path: "/projects/p1/benches/1/components/backend/stop" }]);
   });
 });

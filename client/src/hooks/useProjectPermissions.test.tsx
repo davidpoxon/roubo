@@ -1,31 +1,29 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, it, expect } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useProjectPermissions } from "./useProjectPermissions";
-import * as api from "../lib/api";
 import type { ProjectPermissions } from "@roubo/shared";
-
-vi.mock("../lib/api", () => ({
-  fetchProjectPermissions: vi.fn(),
-  updateProjectPermissions: vi.fn(),
-  resyncProjectPermissions: vi.fn(),
-}));
-
-const mockedFetch = vi.mocked(api.fetchProjectPermissions);
-const mockedUpdate = vi.mocked(api.updateProjectPermissions);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+import { refusal, server } from "../test/fake-server";
 
 describe("useProjectPermissions", () => {
+  beforeEach(() => {
+    server.answer("GET /projects/:projectId/permissions/capabilities", {
+      agentPluginId: null,
+      agentName: null,
+      postures: [],
+      rules: false,
+      ruleTiers: [],
+      resync: false,
+    });
+  });
+
   it("returns permissions from the API", async () => {
     const permissions: ProjectPermissions = {
       allow: ["Bash(npm test:*)"],
       deny: [],
       ask: [],
     };
-    mockedFetch.mockResolvedValue(permissions);
+    server.answer("GET /projects/:projectId/permissions", permissions);
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 
@@ -33,12 +31,14 @@ describe("useProjectPermissions", () => {
       expect(result.current.permissions).toEqual(permissions);
     });
 
-    expect(mockedFetch).toHaveBeenCalledWith("my-project");
+    expect(server.requests("GET /projects/:projectId/permissions")).toEqual([
+      { path: "/projects/my-project/permissions" },
+    ]);
   });
 
   it("returns empty permissions when none are saved", async () => {
     const permissions: ProjectPermissions = { allow: [], deny: [], ask: [] };
-    mockedFetch.mockResolvedValue(permissions);
+    server.answer("GET /projects/:projectId/permissions", permissions);
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 
@@ -48,11 +48,9 @@ describe("useProjectPermissions", () => {
   });
 
   it("does not fetch when projectId is empty", () => {
-    mockedFetch.mockResolvedValue({ allow: [], deny: [], ask: [] });
-
     renderHookWithProviders(() => useProjectPermissions(""));
 
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/permissions")).toEqual([]);
   });
 
   it("calls updateProjectPermissions with the new permissions", async () => {
@@ -66,8 +64,8 @@ describe("useProjectPermissions", () => {
       deny: [],
       ask: [],
     };
-    mockedFetch.mockResolvedValue(initial);
-    mockedUpdate.mockResolvedValue(updated);
+    server.answer("GET /projects/:projectId/permissions", initial);
+    server.answer("PUT /projects/:projectId/permissions", updated);
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 
@@ -80,13 +78,17 @@ describe("useProjectPermissions", () => {
     });
 
     await waitFor(() => {
-      expect(mockedUpdate).toHaveBeenCalledWith("my-project", updated);
+      expect(server.requests("PUT /projects/:projectId/permissions")).toEqual([
+        { path: "/projects/my-project/permissions", body: updated },
+      ]);
     });
   });
 
   it("surfaces isError and error when the initial fetch fails", async () => {
-    const fetchError = new Error("Network error");
-    mockedFetch.mockRejectedValue(fetchError);
+    server.answer(
+      "GET /projects/:projectId/permissions",
+      refusal(404, { error: "Project not found" }),
+    );
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 
@@ -94,7 +96,7 @@ describe("useProjectPermissions", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    expect(result.current.error).toBe(fetchError);
+    expect(result.current.error?.message).toBe("Project not found");
   });
 
   it("reverts optimistic update when the mutation fails", async () => {
@@ -108,8 +110,11 @@ describe("useProjectPermissions", () => {
       deny: [],
       ask: [],
     };
-    mockedFetch.mockResolvedValue(initial);
-    mockedUpdate.mockRejectedValue(new Error("Server error"));
+    server.answer("GET /projects/:projectId/permissions", initial);
+    server.answer(
+      "PUT /projects/:projectId/permissions",
+      refusal(404, { error: "Project not found" }),
+    );
 
     const { result } = renderHookWithProviders(() => useProjectPermissions("my-project"));
 

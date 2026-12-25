@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import {
@@ -8,13 +8,7 @@ import {
 } from "./useMarketplaceSources";
 import { useMarketplaceCatalog } from "./useMarketplace";
 import type { MarketplaceCatalogResponse, MarketplaceSourceSummary } from "@roubo/shared";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const fetchMarketplaceSources = vi.mocked(api.fetchMarketplaceSources);
-const removeMarketplaceSource = vi.mocked(api.removeMarketplaceSource);
-const fetchMarketplaceCatalog = vi.mocked(api.fetchMarketplaceCatalog);
+import { refusal, server } from "../test/fake-server";
 
 // The Marketplaces settings section (#976) reads the registry through this
 // hook. Removing a source changes which listings the merged Browse catalog
@@ -37,10 +31,6 @@ const CATALOG: MarketplaceCatalogResponse = {
   sources: [],
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 describe("marketplaceSourcesQueryKey", () => {
   it("is a stable, unparameterised key (the list is never filtered)", () => {
     expect(marketplaceSourcesQueryKey()).toEqual(["marketplace-sources"]);
@@ -50,17 +40,17 @@ describe("marketplaceSourcesQueryKey", () => {
 describe("useMarketplaceSources", () => {
   it("returns the registered sources as the server listed them", async () => {
     const sources = [
-      { id: "first-party", url: "https://roubo.dev/catalog.json" } as MarketplaceSourceSummary,
+      { ...ACME, id: "first-party", url: "https://roubo.dev/catalog.json", hasCredential: false },
       ACME,
     ];
-    fetchMarketplaceSources.mockResolvedValue({ sources });
+    server.answer("GET /marketplace/sources", { sources });
 
     const { result } = renderHookWithProviders(() => useMarketplaceSources());
     await waitFor(() => expect(result.current.data).toEqual({ sources }));
   });
 
   it("surfaces a fetch failure to the caller", async () => {
-    fetchMarketplaceSources.mockRejectedValue(new Error("offline"));
+    server.answer("GET /marketplace/sources", refusal(500, { error: "Internal Server Error" }));
 
     const { result } = renderHookWithProviders(() => useMarketplaceSources());
     await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
@@ -69,9 +59,9 @@ describe("useMarketplaceSources", () => {
 
 describe("useRemoveMarketplaceSource", () => {
   it("deletes by id and refreshes the source list and the catalog", async () => {
-    fetchMarketplaceSources.mockResolvedValue({ sources: [ACME] });
-    fetchMarketplaceCatalog.mockResolvedValue(CATALOG);
-    removeMarketplaceSource.mockResolvedValue(undefined);
+    server.answer("GET /marketplace/sources", { sources: [ACME] });
+    server.answer("GET /marketplace/plugins", CATALOG);
+    server.answer("DELETE /marketplace/sources/:id");
 
     const { result } = renderHookWithProviders(() => ({
       remove: useRemoveMarketplaceSource(),
@@ -79,16 +69,18 @@ describe("useRemoveMarketplaceSource", () => {
       catalog: useMarketplaceCatalog({}),
     }));
     await waitFor(() => expect(result.current.list.data).toEqual({ sources: [ACME] }));
-    await waitFor(() => expect(fetchMarketplaceCatalog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(server.requests("GET /marketplace/plugins")).toHaveLength(1));
 
-    fetchMarketplaceSources.mockResolvedValue({ sources: [] });
+    server.answer("GET /marketplace/sources", { sources: [] });
     result.current.remove.mutate(ACME.id);
 
     await waitFor(() => expect(result.current.remove.isSuccess).toBe(true));
-    expect(removeMarketplaceSource).toHaveBeenCalledWith(ACME.id);
+    expect(server.requests("DELETE /marketplace/sources/:id")).toEqual([
+      { path: "/marketplace/sources/marketplace-acme-example-1a2b3c4d" },
+    ]);
     await waitFor(() => expect(result.current.list.data).toEqual({ sources: [] }));
     // Removing a source drops its listings from Browse, so the catalog must
     // refetch here too, not just the source list.
-    await waitFor(() => expect(fetchMarketplaceCatalog).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(server.requests("GET /marketplace/plugins")).toHaveLength(2));
   });
 });

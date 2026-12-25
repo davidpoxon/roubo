@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import {
@@ -8,83 +8,86 @@ import {
   useUnregisterProject,
   useReloadProjectConfig,
 } from "./useProjects";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { server } from "../test/fake-server";
+import { makeProject } from "../test/projects";
 
 describe("useProjects", () => {
   it("calls fetchProjects and returns data", async () => {
-    const projects = [{ id: "p1", repoPath: "/path", config: {}, configValid: true }];
-    mockedApi.fetchProjects.mockResolvedValue(projects as never);
+    const projects = [makeProject({ id: "p1", repoPath: "/path" })];
+    server.answer("GET /projects", projects);
     const { result } = renderHookWithProviders(() => useProjects());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.fetchProjects).toHaveBeenCalled();
+    expect(server.requests("GET /projects")).toHaveLength(1);
     expect(result.current.data).toEqual(projects);
   });
 });
 
 describe("useCheckConfig", () => {
   it("is disabled when repoPath is empty", () => {
-    mockedApi.checkConfig.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useCheckConfig(""));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.checkConfig).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/check-config")).toEqual([]);
   });
 
   it("is disabled when repoPath is whitespace only", () => {
-    mockedApi.checkConfig.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useCheckConfig("   "));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.checkConfig).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/check-config")).toEqual([]);
   });
 
   it("calls checkConfig with trimmed path when enabled", async () => {
     const configResult = { hasConfig: true, configValid: true, alreadyRegistered: false };
-    mockedApi.checkConfig.mockResolvedValue(configResult as never);
+    server.answer("POST /projects/check-config", configResult);
     const { result } = renderHookWithProviders(() => useCheckConfig("  /my/repo  "));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.checkConfig).toHaveBeenCalledWith("/my/repo");
+    expect(server.requests("POST /projects/check-config")).toEqual([
+      { path: "/projects/check-config", body: { repoPath: "/my/repo" } },
+    ]);
   });
 });
 
 describe("useRegisterProject", () => {
   it("calls registerProject with repoPath", async () => {
-    const project = { id: "p1", repoPath: "/path" };
-    mockedApi.registerProject.mockResolvedValue(project as never);
+    const project = makeProject({ id: "p1", repoPath: "/path" });
+    server.answer("POST /projects", project);
     const { result } = renderHookWithProviders(() => useRegisterProject());
     result.current.mutate("/path");
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.registerProject).toHaveBeenCalledWith("/path");
+    expect(server.requests("POST /projects")).toEqual([
+      { path: "/projects", body: { repoPath: "/path" } },
+    ]);
   });
 });
 
 describe("useUnregisterProject", () => {
   it("calls unregisterProject with projectId", async () => {
-    mockedApi.unregisterProject.mockResolvedValue(undefined);
+    server.answer("DELETE /projects/:projectId");
     const { result } = renderHookWithProviders(() => useUnregisterProject());
     result.current.mutate({ projectId: "p1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.unregisterProject).toHaveBeenCalledWith("p1", { force: undefined });
+    expect(server.requests("DELETE /projects/:projectId")).toEqual([{ path: "/projects/p1" }]);
   });
 
   it("forwards force=true to the API client", async () => {
-    mockedApi.unregisterProject.mockResolvedValue(undefined);
+    server.answer("DELETE /projects/:projectId");
     const { result } = renderHookWithProviders(() => useUnregisterProject());
     result.current.mutate({ projectId: "p1", force: true });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.unregisterProject).toHaveBeenCalledWith("p1", { force: true });
+    expect(server.requests("DELETE /projects/:projectId")).toEqual([
+      { path: "/projects/p1?force=true" },
+    ]);
   });
 });
 
 describe("useReloadProjectConfig", () => {
   it("HR-TC-009 calls the manual reload route with projectId", async () => {
-    const project = { id: "p1", repoPath: "/path", configValid: true };
-    mockedApi.reloadProjectConfig.mockResolvedValue(project as never);
+    const project = makeProject({ id: "p1", repoPath: "/path" });
+    server.answer("POST /projects/:projectId/reload-config", project);
     const { result } = renderHookWithProviders(() => useReloadProjectConfig());
     result.current.mutate("p1");
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.reloadProjectConfig).toHaveBeenCalledWith("p1");
+    expect(server.requests("POST /projects/:projectId/reload-config")).toEqual([
+      { path: "/projects/p1/reload-config" },
+    ]);
   });
 });

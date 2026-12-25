@@ -1,27 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return {
-    ...actual,
-    saveIntegrationConfig: vi.fn(),
-  };
-});
-
-import * as api from "../lib/api";
 import { useSaveIntegrationConfig } from "./useProjectIntegration";
-
-const mockedApi = vi.mocked(api);
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+import { server } from "../test/fake-server";
+import { makeIntegration } from "../test/integration";
 
 describe("useSaveIntegrationConfig", () => {
   it("invalidates the cut-list and integration queries after a successful save (#454)", async () => {
-    mockedApi.saveIntegrationConfig.mockResolvedValue({} as never);
+    server.answer("PUT /projects/:projectId/integration/config", makeIntegration());
     const queryClient = makeQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 

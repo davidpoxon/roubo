@@ -4,20 +4,18 @@
 // invalidation so the source-of-truth refetch reconciles. A later mark never
 // clears an existing override (server-enforced precedence).
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import type { CaseResult, TestCasesPlan } from "@roubo/shared/testbench-contracts";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import { testbenchPlanQueryKey, type TestbenchPlanData } from "./useTestbenchPlan";
 import { useMarkObservation, useSetStatusOverride } from "./useTestbenchMarks";
+import { refusal, server } from "../test/fake-server";
 
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return { ...actual, markObservation: vi.fn(), setStatusOverride: vi.fn() };
-});
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+const MARK_OBSERVATION =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/observations/:observationId";
+const SET_STATUS_OVERRIDE =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/status";
 
 const PROJECT = "p1";
 const BENCH = 2;
@@ -72,21 +70,12 @@ function seedPlanData(overrides: Partial<CaseResult> = {}): TestbenchPlanData {
   };
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
 describe("useMarkObservation", () => {
   it("PUTs the mark and optimistically derives in_progress before the server responds", async () => {
     const queryClient = makeQueryClient();
     queryClient.setQueryData(testbenchPlanQueryKey(PROJECT, BENCH), seedPlanData());
     // Never resolves during the assertion window, so we observe the optimistic state.
-    let resolve!: (r: CaseResult) => void;
-    mockedApi.markObservation.mockReturnValue(
-      new Promise<CaseResult>((r) => {
-        resolve = r;
-      }),
-    );
+    const put = server.hold(MARK_OBSERVATION);
 
     const { result } = renderHookWithProviders(() => useMarkObservation(), { queryClient });
     result.current.mutate({
@@ -106,8 +95,13 @@ describe("useMarkObservation", () => {
       expect(cached?.results?.caseResults[CASE].derivedStatus).toBe("in_progress");
     });
 
-    expect(mockedApi.markObservation).toHaveBeenCalledWith(PROJECT, BENCH, CASE, "o1", "pass");
-    resolve({ observationMarks: {}, derivedStatus: "in_progress", notes: [] });
+    expect(server.requests(MARK_OBSERVATION)).toEqual([
+      {
+        path: "/projects/p1/benches/2/testbench/cases/TC-001/observations/o1",
+        body: { result: "pass" },
+      },
+    ]);
+    put.release({ observationMarks: {}, derivedStatus: "in_progress", notes: [] });
   });
 
   it("#510: optimistically un-sets the mark and re-derives when result is null", async () => {
@@ -122,7 +116,7 @@ describe("useMarkObservation", () => {
       }),
     );
     // Never resolves during the assertion window, so we observe the optimistic state.
-    mockedApi.markObservation.mockReturnValue(new Promise<CaseResult>(() => {}));
+    server.hold(MARK_OBSERVATION);
 
     const { result } = renderHookWithProviders(() => useMarkObservation(), { queryClient });
     result.current.mutate({
@@ -142,7 +136,12 @@ describe("useMarkObservation", () => {
       expect(cached?.results?.caseResults[CASE].derivedStatus).toBe("not_started");
     });
 
-    expect(mockedApi.markObservation).toHaveBeenCalledWith(PROJECT, BENCH, CASE, "o1", null);
+    expect(server.requests(MARK_OBSERVATION)).toEqual([
+      {
+        path: "/projects/p1/benches/2/testbench/cases/TC-001/observations/o1",
+        body: { result: null },
+      },
+    ]);
   });
 
   it("does not clear an existing override when a later mark arrives", async () => {
@@ -157,7 +156,7 @@ describe("useMarkObservation", () => {
         },
       }),
     );
-    mockedApi.markObservation.mockReturnValue(new Promise<CaseResult>(() => {}));
+    server.hold(MARK_OBSERVATION);
 
     const { result } = renderHookWithProviders(() => useMarkObservation(), { queryClient });
     result.current.mutate({
@@ -184,7 +183,7 @@ describe("useMarkObservation", () => {
   it("rolls the cache back if the PUT fails", async () => {
     const queryClient = makeQueryClient();
     queryClient.setQueryData(testbenchPlanQueryKey(PROJECT, BENCH), seedPlanData());
-    mockedApi.markObservation.mockRejectedValue(new Error("boom"));
+    server.answer(MARK_OBSERVATION, refusal(500, { error: "boom" }));
 
     const { result } = renderHookWithProviders(() => useMarkObservation(), { queryClient });
     result.current.mutate({
@@ -208,7 +207,7 @@ describe("useSetStatusOverride", () => {
   it("optimistically records an override distinctly from the derived status", async () => {
     const queryClient = makeQueryClient();
     queryClient.setQueryData(testbenchPlanQueryKey(PROJECT, BENCH), seedPlanData());
-    mockedApi.setStatusOverride.mockReturnValue(new Promise<CaseResult>(() => {}));
+    server.hold(SET_STATUS_OVERRIDE);
 
     const { result } = renderHookWithProviders(() => useSetStatusOverride(), { queryClient });
     result.current.mutate({
@@ -226,7 +225,12 @@ describe("useSetStatusOverride", () => {
       // derivedStatus is untouched: the override is recorded distinctly.
       expect(cached?.results?.caseResults[CASE].derivedStatus).toBe("not_started");
     });
-    expect(mockedApi.setStatusOverride).toHaveBeenCalledWith(PROJECT, BENCH, CASE, "blocked");
+    expect(server.requests(SET_STATUS_OVERRIDE)).toEqual([
+      {
+        path: "/projects/p1/benches/2/testbench/cases/TC-001/status",
+        body: { override: "blocked" },
+      },
+    ]);
   });
 
   it("optimistically clears the override when passed null", async () => {
@@ -241,7 +245,7 @@ describe("useSetStatusOverride", () => {
         },
       }),
     );
-    mockedApi.setStatusOverride.mockReturnValue(new Promise<CaseResult>(() => {}));
+    server.hold(SET_STATUS_OVERRIDE);
 
     const { result } = renderHookWithProviders(() => useSetStatusOverride(), { queryClient });
     result.current.mutate({ projectId: PROJECT, benchId: BENCH, caseId: CASE, override: null });

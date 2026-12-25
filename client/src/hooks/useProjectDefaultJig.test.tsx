@@ -1,21 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { useProjectDefaultJig, useUpdateProjectDefaultJig } from "./useProjectDefaultJig";
-import * as api from "../lib/api";
 import type { ProjectDefaultJigResponse } from "@roubo/shared";
-
-vi.mock("../lib/api", () => ({
-  fetchProjectDefaultJig: vi.fn(),
-  updateProjectDefaultJig: vi.fn(),
-}));
-
-const mockedFetch = vi.mocked(api.fetchProjectDefaultJig);
-const mockedUpdate = vi.mocked(api.updateProjectDefaultJig);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+import { refusal, server } from "../test/fake-server";
 
 const globalDefault: ProjectDefaultJigResponse = {
   jigId: "bp-global",
@@ -24,25 +12,27 @@ const globalDefault: ProjectDefaultJigResponse = {
 
 describe("useProjectDefaultJig", () => {
   it("returns jig data from the API", async () => {
-    mockedFetch.mockResolvedValue(globalDefault);
+    server.answer("GET /projects/:projectId/jigs/default", globalDefault);
 
     const { result } = renderHookWithProviders(() => useProjectDefaultJig("proj-1"));
 
     await waitFor(() => {
       expect(result.current.data).toEqual(globalDefault);
     });
-    expect(mockedFetch).toHaveBeenCalledWith("proj-1");
+    expect(server.requests("GET /projects/:projectId/jigs/default")).toEqual([
+      { path: "/projects/proj-1/jigs/default" },
+    ]);
   });
 
   it("does not fetch when projectId is undefined", () => {
     renderHookWithProviders(() => useProjectDefaultJig(undefined));
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/:projectId/jigs/default")).toEqual([]);
   });
 });
 
 describe("useUpdateProjectDefaultJig", () => {
   it("applies optimistic update when setting a specific jig", async () => {
-    mockedUpdate.mockResolvedValue({ jigId: "bp-proj" });
+    server.answer("PUT /projects/:projectId/jigs/default", { jigId: "bp-proj" });
     const queryClient = makeQueryClient();
     queryClient.setQueryData<ProjectDefaultJigResponse>(["jig-default", "proj-1"], globalDefault);
 
@@ -61,7 +51,7 @@ describe("useUpdateProjectDefaultJig", () => {
   });
 
   it("does not apply optimistic update when clearing (null) because source is unknown", async () => {
-    mockedUpdate.mockResolvedValue({ jigId: null });
+    server.answer("PUT /projects/:projectId/jigs/default", { jigId: null });
     const queryClient = makeQueryClient();
     const projectOverride: ProjectDefaultJigResponse = {
       jigId: "bp-proj",
@@ -85,7 +75,10 @@ describe("useUpdateProjectDefaultJig", () => {
   });
 
   it("rolls back to previous data when the API fails", async () => {
-    mockedUpdate.mockRejectedValue(new Error("Server error"));
+    server.answer(
+      "PUT /projects/:projectId/jigs/default",
+      refusal(404, { error: "Project not found" }),
+    );
     const queryClient = makeQueryClient();
     queryClient.setQueryData<ProjectDefaultJigResponse>(["jig-default", "proj-1"], globalDefault);
 
@@ -104,7 +97,7 @@ describe("useUpdateProjectDefaultJig", () => {
   });
 
   it("invalidates jig-default and projects queries after settling", async () => {
-    mockedUpdate.mockResolvedValue({ jigId: "bp-proj" });
+    server.answer("PUT /projects/:projectId/jigs/default", { jigId: "bp-proj" });
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 

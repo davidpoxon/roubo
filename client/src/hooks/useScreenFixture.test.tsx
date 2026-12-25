@@ -6,16 +6,11 @@ import { createElement, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as api from "../lib/api";
+import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/api";
 import { makeQueryClient } from "../test/renderWithProviders";
 import { screenFixtureStateOf, useScreenFixture } from "./useScreenFixture";
-
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  fetchScreenFixture: vi.fn(),
-}));
+import { refusal, server } from "../test/fake-server";
 
 function renderAt(url: string) {
   const client = makeQueryClient();
@@ -27,10 +22,6 @@ function renderAt(url: string) {
     );
   return renderHook(() => useScreenFixture(), { wrapper });
 }
-
-beforeEach(() => {
-  vi.mocked(api.fetchScreenFixture).mockReset();
-});
 
 describe("DCB-WU-028 the state of the read of a fixture", () => {
   it("dcb_wu_028_is_off_with_no_screen", () => {
@@ -51,11 +42,16 @@ describe("DCB-WU-028 useScreenFixture", () => {
   it("dcb_wu_028_reads_nothing_without_delivery_state", () => {
     const { result } = renderAt("/projects/demo/benches/fixture");
     expect(result.current).toEqual({ state: "off" });
-    expect(api.fetchScreenFixture).not.toHaveBeenCalled();
+    expect(server.requests("GET /projects/demo/benches/fixture/delivery/screens/:screen")).toEqual(
+      [],
+    );
   });
 
   it("dcb_wu_028_is_off_when_the_server_answers_404", async () => {
-    vi.mocked(api.fetchScreenFixture).mockRejectedValue(new ApiError("Not Found", 404));
+    server.answer(
+      "GET /projects/demo/benches/fixture/delivery/screens/:screen",
+      refusal(404, { error: "Not Found" }),
+    );
     const { result } = renderAt("/projects/demo/benches/fixture?delivery-state=delivery");
     expect(result.current).toEqual({ state: "pending", screen: "delivery" });
     await waitFor(() => expect(result.current).toEqual({ state: "off" }));

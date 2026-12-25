@@ -1,9 +1,9 @@
 import { afterEach, expect } from "vitest";
 
-// A client test must not reach the network (#1840). A test that mocks
-// `lib/api` in part keeps the real function of each endpoint that the mock does
-// not list, and in jsdom that call fails where the test does not see it. So a
-// `fetch` that no test replaced fails the test, and the failure names the call.
+// A client test must not reach the network (#1840). In jsdom a request to a
+// server that does not run fails where the test does not see it. So a `fetch`
+// that the fake server (`fake-server.ts`) does not answer and that no test
+// replaced fails the test, and the failure names the call.
 //
 // A loopback URL is let through: a test that starts its own server on
 // 127.0.0.1 means to call it. So is a `data:` URL, which reaches no network.
@@ -28,7 +28,7 @@ if (/[\\/]client[\\/]src[\\/]/.test(testPath)) {
     const calls = [...new Set(unmocked.splice(0))];
     if (calls.length > 0) {
       throw new Error(
-        `This test reached the real fetch. Mock the lib/api function of each call, or stub fetch in the test:\n  ${calls.join("\n  ")}`,
+        `This test sent a request that has no answer. If the test means to send it, give the answer with server.answer() of client/src/test/fake-server.ts:\n  ${calls.join("\n  ")}`,
       );
     }
   });

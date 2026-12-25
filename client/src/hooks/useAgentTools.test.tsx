@@ -4,31 +4,16 @@
 // keyed on the default agent, so the degrade verdict is re-derived when the
 // default moves rather than kept from the previous answer.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
-import type { AgentPresetsResponse, SettingsResponse } from "@roubo/shared";
+import { DEFAULT_JIG_SETTINGS, type AgentPresetsResponse } from "@roubo/shared";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
-
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return { ...actual, fetchSettings: vi.fn(), fetchAppAgentPresets: vi.fn() };
-});
-
-import * as api from "../lib/api";
 import { useAppAgentPresets } from "./useAgentTools";
+import { server } from "../test/fake-server";
+import { makeSettings } from "../test/settings";
 
-const mockedApi = vi.mocked(api);
-
-function settings(defaultAgentPluginId?: string): SettingsResponse {
-  return {
-    theme: "dark",
-    jigs: {
-      autoInject: false,
-      autoExecute: false,
-      ...(defaultAgentPluginId !== undefined && { defaultAgentPluginId }),
-    },
-  } as SettingsResponse;
-}
+const settings = (defaultAgentPluginId?: string) =>
+  makeSettings({ jigs: { ...DEFAULT_JIG_SETTINGS, defaultAgentPluginId } });
 
 /** Plain `Agent` plus a degraded `Agent (Plan)`, as the server would resolve it. */
 const DEGRADED: AgentPresetsResponse = {
@@ -97,13 +82,12 @@ const CLEAN: AgentPresetsResponse = {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mockedApi.fetchSettings.mockResolvedValue(settings("strict-agent"));
+  server.answer("GET /settings", settings("strict-agent"));
 });
 
 describe("useAppAgentPresets", () => {
   it("fetches under an app-scoped key carrying the current default agent", async () => {
-    mockedApi.fetchAppAgentPresets.mockResolvedValue(DEGRADED);
+    server.answer("GET /agents/presets", DEGRADED);
 
     const queryClient = makeQueryClient();
     queryClient.setQueryData(["settings"], settings("strict-agent"));
@@ -121,7 +105,7 @@ describe("useAppAgentPresets", () => {
   });
 
   it("re-derives the degrade when the default agent moves", async () => {
-    mockedApi.fetchAppAgentPresets.mockResolvedValue(DEGRADED);
+    server.answer("GET /agents/presets", DEGRADED);
 
     const queryClient = makeQueryClient();
     queryClient.setQueryData(["settings"], settings("strict-agent"));
@@ -133,7 +117,7 @@ describe("useAppAgentPresets", () => {
 
     // What `handleDefaultAgentChange` does: `useSettings` writes the new default
     // into the `settings` cache optimistically, before the PUT resolves.
-    mockedApi.fetchAppAgentPresets.mockResolvedValue(CLEAN);
+    server.answer("GET /agents/presets", CLEAN);
     act(() => {
       queryClient.setQueryData(["settings"], settings("permissive-agent"));
     });
@@ -141,11 +125,11 @@ describe("useAppAgentPresets", () => {
     // The stale answer must not survive the switch: the previous default's drop
     // notice would be a false claim about the new one.
     await waitFor(() => expect(result.current.data?.presets[1].degraded).toBeUndefined());
-    expect(mockedApi.fetchAppAgentPresets).toHaveBeenCalledTimes(2);
+    expect(server.requests("GET /agents/presets")).toHaveLength(2);
   });
 
   it("keys a not-yet-chosen default distinctly from a chosen one", async () => {
-    mockedApi.fetchAppAgentPresets.mockResolvedValue(CLEAN);
+    server.answer("GET /agents/presets", CLEAN);
 
     const queryClient = makeQueryClient();
     queryClient.setQueryData(["settings"], settings());

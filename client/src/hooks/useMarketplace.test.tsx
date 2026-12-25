@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import {
@@ -10,15 +10,9 @@ import {
 import { useProjectIntegration } from "./useProjectIntegration";
 import { useMarketplaceSources } from "./useMarketplaceSources";
 import type { MarketplaceCatalogResponse } from "@roubo/shared";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const fetchMarketplaceCatalog = vi.mocked(api.fetchMarketplaceCatalog);
-const registerMarketplaceSource = vi.mocked(api.registerMarketplaceSource);
-const fetchMarketplaceSources = vi.mocked(api.fetchMarketplaceSources);
-const confirmInstallPlugin = vi.mocked(api.confirmInstallPlugin);
-const fetchProjectIntegration = vi.mocked(api.fetchProjectIntegration);
+import { refusal, server } from "../test/fake-server";
+import { makeIntegration } from "../test/integration";
+import { makePluginRecord } from "../../../shared/test/plugins";
 
 // The marketplace catalog query is cached per filter combination, so the key has
 // to carry every param that changes the server's answer. #962 added the
@@ -73,13 +67,9 @@ describe("useMarketplaceCatalog", () => {
     };
   }
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("holds the previous response while a newly scoped query is in flight", async () => {
     const merged = response();
-    fetchMarketplaceCatalog.mockResolvedValueOnce(merged);
+    server.answer("GET /marketplace/plugins", merged);
     const { result, rerender } = renderHookWithProviders(
       ({ sourceId }: { sourceId?: string }) => useMarketplaceCatalog({ sourceId }),
       { initialProps: {} as { sourceId?: string } },
@@ -87,12 +77,7 @@ describe("useMarketplaceCatalog", () => {
     await waitFor(() => expect(result.current.data).toEqual(merged));
 
     // Scope to one source: a new key, and a request that has not resolved yet.
-    let resolveScoped: (r: MarketplaceCatalogResponse) => void = () => {};
-    fetchMarketplaceCatalog.mockReturnValueOnce(
-      new Promise<MarketplaceCatalogResponse>((r) => {
-        resolveScoped = r;
-      }),
-    );
+    const next = server.hold("GET /marketplace/plugins");
     rerender({ sourceId: "acme-1a2b3c4d" });
 
     // The chips render from data.sources, so data must survive the key change.
@@ -101,7 +86,7 @@ describe("useMarketplaceCatalog", () => {
     // Distinguishable from the placeholder, so this can only pass once the scoped
     // response has actually replaced the held data.
     const scoped = response({ fetchedAt: "2026-07-03T00:00:00.000Z", sources: merged.sources });
-    resolveScoped(scoped);
+    next.release(scoped);
     await waitFor(() => expect(result.current.data).toEqual(scoped));
     expect(result.current.data).not.toEqual(merged);
   });
@@ -119,32 +104,33 @@ describe("useRegisterMarketplaceSource", () => {
     registeredAt: "2026-07-02T00:00:00.000Z",
   };
 
-  beforeEach(() => {
-    registerMarketplaceSource.mockReset();
-  });
-
   it("registers nothing until the mutation is fired (CPHMTP-NFR-003)", () => {
     renderHookWithProviders(() => useRegisterMarketplaceSource());
-    expect(registerMarketplaceSource).not.toHaveBeenCalled();
+    expect(server.requests("POST /marketplace/sources")).toEqual([]);
   });
 
   it("passes the consented url, credential, and allow-http opt-in through", async () => {
-    registerMarketplaceSource.mockResolvedValue({ ...created, hasCredential: true });
+    server.answer("POST /marketplace/sources", { ...created, hasCredential: true });
     const { result } = renderHookWithProviders(() => useRegisterMarketplaceSource());
 
     result.current.mutate({ url: created.url, credential: "tok-abc", allowHttp: true });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(registerMarketplaceSource).toHaveBeenCalledWith({
-      url: created.url,
-      credential: "tok-abc",
-      allowHttp: true,
-    });
+    expect(server.requests("POST /marketplace/sources")).toEqual([
+      {
+        path: "/marketplace/sources",
+        body: {
+          url: created.url,
+          credential: "tok-abc",
+          allowHttp: true,
+        },
+      },
+    ]);
     expect(result.current.data).toEqual({ ...created, hasCredential: true });
   });
 
   it("invalidates the marketplace key tree once a source is registered", async () => {
-    registerMarketplaceSource.mockResolvedValue(created);
+    server.answer("POST /marketplace/sources", created);
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHookWithProviders(() => useRegisterMarketplaceSource(), {
@@ -162,8 +148,8 @@ describe("useRegisterMarketplaceSource", () => {
     // ["marketplace"] prefix rather than a child, so the key-tree invalidation
     // above does NOT reach it. Assert the real refetch: a spy on invalidateQueries
     // would pass even if the key never matched a live query.
-    registerMarketplaceSource.mockResolvedValue(created);
-    fetchMarketplaceSources.mockResolvedValue({ sources: [] });
+    server.answer("POST /marketplace/sources", created);
+    server.answer("GET /marketplace/sources", { sources: [] });
 
     const { result } = renderHookWithProviders(() => ({
       register: useRegisterMarketplaceSource(),
@@ -171,7 +157,7 @@ describe("useRegisterMarketplaceSource", () => {
     }));
     await waitFor(() => expect(result.current.list.data).toEqual({ sources: [] }));
 
-    fetchMarketplaceSources.mockResolvedValue({ sources: [created] });
+    server.answer("GET /marketplace/sources", { sources: [created] });
     result.current.register.mutate({ url: created.url });
 
     await waitFor(() => expect(result.current.register.isSuccess).toBe(true));
@@ -179,7 +165,10 @@ describe("useRegisterMarketplaceSource", () => {
   });
 
   it("does not invalidate when the registration is refused", async () => {
-    registerMarketplaceSource.mockRejectedValue(new Error("Invalid source URL"));
+    server.answer(
+      "POST /marketplace/sources",
+      refusal(400, { error: "Invalid source URL", code: "invalid-url" }),
+    );
     const queryClient = makeQueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHookWithProviders(() => useRegisterMarketplaceSource(), {
@@ -197,31 +186,29 @@ describe("useRegisterMarketplaceSource", () => {
 // project, which stays fresh for 30 seconds (#1873).
 describe("useMarketplaceInstallConfirm", () => {
   function integrationWith(installed: boolean) {
-    return {
+    return makeIntegration({
       effective: { plugin: "acme-issues" },
-      committed: null,
-      override: null,
       plugin: {
         id: "acme-issues",
         installed,
         status: installed ? "enabled" : null,
         manifest: { name: "Acme Issues" },
       },
-    } as Awaited<ReturnType<typeof api.fetchProjectIntegration>>;
+    });
   }
 
   it("after an install from the marketplace, a project has the new status with no wait (#1873)", async () => {
-    confirmInstallPlugin.mockResolvedValue({
-      plugin: { id: "acme-issues" },
-    } as Awaited<ReturnType<typeof api.confirmInstallPlugin>>);
-    fetchProjectIntegration.mockResolvedValue(integrationWith(false));
+    server.answer("POST /plugins/install/:stagingToken/confirm", {
+      plugin: makePluginRecord({ id: "acme-issues" }),
+    });
+    server.answer("GET /projects/:projectId/integration", integrationWith(false));
     const { result } = renderHookWithProviders(() => ({
       integration: useProjectIntegration("p1"),
       confirm: useMarketplaceInstallConfirm(),
     }));
     await waitFor(() => expect(result.current.integration.data?.plugin?.installed).toBe(false));
 
-    fetchProjectIntegration.mockResolvedValue(integrationWith(true));
+    server.answer("GET /projects/:projectId/integration", integrationWith(true));
     result.current.confirm.mutate("staging-token");
 
     await waitFor(() => expect(result.current.integration.data?.plugin?.installed).toBe(true));

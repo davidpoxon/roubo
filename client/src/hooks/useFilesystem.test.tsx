@@ -1,19 +1,14 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useBrowseDirectory } from "./useFilesystem";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { server } from "../test/fake-server";
 
 describe("useBrowseDirectory", () => {
   it("is disabled when enabled is false", () => {
-    mockedApi.browseDirectory.mockResolvedValue({} as never);
     const { result } = renderHookWithProviders(() => useBrowseDirectory("/tmp", false, false));
     expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedApi.browseDirectory).not.toHaveBeenCalled();
+    expect(server.requests("GET /filesystem/browse")).toEqual([]);
   });
 
   it("calls browseDirectory with correct args when enabled", async () => {
@@ -21,18 +16,20 @@ describe("useBrowseDirectory", () => {
       path: "/home",
       entries: [{ name: "proj", path: "/home/proj", hasGit: true }],
     };
-    mockedApi.browseDirectory.mockResolvedValue(browseResult as never);
+    server.answer("GET /filesystem/browse", browseResult);
     const { result } = renderHookWithProviders(() => useBrowseDirectory("/home", true, true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.browseDirectory).toHaveBeenCalledWith("/home", true);
+    expect(server.requests("GET /filesystem/browse")).toEqual([
+      { path: "/filesystem/browse?path=%2Fhome&showHidden=true" },
+    ]);
     expect(result.current.data).toEqual(browseResult);
   });
 
-  it("passes undefined path when path is undefined", async () => {
+  it("asks with no path when it has none", async () => {
     const browseResult = { path: "~", entries: [] };
-    mockedApi.browseDirectory.mockResolvedValue(browseResult as never);
+    server.answer("GET /filesystem/browse", browseResult);
     const { result } = renderHookWithProviders(() => useBrowseDirectory(undefined, false, true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockedApi.browseDirectory).toHaveBeenCalledWith(undefined, false);
+    expect(server.requests("GET /filesystem/browse")).toEqual([{ path: "/filesystem/browse" }]);
   });
 });
