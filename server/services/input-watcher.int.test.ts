@@ -122,7 +122,7 @@ function outcomeCount(outcome: string): number {
   return applyLines().filter((l) => l.includes(` outcome=${outcome} `)).length;
 }
 
-function track(d: Disposable): Disposable {
+function track<T extends Disposable>(d: T): T {
   watches.push(d);
   return d;
 }

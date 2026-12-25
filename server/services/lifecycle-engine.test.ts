@@ -1052,8 +1052,8 @@ describe("lifecycle-engine runDescriptor", () => {
         ledger: h.led,
       });
 
-      const final = h.statuses.at(-1) as Record<string, unknown>;
-      expect("url" in final).toBe(false);
+      expect(h.statuses.at(-1)).toMatchObject({ name: "deploy" });
+      expect(h.statuses.at(-1)).not.toHaveProperty("url");
     });
   });
 });

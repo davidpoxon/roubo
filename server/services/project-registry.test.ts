@@ -813,7 +813,7 @@ describe("reloadConfig", () => {
 
     const result = registryModule.reloadConfig("test-project");
 
-    expect(result.config.project.displayName).toBe("Updated");
+    expect(result.config?.project.displayName).toBe("Updated");
     expect(result.configValid).toBe(true);
   });
 

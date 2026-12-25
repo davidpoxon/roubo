@@ -430,7 +430,7 @@ describe("stopProcess", () => {
     const { startProcess, stopProcess } = await loadModule();
 
     await startProcess("exited-test", "node", ["app.js"], {}, "/cwd");
-    child.exitCode = 0;
+    Object.assign(child, { exitCode: 0 });
     child.emit("exit", 0, null);
 
     await expect(stopProcess("exited-test")).resolves.toBeUndefined();

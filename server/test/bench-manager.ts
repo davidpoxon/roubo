@@ -257,11 +257,11 @@ export function useBenchManager() {
     sseService = await import("../services/sse.js");
     claudeSettingsLocal = await import("../services/claude-settings-local.js");
     gitHelpers = await import("../services/git-helpers.js");
-    fs = await import("node:fs");
+    fs = (await import("node:fs")).default;
     // clearAllMocks keeps implementations, so restore the ones the worktree
     // removal tests (#1433) override: no files to read, no admin dirs to list.
-    vi.mocked(fs.default.readFileSync).mockReset();
-    vi.mocked(fs.default.readdirSync).mockImplementation((() => []) as never);
+    vi.mocked(fs.readFileSync).mockReset();
+    vi.mocked(fs.readdirSync).mockImplementation((() => []) as never);
     pluginManager = await import("../services/plugin-manager.js");
     componentRegistry = await import("../services/component-plugin-registry.js");
     marketplace = await import("../services/marketplace.js");
@@ -410,8 +410,8 @@ export function setupCreateBenchMocks(overrides?: { project?: ReturnType<typeof 
   // provide sensible defaults so tests that don't care about the base branch just work.
   vi.mocked(gitHelpers.resolveHeadBranch).mockResolvedValue("main");
   vi.mocked(gitHelpers.resolveDefaultBranch).mockResolvedValue("main");
-  vi.mocked(fs.default.mkdirSync).mockReturnValue(undefined);
-  vi.mocked(fs.default.existsSync).mockReturnValue(false);
+  vi.mocked(fs.mkdirSync).mockReturnValue(undefined);
+  vi.mocked(fs.existsSync).mockReturnValue(false);
   vi.mocked(stateService.addBench).mockReturnValue(undefined);
   vi.mocked(configParser.buildTemplateContext).mockReturnValue({
     ports: { backend: 5001 },
@@ -452,7 +452,7 @@ export function setupDockerServiceMocks() {
 }
 
 export function setupProcessMocks() {
-  vi.mocked(processManager.startProcess).mockReturnValue({ pid: 123 });
+  vi.mocked(processManager.startProcess).mockResolvedValue({ pid: 123 });
   vi.mocked(processManager.stopProcess).mockResolvedValue(undefined);
   vi.mocked(processManager.getProcessStatus).mockReturnValue({
     alive: false,
@@ -474,10 +474,10 @@ export function setupProcessMocks() {
  */
 export function setupMetaRepoGitmodulesMocks(submodules: Record<string, string>) {
   // Make existsSync return true for .gitmodules paths, false for everything else
-  vi.mocked(fs.default.existsSync).mockImplementation(
+  vi.mocked(fs.existsSync).mockImplementation(
     (p: unknown) => typeof p === "string" && p.endsWith(".gitmodules"),
   );
-  vi.mocked(fs.default.promises.readFile).mockResolvedValue("[submodule]" as any);
+  vi.mocked(fs.promises.readFile).mockResolvedValue("[submodule]");
   const gitmodulesMap = Object.fromEntries(
     Object.entries(submodules).map(([name, relativePath]) => [name, { path: relativePath }]),
   );

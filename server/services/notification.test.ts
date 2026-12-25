@@ -335,7 +335,7 @@ describe("createNotification", () => {
     const failure = {
       class: "launch-failure" as const,
       message: "Acme Agent failed to launch: exited in 0.2s.",
-      actions: [] as const,
+      actions: [],
       capturedOutput: "Authorization: Bearer ghp_1234567890abcdef1234567890abcdef1234",
     };
 

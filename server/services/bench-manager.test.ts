@@ -348,7 +348,7 @@ describe("reconcile", () => {
       benches: [makePersistedBench({ ports: { db: 5432, backend: 5001 } })],
     });
     vi.mocked(projectRegistry.getProject).mockReturnValue(project);
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 0,
       stdout: `worktree /home/.roubo/workspaces/test-project/bench-1\nHEAD abc123\nbranch refs/heads/bench-1\n\n`,
@@ -387,7 +387,7 @@ describe("reconcile", () => {
       benches: [makePersistedBench()],
     });
     vi.mocked(projectRegistry.getProject).mockReturnValue(project);
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
 
     benchManager.initialize();
     await benchManager.reconcile();

@@ -15,7 +15,7 @@ import {
   setupProcessMocks,
   setupExistingBench,
 } from "../test/bench-manager.js";
-import type { ResourceOwnershipEntry } from "@roubo/shared";
+import type { ComponentStatus, ResourceOwnershipEntry } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { oneTurn } from "../test/waits.js";
 
@@ -836,7 +836,7 @@ describe("handleComponentPluginRestarted", () => {
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "active";
-    bench.components.backend = { name: "backend", status: "running" };
+    bench.components.backend = { name: "backend", status: "running", setupComplete: true };
 
     await benchManager.handleComponentPluginRestarted("process");
 
@@ -859,7 +859,7 @@ describe("handleComponentPluginRestarted", () => {
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "active";
-    bench.components.backend = { name: "backend", status: "stopped" };
+    bench.components.backend = { name: "backend", status: "stopped", setupComplete: false };
 
     await benchManager.handleComponentPluginRestarted("process");
 
@@ -876,8 +876,8 @@ describe("handleComponentPluginRestarted", () => {
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "idle";
-    bench.components.backend = { name: "backend", status: "running" };
-    bench.components.worker = { name: "worker", status: "stopped" };
+    bench.components.backend = { name: "backend", status: "running", setupComplete: true };
+    bench.components.worker = { name: "worker", status: "stopped", setupComplete: false };
 
     await benchManager.handleComponentPluginRestarted("process");
 
@@ -908,7 +908,7 @@ describe("handleComponentPluginRestarted", () => {
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "active";
-    bench.components.backend = { name: "backend", status: "running" };
+    bench.components.backend = { name: "backend", status: "running", setupComplete: true };
 
     // A different plugin restarted: this bench's process component must not be
     // re-launched.
@@ -949,7 +949,7 @@ describe("handleComponentPluginSwapped", () => {
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "active";
-    bench.components.backend = { name: "backend", status: "running" };
+    bench.components.backend = { name: "backend", status: "running", setupComplete: true };
     useLedger([
       {
         pluginId: "process",
@@ -1164,7 +1164,7 @@ describe("handleComponentPluginSwapped", () => {
 
   it("HR-TC-021 does not mark the bench stale for a migration phase process or a completed one-shot", async () => {
     const bench = setupSwappedBench();
-    bench.components.backend = { name: "backend", status: "completed" };
+    bench.components.backend = { name: "backend", status: "completed", setupComplete: true };
     useLedger([
       {
         pluginId: "process",
@@ -1228,20 +1228,20 @@ describe("handleComponentPluginSwapped", () => {
         network: { hosts: [] },
         credentials: { slots: [] },
         filesystem: { paths: [] },
-        processes: true,
+        processes: { executables: ["node"] },
       },
     };
 
     expect(
       benchManager.findBindingsBrokenBySwap("process", {
         ...base,
-        configSchema: { type: "object", required: ["image"] },
+        configSchema: { type: "object", properties: {}, required: ["image"] },
       }),
     ).toEqual(["component 'backend' of bench 1 in project 'test-project'"]);
     expect(
       benchManager.findBindingsBrokenBySwap("process", {
         ...base,
-        configSchema: { type: "object" },
+        configSchema: { type: "object", properties: {} },
       }),
     ).toEqual([]);
   });

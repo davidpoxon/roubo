@@ -383,7 +383,7 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     });
 
     // mkdirSync was never called: workspace parent was never created
-    expect(vi.mocked(fs.default.mkdirSync)).not.toHaveBeenCalled();
+    expect(vi.mocked(fs.mkdirSync)).not.toHaveBeenCalled();
 
     // worktree add was never called
     const calls = vi.mocked(execModule.runCommand).mock.calls;
@@ -682,7 +682,7 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     expect(stateService.addBench).not.toHaveBeenCalled();
 
     // Workspace directory was never created
-    expect(vi.mocked(fs.default.mkdirSync)).not.toHaveBeenCalled();
+    expect(vi.mocked(fs.mkdirSync)).not.toHaveBeenCalled();
   });
 
   describe("main-checkout submodule update stalls (#1438)", () => {
@@ -908,7 +908,7 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     });
 
     // No workspace directory created, no worktree add, no persist
-    expect(vi.mocked(fs.default.mkdirSync)).not.toHaveBeenCalled();
+    expect(vi.mocked(fs.mkdirSync)).not.toHaveBeenCalled();
     const calls2 = vi.mocked(execModule.runCommand).mock.calls;
     expect(
       calls2.find((c) => Array.isArray(c[1]) && c[1][0] === "worktree" && c[1][1] === "add"),
@@ -1087,7 +1087,7 @@ describe("cleanupAndRetryBench", () => {
         stderr: "",
       })
       .mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
 
     // Force bench into error state
     const bench = benchManager.getBench("test-project", 1);
@@ -1138,7 +1138,7 @@ describe("cleanupAndRetryBench", () => {
   it("registers a new whenWorkspaceProvisioned wait for the retry round, not the original failed one", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
 
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
@@ -1181,17 +1181,23 @@ describe("cleanupAndRetryBench", () => {
       stdout: "",
       stderr: "",
     });
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
 
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     bench.status = "error";
     bench.error = "workspace error";
-    bench.assignedIssue = { number: 42, title: "Fix the bug" };
+    const assignedIssue = {
+      number: 42,
+      integrationId: "github-com",
+      externalId: "42",
+      title: "Fix the bug",
+    };
+    bench.assignedIssue = { ...assignedIssue };
 
     const result = await benchManager.cleanupAndRetryBench("test-project", 1);
 
-    expect(result.assignedIssue).toEqual({ number: 42, title: "Fix the bug" });
+    expect(result.assignedIssue).toEqual(assignedIssue);
     expect(result.status).toBe("preparing");
   });
 
@@ -1203,7 +1209,7 @@ describe("cleanupAndRetryBench", () => {
       stdout: "",
       stderr: "",
     });
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({ permissions: { allow: ["Bash(git:*)"] } }),
     );
     vi.mocked(stateService.getProjectPermissions).mockReturnValue({
@@ -1230,7 +1236,7 @@ describe("cleanupAndRetryBench", () => {
     setupExistingBench();
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 128,
       stdout: "",
@@ -1258,7 +1264,7 @@ describe("cleanupAndRetryBench", () => {
   it("succeeds when workspace was never created (fast-forward failure scenario)", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     // Workspace path is absent from the worktree listing
     vi.mocked(execModule.runCommand)
       .mockResolvedValueOnce({
@@ -1294,7 +1300,7 @@ describe("cleanupAndRetryBench", () => {
     setupProcessMocks();
     const workspacePath = "/home/.roubo/workspaces/test-project/bench-1";
     // existsSync returns true: directory is on disk but not in git's worktree list
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand)
       .mockResolvedValueOnce({
         // worktree list: only main worktree, workspace absent
@@ -1312,7 +1318,7 @@ describe("cleanupAndRetryBench", () => {
     const result = await benchManager.cleanupAndRetryBench("test-project", 1);
 
     expect(result.status).not.toBe("error");
-    expect(fs.default.rmSync).toHaveBeenCalledWith(workspacePath, {
+    expect(fs.rmSync).toHaveBeenCalledWith(workspacePath, {
       recursive: true,
       force: true,
     });

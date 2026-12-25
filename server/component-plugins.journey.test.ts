@@ -391,8 +391,8 @@ describe("Component-plugin E2E (CP-TC-027): author scaffolds, consumer binds and
         mkdirSync(dotRoubo, { recursive: true });
         writeFileSync(join(dotRoubo, "roubo.yaml"), rouboYaml());
         const project = projectWithBinding();
-        const binding = project.config.components[COMPONENT_NAME];
-        expect(binding.plugin?.id).toBe(PLUGIN_ID);
+        const binding = project.config?.components[COMPONENT_NAME];
+        expect(binding?.plugin?.id).toBe(PLUGIN_ID);
       },
     );
 

@@ -118,6 +118,7 @@ import {
   releaseEntry,
   serveCatalogs,
 } from "../test/marketplace-install.js";
+import { thrownBy } from "../test/thrown.js";
 import { makePluginRecord, makeAgentManifest } from "../../shared/test/plugins.js";
 
 const installedAgentRecord = () =>
@@ -317,7 +318,7 @@ describe("AP-TC-120: a tampered agent package fails digest verification and is n
 
     // S002-O03: the error says what failed, so the surface can state that the
     // package failed integrity verification rather than "install failed".
-    const error = await installed.catch((err: unknown) => err as Error);
+    const error = (await thrownBy(() => installed)) as Error;
     expect(error.message).toMatch(/integrity/i);
 
     // S003-O01/O02: nothing was written. No staged artifact, no committable token,

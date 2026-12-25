@@ -13,7 +13,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { PluginManifest } from "@roubo/shared";
-import type { AgentLaunchDescriptor } from "@roubo/shared/agent-launch-descriptor-schema";
+import type {
+  AgentLaunchDescriptor,
+  NotificationWiring,
+} from "@roubo/shared/agent-launch-descriptor-schema";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -822,7 +825,7 @@ describe("createAgentSession labelling and persistence (AC5)", () => {
 
 // ── Notifications: hook eligibility, per-agent debounce, exit (AP-FR-013) ──
 
-const HTTP_HOOK_NOTIFICATION = {
+const HTTP_HOOK_NOTIFICATION: NotificationWiring = {
   kind: "http-hook",
   event: "waiting",
   carrier: {
@@ -839,7 +842,7 @@ const HTTP_HOOK_NOTIFICATION = {
     },
   },
   correlation: { field: "session_id", source: "agent-native" },
-} as const;
+};
 
 describe("hook notification eligibility (AP-TC-069, AP-TC-084)", () => {
   it("makes a session whose descriptor declares an http-hook eligible", async () => {
@@ -900,12 +903,14 @@ describe("hook notification eligibility (AP-TC-069, AP-TC-084)", () => {
 
 // ── The spawned-notifier wiring, end to end (#1113) ──
 
+type SpawnedNotifier = Extract<NotificationWiring, { kind: "spawned-notifier" }>;
+
 /**
  * The other arm of the notification union: the agent has no way to POST to core
  * itself, so it spawns a program core supplies and the correlation token rides
  * that program's argv.
  */
-function spawnedNotifier(overrides: Record<string, unknown> = {}) {
+function spawnedNotifier(overrides: Partial<SpawnedNotifier> = {}): SpawnedNotifier {
   return {
     kind: "spawned-notifier",
     event: "turn-complete",
@@ -915,6 +920,11 @@ function spawnedNotifier(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+/** A correlation token that does not depend on the session. */
+const CONSTANT_TOKEN: Partial<SpawnedNotifier> = {
+  correlation: { source: "template", template: "always-the-same" },
+};
 
 describe("spawned-notifier launch wiring (#1113)", () => {
   it("appends the declared carrier args, after the posture args and before the prompt", async () => {
@@ -1028,11 +1038,10 @@ describe("spawned-notifier launch wiring (#1113)", () => {
   });
 
   it("refuses a constant token a live session already owns", async () => {
-    const constantToken = { correlation: { source: "template", template: "always-the-same" } };
-    prepare({ capabilities: { notification: spawnedNotifier(constantToken) } });
+    prepare({ capabilities: { notification: spawnedNotifier(CONSTANT_TOKEN) } });
     const first = await launch();
 
-    prepare({ capabilities: { notification: spawnedNotifier(constantToken) } });
+    prepare({ capabilities: { notification: spawnedNotifier(CONSTANT_TOKEN) } });
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const second = await launch();
     warnSpy.mockRestore();
@@ -1044,15 +1053,14 @@ describe("spawned-notifier launch wiring (#1113)", () => {
   });
 
   it("hands a constant token on once the session holding it has exited", async () => {
-    const constantToken = { correlation: { source: "template", template: "always-the-same" } };
-    prepare({ capabilities: { notification: spawnedNotifier(constantToken) } });
+    prepare({ capabilities: { notification: spawnedNotifier(CONSTANT_TOKEN) } });
     const first = await launch();
     // The record outlives the PTY so the scrollback stays readable, but the
     // token it held is spent, so it must not block the next launch for the rest
     // of the process (the conflict test above is about LIVE ownership only).
     lastPty()._emit("exit", { exitCode: 0 });
 
-    prepare({ capabilities: { notification: spawnedNotifier(constantToken) } });
+    prepare({ capabilities: { notification: spawnedNotifier(CONSTANT_TOKEN) } });
     const second = await launch();
 
     expect(resolveNotifierSession("always-the-same")?.id).toBe(second.id);
@@ -1084,13 +1092,15 @@ describe("spawned-notifier launch wiring (#1113)", () => {
 
 // ── The file-notifier wiring (#1264) ──
 
+type FileNotifier = Extract<NotificationWiring, { kind: "file-notifier" }>;
+
 /**
  * The third arm: the hook is registered by a workspace file, as the http-hook
  * one is, and the agent spawns core's notifier, as the spawned-notifier one
  * does. The agent runs the registered command through a shell, so the carrier
  * args reach the file as one shell-quoted string, never as argv.
  */
-function fileNotifier(overrides: Record<string, unknown> = {}) {
+function fileNotifier(overrides: Partial<FileNotifier> = {}): FileNotifier {
   return {
     kind: "file-notifier",
     event: "turn-complete",

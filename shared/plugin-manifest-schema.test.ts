@@ -579,7 +579,7 @@ describe("PluginManifestSchema: agent kind (AP-FR-001)", () => {
 
     it("rejects an unknown tier rather than dropping it", () => {
       const result = PluginManifestSchema.safeParse(
-        makeManifest({ kind: "agent", agentPermissionRuleTiers: ["allow", "maybe"] }),
+        makeManifest({ kind: "agent", agentPermissionRuleTiers: ["allow", "maybe" as "ask"] }),
       );
       expectFieldError(result, "agentPermissionRuleTiers.1");
     });

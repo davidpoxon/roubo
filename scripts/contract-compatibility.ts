@@ -397,8 +397,10 @@ function diffOptionsByPosition(
   for (let i = 0; i < shared; i++) {
     const option = `${where}.${key}.${i}`;
     if (path === "") out.rootOptions.add(option);
-    if (isSchema(b[i]) && isSchema(l[i])) diffNode(b[i], l[i], option, out);
-    else if (!sameJson(b[i], l[i])) out.breaking.push(`${option}: option changed`);
+    const before = b[i];
+    const after = l[i];
+    if (isSchema(before) && isSchema(after)) diffNode(before, after, option, out);
+    else if (!sameJson(before, after)) out.breaking.push(`${option}: option changed`);
   }
   if (l.length > b.length) out.additive.push(`${where}: ${key} gained an option`);
   if (b.length > l.length) out.breaking.push(`${where}: ${key} lost an option`);

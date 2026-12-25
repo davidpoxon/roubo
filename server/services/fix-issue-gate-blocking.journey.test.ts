@@ -110,6 +110,7 @@ const gatewayDeps: TrackerActionGatewayDeps = {
   getCapabilities: () => ({ supportsCreateIssue: true, supportsBlockingLinks: true }),
   hasConsent: () => true,
   onGatePassed: async () => {},
+  onGateReopened: async () => {},
   recordAudit: (entry) => audit.record(entry),
   now: () => "2026-06-22T00:00:00.000Z",
 };

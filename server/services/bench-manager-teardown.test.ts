@@ -134,7 +134,7 @@ describe("teardownBench", () => {
     });
 
     it("stops with a retry", async () => {
-      vi.mocked(fs.default.existsSync).mockReturnValue(false);
+      vi.mocked(fs.existsSync).mockReturnValue(false);
       const bench = benchManager.getBench("test-project", 1);
       if (!bench) throw new Error("expected bench");
       bench.error = "workspace error";
@@ -156,7 +156,7 @@ describe("teardownBench", () => {
   it("removes worktree and branch when removeWorktree=true", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -284,7 +284,7 @@ describe("teardownBench", () => {
     benchManager.createBench("test-project");
 
     // Override runCommand for teardown to resolve; report workspace as registered
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -387,7 +387,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     // Directory exists on disk and worktree is registered, but remove fails (e.g. locked)
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -445,7 +445,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     // Directory exists on disk and worktree is registered; remove succeeds but branch is checked out elsewhere
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -519,7 +519,7 @@ describe("teardownBench", () => {
     setupExistingBench();
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -559,7 +559,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     // Directory is gone but git still has the worktree registered
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -597,7 +597,7 @@ describe("teardownBench", () => {
     setupExistingBench();
     setupProcessMocks();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return {
@@ -632,7 +632,7 @@ describe("teardownBench", () => {
     setupProcessMocks();
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Directory exists on disk but is no longer tracked as a worktree
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         // Workspace path is NOT in the list; include a path that is a prefix of
@@ -653,7 +653,7 @@ describe("teardownBench", () => {
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
     // Should rm the orphaned directory, not call worktree remove
-    expect(fs.default.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
+    expect(fs.rmSync).toHaveBeenCalledWith("/home/.roubo/workspaces/test-project/bench-1", {
       recursive: true,
       force: true,
     });
@@ -673,8 +673,8 @@ describe("teardownBench", () => {
     // rmSync that would clear it fails. Before #1205 this warn was swallowed and
     // teardown carried on to drop the bench from state and memory, orphaning the
     // directory with nothing left to report it against.
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
-    vi.mocked(fs.default.rmSync).mockImplementationOnce(() => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.rmSync).mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied");
     });
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -735,7 +735,7 @@ describe("teardownBench", () => {
     const calls = vi.mocked(execModule.runCommand).mock.calls;
     const removeCalls = calls.filter((c) => c[1][0] === "worktree" && c[1][1] === "remove");
     expect(removeCalls).toHaveLength(1);
-    expect(fs.default.rmSync).not.toHaveBeenCalled();
+    expect(fs.rmSync).not.toHaveBeenCalled();
     // Branch deletion must still run even when the list check fails
     const branchCalls = calls.filter((c) => c[1][0] === "branch" && c[1][1] === "-D");
     expect(branchCalls).toHaveLength(1);
@@ -749,15 +749,15 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
   const ok = { code: 0, stdout: "", stderr: "" };
 
   function modelSymlinkedStateDir() {
-    vi.mocked(fs.default.realpathSync).mockImplementation(((p: string) =>
-      p.replace("/home/.roubo", "/Volumes/data/roubo")) as typeof fs.default.realpathSync);
+    vi.mocked(fs.realpathSync).mockImplementation(((p: string) =>
+      p.replace("/home/.roubo", "/Volumes/data/roubo")) as typeof fs.realpathSync);
   }
 
   it("teardown removes a worktree git recorded under its real path, through git", async () => {
     setupExistingBench();
     setupProcessMocks();
     modelSymlinkedStateDir();
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return { code: 0, stdout: `worktree ${realWorkspacePath}\n`, stderr: "" };
@@ -775,13 +775,13 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       "/repos/test-project",
     );
     // An rmSync of the directory alone is what left the admin dir behind.
-    expect(fs.default.rmSync).not.toHaveBeenCalledWith(workspacePath, expect.anything());
+    expect(fs.rmSync).not.toHaveBeenCalledWith(workspacePath, expect.anything());
   });
 
   it("pre-flight removes a stale worktree recorded under its real path, through git", async () => {
     setupCreateBenchMocks();
     modelSymlinkedStateDir();
-    vi.mocked(fs.default.existsSync).mockImplementation((p) => p === workspacePath);
+    vi.mocked(fs.existsSync).mockImplementation((p) => p === workspacePath);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return { code: 0, stdout: `worktree ${realWorkspacePath}\n`, stderr: "" };
@@ -860,7 +860,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     setupProcessMocks();
     setupMetaRepoGitmodulesMocks({ sub1: "path/to/sub1" });
     // The repository is present, alongside whatever the gitmodules mocks model.
-    const existsSync = vi.mocked(fs.default.existsSync);
+    const existsSync = vi.mocked(fs.existsSync);
     const modelled = existsSync.getMockImplementation();
     existsSync.mockImplementation((p) => p === "/repos/test-project" || !!modelled?.(p));
 
@@ -910,8 +910,8 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
   });
 
   it("a forced unregister reports a workspace it could not remove, and finishes (#1435)", async () => {
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
-    vi.mocked(fs.default.rmSync).mockImplementation(() => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.rmSync).mockImplementation(() => {
       throw new Error("EACCES: permission denied");
     });
     // Git does not track the directory, so only rmSync can remove it.
@@ -925,7 +925,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     );
     const warnings = warn.mock.calls.map((c) => String(c[0]));
     warn.mockRestore();
-    vi.mocked(fs.default.rmSync).mockReset();
+    vi.mocked(fs.rmSync).mockReset();
 
     expect(leftovers).toEqual([workspacePath]);
     expect(
@@ -935,7 +935,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
   it("refuses a new bench while a forced unregister removes workspaces (#1435)", async () => {
     setupCreateBenchMocks();
-    vi.mocked(fs.default.existsSync).mockImplementation((p) => p === "/repos/test-project");
+    vi.mocked(fs.existsSync).mockImplementation((p) => p === "/repos/test-project");
     let releaseList!: () => void;
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
@@ -978,7 +978,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     function erroredBench() {
       setupExistingBench();
       setupProcessMocks();
-      vi.mocked(fs.default.existsSync).mockImplementation((p) => p === "/repos/test-project");
+      vi.mocked(fs.existsSync).mockImplementation((p) => p === "/repos/test-project");
       const bench = benchManager.getBench("test-project", 1);
       if (!bench) throw new Error("expected bench");
       bench.status = "error";
@@ -1040,7 +1040,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
   it("a forced unregister with the repo missing runs no git and reports every workspace (#1435)", async () => {
     setupExistingBench();
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const { leftovers } = await benchManager.removeProjectBenchWorkspaces(
@@ -1057,7 +1057,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     expect(leftovers).toEqual([workspacePath, "/home/.roubo/workspaces/test-project/bench-7"]);
     expect(warnings.filter((w) => w.includes("stay on disk"))).toHaveLength(2);
     expect(execModule.runCommand).not.toHaveBeenCalled();
-    expect(fs.default.rmSync).not.toHaveBeenCalled();
+    expect(fs.rmSync).not.toHaveBeenCalled();
   });
 
   describe("a forced unregister stops what runs in each bench (#1441)", () => {
@@ -1088,7 +1088,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     }
 
     function repoPresent(order: string[] = []) {
-      vi.mocked(fs.default.existsSync).mockImplementation(
+      vi.mocked(fs.existsSync).mockImplementation(
         (p) => p === "/repos/test-project" || p === workspacePath || p === bench7Path,
       );
       vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -1192,7 +1192,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
     it("stops every bench when the repo is missing", async () => {
       await liveBenchWithComponents();
-      vi.mocked(fs.default.existsSync).mockImplementation((p) => p === workspacePath);
+      vi.mocked(fs.existsSync).mockImplementation((p) => p === workspacePath);
 
       await benchManager.removeProjectBenchWorkspaces("test-project", "/repos/test-project", [
         { id: 1, workspacePath },
@@ -1228,7 +1228,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
     it("takes a compose project down by name when its workspace is already gone", async () => {
       await liveBenchWithComponents();
-      vi.mocked(fs.default.existsSync).mockReturnValue(false);
+      vi.mocked(fs.existsSync).mockReturnValue(false);
 
       await benchManager.removeProjectBenchWorkspaces("test-project", "/repos/test-project", [
         { id: 1, workspacePath },
@@ -1391,7 +1391,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     setupExistingBench();
     setupProcessMocks();
     modelSymlinkedStateDir();
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return { code: 0, stdout: `worktree ${realWorkspacePath}\n`, stderr: "" };
@@ -1415,7 +1415,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
   it("reconcile treats a worktree git recorded under its real path as tracked", async () => {
     setupExistingBench();
     modelSymlinkedStateDir();
-    vi.mocked(fs.default.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
         return { code: 0, stdout: `worktree ${realWorkspacePath}\nHEAD abc\n`, stderr: "" };
@@ -1431,7 +1431,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
   it("no removal path runs a project-wide worktree prune", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.existsSync).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockResolvedValue(ok);
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
@@ -1473,7 +1473,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       setupExistingBench();
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
-      vi.mocked(fs.default.existsSync).mockReturnValue(false);
+      vi.mocked(fs.existsSync).mockReturnValue(false);
       vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
         if (args[0] === "worktree" && args[1] === "list") {
           return { code: 0, stdout: listing, stderr: "" };
@@ -1495,8 +1495,8 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      vi.mocked(fs.default.readdirSync).mockReturnValueOnce(["bench-9"] as never);
-      vi.mocked(fs.default.readFileSync).mockImplementation(() => {
+      vi.mocked(fs.readdirSync).mockReturnValueOnce(["bench-9"] as never);
+      vi.mocked(fs.readFileSync).mockImplementation(() => {
         throw new Error("ENOENT");
       });
       vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -1511,7 +1511,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining("/repos/test-project/.git/worktrees/bench-9"),
       );
-      expect(fs.default.rmSync).not.toHaveBeenCalled();
+      expect(fs.rmSync).not.toHaveBeenCalled();
     });
   });
 });
@@ -1520,7 +1520,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("merges extracted permissions into project master list", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({ permissions: { allow: ["Bash(npm:*)"] } }),
     );
     vi.mocked(stateService.getProjectPermissions).mockReturnValue({
@@ -1544,7 +1544,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("preserves the project posture across the harvest", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({ permissions: { allow: ["Bash(npm:*)"] } }),
     );
     vi.mocked(stateService.getProjectPermissions).mockReturnValue({
@@ -1568,7 +1568,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("drops a path-escaping rule the agent persisted mid-session", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({
         permissions: { allow: ["Bash(npm:*)", "Read(/etc/shadow)", "Read(../../other/**)"] },
       }),
@@ -1591,7 +1591,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("does not call setProjectPermissions when file is missing", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockImplementation(() => {
+    vi.mocked(fs.readFileSync).mockImplementation(() => {
       const err = Object.assign(new Error("ENOENT: no such file"), {
         code: "ENOENT",
       });
@@ -1607,7 +1607,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("does not call setProjectPermissions when file is malformed JSON", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue("not valid json{{");
+    vi.mocked(fs.readFileSync).mockReturnValue("not valid json{{");
 
     benchManager.teardownBench("test-project", 1);
     await oneTurn();
@@ -1618,7 +1618,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("deduplicates permissions when extracted entries overlap with existing", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({ permissions: { allow: ["Read", "Bash(npm:*)"] } }),
     );
     vi.mocked(stateService.getProjectPermissions).mockReturnValue({
@@ -1640,7 +1640,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("merges deny rules from workspace", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
+    vi.mocked(fs.readFileSync).mockReturnValue(
       JSON.stringify({
         permissions: { allow: ["Read"], deny: ["Bash(rm:*)"] },
       }),
@@ -1664,9 +1664,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("does not call setProjectPermissions when permissions.allow and deny are both empty", async () => {
     setupExistingBench();
     setupProcessMocks();
-    vi.mocked(fs.default.readFileSync).mockReturnValue(
-      JSON.stringify({ permissions: { allow: [] } }),
-    );
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ permissions: { allow: [] } }));
 
     benchManager.teardownBench("test-project", 1);
     await oneTurn();
@@ -1682,7 +1680,7 @@ describe("extractWorkspacePermissions via teardown", () => {
       stdout: "",
       stderr: "",
     });
-    vi.mocked(fs.default.readFileSync).mockImplementation(() => {
+    vi.mocked(fs.readFileSync).mockImplementation(() => {
       const err = Object.assign(new Error("ENOENT: no such file"), {
         code: "ENOENT",
       });
@@ -1705,7 +1703,7 @@ describe("extractWorkspacePermissions via teardown", () => {
       stdout: "",
       stderr: "",
     });
-    vi.mocked(fs.default.readFileSync).mockImplementation(() => {
+    vi.mocked(fs.readFileSync).mockImplementation(() => {
       const err = Object.assign(new Error("EPERM: permission denied"), {
         code: "EPERM",
       });

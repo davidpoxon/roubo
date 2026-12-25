@@ -129,8 +129,8 @@ describe("defineComponentPlugin", () => {
 
     expect(() =>
       defineComponentPlugin(
+        // @ts-expect-error: the two-mode union forbids this; assert the runtime guard too.
         {
-          // @ts-expect-error: the two-mode union forbids this; assert the runtime guard too.
           translate() {
             return { schemaVersion: 1, kind: "oneshot", command: "x" };
           },

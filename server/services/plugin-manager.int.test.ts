@@ -219,16 +219,16 @@ vi.mock("../../shared/plugin-manifest-schema.js", async (importOriginal) => {
 const treeKillControl = vi.hoisted(() => ({ failNextSigkill: false }));
 
 vi.mock("tree-kill", async (importOriginal) => {
-  const real = (await importOriginal<typeof import("tree-kill")>()).default;
+  const real = (await importOriginal<{ default: typeof import("tree-kill") }>()).default;
   return {
-    default: ((pid, signal, callback) => {
+    default: (pid: number, signal?: string | number, callback?: (error?: Error) => void) => {
       if (signal === "SIGKILL" && treeKillControl.failNextSigkill) {
         treeKillControl.failNextSigkill = false;
         callback?.(new Error("kill EPERM"));
         return;
       }
       real(pid, signal, callback);
-    }) as typeof real,
+    },
   };
 });
 
@@ -3209,7 +3209,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
   const CONFIG = { plugin: "github-com" };
   const FROZEN_TIME = new Date("2026-05-25T12:00:00.000Z");
 
-  type InvokerArgs = [string, string, unknown, { timeoutMs?: number } | undefined];
+  type InvokerArgs = [string, string, unknown, { timeoutMs?: number }?];
   let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;
 
   beforeEach(() => {
@@ -3217,7 +3217,9 @@ describe("getConnectionStatus (IP-WU-044)", () => {
     vi.useFakeTimers();
     vi.setSystemTime(FROZEN_TIME);
     invokerMock = vi.fn();
-    pluginManager.__test.setConnectionStatusInvoker(invokerMock);
+    pluginManager.__test.setConnectionStatusInvoker(
+      <T>(...args: InvokerArgs) => invokerMock(...args) as Promise<T>,
+    );
     // IP-TC-153 / IP-NFR-023: every observed state transition is written to the
     // host structured logger (console.info JSON line). Suppress here so the
     // tests that don't care about the log do not leak it to stdout; the

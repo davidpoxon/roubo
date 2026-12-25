@@ -6,7 +6,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 const mockMkdirSync = vi.fn();
 const mockUnlinkSync = vi.fn();
-const mockReaddirSync = vi.fn<() => string[]>().mockReturnValue([]);
+const mockReaddirSync = vi.fn<(...args: unknown[]) => string[]>().mockReturnValue([]);
 const mockReadFileSync = vi.fn().mockReturnValue("{}");
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -680,12 +680,12 @@ describe("handleWebSocket", () => {
       Buffer.from(JSON.stringify({ type: "resize", cols: 52, rows: 20 })),
     );
 
-    expect(firstWindow._sent.map((m) => JSON.parse(m))).toContainEqual({
+    expect(firstWindow._sent.map((m: string) => JSON.parse(m))).toContainEqual({
       type: "pty-size",
       cols: 52,
       rows: 20,
     });
-    expect(otherWindow._sent.map((m) => JSON.parse(m).type)).not.toContain("pty-size");
+    expect(otherWindow._sent.map((m: string) => JSON.parse(m).type)).not.toContain("pty-size");
   });
 
   it("sends ping at interval", async () => {

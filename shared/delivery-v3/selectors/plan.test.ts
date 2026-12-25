@@ -396,7 +396,10 @@ describe("the gates of a plan", () => {
     // A role that the bench does not know shows its count of units.
     const odd = selectPlan({
       stacks: base.stacks,
-      plan: { ...base.plan, roles: { ...base.plan.roles, scribe: first } },
+      plan: {
+        ...base.plan,
+        roles: { ...base.plan.roles, scribe: { model: "opus", effort: "high" } },
+      },
     });
     expect(odd.roles.find((role) => role.role === "scribe")?.text).toBe("0 units");
   });

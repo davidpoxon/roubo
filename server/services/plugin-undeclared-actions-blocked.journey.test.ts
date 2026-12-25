@@ -166,6 +166,7 @@ function makePortsOnlyBroker(): BrokerHarness {
   const allocatedPort = 31337;
   const ctx: BrokerContext = {
     pluginId: PLUGIN_AUDIT_ID,
+    projectId: "consumer-project",
     benchId: BENCH_ID,
     ports: { http: allocatedPort },
     reportStatus: vi.fn(),

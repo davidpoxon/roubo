@@ -9,7 +9,7 @@ import {
 } from "./testbench-domain.js";
 import { canonicalizeCase } from "./testbench-canonicalize.js";
 import type { Author, BenchResults, Case, ObservationMark } from "./testbench-domain-types.js";
-import { makePlan } from "./test/testbench.js";
+import { makeCase, makePlan } from "./test/testbench.js";
 
 const author: Author = { name: "Dev", email: "dev@example.com" };
 
@@ -76,13 +76,10 @@ describe("deriveStatus (FR-009 truth table)", () => {
 
 // Build a one-step, one-observation case with a given id and expected wording.
 function buildCase(id: string, expected: string): Case {
-  return {
-    id,
+  return makeCase(id, {
     title: `${id} title`,
-    level: "1",
-    priority: "P0",
     steps: [{ id: "S1", instruction: "do the thing", observations: [{ id: "O1", expected }] }],
-  };
+  });
 }
 
 describe("reconcile (spike-407 AC3 classification)", () => {

@@ -18,9 +18,10 @@ import {
   setupExistingBench,
   setupBenchWithSetupState,
 } from "../test/bench-manager.js";
-import type { RouboConfig } from "@roubo/shared";
+import type { ComponentStatus, RouboConfig } from "@roubo/shared";
 import { COMPONENT_STEP_PREFIX, FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
+import { thrownBy } from "../test/thrown.js";
 
 useBenchManager();
 
@@ -233,9 +234,9 @@ describe("startComponent", () => {
           },
         },
       );
-      const err = await benchManager
-        .startComponent("test-project", 1, "backend")
-        .catch((e: Error) => e);
+      const err = (await thrownBy(() =>
+        benchManager.startComponent("test-project", 1, "backend"),
+      )) as Error;
       expect(err.message).toContain("available from Roubo first-party.");
       expect(err.message).not.toContain("(registered)");
     });
@@ -251,9 +252,9 @@ describe("startComponent", () => {
         source(ACME_ID, "marketplace.acme.example"),
       ]);
 
-      const err = await benchManager
-        .startComponent("test-project", 1, "backend")
-        .catch((e: Error & { resolution?: unknown }) => e);
+      const err = (await thrownBy(() =>
+        benchManager.startComponent("test-project", 1, "backend"),
+      )) as Error & { resolution?: unknown };
       expect(err.message).toContain("is served by 2 sources");
       expect(err.message).toContain("Roubo first-party, marketplace.acme.example (registered)");
       expect(err.resolution).toMatchObject({
@@ -274,9 +275,9 @@ describe("startComponent", () => {
       bindUninstalled("nowhere");
       vi.mocked(marketplace.resolveServingSources).mockResolvedValue([]);
 
-      const err = await benchManager
-        .startComponent("test-project", 1, "backend")
-        .catch((e: Error & { resolution?: { state?: string } }) => e);
+      const err = (await thrownBy(() =>
+        benchManager.startComponent("test-project", 1, "backend"),
+      )) as Error & { resolution?: { state?: string } };
       expect(err.message).toBe(
         "Component plugin 'nowhere' for component 'backend' is not installed; install it before starting 'backend'",
       );
@@ -295,9 +296,9 @@ describe("startComponent", () => {
         new Error("catalog signature verification failed"),
       );
 
-      const err = await benchManager
-        .startComponent("test-project", 1, "backend")
-        .catch((e: Error & { resolution?: { state?: string } }) => e);
+      const err = (await thrownBy(() =>
+        benchManager.startComponent("test-project", 1, "backend"),
+      )) as Error & { resolution?: { state?: string } };
       expect(err.message).toContain("is not installed; install it before starting");
       expect(err.message).not.toContain("signature");
       expect(err.resolution?.state).toBe("unresolvable");
@@ -315,9 +316,9 @@ describe("startComponent", () => {
         pluginId: "process",
       });
 
-      const err = await benchManager
-        .startComponent("test-project", 1, "backend")
-        .catch((e: Error & { resolution?: unknown; consent?: unknown }) => e);
+      const err = (await thrownBy(() =>
+        benchManager.startComponent("test-project", 1, "backend"),
+      )) as Error & { resolution?: unknown; consent?: unknown };
       expect(err.message).toContain("has not been consented");
       expect(err.resolution).toBeUndefined();
       expect(err.consent).toEqual({ pluginId: "process" });
@@ -729,7 +730,7 @@ describe("startComponent", () => {
     };
     vi.mocked(dockerService.composeUp).mockImplementation(async () => {
       phases.push(getPhase());
-      return { success: true };
+      return { success: true, stdout: "", stderr: "" };
     });
     vi.mocked(dockerService.waitForHealthy).mockImplementation(async () => {
       phases.push(getPhase());
@@ -737,7 +738,7 @@ describe("startComponent", () => {
     });
     vi.mocked(dockerService.composeRunInit).mockImplementation(async () => {
       phases.push(getPhase());
-      return { success: true };
+      return { success: true, stdout: "", stderr: "" };
     });
     vi.mocked(processManager.runProcess).mockImplementation(async () => {
       phases.push(getPhase());
@@ -808,7 +809,7 @@ describe("startComponent", () => {
       const bench = benchManager.getBench("test-project", 1);
       if (!bench) throw new Error("expected bench");
       capturedStartedAt = bench.components.db.startedAt;
-      return { success: true };
+      return { success: true, stdout: "", stderr: "" };
     });
     vi.mocked(dockerService.waitForHealthy).mockResolvedValue(true);
     vi.mocked(dockerService.getComposeProjectName).mockReturnValue("roubo-test-project-bench-1");

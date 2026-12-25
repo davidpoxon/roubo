@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { EventEmitter } from "node:events";
-import { promises as fs } from "node:fs";
+import { promises as fs, type Stats } from "node:fs";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -120,15 +120,11 @@ function makeRecord(manifest: PluginManifest, pluginDir = "/fake"): PluginRecord
   };
 }
 
-function makeStoreSpy(): CredentialStoreLike & {
-  get: ReturnType<typeof vi.fn>;
-  set: ReturnType<typeof vi.fn>;
-  deleteSlot: ReturnType<typeof vi.fn>;
-} {
+function makeStoreSpy() {
   return {
-    get: vi.fn(),
-    set: vi.fn(),
-    deleteSlot: vi.fn(),
+    get: vi.fn<CredentialStoreLike["get"]>(),
+    set: vi.fn<CredentialStoreLike["set"]>(),
+    deleteSlot: vi.fn<CredentialStoreLike["deleteSlot"]>(),
   };
 }
 
@@ -357,7 +353,7 @@ describe("plugin-host-api", () => {
       await registerHostHandlers(connection, makeRecord(manifest), log, {
         store,
         fetcher: (await import("./plugin-http.js")).createPluginFetcher(manifest, {
-          fetchImpl: stubFetch as unknown as typeof globalThis.fetch,
+          fetchImpl: stubFetch,
         }),
       });
 
@@ -669,19 +665,13 @@ describe("plugin-host-api", () => {
     let tmpDir: string;
     let outsideFile: string;
 
-    function makeFsSpy(): FsLike & {
-      readFile: ReturnType<typeof vi.fn>;
-      writeFile: ReturnType<typeof vi.fn>;
-      readdir: ReturnType<typeof vi.fn>;
-      stat: ReturnType<typeof vi.fn>;
-      mkdir: ReturnType<typeof vi.fn>;
-    } {
+    function makeFsSpy() {
       return {
-        readFile: vi.fn(),
-        writeFile: vi.fn(),
-        readdir: vi.fn(),
-        stat: vi.fn(),
-        mkdir: vi.fn(),
+        readFile: vi.fn<FsLike["readFile"]>(),
+        writeFile: vi.fn<FsLike["writeFile"]>(),
+        readdir: vi.fn<FsLike["readdir"]>(),
+        stat: vi.fn<FsLike["stat"]>(),
+        mkdir: vi.fn<FsLike["mkdir"]>(),
       };
     }
 
@@ -841,7 +831,7 @@ describe("plugin-host-api", () => {
         mtimeMs: 1700000000000,
         isFile: () => true,
         isDirectory: () => false,
-      });
+      } as Stats);
       await registerHostHandlers(connection, makeRecord(manifest, tmpDir), log, {
         store,
         fs: fsSpy,
@@ -869,22 +859,16 @@ describe("plugin-host-api", () => {
         stderr?: string;
       }) => void;
     } {
-      const emitter = new EventEmitter() as unknown as import("node:child_process").ChildProcess & {
-        stdout: EventEmitter & { setEncoding: (e: string) => void };
-        stderr: EventEmitter & { setEncoding: (e: string) => void };
-        stdin: { end: (data?: string) => void };
-        kill: (signal?: NodeJS.Signals) => boolean;
-        pid?: number;
-      };
-      const stdout = new EventEmitter() as EventEmitter & { setEncoding: (e: string) => void };
-      stdout.setEncoding = () => {};
-      const stderr = new EventEmitter() as EventEmitter & { setEncoding: (e: string) => void };
-      stderr.setEncoding = () => {};
-      emitter.stdout = stdout;
-      emitter.stderr = stderr;
-      emitter.stdin = { end: () => {} };
-      emitter.pid = 4321;
-      emitter.kill = () => true;
+      const stream = () => Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      const stdout = stream();
+      const stderr = stream();
+      const emitter = Object.assign(new EventEmitter(), {
+        stdout,
+        stderr,
+        stdin: { end: () => {} },
+        pid: 4321,
+        kill: () => true,
+      });
       const finish = (opts: {
         code: number;
         signal?: NodeJS.Signals | null;
@@ -895,7 +879,10 @@ describe("plugin-host-api", () => {
         if (opts.stderr) stderr.emit("data", opts.stderr);
         emitter.emit("close", opts.code, opts.signal ?? null);
       };
-      return { child: emitter, finish };
+      return {
+        child: emitter as unknown as import("node:child_process").ChildProcess,
+        finish,
+      };
     }
 
     it("denies spawn when processes is false (manifest declared no executables)", async () => {

@@ -12,6 +12,7 @@ import {
   type ResolvedTemplateContext,
 } from "./config-parser.js";
 import { makeConfig } from "../test/fixtures.js";
+import type { LoginStep } from "@roubo/shared";
 import { PROJECT_REPO_FORMS } from "@roubo/shared/project-repo";
 
 // --- Pure function tests (no mocking) ---
@@ -954,7 +955,7 @@ describe("login schema validation", () => {
       tools: [
         {
           ...browserTool,
-          login: { steps: [{ selector: "input", action: undefined as unknown as "fill" }] },
+          login: { steps: [{ selector: "input" } as LoginStep] },
         },
       ],
     });
@@ -982,7 +983,7 @@ describe("login schema validation", () => {
       tools: [
         {
           ...browserTool,
-          login: { steps: [{ selector: "input[name='email']", action: "fill" as const }] },
+          login: { steps: [{ selector: "input[name='email']", action: "fill" } as LoginStep] },
         },
       ],
     });
