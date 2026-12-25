@@ -144,12 +144,12 @@ A client test finds an element by its role and name, its label or its text. A te
 
 A client test clicks, types and presses keys with `userEvent`, and awaits each call. `userEvent` sends all the events of a real click or key, and it refuses a control that a user cannot reach. `npm run lint` refuses `fireEvent` for an event that `userEvent` can send, a `userEvent` or a `findBy` that is not awaited, and an action inside `waitFor`. `fireEvent` stays for an event that `userEvent` does not have, such as a wheel. A `*.perf.test.tsx` file can use it for each event, because `userEvent` adds its own events and pauses to the time that the test measures.
 
-| Case                                 | Use                                                                                                                                                                                    |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A long text whose keys do not matter | `pasteInto(user, field, text)` of `client/src/test/fields.ts`: typing 300 characters runs 300 updates                                                                                  |
-| A `<select>`                         | `userEvent.selectOptions`, which fails for an option that the list does not have                                                                                                       |
-| Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                                                                                           |
-| A fake clock                         | `useFakeClock()` of `client/src/test/fake-clock.ts`, then `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`. On a clock that stands still, a call of `userEvent` never ends |
+| Case                                 | Use                                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A long text whose keys do not matter | `pasteInto(user, field, text)` of `client/src/test/fields.ts`: typing 300 characters runs 300 updates                                                                                   |
+| A `<select>`                         | `userEvent.selectOptions`, which fails for an option that the list does not have                                                                                                        |
+| Enter in a form                      | `{Enter}` in the field, not a `submit` event                                                                                                                                            |
+| A fake clock                         | `useFakeClockUser()` of `client/src/test/fake-clock.ts`, which starts the clock and gives a user whose pauses run on it. On a clock that stands still, a call of `userEvent` never ends |
 
 ## Assert on what a user gets
 
