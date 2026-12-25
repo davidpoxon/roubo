@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
+import { takesAdjustments } from "@roubo/shared/delivery-v3/selectors/controls";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { RESUME_REQUEST, steerScreenOffers } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
@@ -9,6 +10,7 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
+import AdjustmentsView from "./AdjustmentsView";
 import DependencyMap from "./DependencyMap";
 import LedgerChange from "./LedgerChange";
 import MergeOnForge from "./MergeOnForge";
@@ -60,6 +62,10 @@ import V3Summary from "./V3Summary";
 // board and the rail, or of the plan before its confirmation. Once the map
 // closes, the focus goes back to the link.
 //
+// The link "Adjustments" of the header opens the adjustments (DCB-WU-036) the
+// same way as the map, also before the confirmation of the plan. A record of
+// contract 3.0.0 has no adjustments, so its header has no such link.
+//
 // `initialView` opens the tab on the `unit`, the `merge`, the `digest`, the
 // `decisions`, the `steer` or the `map` screen, as the fixture of that screen
 // asks (DCB-WU-028). `countOn` false
@@ -102,6 +108,7 @@ export type V3TabView =
   | { name: "unit"; unit: string }
   | { name: "merge"; unit: string }
   | { name: "digest" }
+  | { name: "adjustments" }
   | { name: "decisions"; decision: string | null }
   | { name: "steer" }
   // The unit that the map opens on, or null.
@@ -188,12 +195,18 @@ export default function V3DeliveryTab({
           now={view.now}
           countOn={countOn}
           current={
-            opened?.name === "map" || opened?.name === "digest" || opened?.name === "steer"
-              ? opened.name
-              : null
+            opened === null ||
+            opened.name === "unit" ||
+            opened.name === "merge" ||
+            opened.name === "decisions"
+              ? null
+              : opened.name
           }
           onOpenMap={() => setOpened({ name: "map", unit: null })}
           onOpenDigest={confirming ? undefined : () => setOpened({ name: "digest" })}
+          onOpenAdjustments={
+            takesAdjustments(view.record) ? () => setOpened({ name: "adjustments" }) : undefined
+          }
           onOpenSteer={
             steerScreenOffers(view.record) ? () => setOpened({ name: "steer" }) : undefined
           }
@@ -230,19 +243,20 @@ export default function V3DeliveryTab({
             onClose={() => setOpenedLedger(null)}
           />
         )}
-        {/* The map and the steer screen hide the plan and keep it mounted, so
-            the edits, the plan that the operator saw and the sent
-            confirmation stay. */}
-        {confirming && (opened === null || opened.name === "map" || opened.name === "steer") && (
-          <div className={opened === null ? "contents" : "hidden"}>
-            <PlanConfirmation
-              view={view}
-              projectId={projectId}
-              benchId={benchId}
-              shownPlan={shownPlan}
-            />
-          </div>
-        )}
+        {/* The map, the adjustments and the steer screen hide the plan and keep
+            it mounted, so the edits, the plan that the operator saw and the
+            sent confirmation stay. */}
+        {confirming &&
+          (opened === null || ["map", "adjustments", "steer"].includes(opened.name)) && (
+            <div className={opened === null ? "contents" : "hidden"}>
+              <PlanConfirmation
+                view={view}
+                projectId={projectId}
+                benchId={benchId}
+                shownPlan={shownPlan}
+              />
+            </div>
+          )}
         {opened === null && !confirming && (
           <>
             {stripShown && (
@@ -318,6 +332,14 @@ export default function V3DeliveryTab({
             initialUnit={opened.unit}
             backLabel={confirming ? "Back to the plan" : "Back to the board"}
             onBack={closeMap}
+          />
+        )}
+        {opened?.name === "adjustments" && (
+          <AdjustmentsView
+            record={view.record}
+            now={view.now}
+            backLabel={confirming ? "Back to the plan" : "Back to the board"}
+            onBack={back}
           />
         )}
         {opened?.name === "steer" && (

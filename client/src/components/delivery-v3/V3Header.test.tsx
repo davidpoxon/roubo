@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import V3Header from "./V3Header";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { deliveryAdjustment } from "../../../../shared/test/delivery-v3";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -134,5 +135,16 @@ describe("V3Header", () => {
     ]);
     rerender(<V3Header record={deliveryV3Record()} />);
     expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("dcb_tc_170_counts_the_open_adjustments_in_the_link", () => {
+    const record = deliveryV3Record({
+      adjustments: [
+        deliveryAdjustment({ id: "adj-1", effect: "asked" }),
+        deliveryAdjustment({ id: "adj-2" }),
+      ],
+    });
+    render(<V3Header record={record} onOpenAdjustments={() => {}} />);
+    expect(screen.getByRole("button", { name: "Adjustments 1" })).toBeInTheDocument();
   });
 });

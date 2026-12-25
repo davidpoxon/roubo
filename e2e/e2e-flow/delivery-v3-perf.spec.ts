@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { DeliveryV3Adjustment } from "@roubo/shared/delivery-v3/contract";
 import { resetWithScenario } from "./_support/scenario.js";
 import { ScriptedKernel, createScriptedBench, stacksOfSize } from "./_support/scripted-kernel.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
@@ -102,6 +103,67 @@ test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", asy
     test.info().annotations.push({ type: "map times (ms)", description: times.join(", ") });
     for (const [run, time] of times.entries()) {
       expect(time, `${PERF}: run ${run + 1} of the map`).toBeLessThanOrEqual(LIMIT_MS);
+    }
+  });
+});
+
+// DCB-TC-173: the screen "Adjustments" of 500 adjustments, each with a text of
+// 1,000 characters, opens with the filter "All" in at most 1 second, in each of
+// 20 runs (DCB-WU-036). The screen starts on "Open", so a run measures the
+// press on the link of the header, the choice of "All" and the full list.
+const ADJUSTMENTS = 500;
+const ADJUSTMENTS_PERF = "DCB-WU-036 open in at most 1 second";
+
+function adjustmentsOf(count: number): DeliveryV3Adjustment[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `adj-${index + 1}`,
+    kind: "finding",
+    source: "agent",
+    author: "agent" as const,
+    unit: "WU-001",
+    gate: null,
+    case: null,
+    ref: null,
+    title: null,
+    text: `Finding ${index + 1}. `.padEnd(1_000, "The parser keeps a stale name. "),
+    severity: "low",
+    anchor: `src/parser.ts:${index + 1}`,
+    effect: index % 5 === 0 ? "proposed" : "notice",
+    decision: null,
+    reason: null,
+    at: new Date(Date.parse(NOW) - index * 60_000).toISOString(),
+  }));
+}
+
+test("DCB-TC-173 dcb_tc_173 open 500 adjustments in at most 1 second", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const bench = await createScriptedBench(request, "dcb-tc-173-perf");
+  new ScriptedKernel(bench, request).writeStacks(stacksOfSize(1, PER_STACK), {
+    contract: "3.1.0",
+    adjustments: adjustmentsOf(ADJUSTMENTS),
+  });
+  await openDeliveryTab(page, bench);
+
+  await test.step("1. open Adjustments with the filter All 20 times: each time to the full list is at most 1 second", async () => {
+    const times: number[] = [];
+    const link = page.getByTestId("v3-header").getByRole("button", { name: /^Adjustments/ });
+    const all = page.getByRole("radiogroup", { name: "State" }).getByText(/^All/);
+    for (let run = 0; run < RUNS; run += 1) {
+      await expect(page.locator('[data-region="adjustments"]')).toHaveCount(0);
+      const start = Date.now();
+      await link.click();
+      await all.click();
+      await expect(page.getByTestId("v3-adjustment")).toHaveCount(ADJUSTMENTS);
+      await expect(page.getByTestId("v3-adjustment").first()).toBeVisible();
+      times.push(Date.now() - start);
+      await page.getByRole("button", { name: "Back to the board" }).click();
+    }
+    test.info().annotations.push({ type: "adjustments times (ms)", description: times.join(", ") });
+    for (const [run, time] of times.entries()) {
+      expect(time, `${ADJUSTMENTS_PERF}: run ${run + 1}`).toBeLessThanOrEqual(LIMIT_MS);
     }
   });
 });

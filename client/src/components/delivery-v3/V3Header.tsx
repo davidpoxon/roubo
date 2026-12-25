@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { openAdjustmentCount } from "@roubo/shared/delivery-v3/selectors/adjustments";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
@@ -28,13 +29,14 @@ import StatusIndicator from "../ui/StatusIndicator";
 //
 // The links. "Dependencies" opens the dependency map (DCB-WU-020, see
 // DependencyMap), "Cases, time and digest" the digest (DCB-WU-003, see
-// V3Digest), and "Steer and control" the steering with the controls of the
-// delivery (DCB-WU-012, see SteerView). The tab gives a handler only for a
-// view that the phase has. `current` marks the link of the view that is open.
+// V3Digest), "Adjustments", with the count of the open ones, the adjustments
+// (DCB-WU-036, see AdjustmentsView), and "Steer and control" the steering with
+// the controls of the delivery (DCB-WU-012, see SteerView). The tab gives a
+// handler only for a view that the phase and the contract of the record have. `current` marks the link of the view that is open.
 // The tab passes `mapLinkRef`, so the focus goes back to the link once the
 // map closes.
 
-export type V3HeaderLink = "map" | "digest" | "steer";
+export type V3HeaderLink = "map" | "digest" | "adjustments" | "steer";
 
 export default function V3Header({
   record,
@@ -43,6 +45,7 @@ export default function V3Header({
   countOn = true,
   onOpenMap,
   onOpenDigest,
+  onOpenAdjustments,
   onOpenSteer,
   mapLinkRef,
 }: {
@@ -57,6 +60,7 @@ export default function V3Header({
   // Opens the dependency map, or undefined for a header with no link to it.
   onOpenMap?: (() => void) | undefined;
   onOpenDigest?: (() => void) | undefined;
+  onOpenAdjustments?: (() => void) | undefined;
   onOpenSteer?: (() => void) | undefined;
   mapLinkRef?: Ref<HTMLButtonElement> | undefined;
 }) {
@@ -65,7 +69,9 @@ export default function V3Header({
   const counted = useViewClock(now ?? "", countOn);
   const stopped = now !== undefined && hostStopped(record, counted);
   const counts = record.phase !== "awaiting_confirmation" && record.phase !== "complete";
-  const links = onOpenMap !== undefined || onOpenDigest !== undefined || onOpenSteer !== undefined;
+  const links = [onOpenMap, onOpenDigest, onOpenAdjustments, onOpenSteer].some(
+    (open) => open !== undefined,
+  );
   return (
     <header
       data-region="header"
@@ -127,6 +133,20 @@ export default function V3Header({
               className={current === "digest" ? CURRENT : undefined}
             >
               Cases, time and digest
+            </Button>
+          )}
+          {onOpenAdjustments !== undefined && (
+            <Button
+              size="sm"
+              onPress={onOpenAdjustments}
+              aria-current={current === "adjustments" ? "page" : undefined}
+              data-testid="v3-open-adjustments"
+              className={current === "adjustments" ? CURRENT : undefined}
+            >
+              Adjustments{" "}
+              <span className="rounded-sm bg-accent-muted px-1.5 font-mono text-11 font-medium text-accent-text">
+                {openAdjustmentCount(record)}
+              </span>
             </Button>
           )}
           {onOpenSteer !== undefined && (

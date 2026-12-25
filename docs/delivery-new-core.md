@@ -84,7 +84,7 @@ With no record file, the tab shows **No delivery on this bench** above the deliv
 
 From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-The title of a layer of the board opens the [unit view](#the-unit-view). The header has three links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
+The title of a layer of the board opens the [unit view](#the-unit-view). The header has these links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), **Adjustments** opens [the adjustments](#adjustments), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds the talk and **Cost and time**. Once it is complete, the summary stays, and the strip and the talk go.
 
@@ -131,7 +131,7 @@ The header is one line. It shows:
 - the open layers against the open cap, with the count of the ready ones, such as `4 of 5 open · 2 ready`, and a meter with one segment for each place under the cap. The count and the meter are left out before the plan is confirmed and once the delivery is complete
 - the mode, `attended` or `auto`
 - the count of the changes of the ledger that you accepted, such as `2 repairs accepted`. It is left out when there is none
-- the links **Dependencies**, **Cases, time and digest** and **Steer and control**. **Cases, time and digest** is left out before the plan is confirmed, and **Steer and control** when the phase takes no control (see [Control the delivery](#control-the-delivery))
+- the links **Dependencies**, **Cases, time and digest**, **Adjustments** and **Steer and control**. **Cases, time and digest** is left out before the plan is confirmed, **Adjustments** for a delivery of a contract before 3.1.0, and **Steer and control** when the phase takes no control (see [Control the delivery](#control-the-delivery))
 
 ## The line "Main session"
 
@@ -453,6 +453,23 @@ When the kernel cannot accept the changed ledger, the dialog has the title **The
 - **Cases**: each case of the test plan of the workspace with its id, its title and its result, and the count of the cases that passed, failed, are blocked or are in progress. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.
+
+## Adjustments
+
+**Adjustments** in the header lists each change of the delivery that did not come from the plan: each bug, finding, changed unit, changed case and proposed plan. The link shows the count of the open ones. **Back to the board** returns to the board.
+
+Each line shows the kind, the effect, the author, the time and the title, the newest first. An adjustment with no author shows **no author**, and one with no title shows its text. Press a line to open it: it shows each other fact that the record has, such as its unit, its place, its text and its reason. The screen is read-only.
+
+The filter **State** starts on **Open**, and each of its choices shows its count:
+
+| Filter      | Holds the adjustments with the effect                                             |
+| ----------- | --------------------------------------------------------------------------------- |
+| **Open**    | `proposed`, `refused`, `asked`, `fix_unit`, and `issue` while it has no reference |
+| **Notices** | `notice`                                                                          |
+| **Closed**  | each other effect, also one that a later version of the contract adds             |
+| **All**     | each effect                                                                       |
+
+The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, until you change a filter.
 
 ## A first delivery, step by step
 
