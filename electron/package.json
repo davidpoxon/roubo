@@ -20,12 +20,12 @@
   "scripts": {
     "start": "electron-forge start",
     "start:dev": "cross-env ROUBO_DEV=1 electron-forge start",
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc && tsc -p tsconfig.test.json",
     "postinstall": "node ../scripts/postinstall/fix-node-pty-spawn-helper.mjs",
     "prepackage:deps": "npm install --prefix . --omit=dev --no-save --package-lock=false --workspaces=false --install-strategy=nested",
     "build:icons": "node scripts/build-icons.mjs",
-    "make": "tsc && node scripts/copy-resources.mjs && npm run build:icons && npm run prepackage:deps && electron-forge make",
-    "publish": "tsc && node scripts/copy-resources.mjs && npm run build:icons && npm run prepackage:deps && electron-forge release"
+    "make": "npm run build && node scripts/copy-resources.mjs && npm run build:icons && npm run prepackage:deps && electron-forge make",
+    "publish": "npm run build && node scripts/copy-resources.mjs && npm run build:icons && npm run prepackage:deps && electron-forge release"
   },
   "ts-node": {
     "esm": true

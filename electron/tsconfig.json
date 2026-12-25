@@ -8,5 +8,5 @@
     "types": ["node"]
   },
   "include": ["./src/**/*", "../client/src/global.d.ts"],
-  "exclude": ["dist", "forge.config.ts"]
+  "exclude": ["dist", "forge.config.ts", "src/**/*.test.ts"]
 }
