@@ -544,6 +544,94 @@ describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
   });
 });
 
+describe("DCB-TC-182: answer a gate case with a null case", () => {
+  const bug = v3Decision({
+    id: "D-8",
+    kind: "gate_case",
+    case: null,
+    unit: "G-001",
+    question: "Is the bug of the empty strip fixed?",
+    options: ["Met", "Not met"],
+    default: null,
+    rationale: null,
+    evidence: "The strip is still empty on the first load.",
+  });
+
+  it("test_dcb_tc_182_the_card_has_the_question_the_evidence_and_the_answers_and_no_case", () => {
+    renderWithProviders(card(bug));
+    const article = screen.getByRole("article", { name: "Is the bug of the empty strip fixed?" });
+    expect(screen.getByTestId("decision-evidence")).toHaveTextContent(
+      "Evidence: The strip is still empty on the first load.",
+    );
+    expect(
+      within(article)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Met", "Not met"]);
+    expect(screen.queryByTestId("decision-case")).toBeNull();
+    expect(article).not.toHaveTextContent("test plan");
+  });
+
+  it("test_dcb_tc_182_not_met_asks_for_a_reason_and_then_sends_one_answer", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
+    renderWithProviders(card(bug));
+    await userEvent.click(screen.getByRole("button", { name: "Not met" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not met needs a reason.");
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([]);
+    await pasteInto(
+      userEvent,
+      screen.getByLabelText("Reason, needed for Not met"),
+      "The strip is empty",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Not met" }));
+    await waitFor(() =>
+      expect(sentV3Controls()).toEqual([
+        {
+          kind: "decision.answer",
+          target: "D-8",
+          data: { option: "Not met", reason: "The strip is empty" },
+        },
+      ]),
+    );
+  });
+});
+
+describe("DCB-TC-183: answer the fix_rounds decision of a bug", () => {
+  it("test_dcb_tc_183_the_card_has_both_options_as_buttons_no_skip_and_sends_accept_the_bug", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
+    renderWithProviders(
+      card(
+        v3Decision({
+          id: "D-9",
+          kind: "fix_rounds",
+          unit: "G-001",
+          question: "The bug of G-001 is not fixed after 3 rounds.",
+          options: ["one more round", "accept the bug"],
+          default: null,
+          rationale: null,
+          evidence: null,
+          affected_units: ["G-001"],
+        }),
+      ),
+    );
+    const article = screen.getByRole("article", {
+      name: "The bug of G-001 is not fixed after 3 rounds.",
+    });
+    expect(
+      within(article)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["one more round", "accept the bug"]);
+    expect(article).not.toHaveTextContent(/skip|required check/i);
+    await userEvent.click(screen.getByRole("button", { name: "accept the bug" }));
+    await waitFor(() =>
+      expect(sentV3Controls()).toEqual([
+        { kind: "decision.answer", target: "D-9", data: { option: "accept the bug" } },
+      ]),
+    );
+  });
+});
+
 describe("the decisions in the rail", () => {
   it("test_dcb_wu_010_the_rail_of_a_record_with_one_open_decision_shows_its_card", () => {
     const view = screenView("decisions");

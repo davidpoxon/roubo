@@ -8,7 +8,8 @@
 //
 //   raised                 answer it: with an option, or with a text when the
 //                          decision has no option (decision.answer)
-//   raised gate_case       answer Met or Not met. Not met needs a reason
+//   raised gate_case       answer Met or Not met. Not met needs a reason. A
+//                          bug that waits for a verdict has no case
 //   taken, by agent        accept the review (review.accept), or overturn it
 //   taken, by judge        overturn it with another option, and a reason
 //                          if the operator gives one (decision.overturn)
@@ -192,7 +193,10 @@ export function selectDecisionCards(record: Pick<DeliveryV3Record, "decisions">)
 
 // ── The words of a card ──
 
-/** The answers of a `fix_rounds` decision, as the kernel names them. */
+/**
+ * The answers of the `fix_rounds` decision of a unit, as the kernel names them.
+ * The one of a bug has other options, which show as the record has them.
+ */
 export const FIX_ROUNDS_MORE = "more rounds";
 export const FIX_ROUNDS_SKIP = "skip";
 
@@ -246,14 +250,15 @@ export function decisionOptionText(
 }
 
 /**
- * What the answers of a `fix_rounds` decision do, or null for another kind:
- * the units that a skip takes with its unit, and that no answer gets a failed
- * required check past the forge.
+ * What the answers of a `fix_rounds` decision with a skip do, or null for
+ * another one: the units that a skip takes with its unit, and that no answer
+ * gets a failed required check past the forge. The `fix_rounds` decision of a
+ * bug has no skip and no check, so it has no such note (DCB-WU-038).
  */
 export function fixRoundsNote(
-  card: Pick<DecisionCardModel, "kind" | "unit" | "affectedUnits">,
+  card: Pick<DecisionCardModel, "kind" | "unit" | "affectedUnits" | "options">,
 ): string | null {
-  if (card.kind !== "fix_rounds") return null;
+  if (card.kind !== "fix_rounds" || !card.options.includes(FIX_ROUNDS_SKIP)) return null;
   const others = card.affectedUnits.filter((unit) => unit !== card.unit);
   const also =
     card.unit !== null && others.length > 0

@@ -5,15 +5,17 @@ import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/control
 import {
   selectSteer,
   steeringNoteRequest,
+  withdrawRequest,
   type SteerDirective,
   type SteerNote,
+  type SteerWithdrawnDirective,
 } from "@roubo/shared/delivery-v3/selectors/steer";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
-import { ControlList } from "./ControlState";
+import ControlState, { ControlList } from "./ControlState";
 import LifecycleBar from "./LifecycleBar";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import SteerSettings from "./SteerSettings";
@@ -31,7 +33,12 @@ import SteerSettings from "./SteerSettings";
 //                      newest first, with the directive that the kernel wrote
 //                      from it (the directive of the source `bench` whose
 //                      `seq` is the number of the note), then each directive
-//                      that came from no note of the bench
+//                      that came from no note of the bench. From contract
+//                      3.1.0, each live directive has the button "Withdraw",
+//                      which sends one `steering.withdraw`, and the state of
+//                      that control. The list "Withdrawn" under them holds
+//                      each withdrawn directive with the time of its
+//                      withdrawal, and no button (DCB-WU-038)
 //   Delivery control   the mode, the pause, the resume and the wind-down of
 //                      the delivery (see LifecycleBar.tsx)
 //   Settings           the open cap and the round limit of the record, which
@@ -69,6 +76,14 @@ export default function SteerView({
   const entries = useV3ControlEntries(view, sent);
   const steer = selectSteer(view.record, entries, view.now);
   const availability = controlAvailability(view.record.phase, "steering.note");
+  const withdrawal = controlAvailability(view.record.phase, "steering.withdraw");
+  const withdraw: Withdraw | null = steer.withdraws
+    ? {
+        projectId,
+        benchId,
+        blocked: withdrawal.available ? null : withdrawal.reason,
+      }
+    : null;
   const [note, setNote] = useState("");
   const [chosen, setUnits] = useState<string[]>([]);
   // A unit that merged, or left the delivery, after the operator chose it has
@@ -76,6 +91,7 @@ export default function SteerView({
   const units = chosen.filter((id) => steer.units.some((unit) => unit.id === id));
   const noteId = useId();
   const errorId = useId();
+  const withdrawnId = useId();
 
   async function submit() {
     const built = steeringNoteRequest(note, units);
@@ -186,7 +202,7 @@ export default function SteerView({
                   className="flex min-w-0 flex-col gap-3 border-t border-border pt-3"
                 >
                   {steer.notes.map((entry) => (
-                    <NoteItem key={entry.seq} note={entry} />
+                    <NoteItem key={entry.seq} note={entry} withdraw={withdraw} />
                   ))}
                   {steer.directives.map((directive) => (
                     <li
@@ -194,10 +210,22 @@ export default function SteerView({
                       data-testid="steer-directive-only"
                       className="flex min-w-0 flex-col gap-1"
                     >
-                      <Directive directive={directive} />
+                      <Directive directive={directive} withdraw={withdraw} />
                     </li>
                   ))}
                 </ol>
+              )}
+              {withdraw !== null && steer.withdrawn.length > 0 && (
+                <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
+                  <h4 id={withdrawnId} className={EYEBROW}>
+                    Withdrawn
+                  </h4>
+                  <ol aria-labelledby={withdrawnId} className="flex min-w-0 flex-col gap-3">
+                    {steer.withdrawn.map((directive) => (
+                      <WithdrawnItem key={directive.id} directive={directive} />
+                    ))}
+                  </ol>
+                </div>
               )}
             </div>
           </section>
@@ -260,7 +288,7 @@ const NOTE_TONE = {
 // A note that the bench sent. With a directive, the item shows the directive
 // first, as the prototype screen does, then the note that it came from. With
 // none, it shows the state of the note, and the reason of a refusal.
-function NoteItem({ note }: { note: SteerNote }) {
+function NoteItem({ note, withdraw }: { note: SteerNote; withdraw: Withdraw | null }) {
   return (
     <li
       data-testid="steer-entry"
@@ -269,7 +297,7 @@ function NoteItem({ note }: { note: SteerNote }) {
       className="flex min-w-0 flex-col gap-1"
     >
       {note.directive !== null ? (
-        <Directive directive={note.directive} />
+        <Directive directive={note.directive} withdraw={withdraw} />
       ) : (
         <p className="flex min-w-0 flex-wrap items-center gap-x-2">
           <span data-testid="steer-entry-state" className={`${BADGE} ${NOTE_TONE[note.status]}`}>
@@ -295,13 +323,37 @@ function NoteItem({ note }: { note: SteerNote }) {
   );
 }
 
-function Directive({ directive }: { directive: SteerDirective }) {
+// What a live directive needs to be withdrawn: the bench that takes the
+// control, and why the phase does not permit it, or null when it does.
+interface Withdraw {
+  projectId: string;
+  benchId: number;
+  blocked: string | null;
+}
+
+function Directive({
+  directive,
+  withdraw,
+}: {
+  directive: SteerDirective;
+  // Null for a delivery of a contract with no `steering.withdraw`.
+  withdraw: Withdraw | null;
+}) {
   return (
     <div
       data-testid="steer-directive"
       data-directive={directive.id}
       className="flex min-w-0 flex-col gap-1"
     >
+      <DirectiveBody directive={directive} />
+      {withdraw !== null && <WithdrawControl directive={directive} {...withdraw} />}
+    </div>
+  );
+}
+
+function DirectiveBody({ directive }: { directive: SteerDirective }) {
+  return (
+    <>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2">
         <span className={`${BADGE} bg-success-surface text-success-text`}>directive</span>
         <span data-testid="steer-directive-from" className="font-mono text-11 text-text-secondary">
@@ -309,6 +361,73 @@ function Directive({ directive }: { directive: SteerDirective }) {
         </span>
       </p>
       <p className="whitespace-pre-wrap break-words text-13 text-text-primary">{directive.text}</p>
-    </div>
+    </>
+  );
+}
+
+// The button "Withdraw" of one directive, and the state of the control that it
+// sent. The button is off while that control waits for the kernel.
+function WithdrawControl({
+  directive,
+  projectId,
+  benchId,
+  blocked,
+}: Withdraw & { directive: SteerDirective }) {
+  const { send, sending, error } = useV3Control(projectId, benchId);
+  const blockedId = useId();
+  return (
+    <>
+      <div>
+        <Button
+          size="sm"
+          data-testid="steer-withdraw"
+          // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
+          aria-label={`Withdraw: ${directive.text}`}
+          aria-describedby={blocked === null ? undefined : blockedId}
+          isDisabled={sending || directive.withdrawal?.status === "sent" || blocked !== null}
+          onPress={() => void send(withdrawRequest(directive.id))}
+        >
+          Withdraw
+        </Button>
+      </div>
+      {blocked !== null && (
+        <p id={blockedId} className="text-12 text-text-secondary">
+          {blocked}
+        </p>
+      )}
+      {error !== null && (
+        <p role="alert" data-testid="steer-withdraw-error" className={FIELD_ERROR_CLASS}>
+          {error}
+        </p>
+      )}
+      {directive.withdrawal !== null && (
+        <ControlState entry={directive.withdrawal} testId="steer-withdraw-control" />
+      )}
+    </>
+  );
+}
+
+// A withdrawn directive: no button. A control that the kernel refused because
+// the directive was withdrawn already shows here, with its reason.
+function WithdrawnItem({ directive }: { directive: SteerWithdrawnDirective }) {
+  return (
+    <li
+      data-testid="steer-withdrawn"
+      data-directive={directive.id}
+      className="flex min-w-0 flex-col gap-1"
+    >
+      <DirectiveBody directive={directive} />
+      {directive.note !== null && (
+        <p className="whitespace-pre-wrap break-words text-12 text-text-secondary">
+          Note: {directive.note}
+        </p>
+      )}
+      <p className="text-12 text-text-secondary">
+        Withdrawn at <time dateTime={directive.withdrawnAt}>{directive.withdrawnText}</time>
+      </p>
+      {directive.withdrawal?.status === "refused" && (
+        <ControlState entry={directive.withdrawal} testId="steer-withdraw-control" />
+      )}
+    </li>
   );
 }

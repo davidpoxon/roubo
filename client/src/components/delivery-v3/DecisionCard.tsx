@@ -33,10 +33,10 @@ import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles"
 //
 //   raised      one small button per option, the recorded default of the
 //               opened card as the primary; an option of a fix_rounds
-//               decision names what it does, with a line about a skip. A
-//               decision with no option has the field "Answer". A gate case
-//               shows its case, and has Met and Not met with the field of
-//               the reason that Not met needs
+//               decision names what it does, with a line about a skip when it
+//               has one. A decision with no option has the field "Answer". A
+//               gate case shows its case when it has one, and has Met and
+//               Not met with the field of the reason that Not met needs
 //   taken       "Accept the review" for a decision of the agent
 //               (review.accept), the primary of the opened card, and
 //               "Overturn", which opens the choice of another option with a

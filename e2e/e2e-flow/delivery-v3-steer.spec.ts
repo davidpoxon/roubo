@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { DeliveryV3Decision, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { expectNoWcagAaViolationsBothThemes, injectAxe } from "./_support/axe-contrast.js";
 import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
@@ -23,6 +24,10 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 // the owning slice.
 //
 // The `steer` screen opens from its fixture file.
+//
+// DCB-TC-191: the operator withdraws a directive with the keyboard only, and
+// axe gives 0 violations of WCAG 2.1 AA on the screen in both themes, which
+// only a real browser can decide for the contrast.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -31,6 +36,7 @@ const STEER = "DCB-WU-012 steer screen";
 const CARD = "DCB-WU-010 decision card";
 const STORE = "DCB-WU-009 control store";
 const FIXTURES = "DCB-WU-012 screen fixtures";
+const WITHDRAW = "DCB-WU-038 withdraw a directive";
 
 // The bench shows the time of an event and of a note in the zone of the
 // reader. The zone is set here, so each case reads the same time on any machine.
@@ -307,6 +313,68 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
         STORE,
       ).toHaveLength(1);
       expect((await kernel.readControls(5)).latestSeq, STORE).toBe(5);
+    });
+  });
+});
+
+test.describe("DCB-TC-191 withdraw a directive with the keyboard only", () => {
+  test.beforeEach(async ({ request }) => {
+    await resetWithScenario(request, SCENARIO, NOW);
+  });
+
+  test("DCB-TC-191 dcb_tc_191 withdraw a directive with the keyboard only", async ({
+    page,
+    request,
+  }) => {
+    const bench = await createScriptedBench(request, "dcb-tc-191-withdraw");
+    const kernel = new ScriptedKernel(bench, request);
+    const directive = {
+      source: "session" as const,
+      seq: 1,
+      units: [],
+      at: new Date().toISOString(),
+    };
+    kernel.writeStacks(running(), {
+      contract: "3.1.0",
+      phase: "running",
+      directives: [
+        { ...directive, id: "N-001", text: "Name each layer.", withdrawn_at: directive.at },
+        { ...directive, id: "N-003", text: "Keep each layer small.", withdrawn_at: null },
+      ],
+    });
+    await openDeliveryTab(page, bench);
+    await page.getByTestId("v3-open-steer").click();
+    const steer = page.locator('[data-region="steer"]');
+    const withdraw = steer.getByRole("button", { name: "Withdraw: Keep each layer small." });
+
+    await test.step("1. go to Withdraw with Tab and press Enter: the focus is visible, and the kernel reads one control", async () => {
+      await steer.focus();
+      for (let step = 0; step < 40; step += 1) {
+        if (await withdraw.evaluate((button) => button === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(withdraw, WITHDRAW).toBeFocused();
+      await expect(withdraw, WITHDRAW).toHaveAttribute("data-focus-visible", "true");
+      const sent = postedControl(page);
+      await page.keyboard.press("Enter");
+      expect((await sent).status(), `${STORE}: the control is written`).toBe(201);
+      expect((await kernel.readControls(0)).controls, WITHDRAW).toEqual([
+        expect.objectContaining({
+          kind: "steering.withdraw",
+          target: null,
+          data: { directive: "N-003" },
+        }),
+      ]);
+      await expect(steer.getByTestId("steer-withdraw-control"), WITHDRAW).toHaveAttribute(
+        "data-control-status",
+        "sent",
+      );
+    });
+
+    await test.step("2. run axe on Steer and control in both themes: 0 violations", async () => {
+      await expect(steer.getByRole("list", { name: "Withdrawn" }), WITHDRAW).toBeVisible();
+      await injectAxe(page);
+      await expectNoWcagAaViolationsBothThemes(page, `${WITHDRAW}: the steer screen`);
     });
   });
 });
