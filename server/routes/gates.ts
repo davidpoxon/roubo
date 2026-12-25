@@ -411,9 +411,8 @@ function deriveBlockedBy(
 // each, attach its `signedOff` signal, then derive each gate's upstream
 // `blockedBy` from the whole set's sign-off state (#914). Shared by the two
 // GET handlers and the merge / split re-projection so every gate response carries
-// the same fields (milestone + gatingCaseIds + blockedBy). The single-gate GET
-// still projects the whole set so the requested gate's upstream sign-off state is
-// known; `namedId` is that gate.
+// the same fields (milestone + gatingCaseIds + blockedBy). `namedId` is the gate
+// that a request is about, if it is about one.
 async function projectGates(
   projectId: string,
   repoPath: string,
@@ -433,6 +432,20 @@ async function projectGates(
   const signedOffById = new Map(signed.map((g) => [g.gateId, g.signedOff]));
   const blockedByById = deriveBlockedBy(repoPath, gates, signedOffById);
   return signed.map((g) => ({ ...g, blockedBy: blockedByById.get(g.gateId) ?? [] }));
+}
+
+// Project one gate, for a request that names it. `blockedBy` needs the sign-off state
+// of the gates before it, and those are always in its own spec, so the tracker is
+// asked for no gate of another spec (#2077).
+async function projectGate(
+  projectId: string,
+  repoPath: string,
+  gates: readonly LoadedVerifyUnit[],
+  { slug, unit }: LoadedVerifyUnit,
+): Promise<ProjectedGateStateResponse | undefined> {
+  const ofSpec = gates.filter((g) => g.slug === slug);
+  const states = await projectGates(projectId, repoPath, ofSpec, unit.id);
+  return states.find((g) => g.gateId === unit.id);
 }
 
 // Build the WU- -> test_case_ids map a split needs, for every spec the loaded
@@ -540,14 +553,11 @@ router.get(
     try {
       const repoPath = resolveRepoPath(req.params.projectId);
       const { gates } = effectiveGates(repoPath, req.params.projectId);
-      // Project the whole effective set (not just the requested gate) so this
-      // gate's upstream `blockedBy` reflects its siblings' sign-off state (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
-      const state = states.find((g) => g.gateId === req.params.gateId);
-      if (state === undefined) {
+      const loaded = gates.find((g) => g.unit.id === req.params.gateId);
+      if (loaded === undefined) {
         throw new RouteError(404, `Gate '${req.params.gateId}' not found`);
       }
-      res.json(state);
+      res.json(await projectGate(req.params.projectId, repoPath, gates, loaded));
     } catch (err) {
       handleError(res, err);
     }
@@ -892,10 +902,9 @@ router.post(
       for (const target of targets) {
         await closeGate(req.params.projectId, target);
       }
-      // Re-project the whole effective set so the response carries the updated
-      // signedOff plus milestone / gatingCaseIds / blockedBy (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
-      res.json(states.find((g) => g.gateId === req.params.gateId));
+      // Project the gate again so the response carries the updated signedOff plus
+      // milestone / gatingCaseIds / blockedBy (#914).
+      res.json(await projectGate(req.params.projectId, repoPath, gates, loaded));
     } catch (err) {
       handleError(res, err);
     }
@@ -939,10 +948,9 @@ router.delete(
       for (const target of targets) {
         await reopenGate(req.params.projectId, target);
       }
-      // Re-project the whole effective set so the response carries the updated
-      // signedOff plus milestone / gatingCaseIds / blockedBy (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
-      res.json(states.find((g) => g.gateId === req.params.gateId));
+      // Project the gate again so the response carries the updated signedOff plus
+      // milestone / gatingCaseIds / blockedBy (#914).
+      res.json(await projectGate(req.params.projectId, repoPath, gates, loaded));
     } catch (err) {
       handleError(res, err);
     }

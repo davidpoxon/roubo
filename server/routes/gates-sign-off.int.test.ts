@@ -323,6 +323,28 @@ describe("GET /:projectId/gates/:gateId derives signedOff from the tracker issue
     expect(res.body).toMatchObject({ status: "failed", openBlockers: [] });
   });
 
+  it("asks the tracker only for gates of the spec of the gate, on each route of one gate (#2077)", async () => {
+    gatesOf(
+      gate("WU-040", ["TC-024"], { tracker: trackerOf("o/r#451") }),
+      gate("WU-060", ["TC-024"], { tracker: trackerOf("o/r#452"), depends_on: ["WU-040"] }),
+    );
+    writeWorkUnits(repo, "beta", [gate("WU-900", ["TC-900"], { tracker: trackerOf("o/r#900") })]);
+    const plan = writePlan(repo, "beta", [oneStepCase("TC-900")]);
+    writeCaseResults(repo, "beta", plan, { "TC-900": "passed" });
+    for (const id of ["o/r#451", "o/r#452", "o/r#900"]) tracker.open(id);
+    const asked = () => [
+      ...new Set(tracker.calls().map((call) => (call.params as { externalId: string }).externalId)),
+    ];
+
+    const read = await request(app).get("/p1/gates/WU-060");
+    expect(read.body).toMatchObject({ gateId: "WU-060", blockedBy: ["WU-040"] });
+    await request(app).post("/p1/gates/WU-040/sign-off").expect(200);
+    expect((await request(app).get("/p1/gates/WU-060")).body.blockedBy).toEqual([]);
+    await request(app).delete("/p1/gates/WU-040/sign-off").expect(200);
+
+    expect(asked().sort()).toEqual(["o/r#451", "o/r#452"]);
+  });
+
   it("lists a non-passed gate WITHOUT any plugin RPC (bounds RPCs)", async () => {
     tracker.closed("o/r#451");
     verified({ "TC-024": "not_started" });
