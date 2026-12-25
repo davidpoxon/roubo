@@ -429,6 +429,12 @@ test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the k
       expect((await kernel.readControls(0)).controls, LEDGER).toEqual([
         expect.objectContaining({ kind: "ledger.accept", data: { digest: "b81d07c" } }),
       ]);
+      // The accept waits for the kernel, and its button keeps the focus.
+      await expect(dialog.getByTestId("ledger-accept-state"), LEDGER).toBeVisible();
+      await expect(
+        dialog.getByTestId("ledger-accept"),
+        `${LEDGER}: the accept keeps the focus`,
+      ).toBeFocused();
       patch = {
         ...patch,
         ledger: { pending: null, repairs: 1 },

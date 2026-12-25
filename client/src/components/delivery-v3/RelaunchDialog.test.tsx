@@ -2,7 +2,7 @@
 // stopped host in the line and in the strip, the host outside Roubo, the
 // dialog of a relaunch with a live session, and the dialog that changes the
 // model and the effort before the start.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentPluginState, DeliveryAgentParams } from "@roubo/shared";
@@ -268,6 +268,30 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("dcb_wu_048 the start with Enter keeps the focus while it waits, sends one request, and Escape closes the dialog", async () => {
+    server.hold(RESUME_DELIVERY);
+    renderTab(viewOf(121, ENDED), { agentParams: { model: "model-a" } });
+    const user = userEvent.setup();
+
+    await user.click(within(strip()).getByRole("button", { name: "Change model" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: /Model$/ });
+    const start = within(dialog).getByRole("button", { name: "Start the host" });
+    act(() => start.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(start).toHaveTextContent("Starting..."));
+    // A browser takes the focus from a disabled button, and jsdom does not: so
+    // the test reads that the button is not disabled.
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).not.toBeDisabled();
+    expect(start).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(server.requests(RESUME_DELIVERY)).toHaveLength(1));
+    expect(server.requests(SET_DELIVERY_AGENT_PARAMS)).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("dcb_tc_106 a failed write of the choice starts no session", async () => {
     server.answer(
       SET_DELIVERY_AGENT_PARAMS,
@@ -386,7 +410,7 @@ describe("the dialogs of the relaunch", () => {
       ),
     ).toBeInTheDocument();
     const start = within(dialog).getByRole("button", { name: "Start the host" });
-    await waitFor(() => expect(start).toBeEnabled());
+    await waitFor(() => expect(start).not.toHaveAttribute("aria-disabled"));
     await userEvent.setup().click(start);
     expect(onStart).toHaveBeenCalledWith({});
   });
@@ -456,17 +480,20 @@ describe("the choice of the model while a choice probe has no answer", () => {
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
     const start = within(dialog).getByRole("button", { name: "Start the host" });
-    await waitFor(() => expect(start).toBeEnabled());
+    await waitFor(() => expect(start).not.toHaveAttribute("aria-disabled"));
     await userEvent.setup().click(start);
     expect(onStart).toHaveBeenCalledWith({ model: "model-probed", effort: "medium" });
   });
 
   it("dcb_tc_106 the start waits while a probe of the model still runs", async () => {
     server.answer("GET /agents", { agents: [probedAgent("loading")] });
-    renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
+    const onStart = renderModelDialog({ savedParams: { model: "model-probed", effort: "medium" } });
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("button", { name: /Effort$/ });
-    expect(within(dialog).getByRole("button", { name: "Start the host" })).toBeDisabled();
+    const start = within(dialog).getByRole("button", { name: "Start the host" });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(start);
+    expect(onStart).not.toHaveBeenCalled();
   });
 });
 

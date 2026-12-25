@@ -18,7 +18,7 @@ import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import { DIALOG_FRAME_CLASS, DIALOG_OVERLAY_CLASS } from "../ui/Dialog";
-import { FIELD_ERROR_CLASS } from "../ui/styles";
+import { FIELD_ERROR_CLASS, WAITING_PRIMARY_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
 
 // The change view of a changed ledger (DCB-WU-030), a dialog over the v3
@@ -41,8 +41,10 @@ import ControlState from "./ControlState";
 // in it runs (DCB-TC-096, see selectors/ledger.ts).
 //
 // The state of the last accept of the change shows under the rows: sent until
-// the kernel reads it, then applied or refused. Once the kernel applies it,
-// the record has no change and the tab closes the dialog.
+// the kernel reads it, then applied or refused. Until then the accept is
+// `aria-disabled` and sends nothing, because a disabled button can lose the
+// focus, and Escape then does not close the dialog. Once the kernel applies
+// it, the record has no change and the tab closes the dialog.
 
 // A column head, as the prototype has it: small, in the secondary tone, as
 // written.
@@ -67,7 +69,7 @@ export function LedgerChangeDialog({
   onAccept: (digest: string) => void;
   onClose: () => void;
 }) {
-  const waiting = state?.status === "sent";
+  const waits = isSending || state?.status === "sent";
   return (
     <ModalOverlay
       isOpen
@@ -178,8 +180,11 @@ export function LedgerChangeDialog({
                 variant="primary"
                 data-testid="ledger-accept"
                 data-digest={change.digest}
-                isDisabled={isSending || waiting}
-                onPress={() => onAccept(change.digest)}
+                aria-disabled={waits || undefined}
+                className={WAITING_PRIMARY_CLASS}
+                onPress={() => {
+                  if (!waits) onAccept(change.digest);
+                }}
               >
                 {isSending && <Spinner />}
                 Accept ledger {change.digest}
