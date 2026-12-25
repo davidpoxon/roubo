@@ -172,6 +172,31 @@ describe("eventText", () => {
     ).toBe("Moved to f00ba44");
   });
 
+  it.each([
+    [null, "Directive: Keep the parser small."],
+    ["2026-12-15T09:50:00Z", "Directive withdrawn: Keep the parser small."],
+  ])(
+    "tells a directive that was withdrawn from a new one: withdrawn_at %s",
+    (withdrawnAt, text) => {
+      const event: DeliveryV3Event = {
+        ...HEAD,
+        seq: 5,
+        kind: "directive.added",
+        subject: "dir-1",
+        data: {
+          id: "dir-1",
+          source: "bench",
+          seq: 1,
+          text: "Keep the parser small.",
+          units: ["WU-003"],
+          at: HEAD.at,
+          withdrawn_at: withdrawnAt,
+        },
+      };
+      expect(eventText(event, 3)).toBe(text);
+    },
+  );
+
   it("gives each event the short word of its row", () => {
     expect(eventLabel(owedEvent(1, "WU-005", 2))).toBe("owes");
     expect(eventLabel(returned(2, "WU-005", "failed"))).toBe("session");

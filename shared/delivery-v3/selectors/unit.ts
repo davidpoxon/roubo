@@ -249,7 +249,9 @@ export function eventText(event: DeliveryV3Event, roundLimit: number): string {
     case "decision.resolved":
       return `Decision ${event.data.status}${event.data.answer === null ? "" : `: ${event.data.answer}`}`;
     case "directive.added":
-      return `Directive: ${event.data.text}`;
+      return event.data.withdrawn_at === null
+        ? `Directive: ${event.data.text}`
+        : `Directive withdrawn: ${event.data.text}`;
     case "agent.started":
       return event.data.role === null ? "An agent started" : `The ${event.data.role} started`;
     case "agent.returned":
