@@ -53,7 +53,9 @@ function Toast({
         role="status"
         className="flex items-center gap-3 bg-bg-surface border border-border rounded-control px-4 py-2.5 shadow-elevation-0"
       >
-        <p className="text-13 text-text-primary min-w-0 truncate">{toast.message}</p>
+        <p className="text-13 text-text-primary min-w-0 break-words line-clamp-6">
+          {toast.message}
+        </p>
         {toast.action && (
           <Button
             onPress={handleAction}

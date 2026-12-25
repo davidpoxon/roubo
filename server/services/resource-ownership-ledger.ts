@@ -119,6 +119,24 @@ export function clearEntry(pluginId: string, projectId: string | undefined, benc
 }
 
 /**
+ * Takes everything from the ledger entry for (pluginId, projectId, benchId) but
+ * these compose projects: their containers can run on, and the entry is the only
+ * record of them (#2052). The next startup sweep takes them down.
+ */
+export function keepComposeProjects(
+  pluginId: string,
+  projectId: string | undefined,
+  benchId: number,
+  composeProjects: string[],
+): void {
+  const data = loadState();
+  data.resourceOwnership = (data.resourceOwnership ?? []).map((e) =>
+    sameKey(e, pluginId, projectId, benchId) ? { ...e, processIds: [], composeProjects } : e,
+  );
+  saveState(data);
+}
+
+/**
  * Persists `entries` after a single-resource removal, dropping the now-empty
  * entry (no processes and no compose projects) so a fully stopped component
  * leaves no dangling row for the orphan sweep to re-reap.

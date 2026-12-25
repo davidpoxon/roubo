@@ -510,7 +510,7 @@ describe("teardownBench", () => {
     expect(bench.status).toBe("error");
     expect(bench.error).not.toContain("workspace directory");
     expect(bench.error).not.toContain("branch bench-1");
-    expect(bench.error).toMatch(/Nothing was left behind/i);
+    expect(bench.error).toContain("The workspace was not removed.");
     expect(stateService.removeBench).not.toHaveBeenCalled();
     expect(benchManager.getBench("test-project", 1)).toBeDefined();
   });

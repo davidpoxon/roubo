@@ -173,6 +173,22 @@ async function stopComponents(bench: Bench): Promise<void> {
   await benchManager.stopAllComponents(bench.projectId, bench.id);
 }
 
+// Stops the components before the component root changes. When one does not
+// stop, as when Docker does not run, the others start again and nothing moves.
+async function stopComponentsOrStay(bench: Bench, running: string[]): Promise<void> {
+  try {
+    await stopComponents(bench);
+  } catch (err) {
+    const stopped = running.filter((name) => bench.components[name]?.status === "stopped");
+    await restartComponents(bench, stopped);
+    throw new GatePinError(
+      `Could not stop the components of the bench: ${(err as Error).message}`,
+      "GATE_PIN_FAILED",
+      500,
+    );
+  }
+}
+
 // Restarts the named components from the bench's current component root and
 // waits until each launch settles. A failure is logged, not thrown: the bench
 // shows a component that cannot start on its own card.
@@ -400,7 +416,7 @@ async function pinGateCommit(bench: Bench, input: OpenGatePinInput): Promise<Pin
   // 2. The components.
   const running = runningComponents(bench);
   const setupBefore = setupFlags(bench);
-  await stopComponents(bench);
+  await stopComponentsOrStay(bench, running);
 
   // 3. The detached worktree.
   const added = await git(["worktree", "add", "--detach", pinPath, base], workspacePath);
@@ -415,7 +431,11 @@ async function pinGateCommit(bench: Bench, input: OpenGatePinInput): Promise<Pin
 
   // Undoes the pin after a failed step, and hands back the error to throw.
   const abandon = async (err: GatePinError): Promise<GatePinError> => {
-    await stopComponents(bench);
+    await stopComponents(bench).catch((stopErr: Error) => {
+      console.warn(
+        `[gate-pin] Could not stop the components of bench ${bench.id}: ${stopErr.message}`,
+      );
+    });
     bench.gatePin = undefined;
     for (const [name, done] of setupBefore) {
       const status = bench.components?.[name];
@@ -525,8 +545,8 @@ function smokeVerdict(problem: string | undefined): BenchSittingSmokeCheck {
  * SITTING_BUSY while another open or close of the bench runs, 409
  * GATE_PIN_LEFTOVER when the bench holds a pin with no sitting (nothing moved;
  * the close releases it), 409 GATE_PIN_PATH_TAKEN when a leftover directory
- * holds the pin path, 500 GATE_PIN_FAILED when git cannot add the worktree or
- * the pin is not at the commit, and 409 BUILD_NOT_SMOKE_CHECKED when the pin's
+ * holds the pin path, 500 GATE_PIN_FAILED when a component does not stop, git
+ * cannot add the worktree or the pin is not at the commit, and 409 BUILD_NOT_SMOKE_CHECKED when the pin's
  * setup, the restart of its components or the smoke check fails. After each
  * failure once the components stopped, they restart from the workspace before
  * it throws.
@@ -895,8 +915,8 @@ export function forgetGateSittingWatches(): void {
  * and restarts the components that ran, from the workspace, waiting until each
  * launch settles. Throws GatePinError: 404 SITTING_NOT_FOUND when the bench has
  * no sitting and no pin, 409 SITTING_BUSY as the open, and 500 GATE_PIN_FAILED when
- * git cannot remove the pin (the sitting stays, and the components that ran
- * restart from the pin).
+ * a component does not stop or git cannot remove the pin (the sitting stays, and
+ * the components that ran restart from the pin).
  */
 export function closeGatePin(bench: Bench): Promise<void> {
   return exclusive(bench, async () => {
@@ -905,7 +925,7 @@ export function closeGatePin(bench: Bench): Promise<void> {
     }
     const workspacePath = assertSafeWorkspacePath(bench.workspacePath);
     const running = runningComponents(bench);
-    await stopComponents(bench);
+    await stopComponentsOrStay(bench, running);
 
     const recorded = bench.gatePin?.workspacePath;
     if (recorded !== undefined) {

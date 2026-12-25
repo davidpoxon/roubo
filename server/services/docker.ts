@@ -85,6 +85,13 @@ export async function composeUp(
   return { success: true, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** Throws what Docker said when a command failed (#2052). */
+function assertDone({ code, stdout, stderr }: RunCommandResult): void {
+  if (code === 0) return;
+  throw new Error(stderr.trim() || stdout.trim() || `docker compose ended with code ${code}`);
+}
+
+/** Stops a service, or each service of the file. Throws when Docker did not do it. */
 export async function composeStop(
   projectName: string,
   composeFile: string,
@@ -101,19 +108,22 @@ export async function composeStop(
   const args = ["compose", "-f", composeFileName, "-p", projectName, "stop"];
   if (service) args.push(service);
 
-  const { code } = await runCommand("docker", args, composeDir);
+  let result = await runCommand("docker", args, composeDir);
   // Compose needs the file only for the `pre_stop` hooks of the service. It ends
   // with an error when the file asks for a variable, so stop the service without
   // the file then (#2049).
-  if (code !== 0 && service) {
-    await runCommand("docker", ["compose", "-p", projectName, "stop", service], process.cwd());
+  if (result.code !== 0 && service) {
+    const byName = ["compose", "-p", projectName, "stop", service];
+    result = await runCommand("docker", byName, process.cwd());
   }
+  assertDone(result);
 }
 
 /**
  * Takes down the services of one compose file, and runs their `pre_stop` hooks.
- * It does nothing when the file asks for a variable (#2049), and the services of
- * another file of the project stay. `composeDownByProject` takes down all.
+ * The services of another file of the project stay. Throws when Docker did not do
+ * it, as for a file that asks for a variable (#2049): `composeDownByProject` needs
+ * no file, and takes down all.
  */
 export async function composeDown(
   projectName: string,
@@ -124,10 +134,12 @@ export async function composeDown(
   const composeFileName = path.basename(composeFile);
 
   await endStartingCommands(projectName);
-  await runCommand(
-    "docker",
-    ["compose", "-f", composeFileName, "-p", projectName, "down", "-v"],
-    composeDir,
+  assertDone(
+    await runCommand(
+      "docker",
+      ["compose", "-f", composeFileName, "-p", projectName, "down", "-v"],
+      composeDir,
+    ),
   );
 }
 
@@ -138,11 +150,14 @@ export async function composeDown(
  * So it takes down what each compose file of a bench started, and a file that
  * asks for a variable does not stop it (#2048, #2049). It runs no `pre_stop`
  * hook, because only the file has them. Runs from `process.cwd()`: the directory
- * is irrelevant when the project is selected by name.
+ * is irrelevant when the project is selected by name. Throws when Docker did not do
+ * it, for example because it does not run (#2052).
  */
 export async function composeDownByProject(projectName: string): Promise<void> {
   await endStartingCommands(projectName);
-  await runCommand("docker", ["compose", "-p", projectName, "down", "-v"], process.cwd());
+  assertDone(
+    await runCommand("docker", ["compose", "-p", projectName, "down", "-v"], process.cwd()),
+  );
 }
 
 export async function composeRunInit(opts: {

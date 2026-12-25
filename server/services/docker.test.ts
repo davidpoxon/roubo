@@ -153,6 +153,16 @@ describe("composeDown", () => {
   });
 });
 
+it.each([
+  [{ stdout: "", stderr: "no daemon\n" }, "no daemon"],
+  [{ stdout: "no such file\n", stderr: "" }, "no such file"],
+  [{ stdout: "", stderr: "" }, "docker compose ended with code 1"],
+])("composeDown throws what Docker said (#2052): %o", async (output, message) => {
+  mockRunCommand.mockResolvedValue({ code: 1, ...output });
+
+  await expect(composeDown("p", "docker-compose.yml", "/repo")).rejects.toThrow(message);
+});
+
 describe("composeDownByProject", () => {
   it("downs by project name alone, without a -f compose file (#657)", async () => {
     mockRunCommand.mockResolvedValue({ code: 0, stdout: "", stderr: "" });

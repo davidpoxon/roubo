@@ -237,7 +237,7 @@ DELETE /api/projects/:projectId/benches/:id?removeWorkspace=true&force=true
 - `removeWorkspace=true` (default `false`) deletes the git worktree from disk in addition to freeing the bench number.
 - `force=true` overrides the dirty-worktree safety check that otherwise blocks workspace removal when uncommitted work is present.
 
-Returns `202 Accepted` with the `Bench` (teardown is async; poll for `status: "idle"` after deletion).
+Returns `202 Accepted` with the `Bench`. The teardown runs after the answer: poll until the bench gives `404`. When a step fails, for example because Docker does not run, the bench stays with `status: "error"` and the reason in `error`. Clear it again to retry.
 
 - `404` if no such bench
 - `409 bench-dirty` with `reasons: DirtyReason[]` if the worktree has uncommitted work and `force` was not set
@@ -262,6 +262,8 @@ POST /api/projects/:projectId/benches/:id/stop
 
 Stops every component (reverse dependency order). Awaits clean shutdown. Returns the updated `Bench`.
 
+- `500` with the text of Docker in `error` when a container does not stop, for example because Docker does not run. The other components stop. The one that did not keeps its status, so you can stop it again.
+
 ---
 
 ## Components
@@ -279,6 +281,8 @@ Useful when one component crashed and you do not want to restart the whole bench
 ```
 POST /api/projects/:projectId/benches/:id/components/:name/stop
 ```
+
+- `500` as for [Stop all components](#stop-all-components).
 
 ### Stream-like logs (polling)
 

@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { waitFor } from "@testing-library/react";
-import { renderHookWithProviders } from "../test/renderWithProviders";
+import type { ReactNode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, screen, waitFor } from "@testing-library/react";
+import ToastProvider from "../components/ToastProvider";
+import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import {
   useAllBenches,
   useProjectBenches,
@@ -14,7 +17,7 @@ import {
   useCleanupAndRetryBench,
   useRestartBenchWithConfig,
 } from "./useBenches";
-import { server } from "../test/fake-server";
+import { refusal, server } from "../test/fake-server";
 import { makeBench } from "../test/projects";
 
 const TEARDOWN_BENCH = "DELETE /projects/:projectId/benches/:benchId";
@@ -214,16 +217,30 @@ describe("useRestartBenchWithConfig", () => {
   });
 });
 
+const inApp = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={makeQueryClient()}>
+    <ToastProvider>{children}</ToastProvider>
+  </QueryClientProvider>
+);
+
 describe("useStopBench", () => {
   it("calls stopBench with projectId and benchId", async () => {
     const bench = makeBench({ id: 1, projectId: "p1", status: "idle" });
     server.answer("POST /projects/:projectId/benches/:benchId/stop", bench);
-    const { result } = renderHookWithProviders(() => useStopBench());
+    const { result } = renderHook(() => useStopBench(), { wrapper: inApp });
     result.current.mutate({ projectId: "p1", benchId: 1 });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(server.requests("POST /projects/:projectId/benches/:benchId/stop")).toEqual([
       { path: "/projects/p1/benches/1/stop" },
     ]);
+  });
+
+  it("shows why the bench does not stop (#2052)", async () => {
+    const stop = "POST /projects/:projectId/benches/:benchId/stop";
+    server.answer(stop, refusal(500, { error: "no daemon" }));
+    const { result } = renderHook(() => useStopBench(), { wrapper: inApp });
+    result.current.mutate({ projectId: "p1", benchId: 1 });
+    expect(await screen.findByRole("status")).toHaveTextContent("Stop failed: no daemon");
   });
 });
 
@@ -244,11 +261,19 @@ describe("useStopComponent", () => {
   it("calls stopComponent with projectId, benchId, and component", async () => {
     const bench = makeBench({ id: 1, projectId: "p1", status: "active" });
     server.answer("POST /projects/:projectId/benches/:benchId/components/:component/stop", bench);
-    const { result } = renderHookWithProviders(() => useStopComponent());
+    const { result } = renderHook(() => useStopComponent(), { wrapper: inApp });
     result.current.mutate({ projectId: "p1", benchId: 1, component: "backend" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(
       server.requests("POST /projects/:projectId/benches/:benchId/components/:component/stop"),
     ).toEqual([{ path: "/projects/p1/benches/1/components/backend/stop" }]);
+  });
+
+  it("shows why the component does not stop (#2052)", async () => {
+    const stop = "POST /projects/:projectId/benches/:benchId/components/:component/stop";
+    server.answer(stop, refusal(500, { error: "no daemon" }));
+    const { result } = renderHook(() => useStopComponent(), { wrapper: inApp });
+    result.current.mutate({ projectId: "p1", benchId: 1, component: "db" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Stop failed: no daemon");
   });
 });

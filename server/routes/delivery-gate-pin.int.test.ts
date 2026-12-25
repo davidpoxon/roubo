@@ -616,6 +616,59 @@ describe("the gate pin of a sitting", () => {
     expect(bench.gatePin).toBeUndefined();
   });
 
+  // As when Docker does not run (#2052): `web` stops, and `worker` does not.
+  function stopFailsOnce(): void {
+    vi.mocked(benchManager.stopAllComponents).mockImplementationOnce(async () => {
+      bench.components.web.status = "stopped";
+      throw new Error("no daemon");
+    });
+  }
+
+  it("SB-TC-059 moves nothing when a component does not stop, and starts the others again", async () => {
+    bench.components.worker.status = "running";
+    stopFailsOnce();
+
+    const res = await openSitting();
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({
+      code: "GATE_PIN_FAILED",
+      error: expect.stringContaining("no daemon"),
+    });
+    expect(startedNames).toEqual([["web"]]);
+    expect(bench.components.worker.status).toBe("running");
+    expectNoPin();
+  });
+
+  it("SB-TC-059 removes the pin of a refused open when a component does not stop", async () => {
+    serverStatus = 503;
+    expect(await crossCheckClasses()).toEqual([]);
+    vi.mocked(benchManager.startComponentsAndWait).mockImplementationOnce(async () => {
+      bench.components.web = { ...bench.components.web, status: "running", url: serverUrl };
+      stopFailsOnce();
+      return bench;
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-b" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("BUILD_NOT_SMOKE_CHECKED");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no daemon"));
+    expectNoPin();
+  });
+
+  it("SB-TC-060 a close keeps the sitting when a component does not stop", async () => {
+    const opened = await openSitting();
+    startedNames = [];
+    stopFailsOnce();
+
+    const res = await request(app).delete(`${base}/sittings/current`);
+    expect(res.status).toBe(500);
+    expect(res.body.error).toContain("no daemon");
+    expect(bench.deliverySitting).toEqual(opened.body);
+    expect(fs.existsSync(pin)).toBe(true);
+    expect(startedNames).toEqual([["web"]]);
+  });
+
   it("SB-TC-060 a close that cannot remove the pin answers 500 GATE_PIN_FAILED and keeps the sitting", async () => {
     const opened = await openSitting();
     expect(opened.status).toBe(201);
