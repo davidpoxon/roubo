@@ -438,17 +438,16 @@ describe("startAllComponents / stopAllComponents", () => {
     );
   });
 
-  it("clears any residual ledger entries for the bench on a full stop (CP-TC-033 S008-O03)", async () => {
+  it("clears any residual process of the bench from the ledger on a full stop (CP-TC-033 S008-O03)", async () => {
     setupExistingBench();
     setupProcessMocks();
-    // A residual bench-scoped row (e.g. a shared compose project) still recorded.
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "database",
         projectId: "test-project",
         benchId: 1,
-        processIds: [],
-        composeProjects: ["roubo-test-project-bench-1"],
+        processIds: ["database:test-project:1:extra"],
+        composeProjects: [],
       },
     ]);
 
@@ -481,12 +480,10 @@ describe("startAllComponents / stopAllComponents", () => {
 
     await benchManager.stopAllComponents("test-project", 1);
 
-    expect(ledgerService.clearEntry).toHaveBeenCalledTimes(1);
-    expect(ledgerService.clearEntry).not.toHaveBeenCalledWith(
-      "database",
-      "other-project",
-      expect.anything(),
-    );
+    expect(vi.mocked(ledgerService.stopComposeProject).mock.calls).toEqual([
+      ["database", "test-project", 1, "roubo-test-project-bench-1"],
+    ]);
+    expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("database", "other-project", 1);
   });
 
   // #888 review follow-ups: finding #2's switch to trusting the descriptor

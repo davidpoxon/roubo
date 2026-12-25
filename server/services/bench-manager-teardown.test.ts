@@ -510,7 +510,7 @@ describe("teardownBench", () => {
     expect(bench.status).toBe("error");
     expect(bench.error).not.toContain("workspace directory");
     expect(bench.error).not.toContain("branch bench-1");
-    expect(bench.error).toMatch(/Nothing was left behind/i);
+    expect(bench.error).toContain("The workspace was not removed.");
     expect(stateService.removeBench).not.toHaveBeenCalled();
     expect(benchManager.getBench("test-project", 1)).toBeDefined();
   });
@@ -1278,20 +1278,14 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       expect(dockerService.composeDownByProject).toHaveBeenCalled();
       expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
       // The compose project bench 1 could not take down stays in the ledger, so
-      // the startup sweep still takes it down.
-      expect(ledgerService.removeComposeProject).not.toHaveBeenCalledWith(
-        "database",
-        "test-project",
-        1,
-        expect.anything(),
-      );
+      // the startup sweep still takes it down. Its processes were stopped, so
+      // their rows go (#1499).
       expect(ledgerService.clearEntry).not.toHaveBeenCalled();
-      // Its processes were stopped, so their rows go (#1499).
-      expect(ledgerService.removeProcess).toHaveBeenCalledWith(
+      expect(ledgerService.keepComposeProjects).toHaveBeenCalledWith(
         "database",
         "test-project",
         1,
-        "database:test-project:1:db:migration",
+        ["roubo-test-project-bench-1"],
       );
       expect(warnings.some((w) => w.includes("stays in the ledger"))).toBe(true);
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 7);

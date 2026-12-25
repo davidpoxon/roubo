@@ -70,6 +70,8 @@ vi.mock("../services/resource-ownership-ledger.js", () => ({
   recordComposeProject: vi.fn(),
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
+  stopComposeProject: vi.fn(),
+  keepComposeProjects: vi.fn(),
 }));
 
 vi.mock("../services/process-manager.js", () => ({

@@ -29,6 +29,7 @@ import { removeConsent, upsertConsent } from "../services/plugin-consent-state.j
 import * as pluginManager from "../services/plugin-manager.js";
 import { getProcessPid, stopAllProcesses } from "../services/process-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
+import * as ledger from "../services/resource-ownership-ledger.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { cleared } from "../test/benches.js";
@@ -571,7 +572,7 @@ describe("the components of a bench", () => {
         `cd "${inDocker("")}"`,
         'case " $* " in',
         '*" up "*) echo $$ > up.tmp; mv up.tmp up; while [ ! -e pulled ]; do sleep 0.02; done; touch container ;;',
-        '*" down "*) rm -f container ;;',
+        '*" down "*) if [ -e off ]; then exit 1; fi; rm -f container ;;',
         "esac",
       ];
       fs.mkdirSync(inDocker(""));
@@ -612,15 +613,33 @@ describe("the components of a bench", () => {
         expect(await containerIsLeft()).toBe(false);
       },
     );
+
+    it("keep the bench when Docker does not take the project down (#2052)", async () => {
+      fs.writeFileSync(inDocker("off"), "");
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await waitFor(() => bench.status === "error");
+      await started;
+      expect(bench.error).toContain("docker compose ended with code 1");
+
+      fs.rmSync(inDocker("off"));
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+    });
   });
 
   // The stand-in for `docker` selects containers as Compose does: by the services
   // of a file, or by the project. It runs a hook only when it has the file. A
   // command that is not of Compose can only be for the container of the user.
   describe("with containers", () => {
+    const noDocker = "failed to connect to the docker API";
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
     const containers = (project = getComposeProjectName("p1", 1)) =>
       fs.readdirSync(inDocker(project)).sort();
+    const running = () =>
+      containers().filter(
+        (name) =>
+          fs.readFileSync(inDocker(`${getComposeProjectName("p1", 1)}/${name}`), "utf-8") === "up",
+      );
     const hooks = () => fs.readFileSync(inDocker("hooks"), "utf-8").split("\n").filter(Boolean);
     const docker = (service: string) => ({
       plugin: { id: "runner" },
@@ -636,6 +655,7 @@ describe("the components of a bench", () => {
       const script = [
         "#!/bin/sh",
         `cd "${inDocker("")}"`,
+        `if [ -e off ]; then echo "${noDocker}" >&2; exit 1; fi`,
         'if [ "$1" != compose ]; then rm -f other/*; exit; fi',
         "file=",
         'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
@@ -643,8 +663,8 @@ describe("the components of a bench", () => {
         'mkdir -p "$3"; cd "$3"; shift 3',
         'hook() { if [ -e "$file" ]; then echo "$file" >> ../hooks; fi; }',
         'case "$1" in',
-        'up) touch "$3" ;;',
-        'stop) hook; rm -f "$2" ;;',
+        'up) printf up > "$3" ;;',
+        'stop) hook; if [ -e "$2" ]; then printf stopped > "$2"; fi ;;',
         'down) hook; if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
         "esac",
       ];
@@ -667,10 +687,10 @@ describe("the components of a bench", () => {
       addWorktree({ db: docker("db"), cache: docker("cache") });
       await start("db").expect(200);
       await start("cache").expect(200);
-      expect(containers()).toEqual(["cache", "db"]);
+      expect(running()).toEqual(["cache", "db"]);
 
       await request(app).post(`${url}/components/db/stop`).expect(200);
-      expect(containers()).toEqual(["cache"]);
+      expect(running()).toEqual(["cache"]);
     });
 
     it.each(takedowns)("leave no container when the bench %s (#2049)", async (_, takeDown) => {
@@ -704,6 +724,205 @@ describe("the components of a bench", () => {
 
       await takeDown(bench);
       expect(hooks().sort()).toEqual(["cache", "db"]);
+    });
+
+    describe("while Docker does not run (#2052)", () => {
+      const composeProjects = () => ledger.getAllEntries().flatMap((row) => row.composeProjects);
+      const stopDocker = () => fs.writeFileSync(inDocker("off"), "");
+      const startDocker = () => fs.rmSync(inDocker("off"));
+      let bench: Bench;
+
+      beforeEach(async () => {
+        const Labels = {
+          "com.docker.compose.project": getComposeProjectName("p1", 1),
+          "com.docker.compose.service": "db",
+        };
+        listContainers.mockResolvedValue([{ ...container, Status: "Up 1 second", Labels }]);
+        bench = addWorktree({ backend: runs(), db: docker("db") });
+        await start("backend").expect(200);
+        await start("db").expect(200);
+        stopDocker();
+      });
+
+      it("say why they do not stop, and stop once Docker runs", async () => {
+        const res = await request(app).post(`${url}/components/db/stop`).expect(500);
+        expect(res.body.error).toBe(noDocker);
+        expect(bench.components.db.status).toBe("running");
+
+        startDocker();
+        await request(app).post(`${url}/components/db/stop`).expect(200);
+        expect(running()).toEqual([]);
+      });
+
+      it("hold up no other component when the bench stops", async () => {
+        const res = await request(app).post(`${url}/stop`).expect(500);
+        expect(res.body.error).toBe(noDocker);
+        expect(bench.components).toMatchObject({
+          backend: { status: "stopped" },
+          db: { status: "running" },
+        });
+
+        startDocker();
+        await request(app).post(`${url}/stop`).expect(200);
+        expect(running()).toEqual([]);
+        expect(composeProjects()).toEqual([]);
+      });
+
+      it("keep the bench when it is cleared, until Docker runs", async () => {
+        const clear = () => request(app).delete(`${url}?removeWorkspace=true&force=true`);
+        await clear().expect(202);
+        await waitFor(() => bench.status === "error");
+        expect(bench.error).toBe(
+          `Teardown failed: ${noDocker}\nThe workspace was not removed.\n` +
+            "The bench was kept, so you can clear it again to retry.",
+        );
+        expect(bench.teardownSteps).toContainEqual(
+          expect.objectContaining({ id: "docker-down", status: "error", error: noDocker }),
+        );
+        expect(fs.existsSync(workspacePath)).toBe(true);
+
+        startDocker();
+        await clear().expect(202);
+        await waitFor(() => benchManager.getBench("p1", 1) === undefined);
+        expect(containers()).toEqual([]);
+        expect(composeProjects()).toEqual([]);
+        expect(fs.existsSync(workspacePath)).toBe(false);
+      });
+
+      it("go with the next clear after a cleanup and retry", async () => {
+        const lines = consoleLines();
+        projectRegistry.updateProjectSettings("p1", {
+          worktreeSource: { branchFromDefault: false, pullLatest: false },
+        });
+        bench.error = "Component 'backend' failed to start";
+        await request(app).post(`${url}/cleanup-and-retry`).expect(200);
+        await benchManager.whenWorkspaceProvisioned("p1", 1);
+        expect(lines).toContainEqual(expect.stringContaining(`left its containers: ${noDocker}`));
+
+        startDocker();
+        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+        await cleared("p1", 1);
+        expect(containers()).toEqual([]);
+      });
+
+      it.each([
+        ["a start of Roubo", () => benchManager.sweepOrphanedComposeProjects()],
+        ["the project is removed by force", removeBenchesByForce],
+        [
+          "their plugin restarts after a crash (CP-TC-073)",
+          () => benchManager.handleComponentPluginPreRestart("runner"),
+        ],
+      ])("go at the next start of Roubo with Docker, after %s", async (_, takeDown) => {
+        const lines = consoleLines();
+        await takeDown();
+        expect(lines).toContainEqual(expect.stringMatching(new RegExp(`failed for .*${noDocker}`)));
+        expect(ledger.getAllEntries()).toMatchObject([
+          { processIds: [], composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
+
+        startDocker();
+        await benchManager.sweepOrphanedComposeProjects();
+        expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
+      });
+    });
+
+    describe("that are stopped (#2052)", () => {
+      let bench: Bench;
+
+      beforeEach(async () => {
+        bench = addWorktree({ db: docker("db") });
+        await start("db").expect(200);
+      });
+
+      const stop = async (path = "stop") => {
+        await request(app).post(`${url}/${path}`).expect(200);
+      };
+
+      it.each([
+        ["a stop of the component", () => stop("components/db/stop")],
+        ["a stop of the bench", () => stop()],
+        [
+          "a stop of the bench with another container for the component",
+          async () => {
+            await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+            await stop();
+          },
+        ],
+      ])(
+        "keep the bench when it is cleared while Docker does not run, after %s",
+        async (_, stopIt) => {
+          await stopIt();
+          fs.writeFileSync(inDocker("off"), "");
+          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+          await waitFor(() => bench.status === "error");
+          expect(bench.error).toContain(noDocker);
+
+          fs.rmSync(inDocker("off"));
+          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+          await cleared("p1", 1);
+          expect(containers()).toEqual([]);
+          expect(ledger.getAllEntries()).toEqual([]);
+        },
+      );
+
+      // A new version of the plugin drops what Roubo knows of a stopped component, as
+      // a restart of Roubo does.
+      it.each(takedowns)(
+        "go when only the ledger names them and the bench %s",
+        async (_, takeDown) => {
+          await stop();
+          await benchManager.handleComponentPluginSwapped("runner");
+          expect(containers()).toEqual(["db"]);
+
+          await takeDown(bench);
+          expect(containers()).toEqual([]);
+        },
+      );
+
+      it.each([
+        ["Roubo starts", () => benchManager.sweepOrphanedComposeProjects()],
+        ["their plugin crashes", () => benchManager.handleComponentPluginPreRestart("runner")],
+      ])("stay with their bench when %s", async (_, happens) => {
+        consoleLines();
+        await stop();
+        await happens();
+        expect(containers()).toEqual(["db"]);
+
+        // Now one of them runs, and a stopped one is of another plugin.
+        await start("db").expect(200);
+        const project = getComposeProjectName("p1", 1);
+        ledger.recordComposeProject("another", "p1", 1, project);
+        ledger.stopComposeProject("another", "p1", 1, project);
+        await happens();
+        expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
+      });
+
+      it("go at the next start of Roubo with Docker, after the project is removed by force", async () => {
+        consoleLines();
+        await stop();
+        fs.writeFileSync(inDocker("off"), "");
+        await removeBenchesByForce();
+
+        fs.rmSync(inDocker("off"));
+        await benchManager.sweepOrphanedComposeProjects();
+        expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
+      });
+    });
+
+    it("hold up neither Stop nor Clear when Docker did not run at their start (#2052)", async () => {
+      consoleLines();
+      fs.writeFileSync(inDocker("off"), "");
+      const bench = addWorktree({ db: docker("db") });
+      const res = await start("db");
+      expect(res.body.error).toContain(noDocker);
+
+      await request(app).post(`${url}/stop`).expect(200);
+      expect(bench.components.db.status).toBe("stopped");
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
     });
   });
 

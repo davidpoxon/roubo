@@ -7,6 +7,7 @@ import type {
 } from "@roubo/shared";
 import * as api from "../lib/api";
 import { useHeldAnswer } from "./useHeldAnswer";
+import { useToast } from "./useToast";
 
 function hasActiveOperation(benches: { status: string }[] | undefined): boolean {
   return !!benches?.some((b) => b.status === "clearing" || b.status === "preparing");
@@ -155,9 +156,17 @@ export function useStartBench() {
   });
 }
 
+/** Shows why a Stop failed, for example the text of Docker when it does not run (#2052). */
+function useStopFailedToast() {
+  const { addToast } = useToast();
+  return (err: Error) => addToast(`Stop failed: ${err.message}`, { duration: 8000 });
+}
+
 export function useStopBench() {
   const queryClient = useQueryClient();
+  const onError = useStopFailedToast();
   return useMutation({
+    onError,
     mutationFn: ({ projectId, benchId }: { projectId: string; benchId: number }) =>
       api.stopBench(projectId, benchId),
     onSuccess: (_, vars) => {
@@ -188,7 +197,9 @@ export function useStartComponent() {
 
 export function useStopComponent() {
   const queryClient = useQueryClient();
+  const onError = useStopFailedToast();
   return useMutation({
+    onError,
     mutationFn: ({
       projectId,
       benchId,

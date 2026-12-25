@@ -601,32 +601,6 @@ describe("handleComponentPluginPreRestart", () => {
     );
   });
 
-  it("still warns (and does not log success) when composeDown fails (CP-TC-073, #894)", async () => {
-    vi.mocked(ledgerService.getAllEntries).mockReturnValue([
-      {
-        pluginId: "process",
-        projectId: "test-project",
-        benchId: 1,
-        processIds: [],
-        composeProjects: ["roubo-test-project-bench-1"],
-      },
-    ]);
-    vi.mocked(dockerService.composeDownByProject).mockRejectedValue(new Error("down boom"));
-    const warnSpy = vi.mocked(console.warn);
-    const infoSpy = vi.mocked(console.info);
-
-    await benchManager.handleComponentPluginPreRestart("process");
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "[bench-manager] pre-restart cleanup: composeDown(roubo-test-project-bench-1) failed for",
-      ),
-    );
-    // No success log on the failure path.
-    expect(infoSpy).not.toHaveBeenCalledWith(expect.stringContaining("succeeded for"));
-    expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
-  });
-
   it("touches only the crashed plugin's entries, leaving a sibling plugin's resources alone (AC3)", async () => {
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {

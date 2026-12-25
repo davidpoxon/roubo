@@ -49,6 +49,15 @@ function addUnique(list: string[], value: string): void {
   }
 }
 
+function without(list: string[] | undefined, value: string): string[] | undefined {
+  return list?.filter((item) => item !== value);
+}
+
+function isEmpty(entry: ResourceOwnershipEntry): boolean {
+  const { processIds, composeProjects, stoppedComposeProjects = [] } = entry;
+  return [processIds, composeProjects, stoppedComposeProjects].every((list) => list.length === 0);
+}
+
 /**
  * Finds the existing entry for (pluginId, projectId, benchId) in `entries`, or
  * creates, appends, and returns a fresh empty one. Mutates `entries` in place.
@@ -100,6 +109,7 @@ export function recordComposeProject(
   const entries = data.resourceOwnership ?? [];
   const entry = getOrCreateEntry(entries, pluginId, projectId, benchId);
   addUnique(entry.composeProjects, composeProject);
+  entry.stoppedComposeProjects = without(entry.stoppedComposeProjects, composeProject);
   data.resourceOwnership = entries;
   saveState(data);
 }
@@ -119,19 +129,40 @@ export function clearEntry(pluginId: string, projectId: string | undefined, benc
 }
 
 /**
- * Persists `entries` after a single-resource removal, dropping the now-empty
- * entry (no processes and no compose projects) so a fully stopped component
- * leaves no dangling row for the orphan sweep to re-reap.
+ * Takes the processes and the compose projects from the ledger entry for
+ * (pluginId, projectId, benchId), but for `composeProjects`: their containers can
+ * run on, and the entry is the only record of them (#2052). The next startup sweep
+ * takes them down. The stopped projects stay as they are.
+ */
+export function keepComposeProjects(
+  pluginId: string,
+  projectId: string | undefined,
+  benchId: number,
+  composeProjects: string[],
+): void {
+  const data = loadState();
+  const entries = data.resourceOwnership ?? [];
+  const entry = entries.find((e) => sameKey(e, pluginId, projectId, benchId));
+  if (!entry) return;
+  entry.processIds = [];
+  entry.composeProjects = composeProjects;
+  entry.stoppedComposeProjects = entry.stoppedComposeProjects?.filter(
+    (name) => !composeProjects.includes(name),
+  );
+  persistAfterRemoval(data, entries, entry);
+}
+
+/**
+ * Persists `entries` after a removal, dropping the now-empty entry (no processes
+ * and no compose projects, up or stopped) so it leaves no dangling row for the
+ * orphan sweep to re-reap.
  */
 function persistAfterRemoval(
   data: ReturnType<typeof loadState>,
   entries: ResourceOwnershipEntry[],
   entry: ResourceOwnershipEntry,
 ): void {
-  data.resourceOwnership =
-    entry.processIds.length === 0 && entry.composeProjects.length === 0
-      ? entries.filter((e) => e !== entry)
-      : entries;
+  data.resourceOwnership = isEmpty(entry) ? entries.filter((e) => e !== entry) : entries;
   saveState(data);
 }
 
@@ -163,13 +194,27 @@ export function removeProcess(
 }
 
 /**
- * Removes a single compose project name from the (pluginId, projectId, benchId)
- * entry, leaving any sibling rows intact, and drops the entry once it is empty.
- * The compose-project counterpart to `removeProcess`; see it for the
- * shared-entry rationale. A no-op (still persisted) when the entry or name is
- * absent.
+ * Removes a compose project, up or stopped, from each entry that lists it: a `down`
+ * of the project took the containers of every plugin. An empty entry goes.
  */
-export function removeComposeProject(
+export function removeComposeProject(composeProject: string): void {
+  const data = loadState();
+  data.resourceOwnership = (data.resourceOwnership ?? [])
+    .map((e) => ({
+      ...e,
+      composeProjects: e.composeProjects.filter((name) => name !== composeProject),
+      stoppedComposeProjects: without(e.stoppedComposeProjects, composeProject),
+    }))
+    .filter((e) => !isEmpty(e));
+  saveState(data);
+}
+
+/**
+ * Notes that a Stop stopped a compose project of the (pluginId, projectId,
+ * benchId) entry: its containers still exist, so Clear must take them down, and
+ * the startup sweep must not (#2052). A no-op when the entry does not list it.
+ */
+export function stopComposeProject(
   pluginId: string,
   projectId: string,
   benchId: number,
@@ -178,13 +223,11 @@ export function removeComposeProject(
   const data = loadState();
   const entries = data.resourceOwnership ?? [];
   const entry = entries.find((e) => sameKey(e, pluginId, projectId, benchId));
-  if (!entry) {
-    data.resourceOwnership = entries;
-    saveState(data);
-    return;
-  }
+  if (!entry?.composeProjects.includes(composeProject)) return;
   entry.composeProjects = entry.composeProjects.filter((p) => p !== composeProject);
-  persistAfterRemoval(data, entries, entry);
+  entry.stoppedComposeProjects ??= [];
+  addUnique(entry.stoppedComposeProjects, composeProject);
+  saveState(data);
 }
 
 /**
