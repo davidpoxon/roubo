@@ -1,8 +1,14 @@
 // The phase table and the status of a control (DCB-WU-009, DCB-TC-091).
 import { assert, describe, expect, it } from "vitest";
-import { V3_CONTROL_KINDS, V3_PHASES } from "../contract";
+import {
+  V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_0,
+  V3_CONTROL_KINDS_3_1,
+  V3_PHASES,
+} from "../contract";
 import {
   V3_CONTROL_PHASES,
+  contractAvailability,
   controlAvailability,
   controlStatus,
   controlsAvailability,
@@ -59,11 +65,34 @@ describe("DCB-TC-091: the controls that each phase permits", () => {
     }
   });
 
-  it("dcb_wu_009_knows_the_kinds_of_contract_3_0_0_only", () => {
+  it("dcb_wu_009_knows_the_kinds_of_contract_3_only", () => {
     expect(isV3ControlKind("plan.edit")).toBe(true);
+    expect(isV3ControlKind("fix.add")).toBe(true);
     expect(isV3ControlKind("merge.request")).toBe(false);
     expect(isV3ControlKind("policy.accept")).toBe(false);
     expect(isV3ControlKind(3)).toBe(false);
+  });
+});
+
+describe("DCB-WU-035: the kinds that contract 3.1.0 adds", () => {
+  it.each([...V3_CONTROL_KINDS_3_1])("dcb_wu_035_%s_is_open_where_a_steering_note_is", (kind) => {
+    for (const phase of V3_PHASES) {
+      expect(controlAvailability(phase, kind).available, phase).toBe(
+        phase !== "wound_down" && phase !== "complete",
+      );
+    }
+  });
+
+  it("dcb_wu_035_a_delivery_of_3_0_0_takes_the_kinds_of_3_0_0_only", () => {
+    const taken = (contract: string) =>
+      V3_CONTROL_KINDS.filter((kind) => contractAvailability(contract, kind).available);
+    expect(taken("3.0.0")).toEqual([...V3_CONTROL_KINDS_3_0]);
+    expect(taken("3.1.0")).toEqual([...V3_CONTROL_KINDS]);
+    expect(taken("3.2.0")).toEqual([...V3_CONTROL_KINDS]);
+    expect(contractAvailability("3.0.0", "fix.add")).toEqual({
+      available: false,
+      reason: "A delivery of contract 3.0.0 does not take fix.add. It is open from contract 3.1.0.",
+    });
   });
 });
 

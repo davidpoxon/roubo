@@ -164,6 +164,12 @@ export function controlSummary(
       return target === null ? kind : `${kind} of ${target}`;
     case "thread.message":
       return target === null ? kind : `${kind} about ${target}`;
+    case "fix.add":
+      return `${kind} to ${String(data.gate)}`;
+    case "finding.promote":
+      return `${kind} of ${String(data.adjustment)}`;
+    case "steering.withdraw":
+      return `${kind} of ${String(data.directive)}`;
     default:
       return kind;
   }
@@ -216,6 +222,12 @@ export function controlTitle(
       return "Wind-down";
     case "approval":
       return "Final approval";
+    case "fix.add":
+      return `Fix for ${String(data.gate)}: ${String(data.title)}`;
+    case "finding.promote":
+      return `Finding ${String(data.adjustment)} promoted`;
+    case "steering.withdraw":
+      return `Directive ${String(data.directive)} withdrawn`;
     default:
       return kind;
   }

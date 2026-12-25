@@ -3,9 +3,14 @@
 // `controls.handled_seq`, and the copied control schema of each control it
 // writes. The state file write and the wake of a held read are stand-ins, so
 // the test sees their order.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, PersistedBench } from "@roubo/shared";
-import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import {
+  V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_0,
+  V3_CONTROL_KINDS_3_1,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
 
 const order: string[] = [];
 const persisted: PersistedBench[] = [];
@@ -36,14 +41,16 @@ import {
   type V3StoreRecord,
 } from "./control-store.js";
 import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
+import { WRITTEN_CONTROL_DATA } from "../../../shared/delivery-v3/test/written-controls.js";
 import { copiedControlSchema } from "../../../shared/test/delivery-schemas.js";
 
 function recordOf(
   deliveryId: string,
   handledSeq = 0,
   refused: DeliveryV3Record["controls"]["refused"] = [],
+  contract = "3.0.0",
 ): V3StoreRecord {
-  return { delivery_id: deliveryId, controls: { handled_seq: handledSeq, refused } };
+  return { contract, delivery_id: deliveryId, controls: { handled_seq: handledSeq, refused } };
 }
 
 const PAUSE = { kind: "pause", target: null, data: {} };
@@ -103,29 +110,33 @@ describe("the number of a control", () => {
 });
 
 describe("the check of a control", () => {
-  it("dcb_wu_009_each_control_that_the_store_writes_passes_the_copied_control_schema", () => {
-    const validate = copiedControlSchema();
-    const record = recordOf("delivery-a");
-    const inputs = [
-      PAUSE,
-      { kind: "plan.edit", target: null, data: { role: "coder", model: "m", effort: "high" } },
-      {
-        kind: "plan.confirm",
-        target: null,
-        data: { plan_hash: "h", overrides: [], soft_budget_usd: 0, mode: "auto" },
-      },
-      { kind: "decision.answer", target: "D-1", data: { option: "yes" } },
-      { kind: "thread.message", target: null, data: { text: "Hello" } },
-      { kind: "settings.set", target: null, data: { open_cap: 3 } },
-    ];
-    for (const input of inputs) {
-      const issued = issueV3Control(bench, record, input, "Ada");
-      expect(issued.ok, JSON.stringify(input)).toBe(true);
-    }
-    for (const { control } of bench.deliveryV3Controls?.controls ?? []) {
-      expect(validate(control), JSON.stringify(validate.errors)).toBe(true);
-    }
-  });
+  it.each([
+    { record: "3.0.0", written: "3.0.0", kinds: V3_CONTROL_KINDS_3_0 },
+    { record: "3.1.0", written: "3.1.0", kinds: V3_CONTROL_KINDS },
+    { record: "3.2.0", written: "3.1.0", kinds: V3_CONTROL_KINDS },
+  ] as const)(
+    "test_dcb_tc_165_each_control_for_a_record_of_$record_passes_the_copied_schema_of_$written",
+    ({ record, written, kinds }) => {
+      const validate = copiedControlSchema(written);
+      for (const kind of kinds) {
+        const input = { kind, ...WRITTEN_CONTROL_DATA[kind] };
+        const issued = issueV3Control(bench, recordOf("delivery-a", 0, [], record), input, "Ada");
+        assert(issued.ok, kind);
+        expect(issued.control.contract).toBe(written);
+        expect(validate(issued.control), `${kind}: ${JSON.stringify(validate.errors)}`).toBe(true);
+      }
+    },
+  );
+
+  it.each([...V3_CONTROL_KINDS_3_1])(
+    "dcb_wu_035_refuses_%s_for_a_record_of_3_0_0_and_takes_no_number",
+    (kind) => {
+      const input = { kind, ...WRITTEN_CONTROL_DATA[kind] };
+      expect(issueV3Control(bench, recordOf("delivery-a"), input, "Ada").ok).toBe(false);
+      expect(bench.deliveryV3Controls).toBeUndefined();
+      expect(order).toEqual([]);
+    },
+  );
 
   it("dcb_wu_009_refuses_a_control_that_fails_the_schema_and_takes_no_number", () => {
     const record = recordOf("delivery-a");

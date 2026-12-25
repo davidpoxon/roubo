@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import {
-  V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_0,
   type DeliveryV3Decision,
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
@@ -24,7 +24,7 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 // DCB-TC-080: a scripted kernel reads one control of each of the 14 kinds of
 // contract 3.0.0 from an action of the operator on the bench, and checks each
 // one with the copied control schema. POST /v3/controls answers 400 for a kind
-// that has its own route (plan.confirm, ledger.accept) or that contract 3.0.0
+// that has its own route (plan.confirm, ledger.accept) or that the contract
 // does not have (merge.request, merge.cancel, policy.accept), and the store
 // writes no control.
 //
@@ -109,7 +109,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
     test.setTimeout(180_000);
     const bench = await createScriptedBench(request, "dcb-tc-080-controls");
     const kernel = new ScriptedKernel(bench, request);
-    const validate = copiedControlSchema();
+    const validate = copiedControlSchema("3.0.0");
     const read: Array<Record<string, unknown>> = [];
     // What the kernel applied so far, as each record it writes carries it.
     let applied: Partial<DeliveryV3Record> = {
@@ -278,7 +278,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
 
     await test.step("1i. the kernel read each of the 14 kinds once, and the copied schema accepts each one", () => {
       expect(read.map((control) => control.kind).sort(), STORE).toEqual(
-        [...V3_CONTROL_KINDS].sort(),
+        [...V3_CONTROL_KINDS_3_0].sort(),
       );
     });
 

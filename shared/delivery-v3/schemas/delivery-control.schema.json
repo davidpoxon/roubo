@@ -1,16 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-control/v3.0.0.json",
-  "title": "A control of the operator, contract 3.0.0",
-  "description": "The bench and the session send the same data. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind.",
+  "$id": "https://roubo.dev/schema/delivery-control/v3.1.0.json",
+  "title": "A control of the operator, contract 3.1.0",
+  "description": "The bench and the session send the same data. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. Contract 3.1.0 adds the kinds fix.add, finding.promote and steering.withdraw to 3.0.0, and each control of 3.0.0 is a control of 3.1.0 with its contract.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.0.0"},
+    "contract": {"enum": ["3.0.0", "3.1.0"]},
     "control_seq": {"type": "integer", "minimum": 1},
     "at": {"type": "string", "format": "date-time"},
     "kind": {"enum": ["plan.confirm", "plan.edit", "decision.answer", "decision.overturn", "review.accept",
                       "thread.message", "steering.note", "mode.switch", "ledger.accept", "settings.set", "pause",
-                      "resume", "wind_down", "approval"]},
+                      "resume", "wind_down", "approval", "fix.add", "finding.promote", "steering.withdraw"]},
     "target": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
     "data": {"type": "object"},
     "author": {"type": "string"}
@@ -194,6 +194,47 @@
         "data": {
           "type": "object",
           "properties": {"reason": {"$ref": "#/$defs/text"}},
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "fix.add"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {
+            "gate": {"$ref": "#/$defs/id"},
+            "ref": {"$ref": "#/$defs/id"},
+            "title": {"$ref": "#/$defs/filled_text"},
+            "text": {"$ref": "#/$defs/text"}
+          },
+          "required": ["gate", "ref", "title", "text"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "finding.promote"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"adjustment": {"$ref": "#/$defs/id"}},
+          "required": ["adjustment"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "steering.withdraw"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"directive": {"$ref": "#/$defs/id"}},
+          "required": ["directive"],
           "additionalProperties": false
         }
       }

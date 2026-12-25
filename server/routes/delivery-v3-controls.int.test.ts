@@ -12,6 +12,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import {
   V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_1,
   V3_PHASES,
   type DeliveryV3ControlKind,
   type DeliveryV3Record,
@@ -63,6 +64,12 @@ const SAMPLE: Record<DeliveryV3ControlKind, { target: string | null; data: objec
   resume: { target: null, data: {} },
   wind_down: { target: null, data: {} },
   approval: { target: null, data: {} },
+  "fix.add": {
+    target: null,
+    data: { gate: "WU-007", ref: "TC-012", title: "The strip shows no count", text: "" },
+  },
+  "finding.promote": { target: null, data: { adjustment: "adj-1" } },
+  "steering.withdraw": { target: null, data: { directive: "dir-1" } },
 };
 
 describe("POST /v3/controls", () => {
@@ -114,7 +121,7 @@ describe("POST /v3/controls", () => {
   );
 
   it.each(["merge.request", "merge.cancel", "policy.accept", "no.such"])(
-    "dcb_wu_009_refuses_%s_with_400_because_contract_3_0_0_has_no_such_kind",
+    "dcb_wu_009_refuses_%s_with_400_because_the_contract_has_no_such_kind",
     async (kind) => {
       writeRecord(v3Record());
       const res = await postControl({ kind, target: null, data: {} });
@@ -204,6 +211,49 @@ describe("DCB-TC-091: refuse a control in a phase that does not permit it", () =
     expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
     expect((await kernelRead(0)).body).toEqual({ controls: [], latestSeq: 0 });
   });
+});
+
+describe("DCB-TC-167: refuse a new control for a record that cannot take it", () => {
+  it("test_dcb_tc_167_a_record_of_3_0_0_refuses_the_three_new_kinds_and_takes_a_pause_of_3_0_0", async () => {
+    writeRecord(v3Record({ contract: "3.0.0" }));
+    for (const kind of V3_CONTROL_KINDS_3_1) {
+      const res = await postControl({ kind, ...SAMPLE[kind] });
+      expect(res.status, kind).toBe(409);
+      expect(res.body).toMatchObject({ code: "CONTRACT_REFUSES", contract: "3.0.0", kind });
+    }
+    expect(storedCount()).toBe(0);
+    expect(v3.persisted()?.deliveryV3Controls).toBeUndefined();
+    expect((await postControl({ kind: "pause", ...SAMPLE.pause })).status).toBe(201);
+    expect(storedContracts()).toEqual([["pause", "3.0.0"]]);
+  });
+
+  it("test_dcb_tc_167_a_record_of_3_1_0_takes_the_same_four_controls_with_the_contract_3_1_0", async () => {
+    writeRecord(v3Record({ contract: "3.1.0" }));
+    const kinds = [...V3_CONTROL_KINDS_3_1, "pause"] as const;
+    for (const kind of kinds) {
+      expect((await postControl({ kind, ...SAMPLE[kind] })).status, kind).toBe(201);
+    }
+    expect(storedContracts()).toEqual(kinds.map((kind) => [kind, "3.1.0"]));
+  });
+
+  it.each(["wound_down", "complete"] as const)(
+    "dcb_wu_035_the_phase_%s_refuses_the_three_new_kinds",
+    async (phase) => {
+      writeRecord(v3Record({ contract: "3.1.0", phase }));
+      for (const kind of V3_CONTROL_KINDS_3_1) {
+        const res = await postControl({ kind, ...SAMPLE[kind] });
+        expect(res.status, kind).toBe(409);
+        expect(res.body).toMatchObject({ code: "PHASE_REFUSES", phase, kind });
+      }
+      expect(storedCount()).toBe(0);
+    },
+  );
+
+  // The kind and the contract of each control in the state file.
+  function storedContracts(): string[][] {
+    const stored = v3.persisted()?.deliveryV3Controls?.controls ?? [];
+    return stored.map(({ control }) => [control.kind, control.contract]);
+  }
 });
 
 describe("the control read of the delivery hooks", () => {

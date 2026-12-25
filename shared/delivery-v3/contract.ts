@@ -1,20 +1,27 @@
-// Observation contract 3.0.0: the zod types of the record, the events and the
+// Observation contract 3: the zod types of the record, the events and the
 // controls of a delivery on the new delivery core (DCB-FR-001, DCB-NFR-012).
+// Roubo knows two versions of it, 3.0.0 and 3.1.0 (DCB-WU-035).
 //
 // The delivery core writes this contract; Roubo reads it beside the old one
 // (delivery-observation-contract.ts, major 1). `selectDeliveryReader` in
 // ../delivery-bench.ts picks the reader by the major version of a document.
 //
-// The JSON Schemas in ./schemas are byte-identical copies of the contract as
-// the delivery core publishes it. The contract test gives each fixture in
-// ./fixtures to the zod types here, and `npm run lint:schema-agreement` gives
-// the same fixtures to the copied schemas. The name of a fixture says the
-// verdict that both must give.
+// The JSON Schemas in ./schemas are byte-identical copies of contract 3.1.0 as
+// the delivery core publishes it, and those in ./schemas/3.0.0 of contract
+// 3.0.0. The contract test gives each fixture in ./fixtures to the zod types
+// here, and `npm run lint:schema-agreement` gives the same fixtures to the
+// copied schemas. The name of a fixture says the verdict that both must give.
 //
 // Reader posture. A record or an event of a later minor of major 3 reads: the
 // `contract` field takes any 3.x.y, and an object drops a key it does not know.
-// The closed lists of the contract stay closed, with one exception: a wait
-// reason is an open name, and the view shows an unknown one by its name.
+// The closed lists of the contract stay closed, with two exceptions: a wait
+// reason, and the kind, the source and the effect of an adjustment, are open
+// names, so the view can show an unknown one by its name.
+//
+// Contract 3.1.0 adds the `adjustments` of the record and the `withdrawn_at` of
+// a directive, and requires both. A document of contract 3.0.0 has neither: the
+// reader gives it an empty `adjustments` and a `withdrawn_at` of null, so the
+// code behind the reader sees one shape.
 //
 // A control is the other way round. Roubo writes it, so its type is strict: a
 // control that passes the type passes the copied control schema too.
@@ -26,29 +33,46 @@ import { z } from "zod";
 
 // ── Versions ──
 
-export const DELIVERY_V3_CONTRACT = "3.0.0";
+/** The versions of the contract that Roubo writes a control in, the oldest first. */
+export const DELIVERY_V3_CONTRACTS = ["3.0.0", "3.1.0"] as const;
+export type DeliveryV3Contract = (typeof DELIVERY_V3_CONTRACTS)[number];
+/** The newest version of the contract that Roubo knows. */
+export const DELIVERY_V3_CONTRACT = "3.1.0" satisfies DeliveryV3Contract;
 export const DELIVERY_V3_MAJOR = 3;
 
-export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.0.0.json";
-export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.0.0.json";
+export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.1.0.json";
+export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.1.0.json";
 export const DELIVERY_V3_CONTROL_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control/v3.0.0.json";
+  "https://roubo.dev/schema/delivery-control/v3.1.0.json";
 
 // The ids of Roubo's own renders of the types below (schema/delivery-v3-*).
 // They describe the reader, which takes a later minor and drops an unknown
 // key, so they do not reuse the ids of the contract's schemas above.
 export const DELIVERY_V3_RECORD_READER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-record/v3.0.0.json";
+  "https://roubo.dev/schema/delivery-v3-record/v3.1.0.json";
 export const DELIVERY_V3_EVENT_READER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-event/v3.0.0.json";
+  "https://roubo.dev/schema/delivery-v3-event/v3.1.0.json";
 export const DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-control/v3.0.0.json";
+  "https://roubo.dev/schema/delivery-v3-control/v3.1.0.json";
 
 /** The major version of a contract version string, or undefined. */
 export function contractMajorOf(version: unknown): number | undefined {
   if (typeof version !== "string") return undefined;
   const match = /^(\d+)\.\d+\.\d+$/.exec(version);
   return match ? Number(match[1]) : undefined;
+}
+
+/** Whether a version of major 3 is of the minor 3.0, which 3.1.0 adds to. */
+function isMinor30(version: unknown): boolean {
+  return typeof version === "string" && /^3\.0\.\d+$/.test(version);
+}
+
+/**
+ * The contract of a control for a delivery whose record is of `version`: 3.0.0
+ * for a record of 3.0.x, and the newest that Roubo knows for a later minor.
+ */
+export function controlContractOf(version: string): DeliveryV3Contract {
+  return isMinor30(version) ? "3.0.0" : DELIVERY_V3_CONTRACT;
 }
 
 // Any version of major 3, so a record of a later minor reads.
@@ -369,6 +393,30 @@ export const V3DirectiveSchema = z.object({
   text: z.string(),
   units: IdsSchema,
   at: TimeSchema,
+  // When the operator withdrew the directive, or null.
+  withdrawn_at: TimeOrNullSchema,
+});
+
+// A change of the delivery that did not come from the plan: a bug, a unit, a
+// case, an edit of the plan or a finding, and what the kernel did with it.
+export const V3AdjustmentSchema = z.object({
+  id: IdSchema,
+  // Open names: a kind, a source or an effect of a later minor shows by its name.
+  kind: IdSchema,
+  source: IdSchema,
+  author: z.enum(V3_AUTHORS).nullable(),
+  unit: IdOrNullSchema,
+  gate: IdOrNullSchema,
+  case: IdOrNullSchema,
+  ref: IdOrNullSchema,
+  title: TextOrNullSchema,
+  text: TextOrNullSchema,
+  severity: IdOrNullSchema,
+  anchor: IdOrNullSchema,
+  effect: IdSchema,
+  decision: IdOrNullSchema,
+  reason: TextOrNullSchema,
+  at: TimeSchema,
 });
 
 export const V3DriftSchema = z.object({
@@ -410,56 +458,76 @@ export const DeliveryV3PlanSchema = z.object({
   units: z.array(PlanUnitSchema),
 });
 
-export const DeliveryV3RecordSchema = z
-  .object({
-    contract: ReadContractSchema,
-    delivery_id: IdSchema,
-    spec_slug: IdSchema,
-    // The number of the last event that the record covers.
-    seq: CountSchema,
-    updated_at: TimeSchema,
-    mode: z.enum(V3_MODES),
-    phase: z.enum(V3_PHASES),
-    host: z.object({
-      // The last sign of life of the host session. A beat changes it and
-      // sends no event.
-      run_seen_at: TimeSchema,
-      yield: V3YieldSchema.nullable(),
-      agents: z.array(AgentSchema),
-      permission_mode: IdOrNullSchema,
-      // Where the permission mode comes from, such as `option` for the option
-      // of init. Contract 3.0.0 has no such key: a later minor adds it, and
-      // the reader takes a record with it or without it (DCB-TC-132).
-      permission_mode_source: IdOrNullSchema.optional(),
-    }),
-    kernel: z.object({ version: IdOrNullSchema, pinned: z.boolean() }),
-    plan: DeliveryV3PlanSchema,
-    settings: V3SettingsSchema,
-    stacks: z.array(V3StackSchema),
-    open: V3OpenSchema,
-    units: z.array(V3UnitSchema),
-    gates: z.array(V3GateSchema),
-    decisions: z.array(V3DecisionSchema),
-    controls: z.object({ handled_seq: CountSchema, refused: z.array(V3RefusedSchema) }),
-    directives: z.array(V3DirectiveSchema),
-    drift: z.array(V3DriftSchema),
-    thread: z.array(V3ThreadSchema),
-    cost: V3CostSchema,
-    ledger: V3LedgerSchema,
-    timings: z.object({
-      idle_share: z.number().min(0).max(1).nullable(),
-      median_minutes_to_merged: AmountOrNullSchema,
-      run_started_at: TimeOrNullSchema,
-      run_ended_at: TimeOrNullSchema,
-      est_remaining_run_minutes: AmountOrNullSchema,
-    }),
-  })
-  .meta({
-    $id: DELIVERY_V3_RECORD_READER_SCHEMA_ID,
-    title: "The record of a delivery, contract 3.0.0, as Roubo reads it",
-    description:
-      "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know.",
-  });
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A directive of contract 3.0.0 with the `withdrawn_at` that it cannot have. */
+function directiveOf30(directive: unknown): unknown {
+  return isObject(directive) ? { withdrawn_at: null, ...directive } : directive;
+}
+
+/** A record of contract 3.0.0 in the shape of 3.1.0. Any other value is unchanged. */
+function recordOf30(raw: unknown): unknown {
+  if (!isObject(raw) || !isMinor30(raw.contract)) return raw;
+  return {
+    adjustments: [],
+    ...raw,
+    ...(Array.isArray(raw.directives) && { directives: raw.directives.map(directiveOf30) }),
+  };
+}
+
+const RecordShape = z.object({
+  contract: ReadContractSchema,
+  delivery_id: IdSchema,
+  spec_slug: IdSchema,
+  // The number of the last event that the record covers.
+  seq: CountSchema,
+  updated_at: TimeSchema,
+  mode: z.enum(V3_MODES),
+  phase: z.enum(V3_PHASES),
+  host: z.object({
+    // The last sign of life of the host session. A beat changes it and
+    // sends no event.
+    run_seen_at: TimeSchema,
+    yield: V3YieldSchema.nullable(),
+    agents: z.array(AgentSchema),
+    permission_mode: IdOrNullSchema,
+    // Where the permission mode comes from, such as `option` for the option
+    // of init. Contract 3.0.0 has no such key: a later minor adds it, and
+    // the reader takes a record with it or without it (DCB-TC-132).
+    permission_mode_source: IdOrNullSchema.optional(),
+  }),
+  kernel: z.object({ version: IdOrNullSchema, pinned: z.boolean() }),
+  plan: DeliveryV3PlanSchema,
+  settings: V3SettingsSchema,
+  stacks: z.array(V3StackSchema),
+  open: V3OpenSchema,
+  units: z.array(V3UnitSchema),
+  gates: z.array(V3GateSchema),
+  decisions: z.array(V3DecisionSchema),
+  controls: z.object({ handled_seq: CountSchema, refused: z.array(V3RefusedSchema) }),
+  directives: z.array(V3DirectiveSchema),
+  adjustments: z.array(V3AdjustmentSchema),
+  drift: z.array(V3DriftSchema),
+  thread: z.array(V3ThreadSchema),
+  cost: V3CostSchema,
+  ledger: V3LedgerSchema,
+  timings: z.object({
+    idle_share: z.number().min(0).max(1).nullable(),
+    median_minutes_to_merged: AmountOrNullSchema,
+    run_started_at: TimeOrNullSchema,
+    run_ended_at: TimeOrNullSchema,
+    est_remaining_run_minutes: AmountOrNullSchema,
+  }),
+});
+
+export const DeliveryV3RecordSchema = z.preprocess(recordOf30, RecordShape).meta({
+  $id: DELIVERY_V3_RECORD_READER_SCHEMA_ID,
+  title: "The record of a delivery, contract 3.1.0, as Roubo reads it",
+  description:
+    "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know. A record of 3.0.0 has no adjustments and no withdrawn_at of a directive: the reader adds them, empty and null.",
+});
 export type DeliveryV3Record = z.infer<typeof DeliveryV3RecordSchema>;
 export type DeliveryV3Stack = z.infer<typeof V3StackSchema>;
 export type DeliveryV3Layer = z.infer<typeof V3LayerSchema>;
@@ -467,6 +535,7 @@ export type DeliveryV3Unit = z.infer<typeof V3UnitSchema>;
 export type DeliveryV3Decision = z.infer<typeof V3DecisionSchema>;
 export type DeliveryV3Plan = DeliveryV3Record["plan"];
 export type DeliveryV3PlanUnit = DeliveryV3Plan["units"][number];
+export type DeliveryV3Adjustment = z.infer<typeof V3AdjustmentSchema>;
 export type DeliveryV3Settings = z.infer<typeof V3SettingsSchema>;
 
 // ── The events ──
@@ -524,54 +593,60 @@ function eventOf<
 
 const NullSubject = z.null();
 
-export const DeliveryV3EventSchema = z
-  .discriminatedUnion("kind", [
-    eventOf(["plan.proposed", "plan.confirmed"], NullSubject, z.object({ plan_hash: IdSchema })),
-    eventOf(["unit.status"], IdSchema, V3UnitSchema),
-    eventOf(["layer.state"], IdSchema, z.object({ stack: IdSchema, layer: V3LayerSchema })),
-    eventOf(["owed.changed"], IdSchema, z.object({ owed: V3OwedSchema.nullable() })),
-    eventOf(["gate.status"], IdSchema, V3GateSchema),
-    eventOf(
-      ["stack.dry_run"],
-      IdSchema,
-      z.object({
-        trunk: IdOrNullSchema,
-        result: z.enum(["clean", "conflict"]),
-        unit: IdOrNullSchema,
-      }),
-    ),
-    eventOf(["stack.moved"], IdSchema, z.object({ unit: IdSchema, head: IdSchema })),
-    eventOf(
-      ["trunk.merged"],
-      NullSubject,
-      z.object({ repo: IdSchema, head: IdOrNullSchema, unit: IdOrNullSchema }),
-    ),
-    eventOf(["decision.raised", "decision.resolved"], IdSchema, V3DecisionSchema),
-    eventOf(["directive.added"], IdSchema, V3DirectiveSchema),
-    eventOf(["cap.reached", "cap.cleared"], NullSubject, V3OpenSchema),
-    eventOf(["yield.issued"], IdSchema, V3YieldSchema),
-    eventOf(
-      ["agent.started", "agent.returned"],
-      IdSchema,
-      z.object({ unit: IdOrNullSchema, role: IdOrNullSchema, state: z.enum(V3_DISPATCH_STATES) }),
-    ),
-    eventOf(["thread.reply"], IdSchema, V3ThreadSchema),
-    eventOf(["drift.added"], IdSchema, V3DriftSchema),
-    eventOf(["cost.changed", "budget.crossed"], NullSubject, V3CostSchema),
-    eventOf(["mode.changed"], NullSubject, z.object({ mode: z.enum(V3_MODES) })),
-    eventOf(["phase.changed"], NullSubject, z.object({ phase: z.enum(V3_PHASES) })),
-    eventOf(["settings.changed"], NullSubject, V3SettingsSchema),
-    eventOf(["ledger.changed", "ledger.accepted"], NullSubject, V3LedgerSchema),
-    eventOf(["control.refused"], NullSubject, V3RefusedSchema),
-    eventOf(["fault"], IdOrNullSchema, z.object({ reason: z.string().min(1) })),
-    eventOf(["completed"], NullSubject, z.object({})),
-  ])
-  .meta({
-    $id: DELIVERY_V3_EVENT_READER_SCHEMA_ID,
-    title: "An event of a delivery, contract 3.0.0, as Roubo reads it",
-    description:
-      "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact.",
-  });
+/** An event of contract 3.0.0 in the shape of 3.1.0. Any other value is unchanged. */
+function eventOf30(raw: unknown): unknown {
+  if (!isObject(raw) || !isMinor30(raw.contract) || raw.kind !== "directive.added") return raw;
+  return { ...raw, data: directiveOf30(raw.data) };
+}
+
+const EventShape = z.discriminatedUnion("kind", [
+  eventOf(["plan.proposed", "plan.confirmed"], NullSubject, z.object({ plan_hash: IdSchema })),
+  eventOf(["unit.status"], IdSchema, V3UnitSchema),
+  eventOf(["layer.state"], IdSchema, z.object({ stack: IdSchema, layer: V3LayerSchema })),
+  eventOf(["owed.changed"], IdSchema, z.object({ owed: V3OwedSchema.nullable() })),
+  eventOf(["gate.status"], IdSchema, V3GateSchema),
+  eventOf(
+    ["stack.dry_run"],
+    IdSchema,
+    z.object({
+      trunk: IdOrNullSchema,
+      result: z.enum(["clean", "conflict"]),
+      unit: IdOrNullSchema,
+    }),
+  ),
+  eventOf(["stack.moved"], IdSchema, z.object({ unit: IdSchema, head: IdSchema })),
+  eventOf(
+    ["trunk.merged"],
+    NullSubject,
+    z.object({ repo: IdSchema, head: IdOrNullSchema, unit: IdOrNullSchema }),
+  ),
+  eventOf(["decision.raised", "decision.resolved"], IdSchema, V3DecisionSchema),
+  eventOf(["directive.added"], IdSchema, V3DirectiveSchema),
+  eventOf(["cap.reached", "cap.cleared"], NullSubject, V3OpenSchema),
+  eventOf(["yield.issued"], IdSchema, V3YieldSchema),
+  eventOf(
+    ["agent.started", "agent.returned"],
+    IdSchema,
+    z.object({ unit: IdOrNullSchema, role: IdOrNullSchema, state: z.enum(V3_DISPATCH_STATES) }),
+  ),
+  eventOf(["thread.reply"], IdSchema, V3ThreadSchema),
+  eventOf(["drift.added"], IdSchema, V3DriftSchema),
+  eventOf(["cost.changed", "budget.crossed"], NullSubject, V3CostSchema),
+  eventOf(["mode.changed"], NullSubject, z.object({ mode: z.enum(V3_MODES) })),
+  eventOf(["phase.changed"], NullSubject, z.object({ phase: z.enum(V3_PHASES) })),
+  eventOf(["settings.changed"], NullSubject, V3SettingsSchema),
+  eventOf(["ledger.changed", "ledger.accepted"], NullSubject, V3LedgerSchema),
+  eventOf(["control.refused"], NullSubject, V3RefusedSchema),
+  eventOf(["fault"], IdOrNullSchema, z.object({ reason: z.string().min(1) })),
+  eventOf(["completed"], NullSubject, z.object({})),
+]);
+
+export const DeliveryV3EventSchema = z.preprocess(eventOf30, EventShape).meta({
+  $id: DELIVERY_V3_EVENT_READER_SCHEMA_ID,
+  title: "An event of a delivery, contract 3.1.0, as Roubo reads it",
+  description:
+    "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact. A directive of an event of 3.0.0 has no withdrawn_at: the reader adds it as null.",
+});
 export type DeliveryV3Event = z.infer<typeof DeliveryV3EventSchema>;
 
 // ── The controls ──
@@ -579,7 +654,8 @@ export type DeliveryV3Event = z.infer<typeof DeliveryV3EventSchema>;
 // The bench and the session send the same data. Each object is strict, so a
 // control that passes the type passes the copied control schema.
 
-export const V3_CONTROL_KINDS = [
+/** The kinds of control of contract 3.0.0. */
+export const V3_CONTROL_KINDS_3_0 = [
   "plan.confirm",
   "plan.edit",
   "decision.answer",
@@ -595,6 +671,9 @@ export const V3_CONTROL_KINDS = [
   "wind_down",
   "approval",
 ] as const;
+/** The kinds of control that contract 3.1.0 adds. */
+export const V3_CONTROL_KINDS_3_1 = ["fix.add", "finding.promote", "steering.withdraw"] as const;
+export const V3_CONTROL_KINDS = [...V3_CONTROL_KINDS_3_0, ...V3_CONTROL_KINDS_3_1] as const;
 export type DeliveryV3ControlKind = (typeof V3_CONTROL_KINDS)[number];
 
 export const DELIVERY_V3_TEXT_MAX = 4000;
@@ -604,8 +683,12 @@ const OptionDataSchema = z.strictObject({ option: IdSchema, reason: ControlTextS
 const UnitParamsSchema = z.strictObject({ unit: IdSchema, model: IdSchema, effort: IdSchema });
 const RoleParamsSchema = z.strictObject({ role: IdSchema, model: IdSchema, effort: IdSchema });
 
+// A kind of 3.0.0 goes to a delivery of each contract. A kind that 3.1.0 adds
+// goes to one of 3.1.0 only: a kernel of 3.0.0 does not know it.
+const EachContractSchema = z.enum(DELIVERY_V3_CONTRACTS);
+const Since31Schema = z.literal("3.1.0");
+
 const ControlBase = {
-  contract: z.literal(DELIVERY_V3_CONTRACT),
   control_seq: z.number().int().min(1),
   at: TimeSchema,
   author: z.string(),
@@ -615,8 +698,13 @@ function controlOf<
   const K extends readonly [DeliveryV3ControlKind, ...DeliveryV3ControlKind[]],
   T extends z.ZodType,
   D extends z.ZodType,
->(kinds: K, target: T, data: D) {
-  return z.strictObject({ ...ControlBase, kind: z.literal(kinds), target, data });
+>(
+  kinds: K,
+  target: T,
+  data: D,
+  contract: typeof EachContractSchema | typeof Since31Schema = EachContractSchema,
+) {
+  return z.strictObject({ contract, ...ControlBase, kind: z.literal(kinds), target, data });
 }
 
 export const DeliveryV3ControlSchema = z
@@ -675,12 +763,35 @@ export const DeliveryV3ControlSchema = z
       z.null(),
       z.strictObject({ reason: ControlTextSchema.optional() }),
     ),
+    controlOf(
+      ["fix.add"],
+      z.null(),
+      z.strictObject({
+        gate: IdSchema,
+        ref: IdSchema,
+        title: FilledTextSchema,
+        text: ControlTextSchema,
+      }),
+      Since31Schema,
+    ),
+    controlOf(
+      ["finding.promote"],
+      z.null(),
+      z.strictObject({ adjustment: IdSchema }),
+      Since31Schema,
+    ),
+    controlOf(
+      ["steering.withdraw"],
+      z.null(),
+      z.strictObject({ directive: IdSchema }),
+      Since31Schema,
+    ),
   ])
   .meta({
     $id: DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID,
-    title: "A control of the operator, contract 3.0.0",
+    title: "A control of the operator, contract 3.1.0",
     description:
-      "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind.",
+      "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 only.",
   });
 export type DeliveryV3Control = z.infer<typeof DeliveryV3ControlSchema>;
 
@@ -691,7 +802,7 @@ export type DeliveryV3Control = z.infer<typeof DeliveryV3ControlSchema>;
 // holds plain objects here.
 
 export const DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control-read-response/v3.0.0.json";
+  "https://roubo.dev/schema/delivery-control-read-response/v3.1.0.json";
 
 export const DeliveryV3ControlReadResponseSchema = z
   .strictObject({
@@ -700,7 +811,7 @@ export const DeliveryV3ControlReadResponseSchema = z
   })
   .meta({
     $id: DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID,
-    title: "The response of a control read, contract 3.0.0",
+    title: "The response of a control read, contract 3.1.0",
   });
 export type DeliveryV3ControlReadResponse = z.infer<typeof DeliveryV3ControlReadResponseSchema>;
 

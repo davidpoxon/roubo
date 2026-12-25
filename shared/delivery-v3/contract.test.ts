@@ -1,7 +1,7 @@
-// The v3 contract against the fixtures of observation contract 3.0.0
-// (DCB-TC-003, DCB-NFR-012): the zod type gives each fixture the verdict that
-// its name says, and the validator passes a control of each of the 14 kinds
-// that Roubo writes. `npm run lint:schema-agreement` gives the same fixtures
+// The v3 contract against the fixtures of observation contracts 3.0.0 and 3.1.0
+// (DCB-TC-003, DCB-TC-165, DCB-NFR-012): the zod type gives each fixture the
+// verdict that its name says, and the validator passes a control of each kind
+// that Roubo writes in each contract. `npm run lint:schema-agreement` gives the same fixtures
 // and controls to the copied JSON Schemas, which no code of the app reads.
 import fs from "node:fs";
 import path from "node:path";
@@ -10,11 +10,14 @@ import { assert, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   DELIVERY_V3_CONTRACT,
+  DELIVERY_V3_CONTRACTS,
   DeliveryV3ControlReadResponseSchema,
   DeliveryV3ControlSchema,
   DeliveryV3EventSchema,
   DeliveryV3RecordSchema,
-  V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_0,
+  V3_CONTROL_KINDS_3_1,
+  controlContractOf,
   contractMajorOf,
   parseDeliveryV3Event,
   parseDeliveryV3Record,
@@ -57,7 +60,7 @@ const fixtures: Fixture[] = fs
     return { file, schema: match[1], valid: match[2] === "valid" };
   });
 
-describe("DCB-TC-003: the zod type gives each fixture of contract 3.0.0 its verdict", () => {
+describe("DCB-TC-003: the zod type gives each fixture of the contract its verdict", () => {
   it.each(fixtures.filter((f) => f.valid))(
     "dcb_tc_003 the zod type accepts the valid fixture $file",
     ({ file, schema }) => {
@@ -79,11 +82,75 @@ describe("DCB-TC-003: the zod type gives each fixture of contract 3.0.0 its verd
   );
 });
 
-describe("DCB-TC-003: a control of each of the 14 kinds passes the validator", () => {
-  it.each([...V3_CONTROL_KINDS])("dcb_tc_003 a written %s control passes", (kind) => {
-    const checked = validateDeliveryV3Control(writtenControl(kind));
+describe("DCB-TC-165: one verdict for contract 3.1.0 and one for contract 3.0.0", () => {
+  // The fixtures of 3.1.0, valid and invalid, are in the two tests above.
+  const read = (name: string) =>
+    readJson(path.join(FIXTURES, `${name}.json`)) as Record<string, unknown>;
+
+  it("test_dcb_tc_165_a_record_of_3_1_0_needs_adjustments_and_withdrawn_at", () => {
+    const missing = (name: string) => {
+      const checked = parseDeliveryV3Record(read(name));
+      return checked.ok ? [] : checked.errors.map((error) => error.split(": ")[0]);
+    };
+    expect(missing("delivery-record.no-adjustments.invalid")).toEqual(["adjustments"]);
+    expect(missing("delivery-record.no-withdrawn-at.invalid")).toEqual([
+      "directives.0.withdrawn_at",
+    ]);
+  });
+
+  it("test_dcb_tc_165_a_record_and_an_event_of_3_0_0_read_with_no_adjustment_and_no_withdrawal", () => {
+    const record = parseDeliveryV3Record(read("delivery-record.directives.valid"));
+    assert(record.ok);
+    expect(record.data.contract).toBe("3.0.0");
+    expect(record.data.adjustments).toEqual([]);
+    expect(record.data.directives.map((directive) => directive.withdrawn_at)).toEqual([null]);
+    const event = parseDeliveryV3Event(read("delivery-event.directive-added.valid"));
+    assert(event.ok);
+    expect(event.data.data).toMatchObject({ id: "dir-1", withdrawn_at: null });
+  });
+
+  it("test_dcb_tc_165_a_record_of_3_1_0_keeps_its_adjustments_and_the_time_of_a_withdrawal", () => {
+    const raw = read("delivery-record.adjustments.valid");
+    const record = parseDeliveryV3Record(raw);
+    assert(record.ok);
+    expect(record.data.adjustments).toEqual(raw.adjustments);
+    expect(record.data.directives).toEqual(raw.directives);
+  });
+
+  it.each(["kind", "source", "effect"])(
+    "test_dcb_tc_165_an_adjustment_with_a_%s_of_a_later_minor_reads",
+    (key) => {
+      const raw = read("delivery-record.adjustments.valid");
+      const first = at(raw.adjustments as object[], 0);
+      const record = parseDeliveryV3Record({
+        ...raw,
+        contract: "3.2.0",
+        adjustments: [{ ...first, [key]: "added_later" }],
+      });
+      assert(record.ok);
+      expect(at(record.data.adjustments, 0)).toHaveProperty(key, "added_later");
+    },
+  );
+});
+
+describe("DCB-TC-003 and DCB-TC-165: a control of each kind passes the validator", () => {
+  it.each(
+    DELIVERY_V3_CONTRACTS.flatMap((contract) =>
+      V3_CONTROL_KINDS_3_0.map((kind) => ({ kind, contract })),
+    ),
+  )("dcb_tc_003 dcb_tc_165 a written $kind control of $contract passes", ({ kind, contract }) => {
+    const checked = validateDeliveryV3Control(writtenControl(kind, contract));
     expect(checked.ok ? [] : checked.errors).toEqual([]);
   });
+
+  it.each([...V3_CONTROL_KINDS_3_1])(
+    "dcb_tc_165 a written %s control passes with the contract 3.1.0 only",
+    (kind) => {
+      const checked = validateDeliveryV3Control(writtenControl(kind, "3.1.0"));
+      expect(checked.ok ? [] : checked.errors).toEqual([]);
+      expect(validateDeliveryV3Control(writtenControl(kind, "3.0.0")).ok).toBe(false);
+    },
+  );
 
   it("refuses a control with a key the contract does not name", () => {
     const control = { ...DATA.pause, contract: DELIVERY_V3_CONTRACT, control_seq: 1, at: AT };
@@ -100,7 +167,7 @@ describe("the v3 reader", () => {
   >;
 
   it("reads a record of a later minor of major 3 and drops the keys it does not know", () => {
-    const later = { ...record, contract: "3.2.0", added_in_3_2: { any: "value" } };
+    const later = { ...record, contract: "3.2.0", adjustments: [], added_in_3_2: { any: "value" } };
     const read = parseDeliveryV3Record(later);
     expect(read.ok).toBe(true);
     assert(read.ok);
@@ -125,6 +192,15 @@ describe("the v3 reader", () => {
   it("reads an event of a later minor", () => {
     const event = readJson(path.join(FIXTURES, "delivery-event.completed.valid.json")) as object;
     expect(parseDeliveryV3Event({ ...event, contract: "3.1.4" }).ok).toBe(true);
+  });
+
+  it("gives a control the contract of the record, and the newest one for a later minor", () => {
+    expect(["3.0.0", "3.0.4", "3.1.0", "3.2.0"].map(controlContractOf)).toEqual([
+      "3.0.0",
+      "3.0.0",
+      "3.1.0",
+      "3.1.0",
+    ]);
   });
 
   it("gives the major of a version, and none for a text that is not one", () => {

@@ -1,0 +1,90 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-4",
+  "spec_slug": "demo-spec",
+  "seq": 1,
+  "updated_at": "2026-12-15T09:40:00Z",
+  "mode": "attended",
+  "phase": "planning",
+  "host": {
+    "run_seen_at": "2026-12-15T09:40:00Z",
+    "yield": null,
+    "agents": [],
+    "permission_mode": null
+  },
+  "kernel": {
+    "version": null,
+    "pinned": false
+  },
+  "plan": {
+    "hash": null,
+    "confirmed": false,
+    "parallel_limit": 1,
+    "est_cost_usd": 0,
+    "est_minutes": 0,
+    "est_run_minutes": null,
+    "roles": {},
+    "units": []
+  },
+  "settings": {
+    "open_cap": 5,
+    "round_limit": 3,
+    "branch_prefix": "delivery/demo",
+    "tracker": "github",
+    "tracker_key_field": "number",
+    "allow_api_key": false
+  },
+  "stacks": [],
+  "open": {
+    "count": 0,
+    "cap": 0,
+    "units": [],
+    "ready_units": []
+  },
+  "units": [],
+  "gates": [],
+  "decisions": [],
+  "controls": {
+    "handled_seq": 0,
+    "refused": []
+  },
+  "directives": [
+    {
+      "id": "dir-1",
+      "source": "bench",
+      "seq": 1,
+      "text": "Keep the parser small.",
+      "units": ["WU-003"],
+      "at": "2026-12-15T09:40:00Z"
+    }
+  ],
+  "drift": [],
+  "thread": [],
+  "cost": {
+    "spent_usd": 0,
+    "soft_budget_usd": 0,
+    "by_role": {}
+  },
+  "ledger": {
+    "pending": {
+      "digest": "sha256-1",
+      "since": "2026-12-15T09:40:00Z",
+      "error": null,
+      "changes": [
+        {
+          "path": "units.WU-001.status",
+          "before": "planned",
+          "after": "done"
+        }
+      ]
+    },
+    "repairs": 1
+  },
+  "timings": {
+    "idle_share": null,
+    "median_minutes_to_merged": null,
+    "run_started_at": null,
+    "run_ended_at": null,
+    "est_remaining_run_minutes": null
+  }
+}

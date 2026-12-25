@@ -1,0 +1,16 @@
+{
+  "contract": "3.0.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 45,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "directive.added",
+  "subject": "dir-1",
+  "data": {
+    "id": "dir-1",
+    "source": "bench",
+    "seq": 1,
+    "text": "Keep the parser small.",
+    "units": ["WU-003"],
+    "at": "2026-12-15T09:40:00Z"
+  }
+}

@@ -91,6 +91,7 @@ describe("selectBoard", () => {
       settings: Record<string, unknown>;
     };
     raw.contract = "3.4.0";
+    raw.adjustments = [];
     raw.later_field = { any: "value" };
     raw.host.later_field = 1;
     raw.plan.later_field = true;

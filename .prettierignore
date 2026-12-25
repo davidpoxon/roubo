@@ -20,10 +20,10 @@ specs/projects-settings-prototypes-v2.html
 # A byte-identical copy of the marketplace's shared pointer corpus. Reformatting
 # it here would break the copy it exists to be (davidpoxon/roubo#1181).
 shared/lifecycle-pointer-fixtures.json
-# Byte-identical copies of the schemas of observation contract 3.0.0. The
+# Byte-identical copies of the schemas of observation contracts 3.0.0 and 3.1.0. The
 # schema agreement guard (npm run lint:schema-agreement) checks them against
 # the fixtures that Roubo's types also read, so they stay as written.
-shared/delivery-v3/schemas/*.json
+shared/delivery-v3/schemas/**/*.json
 # Written by the ui-design flow and regenerated wholesale on every write-back, with
 # its own compact serialization. Prettier's reflow expands the machine-checked token
 # block from 564 to 666 lines, past the 600-line budget conform.py enforces (FR-012).
