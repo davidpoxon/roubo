@@ -662,6 +662,8 @@ describe("the components of a bench", () => {
         `if [ -e off ]; then echo "${noDocker}" >&2; exit 1; fi`,
         'if [ "$1" = stop ]; then',
         `  if [ -e no-stop ]; then echo "${noDocker}" >&2; exit 1; fi`,
+        "  if [ -e slow-stop ]; then touch stopping; fi",
+        "  while [ -e slow-stop ]; do sleep 0.02; done",
         "  shift",
         `  for id; do printf stopped > "${getComposeProjectName("p1", 1)}/$id"; done`,
         "  exit",
@@ -792,6 +794,21 @@ describe("the components of a bench", () => {
         expect(running()).toEqual(["of-the-user"]);
       });
 
+      it("stay in the ledger when they start again before the Stop ends", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        fs.writeFileSync(inDocker("slow-stop"), "");
+        const stopped = stop().then((res) => res);
+        await waitFor(() => fs.existsSync(inDocker("stopping")));
+        await start("cache").expect(200);
+        fs.rmSync(inDocker("slow-stop"));
+
+        expect((await stopped).status).toBe(200);
+        expect(running()).toEqual(["cache"]);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
+      });
+
       it("do not start after a Stop, when it comes during their start", async () => {
         await stop().expect(200);
         fs.writeFileSync(inDocker("pulling-db"), "");
@@ -860,6 +877,15 @@ describe("the components of a bench", () => {
         await request(app).post(`${url}/stop`).expect(200);
         expect(running()).toEqual([]);
         expect(composeProjects()).toEqual([]);
+      });
+
+      it("make the bench say so, also when the user assigned another one", async () => {
+        startDocker();
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        stopDocker();
+        const res = await request(app).post(`${url}/stop`).expect(500);
+        expect(res.body.error).toBe(noDocker);
+        expect(composeProjects()).toEqual([getComposeProjectName("p1", 1)]);
       });
 
       it("keep the bench when it is cleared, until Docker runs", async () => {

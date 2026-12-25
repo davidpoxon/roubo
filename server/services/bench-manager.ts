@@ -4419,13 +4419,19 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   if (failures.length > 0) throw failures[0];
 
   // A full bench stop stops every component, so clear any residual ledger rows of
-  // the bench. Its containers stay on record as stopped, for a Clear (#2052).
-  for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
-    for (const name of composeProjects) {
-      ledger.stopComposeProject(pluginId, projectId, benchId, name);
+  // the bench. Its containers stay on record as stopped, for a Clear (#2052). A stop
+  // of a container can take seconds: a component that started since keeps its rows.
+  const hasLive = Object.values(bench.components).some((c) =>
+    LIVE_COMPONENT_STATUSES.has(c.status),
+  );
+  if (!hasLive) {
+    for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
+      for (const name of composeProjects) {
+        ledger.stopComposeProject(pluginId, projectId, benchId, name);
+      }
     }
+    for (const entry of ledgerRowsOf(projectId, benchId)) releaseLedgerRow(entry, []);
   }
-  for (const entry of ledgerRowsOf(projectId, benchId)) releaseLedgerRow(entry, []);
   // No resource of the bench is left for a swap to have unbound (HR-FR-009):
   // a stop, a restart and 'Restart with new config' all pass here, and the
   // next start provisions through the plugin's current process.
