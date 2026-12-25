@@ -1,9 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { GLOBAL_DEFAULT_JIG_ID, type JigDetail, type JigReference } from "@roubo/shared";
+import {
+  GLOBAL_DEFAULT_JIG_ID,
+  type JigCreateRequest,
+  type JigDetail,
+  type JigReference,
+  type JigUpdateRequest,
+} from "@roubo/shared";
+import { refusal, server } from "../../test/fake-server";
 import { pasteInto } from "../../test/fields";
+import { makeProject } from "../../test/projects";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import ProjectSettings from "../ProjectSettings";
 import ProjectSettingsTab from "../ProjectSettingsTab";
@@ -11,9 +19,8 @@ import ToastProvider from "../ToastProvider";
 import JigEditor from "./JigEditor";
 
 // The two lists of jigs and the editor, from the click to the list that the user
-// comes back to. `fetch` answers as a server that keeps its jigs in memory, so a
-// list that is not read again after a change shows the old jigs and fails the
-// test.
+// comes back to. The server keeps its jigs in memory, so a list that is not read
+// again after a change shows the old jigs and fails the test.
 
 // CodeMirror needs a layout, which jsdom does not have.
 vi.mock("./JigMarkdownEditor", () => ({
@@ -27,9 +34,8 @@ vi.mock("./JigMarkdownEditor", () => ({
 }));
 
 interface Screens {
-  list: string;
+  list: "app" | "project";
   settings: string;
-  jigs: string;
   source: JigDetail["source"];
   back: string;
   use: JigReference;
@@ -39,7 +45,6 @@ interface Screens {
 const APP: Screens = {
   list: "app",
   settings: "/settings#jigs",
-  jigs: "/jigs",
   source: "app",
   back: "Settings",
   use: { type: "app-default" },
@@ -48,18 +53,47 @@ const APP: Screens = {
 const PROJECT: Screens = {
   list: "project",
   settings: "/projects/shop/settings",
-  jigs: "/projects/shop/jigs",
   source: "project",
   back: "Project settings",
   use: { type: "project-default", projectId: "shop", projectName: "Shop" },
   place: 'Default jig for "Shop".',
 };
 
-/** What the server answers with status 409. */
-type Refusal = { error: string; code: string; references?: JigReference[] };
+const ROUTES = {
+  app: {
+    list: "GET /jigs",
+    create: "POST /jigs",
+    read: "GET /jigs/:jigId",
+    change: "PUT /jigs/:jigId",
+    remove: "DELETE /jigs/:jigId",
+  },
+  project: {
+    list: "GET /projects/:projectId/jigs",
+    create: "POST /projects/:projectId/jigs",
+    read: "GET /projects/:projectId/jigs/:jigId",
+    change: "PUT /projects/:projectId/jigs/:jigId",
+    remove: "DELETE /projects/:projectId/jigs/:jigId",
+  },
+} as const;
+
+// What the other parts of the settings pages read. They are not under test, and
+// stay loading.
+const OTHER_READS = [
+  "GET /settings",
+  "GET /agents",
+  "GET /agents/presets",
+  "GET /projects/:projectId/agents",
+  "GET /projects/:projectId/benches",
+  "GET /projects/:projectId/integration",
+  "GET /projects/:projectId/issue-types",
+  "GET /projects/:projectId/jigs/default",
+  "GET /projects/:projectId/jigs/issue-type-mappings",
+  "GET /projects/:projectId/permissions",
+  "GET /projects/:projectId/permissions/capabilities",
+  "GET /projects/:projectId/settings",
+] as const;
 
 let jigs: JigDetail[];
-let refusal: Refusal | undefined;
 
 function makeJig(name: string, source: JigDetail["source"], content = "Fix the bug."): JigDetail {
   return {
@@ -83,40 +117,41 @@ function listJigs() {
   return [builtIn, ...jigs].map(({ content: _content, sizeBytes: _size, ...meta }) => meta);
 }
 
-function serveJigs({ jigs: base, source }: Screens) {
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    const path = url.replace("/api", "");
-    if (path === "/projects") return Promise.resolve(Response.json([{ id: "shop" }]));
-    const id = path.startsWith(`${base}/`) ? path.slice(base.length + 1) : undefined;
-    // The other parts of the settings pages are not under test, and stay loading.
-    if ((path !== base && id === undefined) || id === "default" || id === "issue-type-mappings") {
-      return new Promise(() => undefined);
-    }
-    if (refusal && method !== "GET") {
-      return Promise.resolve(Response.json(refusal, { status: 409 }));
-    }
-    const body = init?.body ? JSON.parse(init.body as string) : {};
-    const found = jigs.find((jig) => jig.id === id);
-    if (id !== undefined && !found) {
-      return Promise.resolve(Response.json({ error: "Jig not found" }, { status: 404 }));
-    }
-    if (method === "POST") {
-      const created = { ...makeJig(body.name, source), ...body };
-      jigs = [...jigs, created];
-      return Promise.resolve(Response.json(created, { status: 201 }));
-    }
-    if (method === "PUT") {
-      const changed = { ...found, ...body };
-      jigs = jigs.map((jig) => (jig === found ? changed : jig));
-      return Promise.resolve(Response.json(changed));
-    }
-    if (method === "DELETE") {
-      jigs = jigs.filter((jig) => jig !== found);
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
-    return Promise.resolve(Response.json(id === undefined ? listJigs() : found));
+function serveJigs({ list, source }: Screens) {
+  const routes = ROUTES[list];
+  const answerFor = (id: string, answer: (jig: JigDetail) => JigDetail) => {
+    const jig = jigs.find((one) => one.id === id);
+    return jig ? answer(jig) : refusal(404, { error: "Jig not found" });
+  };
+  // An app route has no project. The server knows one project only.
+  const isUnknown = ({ projectId = "shop" }: Record<string, string>) => projectId !== "shop";
+  const noProject = refusal(404, { error: "Project not found" });
+  server.answer(routes.list, ({ params }) => (isUnknown(params) ? noProject : listJigs()));
+  server.answer(routes.read, ({ params }) =>
+    isUnknown(params) ? noProject : answerFor(params.jigId, (jig) => jig),
+  );
+  server.answer(routes.create, ({ params, body }) => {
+    if (isUnknown(params)) return noProject;
+    const request = body as JigCreateRequest;
+    const created = { ...makeJig(request.name, source), ...request };
+    jigs = [...jigs, created];
+    return created;
   });
+  server.answer(routes.change, ({ params, body }) => {
+    if (isUnknown(params)) return noProject;
+    return answerFor(params.jigId, (jig) => {
+      const { agentPluginId, ...texts } = body as JigUpdateRequest;
+      const changed = { ...jig, ...texts, agentPluginId: agentPluginId ?? undefined };
+      jigs = jigs.map((one) => (one === jig ? changed : one));
+      return changed;
+    });
+  });
+  server.answer(routes.remove, ({ params }) => {
+    if (isUnknown(params)) return noProject;
+    jigs = jigs.filter((jig) => jig.id !== params.jigId);
+  });
+  server.answer("GET /projects", [makeProject({ id: "shop" })]);
+  for (const route of OTHER_READS) server.hold(route);
 }
 
 function openSettings(path: string) {
@@ -150,16 +185,8 @@ async function openList(user: UserEvent, { list }: Screens) {
   if (list === "app") await user.click(await screen.findByRole("tab", { name: "Jigs" }));
 }
 
-beforeEach(() => {
-  refusal = undefined;
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe.each([APP, PROJECT])("the jigs of the $list settings", (screens) => {
-  const { settings, source, back, use, place } = screens;
+  const { list, settings, source, back, use, place } = screens;
 
   beforeEach(() => {
     jigs = [makeJig("Bug fix", source)];
@@ -239,7 +266,14 @@ describe.each([APP, PROJECT])("the jigs of the $list settings", (screens) => {
   });
 
   it("keeps a jig that is in use, and says where", async () => {
-    refusal = { error: "In use", code: "JIG_REFERENCED", references: [use] };
+    server.answer(
+      ROUTES[list].remove,
+      refusal(409, {
+        error: "Jig is still referenced and cannot be deleted",
+        code: "JIG_REFERENCED",
+        references: [use],
+      }),
+    );
     const user = userEvent.setup();
     openSettings(settings);
     await user.click(await screen.findByRole("button", { name: "Delete Bug fix" }));
@@ -278,7 +312,10 @@ describe("a change of a project's jig that the server refuses", () => {
   });
 
   it("stays in the editor with the name that the user typed", async () => {
-    refusal = { error: "A jig named 'Bug fixes' already exists", code: "DUPLICATE_NAME" };
+    server.answer(
+      ROUTES.project.change,
+      refusal(409, { error: "A jig named 'Bug fixes' already exists", code: "DUPLICATE_NAME" }),
+    );
     const user = userEvent.setup();
     openSettings(PROJECT.settings);
     await user.click(await screen.findByRole("link", { name: "Edit Bug fix" }));
@@ -290,7 +327,10 @@ describe("a change of a project's jig that the server refuses", () => {
   });
 
   it("says why the jig cannot be copied", async () => {
-    refusal = { error: "A jig with id 'bug-fix-copy' already exists", code: "DUPLICATE_ID" };
+    server.answer(
+      ROUTES.project.create,
+      refusal(409, { error: "A jig with id 'bug-fix-copy' already exists", code: "DUPLICATE_ID" }),
+    );
     const user = userEvent.setup();
     openSettings(PROJECT.settings);
     await user.click(await screen.findByRole("button", { name: "Duplicate Bug fix" }));

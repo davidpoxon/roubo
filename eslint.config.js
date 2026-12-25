@@ -103,6 +103,7 @@ const SHARED_FAKES = {
   "marketplace-integrity(\\.js)?$": "server/test/live-catalogs.ts",
   "^(undici|node:dns.promises|dns.promises)$": "server/test/fake-network.ts",
   "^node-pty$": "`spawnMock` of server/test/fake-pty.ts",
+  "(^\\.|lib).api(\\.[jt]s)?$": "`server` of client/src/test/fake-server.ts",
 };
 const ownMock = "CallExpression[callee.object.name='vi'][callee.property.name=/^(do)?[mM]ock$/]";
 const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({

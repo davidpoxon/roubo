@@ -11,6 +11,8 @@ import {
   useStopBench,
   useStartComponent,
   useStopComponent,
+  useCleanupAndRetryBench,
+  useRestartBenchWithConfig,
 } from "./useBenches";
 import { server } from "../test/fake-server";
 import { makeBench } from "../test/projects";
@@ -184,6 +186,30 @@ describe("useStartBench", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(server.requests("POST /projects/:projectId/benches/:benchId/start")).toEqual([
       { path: "/projects/p1/benches/1/start" },
+    ]);
+  });
+});
+
+describe("useCleanupAndRetryBench", () => {
+  it("asks for the cleanup of the bench of the project", async () => {
+    const route = "POST /projects/:projectId/benches/:benchId/cleanup-and-retry";
+    server.answer(route, makeBench({ id: 2, projectId: "p1", status: "preparing" }));
+    const { result } = renderHookWithProviders(() => useCleanupAndRetryBench());
+    result.current.mutate({ projectId: "p1", benchId: 2 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(server.requests(route)).toEqual([{ path: "/projects/p1/benches/2/cleanup-and-retry" }]);
+  });
+});
+
+describe("useRestartBenchWithConfig", () => {
+  it("asks for the restart of the bench of the project", async () => {
+    const route = "POST /projects/:projectId/benches/:benchId/restart-with-config";
+    server.answer(route, makeBench({ id: 2, projectId: "p1", status: "active" }));
+    const { result } = renderHookWithProviders(() => useRestartBenchWithConfig());
+    result.current.mutate({ projectId: "p1", benchId: 2 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(server.requests(route)).toEqual([
+      { path: "/projects/p1/benches/2/restart-with-config" },
     ]);
   });
 });
