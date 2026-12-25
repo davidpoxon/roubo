@@ -268,9 +268,10 @@ describe("BatchView", () => {
     expect(screen.getByRole("button", { name: "Sign off batch" })).toBeDisabled();
   });
 
+  // The button of VG-TC-039, whose owning test is the one of the close.
   it.each([
     {
-      name: "VG-TC-039: a sign-off",
+      name: "a sign-off",
       signedOff: false,
       route: "POST /projects/:projectId/gates/:gateId/sign-off",
       idle: "Sign off batch",
@@ -286,21 +287,16 @@ describe("BatchView", () => {
   ] as const)(
     "$name says that it works, and cannot be pressed again, until the server answers",
     async ({ signedOff, route, idle, working }) => {
-      let answer = () => {};
-      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const done = makeGate({ status: "passed", signedOff: !signedOff });
       server.answer(
         "GET /projects/:projectId/gates/:gateId",
         makeGate({ status: "passed", signedOff }),
-        makeGate({ status: "passed", signedOff: !signedOff }),
       );
       server.answer(
         "GET /projects/:projectId/benches/:benchId/testbench/plan",
         planWithCaseStatus("passed"),
       );
-      server.answer(route, async () => {
-        await answered;
-        return makeGate({ status: "passed", signedOff: !signedOff });
-      });
+      const request = server.hold(route);
 
       renderWithProviders(
         <BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />,
@@ -310,7 +306,18 @@ describe("BatchView", () => {
 
       expect(await screen.findByRole("button", { name: working })).toBeDisabled();
 
-      answer();
+      // The page reads the gate again after the answer, and still shows the work.
+      const gate = server.hold("GET /projects/:projectId/gates/:gateId");
+      const readsBefore = server.requests("GET /projects/:projectId/gates/:gateId").length;
+      request.release(done);
+      await waitFor(() =>
+        expect(server.requests("GET /projects/:projectId/gates/:gateId").length).toBeGreaterThan(
+          readsBefore,
+        ),
+      );
+      expect(screen.getByRole("button", { name: working })).toBeDisabled();
+
+      gate.release(done);
       expect(
         await screen.findByRole("button", { name: signedOff ? "Sign off batch" : "Reopen" }),
       ).toBeEnabled();

@@ -110,27 +110,30 @@ export function useSplitGate(projectId: string) {
 // integration (409), a gate that an open issue blocks (409, #2076), and a plugin
 // lacking the capability (422); the caller surfaces the error. Both queries are
 // read again after a refusal too, so that the page names a blocker it did not know.
+// The mutation is pending until the gate is read again, so the button goes from
+// "Signing off..." to "Reopen" with no enabled "Sign off batch" in between.
 export function useSignOffGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.signOffGate(projectId, gateId),
     onSettled: (_data, _error, gateId) => {
-      queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
+      return queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
     },
   });
 }
 
 // Reopen a signed-off batch (#833, VG-US-005). On success the gate's tracker issue
 // is reopened; both the gate and the overview list are invalidated so the button
-// re-reads `signedOff: false` from the server.
+// re-reads `signedOff: false` from the server. As for a sign-off, the mutation is
+// pending until the gate is read again.
 export function useReopenGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.reopenGate(projectId, gateId),
     onSuccess: (_data, gateId) => {
-      queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
+      return queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
     },
   });
 }

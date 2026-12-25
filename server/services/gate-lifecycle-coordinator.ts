@@ -100,12 +100,14 @@ export function isDone(issue: NormalizedIssue): boolean {
  * The open issues that hold a gate: the ones that block a tracker issue of the
  * gate that is not done yet (VG-FR-010, #2076). A fix issue filed for a failed
  * case is one of them. `blockedBy` names open blockers only, as the start gate
- * reads it too. The ids are sorted, each one once.
+ * reads it too. A merged gate has more than one tracker issue, and one of them can
+ * block another: that one does not hold the gate, because the sign-off closes it.
+ * The ids are sorted, each one once.
  */
 export function openBlockersOf(issues: readonly NormalizedIssue[]): string[] {
-  return [
-    ...new Set(issues.filter((issue) => !isDone(issue)).flatMap((issue) => issue.blockedBy)),
-  ].sort();
+  const own = new Set(issues.map((issue) => issue.externalId));
+  const blockers = issues.filter((issue) => !isDone(issue)).flatMap((issue) => issue.blockedBy);
+  return [...new Set(blockers)].filter((id) => !own.has(id)).sort();
 }
 
 /**

@@ -274,6 +274,9 @@ function signOffTargets(loaded: LoadedVerifyUnit): readonly VerifyUnit[] {
   return loaded.mergedFrom ?? [loaded.unit];
 }
 
+// As long as the start gate waits for the same read (start-gate.ts).
+const OPEN_BLOCKERS_TIMEOUT_MS = 3000;
+
 // Derive the `signedOff` signal and the `openBlockers` of a gate from its
 // tracker-issue state and attach them to the projected response (#833, VG-FR-007
 // AC; #2076, VG-FR-010). To bound plugin RPCs, only a `passed` gate is checked, and
@@ -286,7 +289,8 @@ function signOffTargets(loaded: LoadedVerifyUnit): readonly VerifyUnit[] {
 // `getIssue` RPC is fail-closed: a tracker hiccup yields `signedOff = false` rather
 // than 500-ing a read (VG-NFR-005, fail-closed: never report a gate as signed off on
 // uncertain state). It names no blocker then; the sign-off route reads them again,
-// and refuses when it cannot.
+// and refuses when it cannot. A gate that is not passed needs the tracker only for
+// that name, so a slow tracker does not keep its page waiting.
 async function withSignedOff(
   projectId: string,
   loaded: LoadedVerifyUnit,
@@ -307,9 +311,12 @@ async function withSignedOff(
     // fail-closed (signedOff = false), never a 500 on a read (VG-NFR-005).
     const issues = await Promise.all(
       (trackers as Tracker[]).map((tr) =>
-        pluginManager.invoke<NormalizedIssue>(active.pluginId, "getIssue", {
-          externalId: gateTrackerExternalId(tr),
-        }),
+        pluginManager.invoke<NormalizedIssue>(
+          active.pluginId,
+          "getIssue",
+          { externalId: gateTrackerExternalId(tr) },
+          isPassed ? undefined : { timeoutMs: OPEN_BLOCKERS_TIMEOUT_MS },
+        ),
       ),
     );
     return {

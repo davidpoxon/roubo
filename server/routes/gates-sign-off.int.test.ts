@@ -172,6 +172,8 @@ describe("POST /:projectId/gates/:gateId/sign-off (#833)", () => {
     expect(res.status).toBe(500);
     expect(res.body.error).toContain("502 Bad Gateway");
     expect(stateOf("o/r#451")).toBe("open");
+    // The refused read of the blockers is the only request: no close was tried.
+    expect(methodsCalled()).toEqual(["getIssue"]);
   });
 
   it("degrades loudly with 409 when the gate has no tracker issue", async () => {
@@ -286,7 +288,8 @@ describe("GET /:projectId/gates/:gateId derives signedOff from the tracker issue
     expect(await openBlockers()).toEqual([]);
   });
 
-  it("names the open fix issue of a failed gate too, which is never signed off (VG-TC-046, #2076)", async () => {
+  // The page of a batch reads this after a reload (VG-TC-046).
+  it("names the open fix issue of a failed gate too, which is never signed off (#2076)", async () => {
     verified({ "TC-024": "failed" });
     tracker.open("o/r#503");
     tracker.open("o/r#451", { blockedBy: ["o/r#503"] });
@@ -426,6 +429,19 @@ describe("merged gate sign-off / reopen / signedOff (#911)", () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/not 'passed'|cannot be signed off/i);
     expect(stateOf("o/r#451")).toBe("open");
+  });
+
+  it("is not held by a source issue that blocks another one, because it closes both (#2076)", async () => {
+    passedMergedGate();
+    tracker.open("o/r#451");
+    tracker.open("o/r#452", { blockedBy: ["o/r#451"] });
+
+    const gate = await request(app).get(`/p1/gates/${MERGED_PATH}`);
+    expect(gate.body.openBlockers).toEqual([]);
+
+    const res = await request(app).post(`/p1/gates/${MERGED_PATH}/sign-off`);
+    expect(res.status).toBe(200);
+    expect([stateOf("o/r#451"), stateOf("o/r#452")]).toEqual(["closed", "closed"]);
   });
 
   it("closes no source issue when the tracker does not have one of them (#2076)", async () => {
