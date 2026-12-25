@@ -50,6 +50,7 @@ A test is about production code: what a user gets. That is the server, the clien
 | The stylesheet, or contrast that is computed from the colour tokens              | 109 contrast tests (#1896)                                                          | Check the contrast of a rendered surface in a browser, with `axe-contrast.ts` of `e2e/e2e-flow/_support/` |
 | Whether a screen matches its prototype                                           | 26 browser tests that compared the delivery screens with the prototype (#1972)      | Test what the screen shows for its data, and what its controls do, in a DOM test                          |
 | Code that only an e2e run reaches                                                | What the `/test` routes do (#1852)                                                  | Test only that the code does nothing outside an e2e run                                                   |
+| Code that no page of the app uses                                                | 19 modules of the client, with 216 tests (#2040)                                    | Use the module in the app, or remove it. `npm run lint:client-reach` finds it                             |
 
 `npm run lint` refuses a Vitest file that imports a script, a build configuration or a file of `e2e/`, also with `import()` or `vi.mock`, and one that is in `e2e/` or in a `scripts/` or `test/` folder. The exceptions, with the reason of each, are in `eslint.config.js`.
 

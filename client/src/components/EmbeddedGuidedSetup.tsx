@@ -11,13 +11,7 @@ import type { RouboConfig, RegisteredProject } from "@roubo/shared";
 import { useRegisterProject } from "../hooks/useProjects";
 import { useScanRepo, useValidateConfig, useSaveConfig, useEnvKeys } from "../hooks/useSetup";
 import { ApiError } from "../lib/api";
-import {
-  wizardReducer,
-  createInitialState,
-  WIZARD_SECTIONS,
-  validateSection,
-  isWizardSaveDisabled,
-} from "./setup/wizardReducer";
+import { wizardReducer, createInitialState, isWizardSaveDisabled } from "./setup/wizardReducer";
 import { useConfigValidation } from "./setup/useConfigValidation";
 import SetupGuided from "./setup/SetupGuided";
 
@@ -33,7 +27,7 @@ interface Props {
 }
 
 export default function EmbeddedGuidedSetup({ repoPath, onReady, onSaved }: Props) {
-  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath, false));
+  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath));
 
   const { data: scanData } = useScanRepo(repoPath, !!repoPath);
   useEnvKeys(); // prefetch env keys for child sections
@@ -81,18 +75,6 @@ export default function EmbeddedGuidedSetup({ repoPath, onReady, onSaved }: Prop
       }
     }, 500);
   }, [validateConfig]);
-
-  // Validate all sections whenever config changes; dispatching the same status is
-  // a no-op because SET_SECTION_STATUS returns the existing state when unchanged.
-  useEffect(() => {
-    const sections = WIZARD_SECTIONS.filter((s) => s !== "review");
-    for (const section of sections) {
-      const status = validateSection(section, state.config);
-      if (status !== undefined) {
-        dispatch({ type: "SET_SECTION_STATUS", payload: { section, status } });
-      }
-    }
-  }, [state.config]);
 
   // Check port conflicts whenever config changes; clear pending timer on unmount
   useEffect(() => {

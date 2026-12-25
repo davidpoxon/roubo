@@ -23,22 +23,6 @@ vi.mock("./SetupYaml", () => ({
 vi.mock("../../hooks/useProjectSettings", () => ({
   useProjectSettings: () => ({ settings: null, isLoading: false }),
 }));
-vi.mock("./SubdirectoryPicker", () => ({
-  default: ({
-    label,
-    value,
-    onChange,
-  }: {
-    label: string;
-    value: string;
-    onChange: (v: string) => void;
-  }) => (
-    <div>
-      <label>{label}</label>
-      <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
-    </div>
-  ),
-}));
 vi.mock("./TemplateInsert", () => ({
   default: () => null,
 }));
@@ -59,7 +43,7 @@ vi.mock("../Select", () => ({
 }));
 
 const makeState = (configOverride?: Partial<RouboConfig>): WizardState => {
-  const base = createInitialState("/repo", true, "my-project");
+  const base = createInitialState("/repo", "my-project");
   if (!configOverride) return base;
   return { ...base, config: { ...base.config, ...configOverride } };
 };
@@ -163,9 +147,9 @@ describe("SetupGuided", () => {
     expect(btn).toBeDisabled();
   });
 
-  it("save button is enabled when all sections are valid/pristine", () => {
+  it("save button is enabled when the config has no error and no port conflict", () => {
     // Build valid state through reducer
-    let state = createInitialState("/repo", true, "test");
+    let state = createInitialState("/repo", "test");
     state = wizardReducer(state, {
       type: "LOAD_EXISTING_CONFIG",
       payload: validConfig as RouboConfig,
@@ -177,7 +161,7 @@ describe("SetupGuided", () => {
 
   it("calls onSave when save button is pressed", async () => {
     const onSave = vi.fn();
-    let state = createInitialState("/repo", true, "test");
+    let state = createInitialState("/repo", "test");
     state = wizardReducer(state, {
       type: "LOAD_EXISTING_CONFIG",
       payload: validConfig as RouboConfig,

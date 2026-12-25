@@ -14,12 +14,7 @@ import {
   useEnvKeys,
 } from "../../hooks/useSetup";
 import { useProjectBenches } from "../../hooks/useBenches";
-import {
-  wizardReducer,
-  createInitialState,
-  WIZARD_SECTIONS,
-  validateSection,
-} from "./wizardReducer";
+import { wizardReducer, createInitialState } from "./wizardReducer";
 import { useConfigValidation } from "./useConfigValidation";
 import type { SetupMode } from "./GuidedYamlToggle";
 import type { SetupYamlEditorRef } from "./SetupYamlEditor";
@@ -39,10 +34,7 @@ export default function Setup() {
     ? (editProject?.repoPath ?? "")
     : (searchParams.get("repoPath") ?? "");
 
-  const [state, dispatch] = useReducer(
-    wizardReducer,
-    createInitialState(repoPath, isEditMode, projectId),
-  );
+  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath, projectId));
 
   // Client-side Zod validation
   const { fieldErrors } = useConfigValidation(state.config);
@@ -145,17 +137,6 @@ export default function Setup() {
       }
     }, 500);
   }, [state.currentProjectId, validateConfig]);
-
-  // Validate all sections whenever config changes
-  useEffect(() => {
-    const sections = WIZARD_SECTIONS.filter((s) => s !== "review");
-    for (const section of sections) {
-      const status = validateSection(section, state.config);
-      if (status !== undefined && status !== state.sectionStatus[section]) {
-        dispatch({ type: "SET_SECTION_STATUS", payload: { section, status } });
-      }
-    }
-  }, [state.config, state.sectionStatus]);
 
   // Check port conflicts whenever config changes
   useEffect(() => {

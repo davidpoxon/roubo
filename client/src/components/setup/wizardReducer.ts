@@ -1,5 +1,3 @@
-import { Globe, GitFork, Server, Layers, Settings, Eye, Users } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import type {
   RouboConfig,
   ProjectConfig,
@@ -8,7 +6,6 @@ import type {
   PortConfig,
   ToolConfig,
   BenchesConfig,
-  UserConfig,
   RepoScanResult,
   ConfigValidationResult,
 } from "@roubo/shared";
@@ -44,9 +41,7 @@ export function nextAvailablePort(
   return base;
 }
 
-export type WizardSection =
-  "project" | "layout" | "components" | "tools" | "users" | "benches" | "review";
-export type SectionStatus = "pristine" | "valid" | "invalid";
+export type WizardSection = "project" | "layout" | "components" | "tools" | "users" | "benches";
 
 export const WIZARD_SECTIONS: WizardSection[] = [
   "project",
@@ -55,9 +50,7 @@ export const WIZARD_SECTIONS: WizardSection[] = [
   "tools",
   "users",
   "benches",
-  "review",
 ];
-export const REQUIRED_SECTIONS: WizardSection[] = ["project", "layout", "benches"];
 
 const NAME_PATTERN = /^[a-z0-9-]+$/;
 
@@ -65,7 +58,7 @@ const NAME_PATTERN = /^[a-z0-9-]+$/;
 export function validateSection(
   section: WizardSection,
   config: Partial<RouboConfig>,
-): SectionStatus | undefined {
+): "valid" | "invalid" | undefined {
   switch (section) {
     case "project": {
       // FR-070 (WU-057): `repo` lives in the plugin Configure modal now, not
@@ -127,16 +120,6 @@ export function validateSection(
   }
 }
 
-export const SECTION_ICONS: Record<WizardSection, LucideIcon> = {
-  project: Globe,
-  layout: GitFork,
-  components: Server,
-  tools: Layers,
-  users: Users,
-  benches: Settings,
-  review: Eye,
-};
-
 export const SECTION_LABELS: Record<WizardSection, string> = {
   project: "Project",
   layout: "Layout",
@@ -144,19 +127,13 @@ export const SECTION_LABELS: Record<WizardSection, string> = {
   tools: "Tools",
   users: "Users",
   benches: "Benches",
-  review: "Review",
 };
 
 export interface WizardState {
   config: Partial<RouboConfig>;
-  currentSection: WizardSection;
-  currentSubStep: string | null;
-  sectionStatus: Record<WizardSection, SectionStatus>;
   validationErrors: Record<string, string>;
-  touched: Record<string, true>;
   portConflicts: ConfigValidationResult["portConflicts"];
   repoPath: string;
-  isEditMode: boolean;
   currentProjectId?: string;
   scanResult?: RepoScanResult;
 }
@@ -164,7 +141,6 @@ export interface WizardState {
 export type WizardAction =
   | { type: "UPDATE_PROJECT"; payload: Partial<ProjectConfig> }
   | { type: "UPDATE_STRUCTURE"; payload: Partial<LayoutConfig> }
-  | { type: "SET_COMPONENTS"; payload: Record<string, ComponentConfig> }
   | {
       type: "ADD_COMPONENT";
       payload: { key: string; component: ComponentConfig };
@@ -175,26 +151,12 @@ export type WizardAction =
       payload: { key: string; component: ComponentConfig };
     }
   | { type: "RENAME_COMPONENT"; payload: { oldKey: string; newKey: string } }
-  | { type: "SET_PORTS"; payload: Record<string, PortConfig> }
   | { type: "ADD_PORT"; payload: { key: string; port: PortConfig } }
-  | { type: "REMOVE_PORT"; payload: string }
   | { type: "UPDATE_PORT"; payload: { key: string; port: PortConfig } }
   | { type: "SET_TOOLS"; payload: ToolConfig[] }
-  | { type: "SET_USERS"; payload: UserConfig[] }
   | { type: "UPDATE_BENCHES"; payload: BenchesConfig }
-  | { type: "SET_SECTION"; payload: WizardSection }
-  | {
-      type: "SET_SECTION_AND_SUB_STEP";
-      payload: { section: WizardSection; subStep: string };
-    }
-  | { type: "SET_SUB_STEP"; payload: string | null }
-  | {
-      type: "SET_SECTION_STATUS";
-      payload: { section: WizardSection; status: SectionStatus };
-    }
   | { type: "SET_VALIDATION_ERRORS"; payload: Record<string, string> }
   | { type: "MERGE_VALIDATION_ERRORS"; payload: Record<string, string> }
-  | { type: "MARK_TOUCHED"; payload: string }
   | {
       type: "SET_PORT_CONFLICTS";
       payload: ConfigValidationResult["portConflicts"];
@@ -202,39 +164,20 @@ export type WizardAction =
   | { type: "APPLY_SCAN_RESULT"; payload: RepoScanResult }
   | { type: "LOAD_EXISTING_CONFIG"; payload: RouboConfig };
 
-export function createInitialState(
-  repoPath: string,
-  isEditMode: boolean,
-  currentProjectId?: string,
-): WizardState {
-  const sectionStatus = {} as Record<WizardSection, SectionStatus>;
-  for (const s of WIZARD_SECTIONS) sectionStatus[s] = "pristine";
-
+export function createInitialState(repoPath: string, currentProjectId?: string): WizardState {
   return {
     config: { benches: { max: 5 } },
-    currentSection: "project",
-    currentSubStep: null,
-    sectionStatus,
     validationErrors: {},
-    touched: {},
     portConflicts: [],
     repoPath,
-    isEditMode,
     currentProjectId,
-  };
-}
-
-function resetReview(state: WizardState): WizardState {
-  return {
-    ...state,
-    sectionStatus: { ...state.sectionStatus, review: "pristine" },
   };
 }
 
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
     case "UPDATE_PROJECT":
-      return resetReview({
+      return {
         ...state,
         config: {
           ...state.config,
@@ -243,34 +186,26 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
             ...action.payload,
           } as ProjectConfig,
         },
-      });
+      };
 
     case "UPDATE_STRUCTURE":
-      return resetReview({
+      return {
         ...state,
         config: {
           ...state.config,
           layout: { ...state.config.layout, ...action.payload } as LayoutConfig,
         },
-      });
-
-    case "SET_COMPONENTS":
-      return resetReview({
-        ...state,
-        config: { ...state.config, components: action.payload },
-      });
+      };
 
     case "ADD_COMPONENT": {
       const components = {
         [action.payload.key]: action.payload.component,
         ...state.config.components,
       };
-      return resetReview({
+      return {
         ...state,
-        currentSection: "components",
-        currentSubStep: action.payload.key,
         config: { ...state.config, components },
-      });
+      };
     }
 
     case "REMOVE_COMPONENT": {
@@ -278,15 +213,10 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       Reflect.deleteProperty(components, action.payload);
       const ports = { ...state.config.ports };
       Reflect.deleteProperty(ports, action.payload);
-      const nextSubStep =
-        state.currentSubStep === action.payload
-          ? (Object.keys(components)[0] ?? null)
-          : state.currentSubStep;
-      return resetReview({
+      return {
         ...state,
-        currentSubStep: nextSubStep,
         config: { ...state.config, components, ports },
-      });
+      };
     }
 
     case "UPDATE_COMPONENT": {
@@ -294,7 +224,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         ...state.config.components,
         [action.payload.key]: action.payload.component,
       };
-      return resetReview({ ...state, config: { ...state.config, components } });
+      return { ...state, config: { ...state.config, components } };
     }
 
     case "RENAME_COMPONENT": {
@@ -309,32 +239,18 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         ports[newKey] = ports[oldKey];
         Reflect.deleteProperty(ports, oldKey);
       }
-      const nextSubStep = state.currentSubStep === oldKey ? newKey : state.currentSubStep;
-      return resetReview({
+      return {
         ...state,
-        currentSubStep: nextSubStep,
         config: { ...state.config, components, ports },
-      });
+      };
     }
-
-    case "SET_PORTS":
-      return resetReview({
-        ...state,
-        config: { ...state.config, ports: action.payload },
-      });
 
     case "ADD_PORT": {
       const ports = {
         ...state.config.ports,
         [action.payload.key]: action.payload.port,
       };
-      return resetReview({ ...state, config: { ...state.config, ports } });
-    }
-
-    case "REMOVE_PORT": {
-      const ports = { ...state.config.ports };
-      Reflect.deleteProperty(ports, action.payload);
-      return resetReview({ ...state, config: { ...state.config, ports } });
+      return { ...state, config: { ...state.config, ports } };
     }
 
     case "UPDATE_PORT": {
@@ -342,54 +258,19 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         ...state.config.ports,
         [action.payload.key]: action.payload.port,
       };
-      return resetReview({ ...state, config: { ...state.config, ports } });
+      return { ...state, config: { ...state.config, ports } };
     }
 
     case "SET_TOOLS":
-      return resetReview({
+      return {
         ...state,
         config: { ...state.config, tools: action.payload },
-      });
-
-    case "SET_USERS": {
-      if (action.payload.length === 0) {
-        const next = { ...state.config };
-        delete next.users;
-        return resetReview({ ...state, config: next });
-      }
-      return resetReview({
-        ...state,
-        config: { ...state.config, users: action.payload },
-      });
-    }
-
-    case "UPDATE_BENCHES":
-      return resetReview({
-        ...state,
-        config: { ...state.config, benches: action.payload },
-      });
-
-    case "SET_SECTION":
-      return { ...state, currentSection: action.payload, currentSubStep: null };
-
-    case "SET_SECTION_AND_SUB_STEP":
-      return {
-        ...state,
-        currentSection: action.payload.section,
-        currentSubStep: action.payload.subStep,
       };
 
-    case "SET_SUB_STEP":
-      return { ...state, currentSubStep: action.payload };
-
-    case "SET_SECTION_STATUS":
-      if (state.sectionStatus[action.payload.section] === action.payload.status) return state;
+    case "UPDATE_BENCHES":
       return {
         ...state,
-        sectionStatus: {
-          ...state.sectionStatus,
-          [action.payload.section]: action.payload.status,
-        },
+        config: { ...state.config, benches: action.payload },
       };
 
     case "SET_VALIDATION_ERRORS":
@@ -399,13 +280,6 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return {
         ...state,
         validationErrors: { ...state.validationErrors, ...action.payload },
-      };
-
-    case "MARK_TOUCHED":
-      if (state.touched[action.payload]) return state;
-      return {
-        ...state,
-        touched: { ...state.touched, [action.payload]: true },
       };
 
     case "SET_PORT_CONFLICTS":
@@ -477,22 +351,8 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, config, scanResult: scan };
     }
 
-    case "LOAD_EXISTING_CONFIG": {
-      const sectionStatus = { ...state.sectionStatus };
-      const sections = WIZARD_SECTIONS.filter((s) => s !== "review");
-      for (const s of sections) {
-        sectionStatus[s] = validateSection(s, action.payload) ?? "valid";
-      }
-      const hasInvalid = sections.some((s) => sectionStatus[s] === "invalid");
-      sectionStatus.review = hasInvalid ? "invalid" : "valid";
-      return {
-        ...state,
-        config: action.payload,
-        sectionStatus,
-        currentSubStep: null,
-        isEditMode: true,
-      };
-    }
+    case "LOAD_EXISTING_CONFIG":
+      return { ...state, config: action.payload };
 
     default:
       return state;

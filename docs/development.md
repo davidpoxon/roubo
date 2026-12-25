@@ -95,6 +95,9 @@ npm run lint:doc-links
 
 # No two test files hold the same helper
 npm run lint:test-helper-copies
+
+# The app reaches each module of the client
+npm run lint:client-reach
 ```
 
 > **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces, the Playwright specs and the Vitest files, and the CI `typecheck` job runs the same command. It does not cover `electron/`, nor the TypeScript files of `scripts/` that no test imports.
@@ -282,6 +285,7 @@ npm run lint:build-config
 npm run lint:recorded-feed
 npm run lint:doc-links
 npm run lint:test-helper-copies
+npm run lint:client-reach
 npm run typecheck
 npm test
 ```

@@ -1,32 +1,10 @@
 import { Globe, Code, Terminal, Hammer, Phone, Monitor, Layout, Settings } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { ComponentConfig } from "@roubo/shared";
 
 export const INPUT =
   "w-full rounded-control bg-bg-field border border-border-control px-3 py-2 text-13 text-text-primary placeholder:text-text-secondary outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus-ring aria-[invalid=true]:border-danger data-[invalid]:border-danger";
 export const INPUT_INNER =
   "w-full flex-1 bg-transparent p-0 text-13 text-text-primary placeholder:text-text-secondary focus:outline-none";
-
-export const COMPONENT_TYPE_LABELS: Record<string, string> = {
-  database: "Database",
-  process: "Process",
-  other: "Other",
-};
-
-/**
- * Display label for a component's role. A legacy built-in component shows its
- * `type` ("Database" / "Process"); a plugin-bound component (#651) has no
- * `type` and is labelled by its bound plugin id instead.
- */
-export function componentTypeBadge(component: ComponentConfig): string {
-  if (component.type) {
-    return COMPONENT_TYPE_LABELS[component.type] ?? component.type;
-  }
-  if (component.plugin) {
-    return `Plugin: ${component.plugin.id}`;
-  }
-  return "Component";
-}
 
 export const TOOL_ICONS = [
   "globe",

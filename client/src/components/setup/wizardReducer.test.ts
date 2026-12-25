@@ -7,7 +7,6 @@ import type {
   PortConfig,
   ToolConfig,
   BenchesConfig,
-  UserConfig,
   RepoScanResult,
 } from "@roubo/shared";
 import {
@@ -15,25 +14,16 @@ import {
   nextAvailablePort,
   wizardReducer,
   validateSection,
-  REQUIRED_SECTIONS,
-  WIZARD_SECTIONS,
   type WizardState,
   type WizardAction,
-  type SectionStatus,
 } from "./wizardReducer";
 
 function makeState(overrides?: Partial<WizardState>): WizardState {
   return {
-    ...createInitialState("/repo", false),
+    ...createInitialState("/repo"),
     ...overrides,
   };
 }
-
-describe("REQUIRED_SECTIONS", () => {
-  it("does not require the components section (components are optional)", () => {
-    expect(REQUIRED_SECTIONS).not.toContain("components");
-  });
-});
 
 describe("validateSection", () => {
   describe("project", () => {
@@ -298,46 +288,22 @@ describe("validateSection", () => {
       expect(validateSection("benches", { benches: { max: 0 } })).toBe("invalid");
     });
   });
-
-  describe("review", () => {
-    it("returns undefined (not handled by validateSection)", () => {
-      expect(validateSection("review", {})).toBeUndefined();
-    });
-  });
 });
 
 describe("createInitialState", () => {
-  it("sets all sections to pristine", () => {
-    const state = createInitialState("/repo", false);
-    for (const s of WIZARD_SECTIONS) {
-      expect(state.sectionStatus[s]).toBe("pristine");
-    }
-  });
-
   it("sets benches max to 5", () => {
-    const state = createInitialState("/repo", false);
+    const state = createInitialState("/repo");
     expect(state.config.benches?.max).toBe(5);
   });
 
-  it("sets currentSection to project", () => {
-    const state = createInitialState("/repo", false);
-    expect(state.currentSection).toBe("project");
-  });
-
-  it("initializes currentSubStep to null", () => {
-    const state = createInitialState("/repo", false);
-    expect(state.currentSubStep).toBeNull();
-  });
-
-  it("stores repoPath, isEditMode, and currentProjectId", () => {
-    const state = createInitialState("/my/repo", true, "project-123");
+  it("stores repoPath and currentProjectId", () => {
+    const state = createInitialState("/my/repo", "project-123");
     expect(state.repoPath).toBe("/my/repo");
-    expect(state.isEditMode).toBe(true);
     expect(state.currentProjectId).toBe("project-123");
   });
 
   it("initializes empty validationErrors and portConflicts", () => {
-    const state = createInitialState("/repo", false);
+    const state = createInitialState("/repo");
     expect(state.validationErrors).toEqual({});
     expect(state.portConflicts).toEqual([]);
   });
@@ -409,21 +375,6 @@ describe("wizardReducer", () => {
     });
   });
 
-  describe("SET_COMPONENTS", () => {
-    it("replaces components entirely", () => {
-      const components: Record<string, ComponentConfig> = {
-        web: { type: "process", command: "npm run dev" },
-        api: { type: "process", command: "dotnet run" },
-      };
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "SET_COMPONENTS",
-        payload: components,
-      });
-      expect(next.config.components).toEqual(components);
-    });
-  });
-
   describe("ADD_COMPONENT", () => {
     it("adds component at the beginning", () => {
       const existing: Record<string, ComponentConfig> = {
@@ -441,19 +392,6 @@ describe("wizardReducer", () => {
       const keys = Object.keys(next.config.components);
       expect(keys[0]).toBe("web");
       expect(keys[1]).toBe("api");
-    });
-
-    it("sets currentSubStep to the new component key and navigates to components section", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "ADD_COMPONENT",
-        payload: {
-          key: "server",
-          component: { type: "process", command: "npm start" },
-        },
-      });
-      expect(next.currentSubStep).toBe("server");
-      expect(next.currentSection).toBe("components");
     });
   });
 
@@ -476,57 +414,6 @@ describe("wizardReducer", () => {
       expect(next.config.ports).not.toHaveProperty("web");
       expect(next.config.components).toHaveProperty("api");
       expect(next.config.ports).toHaveProperty("api");
-    });
-
-    it("resets currentSubStep to first remaining key when active sub-step is removed", () => {
-      const state = makeState({
-        currentSubStep: "web",
-        config: {
-          components: {
-            web: { type: "process", command: "npm run dev" },
-            api: { type: "process", command: "dotnet run" },
-          },
-          ports: { web: { base: 3000 }, api: { base: 5000 } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "REMOVE_COMPONENT",
-        payload: "web",
-      });
-      expect(next.currentSubStep).not.toBe("web");
-    });
-
-    it("sets currentSubStep to null when last component is removed", () => {
-      const state = makeState({
-        currentSubStep: "web",
-        config: {
-          components: { web: { type: "process", command: "npm run dev" } },
-          ports: { web: { base: 3000 } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "REMOVE_COMPONENT",
-        payload: "web",
-      });
-      expect(next.currentSubStep).toBeNull();
-    });
-
-    it("leaves currentSubStep unchanged when a different component is removed", () => {
-      const state = makeState({
-        currentSubStep: "api",
-        config: {
-          components: {
-            web: { type: "process", command: "npm run dev" },
-            api: { type: "process", command: "dotnet run" },
-          },
-          ports: { web: { base: 3000 }, api: { base: 5000 } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "REMOVE_COMPONENT",
-        payload: "web",
-      });
-      expect(next.currentSubStep).toBe("api");
     });
   });
 
@@ -575,39 +462,6 @@ describe("wizardReducer", () => {
       expect(next.config.ports.new.base).toBe(3000);
     });
 
-    it("updates currentSubStep when the active component is renamed", () => {
-      const state = makeState({
-        currentSubStep: "old",
-        config: {
-          components: { old: { type: "process", command: "npm run dev" } },
-          ports: { old: { base: 3000 } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "RENAME_COMPONENT",
-        payload: { oldKey: "old", newKey: "new" },
-      });
-      expect(next.currentSubStep).toBe("new");
-    });
-
-    it("leaves currentSubStep unchanged when a different component is renamed", () => {
-      const state = makeState({
-        currentSubStep: "api",
-        config: {
-          components: {
-            old: { type: "process", command: "npm run dev" },
-            api: { type: "process", command: "dotnet run" },
-          },
-          ports: { old: { base: 3000 } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "RENAME_COMPONENT",
-        payload: { oldKey: "old", newKey: "new" },
-      });
-      expect(next.currentSubStep).toBe("api");
-    });
-
     it("handles rename when port does not exist for old key", () => {
       const state = makeState({
         config: {
@@ -624,15 +478,6 @@ describe("wizardReducer", () => {
     });
   });
 
-  describe("SET_PORTS", () => {
-    it("replaces ports entirely", () => {
-      const ports: Record<string, PortConfig> = { web: { base: 4000 } };
-      const state = makeState();
-      const next = wizardReducer(state, { type: "SET_PORTS", payload: ports });
-      expect(next.config.ports).toEqual(ports);
-    });
-  });
-
   describe("ADD_PORT", () => {
     it("adds a new port", () => {
       const state = makeState({ config: { ports: { web: { base: 3000 } } } });
@@ -644,20 +489,6 @@ describe("wizardReducer", () => {
       if (!next.config.ports) throw new Error("expected ports");
       expect(next.config.ports.api.base).toBe(5000);
       expect(next.config.ports).toHaveProperty("web");
-    });
-  });
-
-  describe("REMOVE_PORT", () => {
-    it("removes a port", () => {
-      const state = makeState({
-        config: { ports: { web: { base: 3000 }, api: { base: 5000 } } },
-      });
-      const next = wizardReducer(state, {
-        type: "REMOVE_PORT",
-        payload: "web",
-      });
-      expect(next.config.ports).not.toHaveProperty("web");
-      expect(next.config.ports).toHaveProperty("api");
     });
   });
 
@@ -689,34 +520,6 @@ describe("wizardReducer", () => {
     });
   });
 
-  describe("SET_USERS", () => {
-    it("sets users array", () => {
-      const users: UserConfig[] = [{ name: "Alice", properties: { role: "admin" } }];
-      const state = makeState();
-      const next = wizardReducer(state, { type: "SET_USERS", payload: users });
-      expect(next.config.users).toEqual(users);
-    });
-
-    it("replaces existing users array", () => {
-      const initial: UserConfig[] = [{ name: "Alice", properties: {} }];
-      const updated: UserConfig[] = [{ name: "Bob", properties: { role: "member" } }];
-      const state = makeState({ config: { users: initial } });
-      const next = wizardReducer(state, {
-        type: "SET_USERS",
-        payload: updated,
-      });
-      expect(next.config.users).toEqual(updated);
-    });
-
-    it("physically removes users key from config when payload is empty", () => {
-      const state = makeState({
-        config: { users: [{ name: "Alice", properties: {} }] },
-      });
-      const next = wizardReducer(state, { type: "SET_USERS", payload: [] });
-      expect("users" in next.config).toBe(false);
-    });
-  });
-
   describe("UPDATE_BENCHES", () => {
     it("sets benches config", () => {
       const benches: BenchesConfig = { max: 10 };
@@ -726,171 +529,6 @@ describe("wizardReducer", () => {
         payload: benches,
       });
       expect(next.config.benches).toEqual(benches);
-    });
-  });
-
-  describe("SET_SECTION", () => {
-    it("updates currentSection", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "SET_SECTION",
-        payload: "components",
-      });
-      expect(next.currentSection).toBe("components");
-    });
-
-    it("resets currentSubStep to null", () => {
-      const state = makeState({ currentSubStep: "server" });
-      const next = wizardReducer(state, {
-        type: "SET_SECTION",
-        payload: "tools",
-      });
-      expect(next.currentSubStep).toBeNull();
-    });
-  });
-
-  describe("SET_SECTION_AND_SUB_STEP", () => {
-    it("sets both currentSection and currentSubStep atomically", () => {
-      const state = makeState({
-        currentSection: "project",
-        currentSubStep: null,
-      });
-      const next = wizardReducer(state, {
-        type: "SET_SECTION_AND_SUB_STEP",
-        payload: { section: "components", subStep: "server" },
-      });
-      expect(next.currentSection).toBe("components");
-      expect(next.currentSubStep).toBe("server");
-    });
-  });
-
-  describe("SET_SUB_STEP", () => {
-    it("sets currentSubStep", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "SET_SUB_STEP",
-        payload: "server",
-      });
-      expect(next.currentSubStep).toBe("server");
-    });
-
-    it("clears currentSubStep when null", () => {
-      const state = makeState({ currentSubStep: "server" });
-      const next = wizardReducer(state, {
-        type: "SET_SUB_STEP",
-        payload: null,
-      });
-      expect(next.currentSubStep).toBeNull();
-    });
-  });
-
-  describe("SET_SECTION_STATUS", () => {
-    it("updates status for a specific section", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "SET_SECTION_STATUS",
-        payload: { section: "project", status: "valid" },
-      });
-      expect(next.sectionStatus.project).toBe("valid");
-      expect(next.sectionStatus.layout).toBe("pristine");
-    });
-
-    it("does not change review status", () => {
-      const state = makeState({
-        sectionStatus: {
-          project: "valid",
-          layout: "valid",
-          components: "valid",
-          tools: "valid",
-          users: "valid",
-          benches: "valid",
-          review: "valid",
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "SET_SECTION_STATUS",
-        payload: { section: "benches", status: "invalid" },
-      });
-      // review is managed by SectionReview's useEffect, not the reducer
-      expect(next.sectionStatus.review).toBe("valid");
-    });
-  });
-
-  describe("config-modifying actions reset review to pristine", () => {
-    const validStatus: Record<string, SectionStatus> = {
-      project: "valid",
-      layout: "valid",
-      components: "valid",
-      tools: "valid",
-      users: "valid",
-      benches: "valid",
-      review: "valid",
-    };
-
-    it("UPDATE_BENCHES resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-      });
-      const next = wizardReducer(state, {
-        type: "UPDATE_BENCHES",
-        payload: { max: 3 },
-      });
-      expect(next.sectionStatus.review).toBe("pristine");
-    });
-
-    it("UPDATE_PROJECT resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-      });
-      const next = wizardReducer(state, {
-        type: "UPDATE_PROJECT",
-        payload: { name: "new-name" },
-      });
-      expect(next.sectionStatus.review).toBe("pristine");
-    });
-
-    it("ADD_COMPONENT resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-      });
-      const next = wizardReducer(state, {
-        type: "ADD_COMPONENT",
-        payload: {
-          key: "db",
-          component: { type: "process", command: "postgres" },
-        },
-      });
-      expect(next.sectionStatus.review).toBe("pristine");
-    });
-
-    it("REMOVE_COMPONENT resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-        config: {
-          components: { web: { type: "process", command: "npm run dev" } },
-        },
-      });
-      const next = wizardReducer(state, {
-        type: "REMOVE_COMPONENT",
-        payload: "web",
-      });
-      expect(next.sectionStatus.review).toBe("pristine");
-    });
-
-    it("SET_TOOLS resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-      });
-      const next = wizardReducer(state, { type: "SET_TOOLS", payload: [] });
-      expect(next.sectionStatus.review).toBe("pristine");
-    });
-
-    it("SET_USERS resets review to pristine", () => {
-      const state = makeState({
-        sectionStatus: validStatus as WizardState["sectionStatus"],
-      });
-      const next = wizardReducer(state, { type: "SET_USERS", payload: [] });
-      expect(next.sectionStatus.review).toBe("pristine");
     });
   });
 
@@ -1063,7 +701,6 @@ describe("wizardReducer", () => {
       });
       // LOAD_EXISTING_CONFIG overwrites config with existing
       expect(next.config).toEqual(existingConfig);
-      expect(next.isEditMode).toBe(true);
     });
 
     it("stores scanResult", () => {
@@ -1078,65 +715,6 @@ describe("wizardReducer", () => {
   });
 
   describe("LOAD_EXISTING_CONFIG", () => {
-    it("sets all sections to valid when config is fully valid", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "npm run dev" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      for (const s of WIZARD_SECTIONS) {
-        expect(next.sectionStatus[s]).toBe("valid");
-      }
-    });
-
-    it("sets sections to invalid and review to invalid when config has incomplete components", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      expect(next.sectionStatus.components).toBe("invalid");
-      expect(next.sectionStatus.review).toBe("invalid");
-    });
-
-    it("sets isEditMode to true", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: { name: "test", displayName: "Test", repo: "" },
-        layout: { type: "single-repo" },
-        components: {},
-        ports: {},
-        benches: { max: 5 },
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      expect(next.isEditMode).toBe(true);
-    });
-
     it("replaces config with the provided config", () => {
       const state = makeState({
         config: { project: { name: "old" } as ProjectConfig },
@@ -1157,27 +735,6 @@ describe("wizardReducer", () => {
         payload: config,
       });
       expect(next.config).toEqual(config);
-    });
-
-    it("validates users section as valid when users are present and well-formed", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "npm run dev" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-        users: [{ name: "Alice", properties: { role: "admin" } }],
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      expect(next.sectionStatus.users).toBe("valid");
     });
   });
 
@@ -1205,26 +762,6 @@ describe("wizardReducer", () => {
         payload: { "project.name": "new error" },
       });
       expect(next.validationErrors["project.name"]).toBe("new error");
-    });
-  });
-
-  describe("MARK_TOUCHED", () => {
-    it("adds a field key to touched", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "MARK_TOUCHED",
-        payload: "project.name",
-      });
-      expect(next.touched["project.name"]).toBe(true);
-    });
-
-    it("returns same state reference when field is already touched", () => {
-      const state = makeState({ touched: { "project.name": true } });
-      const next = wizardReducer(state, {
-        type: "MARK_TOUCHED",
-        payload: "project.name",
-      });
-      expect(next).toBe(state);
     });
   });
 
