@@ -142,11 +142,17 @@ function resultOf(event: DeliveryV3Event): string | null {
 
 /**
  * Whether an event is about the unit: its subject is the unit, or its data
- * names the unit (`unit`, or the `unit` of the layer of a layer.state). The
- * rule of the timeline route (server/services/delivery-v3/event-log.ts).
+ * names the unit (`unit`, or the `unit` of the layer of a layer.state). A
+ * directive names its units in a list, and an empty list means each unit. Only
+ * the list of a directive counts: the one of a `cap.reached` names the units
+ * that hold an open pull request. The timeline route uses this rule too
+ * (server/services/delivery-v3/event-log.ts).
  */
 export function isAboutUnit(event: DeliveryV3Event, unit: string): boolean {
   if (event.subject === unit) return true;
+  if (event.kind === "directive.added") {
+    return event.data.units.length === 0 || event.data.units.includes(unit);
+  }
   const data = event.data as { unit?: unknown; layer?: { unit?: unknown } };
   return data.unit === unit || data.layer?.unit === unit;
 }

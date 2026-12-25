@@ -21,6 +21,7 @@
 // DELIVERY_V3_EVENT_LOG_MAX events by seq; an older event leaves it. The kernel's outbox holds
 // each event, so nothing is lost for the delivery itself.
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import { isAboutUnit } from "@roubo/shared/delivery-v3/selectors/unit";
 
 export const DELIVERY_V3_EVENT_LOG_MAX = 2_000;
 export const DELIVERY_V3_EVENT_LOG_DELIVERIES = 2;
@@ -116,14 +117,6 @@ export function v3AcceptedSeq(projectId: string, benchId: number, deliveryId?: s
   if (bench === undefined) return 0;
   if (deliveryId !== undefined) return bench.get(deliveryId)?.acceptedSeq ?? 0;
   return [...bench.values()].at(-1)?.acceptedSeq ?? 0;
-}
-
-// Whether an event is about a unit: its subject is the unit, or its data names
-// the unit (`unit`, or the `unit` of the layer of a layer.state).
-function isAboutUnit(event: DeliveryV3Event, unit: string): boolean {
-  if (event.subject === unit) return true;
-  const data = event.data as { unit?: unknown; layer?: { unit?: unknown } };
-  return data.unit === unit || data.layer?.unit === unit;
 }
 
 /**
