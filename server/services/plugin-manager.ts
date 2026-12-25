@@ -182,6 +182,8 @@ interface PluginEntry {
   logBytes: number;
   logOpenPromise: Promise<void> | null;
   legacyRotateChecked: boolean;
+  // The entry goes away, so no line is written to its log any more (`endLog`).
+  logEnded: boolean;
   intentionalStop: boolean;
   restartTimer: NodeJS.Timeout | null;
   // In-flight pre-restart cleanup promise for a crashed component plugin (issue
@@ -805,6 +807,7 @@ function makeEmptyEntry(record: PluginRecord): PluginEntry {
     logBytes: 0,
     logOpenPromise: null,
     legacyRotateChecked: false,
+    logEnded: false,
     intentionalStop: false,
     restartTimer: null,
     preRestartCleanups: new Set(),
@@ -1145,6 +1148,7 @@ async function writeLog(
   text: string,
   level?: "info" | "warn" | "error",
 ): Promise<void> {
+  if (entry.logEnded) return;
   const work = (async () => {
     if (!entry.logStream) {
       await openLogStream(entry);
@@ -1228,6 +1232,7 @@ async function spawnPlugin(entry: PluginEntry): Promise<void> {
   const manifest = entry.record.manifest;
   if (!manifest) return;
   entry.intentionalStop = false;
+  entry.logEnded = false;
 
   const resolvedDir = path.resolve(entry.record.pluginDir);
   const entryPath = path.join(resolvedDir, manifest.entry);
@@ -2652,7 +2657,7 @@ export async function uninstall(pluginId: string): Promise<void> {
   }
 
   await stopPluginProcess(entry);
-  await closeLogStream(entry);
+  await endLog(entry);
   await rm(entry.record.pluginDir, { recursive: true, force: true });
   dropUninstalled(entry);
 }
@@ -2679,7 +2684,7 @@ export async function unregisterRemoved(pluginId: string): Promise<void> {
     throw new PluginInUseError(pluginId, benchIds);
   }
   await stopPluginProcess(entry);
-  await closeLogStream(entry);
+  await endLog(entry);
   dropUninstalled(entry);
 }
 
@@ -2692,11 +2697,18 @@ export async function forgetInvalidEntry(pluginId: string): Promise<void> {
   const entry = plugins.get(pluginId);
   if (!entry || entry.record.source !== "user" || entry.process) return;
   if (entry.record.status !== "invalid" && entry.record.status !== "incompatible") return;
-  await closeLogStream(entry);
+  await endLog(entry);
   plugins.delete(pluginId);
 }
 
-async function closeLogStream(entry: PluginEntry): Promise<void> {
+/**
+ * End the log of an entry whose folder is about to go or to change hands. A line
+ * that the old process sent and that arrives after its exit is dropped: to open
+ * the log for it would make the folder of the plugin again (#2004).
+ */
+async function endLog(entry: PluginEntry): Promise<void> {
+  entry.logEnded = true;
+  await Promise.allSettled([...pendingWrites]);
   if (!entry.logStream) return;
   const stream = entry.logStream;
   entry.logStream = null;
@@ -2779,15 +2791,17 @@ export function updateRefusal(pluginId: string, next: PluginManifest): UpdateRef
  *  - **No directory removal.** The installer owns the on-disk swap: it moves the
  *    existing directory aside as a backup before calling this, so destroying it
  *    here would defeat the rollback. The caller is responsible for the backup
- *    and for either landing the new copy or restoring the old one.
+ *    and for either landing the new copy or restoring the old one. The old
+ *    process can make the directory again for its log while it stops, and
+ *    writes nothing to it once this returns.
  *  - **No active-integration guard.** Re-installing the SAME id keeps every
  *    project's integration binding valid (the binding is by id, which does not
  *    change across an update), so refusing to update an in-use integration the
  *    way `uninstall` refuses to remove one would block a primary update flow
  *    (CP-FR-020) for no benefit.
  *
- * Bookkeeping otherwise mirrors `uninstall`: stop the process, close the log
- * stream, drop the registry entry, and clear the enable bit and issue caches so
+ * Bookkeeping otherwise mirrors `uninstall`: stop the process, end the log,
+ * drop the registry entry, and clear the enable bit and issue caches so
  * the freshly-registered copy starts clean (an updated id is a new deployment,
  * IP-FR-014). Throws when the plugin is unknown or bundled (bundled plugins are
  * not updatable in place; the installer guards this too).
@@ -2818,11 +2832,7 @@ export async function uninstallForUpdate(pluginId: string): Promise<void> {
     await stopPluginProcess(entry);
   }
 
-  if (entry.logStream) {
-    const stream = entry.logStream;
-    entry.logStream = null;
-    await new Promise<void>((resolve) => stream.end(resolve));
-  }
+  await endLog(entry);
 
   plugins.delete(pluginId);
   pluginEnableState.removePlugin(pluginId);
@@ -3068,11 +3078,7 @@ export async function reinstallIntoUserRoot(pluginId: string): Promise<PluginRec
   // duplicate-id guard in registerInstalled does not fire and only the user
   // copy remains visible.
   await stopPluginProcess(entry);
-  if (entry.logStream) {
-    const stream = entry.logStream;
-    entry.logStream = null;
-    await new Promise<void>((resolve) => stream.end(resolve));
-  }
+  await endLog(entry);
   plugins.delete(pluginId);
 
   return registerInstalled(targetDir);

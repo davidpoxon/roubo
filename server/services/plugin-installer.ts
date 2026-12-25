@@ -1256,8 +1256,10 @@ async function commitUpdate(
     throw new InstallError("internal", (err as Error).message);
   }
 
-  // 3. Move the staged copy into place.
+  // 3. Move the staged copy into place. A process that wrote to its log while it
+  //    stopped has made the directory at `target` again, for that log (#2004).
   try {
+    await rmStaging(target);
     await rename(entry.stagingDir, target);
   } catch (err) {
     await restoreUpdateBackup(backupDir, target);
