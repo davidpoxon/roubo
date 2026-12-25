@@ -33,7 +33,9 @@ import ControlState from "./ControlState";
 // then has "Use the new plan" in place of "Confirm plan", as the first
 // confirmation does (see PlanConfirmation): a press that was meant for the
 // earlier plan confirms nothing. An error goes with the hash that it was about.
-// One about a change of the mode goes once the kernel handles a control too.
+// A refusal of the bench (409) is about the record too, such as its phase or a
+// waiting change of the mode, so it also goes once the phase changes or the
+// kernel handles a control. The error of a failed send stays.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
@@ -61,6 +63,7 @@ export default function ProposedPlan({
   const queryClient = useContext(QueryClientContext);
   const { record } = view;
   const { hash } = proposal;
+  const recordState = `${record.phase} ${record.controls.handled_seq}`;
   const planText = [proposal.title, proposal.text, proposal.reason].join("\n");
   const [seenText, setSeenText] = useState(planText);
   const changed = planText !== seenText;
@@ -68,9 +71,8 @@ export default function ProposedPlan({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{
     hash: string;
-    // For an error about a waiting change of the mode, the last control that the
-    // kernel had handled then, else null.
-    handled: number | null;
+    // For a refusal of the bench, the state of the record then, else null.
+    recordState: string | null;
     message: string;
   } | null>(null);
 
@@ -107,10 +109,7 @@ export default function ProposedPlan({
     } catch (err) {
       setError({
         hash: shown,
-        handled:
-          err instanceof api.ApiError && err.code === "MODE_PENDING"
-            ? record.controls.handled_seq
-            : null,
+        recordState: err instanceof api.ApiError && err.status === 409 ? recordState : null,
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -156,7 +155,7 @@ export default function ProposedPlan({
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
         {error !== null &&
           error.hash === hash &&
-          (error.handled === null || error.handled === record.controls.handled_seq) &&
+          (error.recordState === null || error.recordState === recordState) &&
           !modeWaits && (
             <p role="alert" className={FIELD_ERROR_CLASS}>
               {error.message}

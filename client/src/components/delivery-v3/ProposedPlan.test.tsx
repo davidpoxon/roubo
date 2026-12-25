@@ -190,6 +190,17 @@ describe("a confirmation that the record or the kernel refuses", () => {
     expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
   });
 
+  it("dcb_wu_039_an_error_about_the_phase_goes_once_the_record_has_the_new_phase", async () => {
+    const message = "The phase winding down does not permit plan.confirm.";
+    server.answer(PLAN_CONFIRM, refusal(409, { error: message, code: "PHASE_REFUSES" }));
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    rerender(tabOf(undefined, { phase: "winding_down" }));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(dialog).toHaveTextContent("It is open in the phases running and paused.");
+  });
+
   it("dcb_wu_039_an_error_of_the_send_stays_when_the_kernel_handles_another_control", async () => {
     server.answer(PLAN_CONFIRM, refusal(500, "Internal Server Error"));
     const { user, rerender, dialog } = await openPlan();
