@@ -303,12 +303,19 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   let server: http.Server;
   try {
     server = await new Promise<http.Server>((resolve, reject) => {
-      const s = app.listen(requestedPort, "127.0.0.1", () => resolve(s));
-      s.once("error", reject);
+      // Express also calls this when the server cannot listen, with the error.
+      const s = app.listen(requestedPort, "127.0.0.1", (err) => (err ? reject(err) : resolve(s)));
     });
   } catch (err) {
     wss.close();
     await pluginManager.shutdown().catch(() => undefined);
+    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
+      throw new Error(
+        `Port ${requestedPort} is already in use. ` +
+          "Stop the program that uses it, or set ROUBO_PORT to another port.",
+        { cause: err },
+      );
+    }
     throw err;
   }
 
