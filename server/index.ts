@@ -313,7 +313,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
       throw new Error(
         `Port ${requestedPort} is already in use. ` +
           "Stop the program that uses it, or set ROUBO_PORT to another port " +
-          "(and DEV_API_PORT to the same one, for npm run dev).",
+          "(and DEV_API_PORT to the same one, for the dev client).",
         { cause: err },
       );
     }
