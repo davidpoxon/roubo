@@ -9,6 +9,7 @@ import {
   type ProcessManagerLike,
 } from "./lifecycle-engine.js";
 import { makeDocker, makeProcessManager, makeLedger } from "../test/plugin-broker.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 interface Harness {
   pm: ProcessManagerLike;
@@ -999,7 +1000,7 @@ describe("lifecycle-engine runDescriptor", () => {
     });
 
     it("survives a fromOutput pattern that will not compile", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expectConsole("warn", "[lifecycle-engine] ignoring url.fromOutput");
       const h = setup({ componentName: "deploy", ports: {} });
       (h.pm.getProcessLogLines as ReturnType<typeof vi.fn>).mockReturnValue([
         { source: "stdout", text: "https://svc.example.test", ts: "2026-01-01T00:00:00.000Z" },
@@ -1019,8 +1020,6 @@ describe("lifecycle-engine runDescriptor", () => {
 
       expect(result.status).toBe("completed");
       expect(h.statuses.at(-1)?.url).toBeUndefined();
-      expect(warn).toHaveBeenCalled();
-      warn.mockRestore();
     });
 
     it("does not read the process log buffer when no fromOutput pattern is declared", async () => {

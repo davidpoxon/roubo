@@ -648,12 +648,11 @@ describe("the gate pin of a sitting", () => {
       stopFailsOnce();
       return bench;
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "no daemon");
 
     const res = await request(app).post(`${base}/sittings`).send({ gateId: "gate-after-b" });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("BUILD_NOT_SMOKE_CHECKED");
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no daemon"));
     expectNoPin();
   });
 

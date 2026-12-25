@@ -50,17 +50,6 @@ export function allOutput(captured: CapturedOutput): string[] {
   return [...captured.console, ...captured.stdout, ...captured.stderr];
 }
 
-/** Mock the console, and give the list that each line of it goes to. */
-export function consoleLines(): string[] {
-  const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(" "));
-    });
-  }
-  return lines;
-}
-
 /** The log that the host gives to a plugin, and the list that each entry goes to. */
 export function makePluginLog() {
   const logCalls: Array<["info" | "warn" | "error", string]> = [];

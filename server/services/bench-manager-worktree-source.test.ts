@@ -23,6 +23,7 @@ import type { RunCommandResult } from "./exec.js";
 import { RESOLVE_DEFAULT_BRANCH_PHASE } from "./bench-manager.js";
 import { thrownBy } from "../test/thrown.js";
 import { oneTurn } from "../test/waits.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
@@ -981,7 +982,7 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     });
     setupProcessMocks();
     vi.mocked(claudeSettingsLocal.injectPermissions).mockReturnValue(undefined);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Could not resolve base branch for bench 1");
     vi.mocked(gitHelpers.resolveHeadBranch).mockRejectedValue(new Error("HEAD is detached"));
 
     benchManager.createBench("test-project");
@@ -994,11 +995,6 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     if (!bench) throw new Error("expected bench");
     expect(bench.baseBranch).toBeUndefined();
     expect(bench.provisioningSteps[0].status).toBe("done");
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Could not resolve base branch for bench 1"),
-    );
-
-    warnSpy.mockRestore();
   });
 
   it("leaves baseCommit undefined and warns when rev-parse fails", async () => {
@@ -1008,7 +1004,7 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     setupProcessMocks();
     vi.mocked(claudeSettingsLocal.injectPermissions).mockReturnValue(undefined);
     vi.mocked(gitHelpers.resolveHeadBranch).mockResolvedValue("main");
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Could not resolve base commit for bench 1");
     vi.mocked(execModule.runCommand).mockImplementation((_cmd, args) => {
       if (Array.isArray(args) && args[0] === "rev-parse" && args[1] === "HEAD") {
         return Promise.resolve({
@@ -1031,11 +1027,6 @@ describe("background provisioning: worktreeSource R3 combinations", () => {
     expect(bench.baseBranch).toBe("main");
     expect(bench.baseCommit).toBeUndefined();
     expect(bench.provisioningSteps[0].status).toBe("done");
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Could not resolve base commit for bench 1"),
-    );
-
-    warnSpy.mockRestore();
   });
 });
 
@@ -1054,7 +1045,10 @@ describe("cleanupAndRetryBench", () => {
   });
 
   it("throws INVALID_STATE for a bench with a blank workspace path (allowlist-rejected)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      "Bench test-project:1 loaded in error state: unsafe persisted workspace path",
+    );
     const config = makeConfig();
     const project = makeProject({ config });
     const unsafe = makePersistedBench({
@@ -1071,8 +1065,6 @@ describe("cleanupAndRetryBench", () => {
 
     const err = await thrownBy(() => benchManager.cleanupAndRetryBench("test-project", 1));
     expect((err as { code: string }).code).toBe("INVALID_STATE");
-
-    warnSpy.mockRestore();
   });
 
   it("cleans up resources and re-provisions an error bench", async () => {
@@ -1235,7 +1227,7 @@ describe("cleanupAndRetryBench", () => {
   it("throws and logs when worktree remove fails during retry", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = expectConsole("error", "Git command failed for bench 1 at");
     vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 128,
@@ -1252,13 +1244,11 @@ describe("cleanupAndRetryBench", () => {
       /worktree remove/,
     );
 
-    expect(errorSpy.mock.calls[0][0]).toContain("bench 1");
-    expect(errorSpy.mock.calls[0][0]).toContain("/home/.roubo/workspaces/test-project/bench-1");
-    expect(errorSpy.mock.calls[0][0]).toContain("worktree remove");
+    expect(logged[0]).toContain("/home/.roubo/workspaces/test-project/bench-1");
+    expect(logged[0]).toContain("worktree remove");
     expect(stateService.removeBench).not.toHaveBeenCalled();
     expect(bench.status).toBe("error");
     expect(bench.provisioningSteps).toEqual([]);
-    errorSpy.mockRestore();
   });
 
   it("succeeds when workspace was never created (fast-forward failure scenario)", async () => {

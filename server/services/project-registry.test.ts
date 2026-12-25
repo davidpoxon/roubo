@@ -30,6 +30,7 @@ vi.mock("./cut-list-query-service.js", () => ({
 import { parseConfig } from "./config-parser.js";
 import * as state from "./state.js";
 import { checkPortConflicts, getPortConflicts } from "./port-allocator.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const mockedParseConfig = vi.mocked(parseConfig);
 const mockedCheckPortConflicts = vi.mocked(checkPortConflicts);
@@ -265,23 +266,20 @@ describe("onProjectConfigLoaded", () => {
     const listener = vi.fn();
     registryModule.onProjectConfigLoaded(listener);
     mockedParseConfig.mockReturnValueOnce({ valid: false, errors: ["broke"] });
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    expectConsole(
+      "info",
+      "[input-watcher] surface=project-config path=/repos/p1/.roubo/roubo.yaml outcome=rejected",
+    );
     registryModule.reloadConfig("p1");
 
     expect(listener).not.toHaveBeenCalled();
-    // The rejected reload is in the apply log.
-    expect(info).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "[input-watcher] surface=project-config path=/repos/p1/.roubo/roubo.yaml outcome=rejected",
-      ),
-    );
   });
 
   it("isolates listener errors with a console.warn and continues notifying the rest", () => {
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     mockedCheckPortConflicts.mockReturnValue([]);
 
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "config-loaded listener threw: boom");
     const throwing = vi.fn(() => {
       throw new Error("boom");
     });
@@ -292,11 +290,6 @@ describe("onProjectConfigLoaded", () => {
 
     expect(throwing).toHaveBeenCalledTimes(1);
     expect(after).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("config-loaded listener threw"),
-      "boom",
-    );
-    warn.mockRestore();
   });
 });
 
@@ -1124,17 +1117,14 @@ describe("component-binding validation (#884)", () => {
 
     pluginManagerMocks.getComponentManifests.mockReturnValue([PROCESS_REQUIRES_PORT_MANIFEST]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    expectConsole(
+      "info",
+      "[input-watcher] surface=project-config path=/repos/p1/.roubo/roubo.yaml outcome=rejected",
+    );
     const reloaded = registryModule.reloadConfig("p1");
 
     expect(reloaded.configValid).toBe(false);
     expect(reloaded.fieldErrors?.[0]?.path).toBe("components.backend.config.port");
-    // The rejected reload is in the apply log.
-    expect(info).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "[input-watcher] surface=project-config path=/repos/p1/.roubo/roubo.yaml outcome=rejected",
-      ),
-    );
   });
 
   it("reloadConfig leaves a project valid when the bound plugin is no longer loaded", () => {

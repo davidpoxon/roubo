@@ -22,12 +22,16 @@ import type { ComponentStatus, RouboConfig } from "@roubo/shared";
 import { COMPONENT_STEP_PREFIX, FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { thrownBy } from "../test/thrown.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
 describe("startComponent", () => {
   it("throws INVALID_STATE for a blank-workspace-path bench (allowlist-rejected)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      "Bench test-project:1 loaded in error state: unsafe persisted workspace path",
+    );
     const config = makeConfig();
     const project = makeProject({ config });
     vi.mocked(stateService.loadState).mockReturnValue({
@@ -45,8 +49,6 @@ describe("startComponent", () => {
       code: "INVALID_STATE",
     });
     expect(benchManager.getBench("test-project", 1)?.error).toBeTruthy();
-
-    warnSpy.mockRestore();
   });
 
   it("starts docker service via composeUp + waitForHealthy", async () => {

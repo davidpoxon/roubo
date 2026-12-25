@@ -56,6 +56,7 @@ import * as pluginManager from "./plugin-manager.js";
 import * as pluginInstaller from "./plugin-installer.js";
 import * as catalogClient from "./catalog-client.js";
 import * as sourcesState from "./marketplace-sources-state.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const listInstalled = vi.mocked(pluginManager.listInstalled);
 const previewFromGitUrl = vi.mocked(pluginInstaller.previewFromGitUrl);
@@ -1231,7 +1232,7 @@ describe("multi-source listing (#962)", () => {
   // (an unavailable headless keyring throws), so it must not take the fan-out
   // down with it.
   it("isolates a keyring failure to its own source", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "source credentialed could not be listed");
     readSourceCredential.mockRejectedValue(new Error("keyring unavailable"));
     registerSources([
       { row: sourceRow({ id: "credentialed", hasCredential: true }), result: served([]) },
@@ -1244,9 +1245,6 @@ describe("multi-source listing (#962)", () => {
     expect(sources.find((s) => s.id === "credentialed")?.unavailable).toBe(true);
     expect(listings.some((l) => l.id === "healthy-plugin")).toBe(true);
     expect(listings.some((l) => l.id === "database")).toBe(true);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("source credentialed could not be listed"),
-    );
   });
 
   // Constructing a fresh client per call would hand each one an empty memo, so
@@ -1351,17 +1349,14 @@ describe("multi-source listing (#962)", () => {
   // rethrown by every later call, pinning the source unavailable until a process
   // restart after one transient keyring hiccup. The build self-evicts on rejection.
   it("rebuilds a source's client after a transient keyring failure instead of pinning it", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const acme = sourceRow({ hasCredential: true });
+    expectConsole("warn", `source ${acme.id} could not be listed`);
     readSourceCredential.mockRejectedValueOnce(new Error("keyring unavailable"));
     readSourceCredential.mockResolvedValue("ghp_secret");
     registerSources([{ row: acme, result: served([thirdPartyEntry()]) }]);
 
     const first = await marketplace.listCatalog();
     expect(first.sources.find((s) => s.id === acme.id)?.unavailable).toBe(true);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(`source ${acme.id} could not be listed`),
-    );
 
     // Keyring healthy again: the failed build must not have been cached.
     const second = await marketplace.listCatalog();

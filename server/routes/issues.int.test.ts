@@ -6,7 +6,7 @@ import { useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouboConfig } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
 import { makeIssue } from "../../shared/test/issues.js";
@@ -316,8 +316,8 @@ describe("GET /:projectId/issues", () => {
       tracker.answer("getSortFields", [{ id: "updated", label: "Updated", defaultDir: "desc" }]);
       list(["1", "2"]);
       const { body: good } = await read("issues").expect(200);
-      vi.spyOn(console, "info").mockImplementation(() => {});
-      vi.spyOn(console, "warn").mockImplementation(() => {});
+      allowConsole("info", "[cut-list-cache] discard plugin-evicted");
+      expectConsole("warn", "[cut-list-cache] stale-serve");
       await tracker.stop(pluginStatus);
 
       const first = await read("issues").expect(200);
