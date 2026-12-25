@@ -13,6 +13,7 @@ import {
   controlStatus,
   controlsAvailability,
   isV3ControlKind,
+  takesAdjustments,
 } from "./controls";
 import { v3ControlsOf as controlsOf } from "../../test/delivery-v3.js";
 
@@ -83,13 +84,18 @@ describe("DCB-WU-035: the kinds that contract 3.1.0 adds", () => {
     }
   });
 
+  it("dcb_wu_035_a_record_has_adjustments_from_contract_3_1_0_on", () => {
+    const takes = (contract: string) => takesAdjustments({ contract });
+    expect(["3.0.0", "3.0.7", "3.1.0", "3.12.0"].map(takes)).toEqual([false, false, true, true]);
+  });
+
   it("dcb_wu_035_a_delivery_of_3_0_0_takes_the_kinds_of_3_0_0_only", () => {
     const taken = (contract: string) =>
-      V3_CONTROL_KINDS.filter((kind) => contractAvailability(contract, kind).available);
+      V3_CONTROL_KINDS.filter((kind) => contractAvailability({ contract }, kind).available);
     expect(taken("3.0.0")).toEqual([...V3_CONTROL_KINDS_3_0]);
     expect(taken("3.1.0")).toEqual([...V3_CONTROL_KINDS]);
     expect(taken("3.2.0")).toEqual([...V3_CONTROL_KINDS]);
-    expect(contractAvailability("3.0.0", "fix.add")).toEqual({
+    expect(contractAvailability({ contract: "3.0.0" }, "fix.add")).toEqual({
       available: false,
       reason: "A delivery of contract 3.0.0 does not take fix.add. It is open from contract 3.1.0.",
     });

@@ -125,7 +125,7 @@ function contractPermits(
   kind: DeliveryV3ControlKind,
   res: Response,
 ): boolean {
-  const availability = contractAvailability(record.contract, kind);
+  const availability = contractAvailability(record, kind);
   if (availability.available) return true;
   res.status(409).json({
     error: availability.reason,

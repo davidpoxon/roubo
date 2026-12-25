@@ -120,18 +120,26 @@ export function controlAvailability(
 }
 
 /**
- * Whether a delivery whose record is of the contract `version` takes a control
- * of `kind`, and when it does not, why.
+ * Whether the delivery of the record has adjustments and takes the controls of
+ * them: from contract 3.1.0 on.
+ */
+export function takesAdjustments(record: Pick<DeliveryV3Record, "contract">): boolean {
+  return controlContractOf(record.contract) !== "3.0.0";
+}
+
+/**
+ * Whether the contract of the record has the control `kind`, and when it does
+ * not, why.
  */
 export function contractAvailability(
-  version: string,
+  record: Pick<DeliveryV3Record, "contract">,
   kind: DeliveryV3ControlKind,
 ): V3ControlAvailability {
   const since30 = (V3_CONTROL_KINDS_3_0 as readonly string[]).includes(kind);
-  if (since30 || controlContractOf(version) !== "3.0.0") return { available: true };
+  if (since30 || takesAdjustments(record)) return { available: true };
   return {
     available: false,
-    reason: `A delivery of contract ${version} does not take ${kind}. It is open from contract 3.1.0.`,
+    reason: `A delivery of contract ${record.contract} does not take ${kind}. It is open from contract 3.1.0.`,
   };
 }
 
