@@ -286,18 +286,19 @@ export interface InstallErrorBody {
 
 // --- Marketplace catalog (CP-FR-020 / CP-NFR-007 / CP-US-010, #688) ----
 //
-// The marketplace serves a first-party-curated catalog of plugins (both
-// `component` and `integration` kinds). The catalog is a static, checked-in
-// manifest read server-side; each entry is cross-referenced against the
-// installed plugin set to annotate its install / update state.
+// The marketplace lists the first-party catalog of plugins, and the catalogs of
+// the sources that the user adds. The server fetches each catalog and keeps a
+// saved copy. It compares each entry with the installed plugins to annotate its
+// install / update state.
 //
-// Channel integrity (CP-FR-021, #690): the catalog is wrapped in a signed
-// envelope (a detached ed25519 signature over the canonical payload bytes,
-// verified against a bundled first-party public key) and every entry carries an
-// expected content `integrity` digest plus an optional `revoked` flag. The
-// `verified` flag is a display-only first-party curation marker, distinct from
-// the cryptographic signature: a card shows "Verified" when `verified` is true
-// AND the catalog signature validated. There is no third-party submission path.
+// Channel integrity (CP-FR-021, #690): the first-party catalog is wrapped in a
+// signed envelope (a detached ed25519 signature over the canonical payload bytes,
+// verified with the operational key that the signed key-ring names) and each of
+// its entries carries an expected content `integrity` digest plus an optional
+// `revoked` flag. The `verified` flag is a display-only first-party curation
+// marker, distinct from the cryptographic signature: a card shows "Verified" when
+// `verified` is true AND the catalog signature validated. The catalog of an added
+// source has no signature, and none of its entries is `verified`.
 
 /**
  * Plugin kinds surfaced by the marketplace. Mirrors the host's plugin-manifest

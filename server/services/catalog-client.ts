@@ -945,9 +945,9 @@ export async function __setE2EMarketplaceReachable(
 // above) bottoms out at the file this writes, keyed to the same cache dir + filename
 // + JSON shape the client reads. It mirrors the offline-journey `e2eFetch` seam in
 // spirit (deterministic, no real network, ROUBO_E2E-only) but for the unsigned
-// third-party path, which has no signature chain and degrades to cache rather than
-// a seed floor. A no-op outside the e2e gate (returns null); none of this is
-// reachable in a production build. Returns the written cache file path.
+// third-party path, which has no signature chain. A no-op outside the e2e gate
+// (returns null); none of this is reachable in a production build. Returns the
+// written cache file path.
 export async function seedThirdPartyCacheForE2E(
   sourceId: string,
   entries: MarketplaceCatalogEntry[],
