@@ -4,12 +4,10 @@
 // DCB-TC-018, DCB-TC-019, DCB-TC-024, DCB-TC-118, DCB-TC-119).
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import type { CaseStatus } from "@roubo/shared/testbench-contracts";
-import * as api from "../../lib/api";
-import { ApiError } from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { caseResult, makeCase } from "../../../../shared/test/testbench";
 import { testbenchPlan } from "../../test/testbench-plan";
@@ -20,14 +18,12 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
 import { screenFixture, screenView } from "../../../../shared/test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchDeliveryV3Digest: vi.fn(),
-  markDeliveryV3DigestSeen: vi.fn(async () => undefined),
-  fetchTestbenchPlan: vi.fn(),
-  fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
-}));
+const FETCH_DELIVERY_V3_DIGEST = "GET /projects/:projectId/benches/:benchId/delivery/v3/digest";
+const MARK_DELIVERY_V3_DIGEST_SEEN =
+  "POST /projects/:projectId/benches/:benchId/delivery/v3/digest/seen";
+const FETCH_TESTBENCH_PLAN = "GET /projects/:projectId/benches/:benchId/testbench/plan";
 
 // The running record with a cost of USD 21.40 of USD 60, the run of DCB-TC-118
 // and these phase times on its first units.
@@ -62,7 +58,8 @@ function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
 
 // `more` gives the result of cases that have none by default.
 function servePlan(more: Record<string, CaseStatus> = {}): void {
-  vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+  server.answer(
+    FETCH_TESTBENCH_PLAN,
     testbenchPlan(
       [
         makeCase("DCB-TC-017", { title: "Show the digest, the cases and the time split" }),
@@ -90,7 +87,7 @@ function servePlan(more: Record<string, CaseStatus> = {}): void {
             ),
           },
           updatedAt: "2026-12-15T10:00:00Z",
-        } as api.TestbenchPlanResponse["results"],
+        },
       },
     ),
   );
@@ -132,10 +129,9 @@ const DIGEST: V3Digest = {
 };
 
 beforeEach(() => {
-  vi.mocked(api.fetchDeliveryV3Digest).mockReset();
-  vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue(DIGEST);
-  vi.mocked(api.markDeliveryV3DigestSeen).mockClear();
-  vi.mocked(api.fetchTestbenchPlan).mockReset();
+  server.answer(MARK_DELIVERY_V3_DIGEST_SEEN);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/timeline", { events: [] });
+  server.answer(FETCH_DELIVERY_V3_DIGEST, DIGEST);
   servePlan();
 });
 
@@ -411,17 +407,23 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     );
     expect(screen.getByRole("heading", { name: "Since you left" })).toBeInTheDocument();
     expect(screen.getByTestId("v3-digest-events")).toHaveTextContent(/^4 events$/);
-    expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 4);
+    expect(server.requests(FETCH_DELIVERY_V3_DIGEST)).toEqual([
+      { path: "/projects/demo/benches/4/delivery/v3/digest" },
+    ]);
     // A digest that lists changes marks nothing until the operator marks it seen.
-    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Mark seen" }));
-    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 44));
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 44 } },
+      ]),
+    );
   });
 
   it("test_dcb_tc_017_an_empty_digest_marks_the_delivery_seen_at_once", async () => {
     // The last view is at 40, and the events above it name nothing the
     // digest lists.
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       lastViewedSeq: 40,
       seq: 42,
       complete: true,
@@ -431,11 +433,15 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(await screen.findByTestId("v3-digest-empty")).toHaveTextContent(
       "Nothing changed since you left.",
     );
-    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 42 } },
+      ]),
+    );
   });
 
   it("test_dcb_tc_017_a_digest_whose_log_lost_events_says_so_and_marks_nothing_on_its_own", async () => {
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       lastViewedSeq: 30,
       seq: 42,
       complete: false,
@@ -448,7 +454,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(screen.queryByTestId("v3-digest-empty")).toBeNull();
     expect(screen.getByRole("button", { name: "Mark seen" })).toBeInTheDocument();
     unmount();
-    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([]);
   });
 
   it("marks nothing as the screen closes while a digest of changes is on screen", async () => {
@@ -459,12 +465,12 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     unmount();
-    expect(api.markDeliveryV3DigestSeen).not.toHaveBeenCalled();
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([]);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   });
 
   it("marks no event seen that arrived while the digest screen was open", async () => {
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       lastViewedSeq: 40,
       seq: 42,
       complete: true,
@@ -479,7 +485,11 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       />
     );
     const { rerender, unmount } = renderWithProviders(tab(42));
-    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 42 } },
+      ]),
+    );
     // The record moves on to seq 47 while the digest screen hides the board:
     // the operator did not see those changes, so neither a hidden page nor
     // the close of the screen marks them seen.
@@ -490,7 +500,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     });
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     unmount();
-    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toHaveLength(1);
   });
 
   it("marks a digest of changes seen at its own seq, not at a later seq of the record", async () => {
@@ -506,12 +516,16 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     await screen.findByTestId("v3-digest-entry-unit-WU-002");
     rerender(tab(49));
     await userEvent.click(screen.getByRole("button", { name: "Mark seen" }));
-    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 44));
-    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 44 } },
+      ]),
+    );
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toHaveLength(1);
   });
 
   it("marks nothing from the digest of an earlier visit as the screen opens again", async () => {
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValueOnce({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       lastViewedSeq: 40,
       seq: 42,
       complete: true,
@@ -522,22 +536,23 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     );
     const { rerender } = renderWithProviders(tab(42));
     await userEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
-    await waitFor(() => expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledWith("demo", 4, 42));
+    await waitFor(() =>
+      expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([
+        { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 42 } },
+      ]),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
     // Events arrive while the board is on screen, and the screen opens again.
     // Until the new digest is read, the empty one of the earlier visit marks
     // nothing: the new one lists those events.
     rerender(tab(47));
-    let resolve: (digest: V3Digest) => void = () => undefined;
-    vi.mocked(api.fetchDeliveryV3Digest).mockImplementationOnce(
-      () => new Promise<V3Digest>((done) => (resolve = done)),
-    );
+    const read = server.hold(FETCH_DELIVERY_V3_DIGEST);
     await userEvent.click(screen.getByRole("button", { name: "Cases, time and digest" }));
-    await waitFor(() => expect(api.fetchDeliveryV3Digest).toHaveBeenCalledTimes(2));
-    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
-    await act(async () => resolve({ ...DIGEST, lastViewedSeq: 42, seq: 47 }));
+    await waitFor(() => expect(server.requests(FETCH_DELIVERY_V3_DIGEST)).toHaveLength(2));
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toHaveLength(1);
+    await act(async () => read.release({ ...DIGEST, lastViewedSeq: 42, seq: 47 }));
     expect(await screen.findByTestId("v3-digest-entry-unit-WU-002")).toBeInTheDocument();
-    expect(api.markDeliveryV3DigestSeen).toHaveBeenCalledTimes(1);
+    expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toHaveLength(1);
   });
 
   it("test_dcb_tc_017_the_cases_view_shows_each_case_of_the_plan_with_its_result", async () => {
@@ -551,7 +566,9 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     // A retired case is left out.
     expect(screen.queryByTestId("v3-case-DCB-TC-900")).toBeNull();
     expect(screen.getByTestId("v3-cases-counts")).toHaveTextContent(/^1 of 3 passed · 1 failed$/);
-    expect(api.fetchTestbenchPlan).toHaveBeenCalledWith("demo", 4);
+    expect(server.requests(FETCH_TESTBENCH_PLAN)).toEqual([
+      { path: "/projects/demo/benches/4/testbench/plan" },
+    ]);
   });
 
   it("counts a case in progress apart from the cases that passed", async () => {
@@ -563,7 +580,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   });
 
   it("names a change of the spec in the digest", async () => {
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       ...DIGEST,
       entries: [
         {
@@ -596,7 +613,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
   });
 
   it("says when the workspace has no test plan, and keeps the digest and the time", async () => {
-    vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new ApiError("Not found", 404));
+    server.answer(FETCH_TESTBENCH_PLAN, refusal(404, { error: "Not found" }));
     await openDigest();
     expect(await screen.findByTestId("v3-cases-unread")).toHaveTextContent(
       "The workspace has no test plan to read.",
@@ -626,7 +643,7 @@ describe("the digest line of a decision with no unit", () => {
     const base = record();
     const decision = at(base.decisions, 0);
     const entry = at(DIGEST.entries, 2);
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       ...DIGEST,
       entries: [
         { ...entry, id: "D-8", label: "Which name does the record use?", status: "answered" },
@@ -665,7 +682,7 @@ describe("the digest lines of two decisions of one unit", () => {
     const base = record();
     const decision = at(base.decisions, 0);
     const entry = at(DIGEST.entries, 2);
-    vi.mocked(api.fetchDeliveryV3Digest).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
       ...DIGEST,
       entries: [
         { ...entry, id: "D-8", status: "answered" },
@@ -745,7 +762,8 @@ describe("DCB-TC-024: the dense fixture of the digest screen", () => {
     const fixtureView = screenView("digest");
     // The items of the screen are the cases of the fixture, as the fixture
     // bench serves them for the test plan.
-    vi.mocked(api.fetchTestbenchPlan).mockResolvedValue(
+    server.answer(
+      FETCH_TESTBENCH_PLAN,
       testbenchPlan(fixture.cases.map((item) => makeCase(item.id, { title: item.title }))),
     );
     await act(async () => {

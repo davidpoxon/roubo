@@ -12,30 +12,12 @@ import fs from "node:fs";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-import * as api from "../../lib/api";
 import { expectNoAxeFindings } from "../../test/axe";
 import { openScreenBench, screenResponse } from "../../test/delivery-v3";
 import { SCREENS } from "../../../../shared/test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
+import { makeSettings } from "../../test/settings";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchScreenFixture: vi.fn(),
-  fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
-  fetchDeliveryV3Digest: vi.fn(async () => ({
-    lastViewedSeq: null,
-    seq: 0,
-    complete: true,
-    entries: [],
-  })),
-  markDeliveryV3DigestSeen: vi.fn(async () => undefined),
-  fetchSpecs: vi.fn(async () => ({ specs: [], invalid: [] })),
-  fetchAgentPlugins: vi.fn(async () => ({ agents: [] })),
-  fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
-  fetchSettings: vi.fn(async () => ({ jigs: {} })),
-  fetchTestbenchPlan: vi.fn(async () => {
-    throw new (await import("../../lib/api")).ApiError("Not found", 404);
-  }),
-}));
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
 }));
@@ -52,7 +34,25 @@ const WCAG_21_AA = {
 };
 
 beforeEach(() => {
-  vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) => screenResponse(name));
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/timeline", { events: [] });
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/digest", {
+    lastViewedSeq: null,
+    seq: 0,
+    complete: true,
+    entries: [],
+  });
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/v3/digest/seen");
+  server.answer("GET /projects/:projectId/testbench/specs", { specs: [], invalid: [] });
+  server.answer("GET /agents", { agents: [] });
+  server.answer("GET /projects/:projectId/agents", { agents: [], orphanedOverrides: [] });
+  server.answer("GET /settings", makeSettings());
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "Not found" }),
+  );
+  server.answer("GET /projects/demo/benches/fixture/delivery/screens/:screen", ({ params }) =>
+    screenResponse(params.screen),
+  );
 });
 
 afterEach(() => {

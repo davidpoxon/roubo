@@ -5,27 +5,23 @@
 // them.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3SessionView, DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import LifecycleBar, { MODE_NOTE, PAUSE_NOTE } from "./LifecycleBar";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, v3Tab, sentV3Controls } from "../../test/delivery-v3";
 import { v3Control } from "../../../../shared/test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  sendDeliveryV3Control: vi.fn(),
-  resumeDelivery: vi.fn(),
-  fetchTestbenchPlan: vi.fn(),
-}));
+const SEND_DELIVERY_V3_CONTROL = "POST /projects/:projectId/benches/:benchId/delivery/v3/controls";
 
 beforeEach(() => {
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.resumeDelivery).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
 });
 
 const LIVE: DeliveryV3SessionView = { id: "host-1", state: "live", attention: null };
@@ -49,7 +45,7 @@ async function press(name: string) {
 
 describe("DCB-TC-087: switch the mode of a delivery", () => {
   it("test_dcb_tc_087_the_switch_sends_mode_switch_auto_shows_as_sent_then_applied_and_the_header_shows_auto", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const running = deliveryV3Record({ phase: "running", mode: "attended" });
     const { rerender } = renderWithProviders(steerTab(v3View(running, { session: LIVE })));
     expect(header()).toHaveTextContent("attended mode");
@@ -85,7 +81,7 @@ describe("DCB-TC-087: switch the mode of a delivery", () => {
 
 describe("DCB-TC-088: pause a delivery", () => {
   it("test_dcb_tc_088_the_pause_sends_one_pause_and_the_paused_header_offers_the_resume_and_no_pause", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const { rerender } = renderWithProviders(
       steerTab(v3View(deliveryV3Record({ phase: "running" }), { session: LIVE })),
     );
@@ -113,7 +109,7 @@ describe("DCB-TC-088: pause a delivery", () => {
 
 describe("DCB-TC-089: resume a paused delivery", () => {
   it("test_dcb_tc_089_the_resume_sends_one_resume_starts_no_second_host_and_the_header_shows_running", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 2 });
     const paused = deliveryV3Record({ phase: "paused", controls: { handled_seq: 1, refused: [] } });
     const { rerender } = renderWithProviders(
       steerTab(v3View(paused, { history: [v3Control(1, "pause")], session: LIVE })),
@@ -121,7 +117,9 @@ describe("DCB-TC-089: resume a paused delivery", () => {
     await press("Resume");
     expect(sentV3Controls()).toEqual([{ kind: "resume", target: null, data: {} }]);
     // The live host reads the resume: the bench starts no session of its own.
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/:projectId/benches/:benchId/delivery/resume")).toEqual(
+      [],
+    );
 
     rerender(
       steerTab(
@@ -139,7 +137,7 @@ describe("DCB-TC-089: resume a paused delivery", () => {
 
 describe("DCB-TC-090: wind down a delivery", () => {
   it("test_dcb_tc_090_the_wind_down_sends_one_wind_down_and_the_bench_shows_each_phase_with_a_resume_at_wound_down", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const { rerender } = renderWithProviders(
       steerTab(v3View(deliveryV3Record({ phase: "running" }), { session: LIVE })),
     );
@@ -175,7 +173,7 @@ describe("DCB-TC-090: wind down a delivery", () => {
 
 describe("DCB-TC-105: resume a delivery after a wind-down", () => {
   it("test_dcb_tc_105_the_resume_of_a_wound_down_delivery_sends_one_resume_and_the_control_shows_applied", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 2 });
     const wound = deliveryV3Record({
       phase: "wound_down",
       controls: { handled_seq: 1, refused: [] },
@@ -187,7 +185,9 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     await press("Resume");
     // One control; the server starts the host with it (routes/delivery-v3-controls.ts).
     expect(sentV3Controls()).toEqual([{ kind: "resume", target: null, data: {} }]);
-    expect(api.resumeDelivery).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/:projectId/benches/:benchId/delivery/resume")).toEqual(
+      [],
+    );
 
     rerender(
       steerTab(
@@ -205,7 +205,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
   });
 
   it("dcb_wu_012_a_wound_down_resume_whose_host_stopped_before_it_read_can_be_sent_again", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 2 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 2 });
     const wound = deliveryV3Record({
       phase: "wound_down",
       controls: { handled_seq: 1, refused: [] },
@@ -228,12 +228,13 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
   });
 
   it("dcb_wu_012_a_refused_start_of_the_host_shows_its_error", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
-      new api.ApiError(
-        "The delivery is wound_down and the delivery session of this bench is still running",
-        409,
-        "DELIVERY_SESSION_LIVE",
-      ),
+    server.answer(
+      SEND_DELIVERY_V3_CONTROL,
+      refusal(409, {
+        error: "The delivery is wound_down and the delivery session of this bench is still running",
+        code: "DELIVERY_SESSION_LIVE",
+        state: "wound_down",
+      }),
     );
     renderWithProviders(
       steerTab(v3View(deliveryV3Record({ phase: "wound_down" }), { session: LIVE })),
@@ -249,7 +250,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
 
 describe("DCB-TC-092: give the final approval only in its phase", () => {
   it("test_dcb_tc_092_the_approval_shows_only_in_awaiting_approval_sends_a_null_target_and_complete_offers_no_control", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const verifying = deliveryV3Record({
       phase: "verifying",
       gates: [{ unit: "WU-007", status: "running", passed: 2, failed: 0, undecided: 2 }],
@@ -328,7 +329,7 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
 
 describe("the controls of a new delivery on the bench", () => {
   it("dcb_wu_012_a_control_of_the_last_delivery_makes_no_button_of_the_new_one_wait", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 7 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 7 });
     const { rerender } = renderWithProviders(
       steerTab(v3View(deliveryV3Record({ phase: "running" }), { session: LIVE })),
     );

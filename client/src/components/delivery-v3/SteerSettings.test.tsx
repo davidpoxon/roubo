@@ -4,23 +4,21 @@
 // error and sends nothing (DCB-TC-135).
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, v3Tab, sentV3Controls } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  sendDeliveryV3Control: vi.fn(),
-  fetchTestbenchPlan: vi.fn(),
-}));
+const SEND_DELIVERY_V3_CONTROL = "POST /projects/:projectId/benches/:benchId/delivery/v3/controls";
 
 beforeEach(() => {
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
-  vi.mocked(api.fetchTestbenchPlan).mockRejectedValue(new api.ApiError("no plan", 404));
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
 });
 
 const AT = "2026-12-15T09:40:00Z";
@@ -60,7 +58,7 @@ function errors(): string[] {
 
 describe("the panel Settings of Steer (the demonstration)", () => {
   it("dcb_wu_031_shows_the_open_cap_and_the_round_limit_of_the_record_and_sends_open_cap_6_alone", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     await openSteer(v3View(record()));
     expect(within(panel()).getByRole("heading", { name: "Settings" })).toBeTruthy();
     expect(within(panel()).getByLabelText("Open cap")).toHaveValue("5");
@@ -79,7 +77,7 @@ describe("the panel Settings of Steer (the demonstration)", () => {
 
 describe("DCB-TC-134: change the open cap of a running delivery", () => {
   it("test_dcb_tc_134_open_cap_6_shows_as_sent_then_as_applied_and_steer_shows_the_cap_6", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     const { rerender } = await openSteer(v3View(record()));
 
     // 1. Set the open cap to 6 and send the change.
@@ -94,8 +92,6 @@ describe("DCB-TC-134: change the open cap of a running delivery", () => {
     expect(sentV3Controls()).toEqual([
       { kind: "settings.set", target: null, data: { open_cap: 6 } },
     ]);
-    const [request] = sentV3Controls();
-    expect(Object.keys(request?.data ?? {})).toEqual(["open_cap"]);
     expect(within(panel()).getByTestId("steer-settings-state")).toHaveTextContent(
       "settings.set to open cap 6 sent",
     );
@@ -198,11 +194,11 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
       within(panel()).getAllByText("Round limit: 1 or more. Roubo sends no change with 0."),
     ).toHaveLength(1);
     await userEvent.type(within(panel()).getByLabelText("Open cap"), "{Enter}");
-    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([]);
   });
 
   it("test_dcb_tc_135_an_open_cap_of_0_sends_one_settings_set_with_open_cap_0", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 1 });
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
     await openSteer(v3View(record()));
     await type("Open cap", "0");
     expect(errors()).toEqual([]);
@@ -214,8 +210,13 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
   });
 
   it("dcb_wu_031_shows_the_refusal_of_the_route", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockRejectedValue(
-      new api.ApiError("Open cap: 0 or more", 400, "INVALID_CONTROL"),
+    server.answer(
+      SEND_DELIVERY_V3_CONTROL,
+      refusal(400, {
+        error: "The control fails the control type of contract 3.0.0: Open cap: 0 or more",
+        code: "INVALID_CONTROL",
+        errors: ["Open cap: 0 or more"],
+      }),
     );
     await openSteer(v3View(record()));
     await type("Round limit", "4");

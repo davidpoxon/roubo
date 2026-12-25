@@ -3,10 +3,9 @@
 // .../delivery/v3/timeline?unit=, the row "Owes" and the panel "Rounds".
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
 import { DELIVERY_VIEW_REFETCH_MS } from "../../hooks/useDeliveryView";
 import { passTime, useFakeClock } from "../../test/fake-clock";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -14,11 +13,14 @@ import V3DeliveryTab from "./V3DeliveryTab";
 import { shownRegions } from "../../test/regions";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, unitElement } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchDeliveryV3Timeline: vi.fn(),
-}));
+const FETCH_DELIVERY_V3_TIMELINE = "GET /projects/:projectId/benches/:benchId/delivery/v3/timeline";
+const NOT_V3 = refusal(409, {
+  error: "The delivery of this bench is not of contract 3",
+  code: "NOT_V3_DELIVERY",
+  contract: "old",
+});
 
 const HEAD = { contract: "3.0.0", delivery_id: "demo-delivery-3" };
 
@@ -49,21 +51,19 @@ const EVENTS: DeliveryV3Event[] = [
   },
 ];
 
-beforeEach(() => {
-  vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
-});
-
 /** The value of the fact `label` of the unit. */
 const factOf = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 
 describe("the unit view", () => {
   it("opens from a selected layer with the timeline of the unit, and goes back to the board", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: EVENTS });
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: EVENTS });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(within(unitElement("WU-005")).getByRole("button"));
 
-    expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 4, "WU-005");
+    expect(server.requests(FETCH_DELIVERY_V3_TIMELINE)).toEqual([
+      { path: "/projects/demo/benches/4/delivery/v3/timeline?unit=WU-005" },
+    ]);
     const timeline = await screen.findByTestId("unit-timeline");
     const rows = within(timeline).getAllByRole("listitem");
     // The newest event stands first, with a short word and a sentence.
@@ -96,7 +96,7 @@ describe("the unit view", () => {
         units: record.units.map((unit) => (unit.id === "WU-005" ? { ...unit, rounds: 2 } : unit)),
       },
     };
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, {
       events: [
         ...EVENTS,
         {
@@ -133,18 +133,17 @@ describe("the unit view", () => {
   it("keeps saying that the timeline cannot be read while it reads it again", async () => {
     useFakeClock();
     try {
-      vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
+      server.answer(FETCH_DELIVERY_V3_TIMELINE, NOT_V3);
       const user = userEvent.setup();
       renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
       await user.click(within(unitElement("WU-003")).getByRole("button"));
       expect(await screen.findByRole("alert")).toBeInTheDocument();
 
       // The next read does not answer yet.
-      vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
-      vi.mocked(api.fetchDeliveryV3Timeline).mockReturnValue(new Promise(() => {}));
+      server.hold(FETCH_DELIVERY_V3_TIMELINE);
       await passTime(DELIVERY_VIEW_REFETCH_MS);
 
-      expect(api.fetchDeliveryV3Timeline).toHaveBeenCalled();
+      expect(server.requests(FETCH_DELIVERY_V3_TIMELINE)).toHaveLength(2);
       expect(screen.getByRole("alert")).toHaveTextContent(
         "The timeline of this unit cannot be read now",
       );
@@ -154,7 +153,7 @@ describe("the unit view", () => {
   });
 
   it("shows the facts of the unit when its timeline cannot be read", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockRejectedValue(new Error("Not a v3 delivery"));
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, NOT_V3);
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(within(unitElement("WU-003")).getByRole("button"));
@@ -170,7 +169,7 @@ describe("the unit view", () => {
   });
 
   it("dcb_wu_029_keeps_the_pull_request_of_a_unit_with_no_layer_and_shows_each_time_in_utc", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, {
       events: [{ ...(EVENTS[0] as DeliveryV3Event), at: "2026-12-15T11:31:00+02:00" }],
     });
     const record = deliveryV3Record();
@@ -206,7 +205,7 @@ describe("the unit view", () => {
   });
 
   it("dcb_wu_029_shows_the_pull_request_of_the_unit_for_a_layer_with_no_pr_and_the_kind", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: [] });
     const record = deliveryV3Record();
     const view: DeliveryV3View = {
       ...v3View(),
@@ -238,7 +237,7 @@ describe("the unit view", () => {
   });
 
   it("dcb_wu_029_shows_the_id_and_the_title_of_the_unit", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(within(unitElement("WU-005")).getByRole("button"));
@@ -248,7 +247,7 @@ describe("the unit view", () => {
   });
 
   it("dcb_wu_029_shows_the_facts_of_the_unit", async () => {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: [] });
     const user = userEvent.setup();
     renderWithProviders(<V3DeliveryTab view={v3View()} projectId="demo" benchId={4} />);
     await user.click(within(unitElement("WU-005")).getByRole("button"));
@@ -267,7 +266,7 @@ describe("the unit view", () => {
   // The screen of `id`, in a delivery whose plan also has the unit WU-099: the
   // first unit of the plan with `patch`, and nothing about it in the record.
   function openWithUnplaced(id: string, patch: Partial<DeliveryV3Record["plan"]["units"][number]>) {
-    vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: [] });
     const record = deliveryV3Record();
     const [first] = record.plan.units;
     if (first === undefined) throw new Error("no unit in the plan");

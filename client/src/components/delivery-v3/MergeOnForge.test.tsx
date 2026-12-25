@@ -10,18 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Layer, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { MERGE_NOTE, NO_VALID_PR_URL_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { v3Layer, v3RecordWithStacks } from "../../../../shared/test/delivery-v3";
 import { v3View, unitElement } from "../../test/delivery-v3";
 import { secondsAfter } from "../../../../shared/test/time";
-
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchDeliveryV3Timeline: vi.fn(),
-  sendDeliveryV3Control: vi.fn(),
-}));
+import { server } from "../../test/fake-server";
 
 const NOW = "2026-12-15T10:00:00.000Z";
 const URL_412 = "https://github.com/demo/roubo/pull/412";
@@ -97,9 +91,7 @@ let opened: string[] = [];
 
 beforeEach(() => {
   opened = [];
-  vi.mocked(api.fetchDeliveryV3Timeline).mockReset();
-  vi.mocked(api.fetchDeliveryV3Timeline).mockResolvedValue({ events: [] });
-  vi.mocked(api.sendDeliveryV3Control).mockReset();
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/timeline", { events: [] });
   // The fake opener of outside links: it records each URL that a link or a
   // call opens in a new browsing context.
   vi.spyOn(window, "open").mockImplementation((url) => {
@@ -406,7 +398,9 @@ describe("DCB-TC-127 a press of the button starts no merge", () => {
     await user.click(within(layerOf("WU-002")).getByRole("link", { name: BUTTON }));
     await user.click(within(strip()).getByRole("link", { name: STRIP_BUTTON }));
     expect(opened).toEqual([URL_412, URL_412]);
-    expect(api.sendDeliveryV3Control).not.toHaveBeenCalled();
+    expect(
+      server.requests("POST /projects/:projectId/benches/:benchId/delivery/v3/controls"),
+    ).toEqual([]);
     // The press sends no request at all: it neither writes a control nor
     // reaches a route of the server.
     await act(async () => {});

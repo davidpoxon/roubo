@@ -4,7 +4,7 @@
 // `nothing` screen.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   V3_LAYER_STATES,
   V3_WAIT_REASONS,
@@ -13,7 +13,6 @@ import {
 import { WAIT_REASON_TEXT } from "@roubo/shared/delivery-v3/selectors/board";
 import { NO_VALID_PR_URL_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import type { DeliveryV3SessionView } from "@roubo/shared/delivery-v3/view";
-import * as api from "../../lib/api";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import NeedsYouStrip from "./NeedsYouStrip";
 import V3DeliveryTab from "./V3DeliveryTab";
@@ -21,11 +20,7 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3Layer, urgentV3Record } from "../../../../shared/test/delivery-v3";
 import { v3View, screenTab } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
-
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  sendDeliveryV3Control: vi.fn(),
-}));
+import { server } from "../../test/fake-server";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -248,10 +243,6 @@ describe("the lines of an item", () => {
 });
 
 describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down delivery", () => {
-  beforeEach(() => {
-    vi.mocked(api.sendDeliveryV3Control).mockReset();
-  });
-
   function benchStrip(record: DeliveryV3Record, onChangeModel?: () => void) {
     return renderWithProviders(
       <NeedsYouStrip
@@ -264,7 +255,9 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
   }
 
   it("dcb_tc_088_a_paused_delivery_has_the_resume_as_its_first_item_and_one_press_sends_one_resume", async () => {
-    vi.mocked(api.sendDeliveryV3Control).mockResolvedValue({ control_seq: 3 });
+    server.answer("POST /projects/:projectId/benches/:benchId/delivery/v3/controls", {
+      control_seq: 3,
+    });
     benchStrip({ ...deliveryV3Record(), phase: "paused" });
     const paused = at(items(), 0);
     expect(paused).toHaveAttribute("data-kind", "paused");
@@ -278,8 +271,13 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
         "sent",
       ),
     );
-    expect(vi.mocked(api.sendDeliveryV3Control).mock.calls).toEqual([
-      ["demo", 4, { kind: "resume", target: null, data: {} }],
+    expect(
+      server.requests("POST /projects/:projectId/benches/:benchId/delivery/v3/controls"),
+    ).toEqual([
+      {
+        path: "/projects/demo/benches/4/delivery/v3/controls",
+        body: { kind: "resume", target: null, data: {} },
+      },
     ]);
     // A second press waits for the kernel.
     expect(within(paused).getByRole("button", { name: "Resume" })).toBeDisabled();

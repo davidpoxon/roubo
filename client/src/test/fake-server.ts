@@ -10,6 +10,7 @@
 // A request to a route with no answer fails the test, with its address
 // (`network-guard.ts`). Each test starts with no answer and no request, so give
 // the answers in the test or in a `beforeEach`, not in a `beforeAll`.
+import { STATUS_CODES } from "node:http";
 import { beforeEach } from "vitest";
 import type * as api from "../lib/api";
 
@@ -222,18 +223,28 @@ interface RequestDetails extends ServerRequest {
   query: URLSearchParams;
 }
 
+type RefusalBody = { error?: string; code?: string; [detail: string]: unknown };
+
 class Refusal {
   constructor(
     readonly status: number,
-    readonly body: { error?: string; code?: string },
+    readonly body: RefusalBody | string,
   ) {}
+
+  toResponse(): Response {
+    const { status, body } = this;
+    return typeof body === "string"
+      ? new Response(body, { status, statusText: STATUS_CODES[status] })
+      : Response.json(body, { status });
+  }
 }
 
-/** The server answers with an error: `refusal(409, { error: "In use", code: "plugin-in-use" })`. */
-export function refusal(
-  status: number,
-  body: { error?: string; code?: string; [detail: string]: unknown },
-): Refusal {
+/**
+ * The server answers with an error: `refusal(409, { error: "In use", code: "plugin-in-use" })`.
+ * A rate limit, and a route that throws, answer with a text and no JSON:
+ * `refusal(500, "Internal Server Error")`.
+ */
+export function refusal(status: number, body: RefusalBody | string): Refusal {
   return new Refusal(status, body);
 }
 
@@ -282,7 +293,7 @@ async function serve(
     typeof source === "function"
       ? await source({ ...request, params, query: url.searchParams })
       : source;
-  if (answer instanceof Refusal) return Response.json(answer.body, { status: answer.status });
+  if (answer instanceof Refusal) return answer.toResponse();
   return answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer);
 }
 
@@ -333,5 +344,10 @@ export const server = {
   /** The requests to `route` that came in, answered or not, the oldest first. */
   requests(route: Route): ServerRequest[] {
     return received.filter((entry) => entry.route === route).map((entry) => entry.request);
+  },
+
+  /** `routes` in the order in which their requests came in, one entry for each request. */
+  order(...routes: Route[]): Route[] {
+    return received.map((entry) => entry.route).filter((route) => routes.includes(route));
   },
 };

@@ -9,37 +9,35 @@
 // The start-up is a stand-in here: its own suite covers it.
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as api from "../../lib/api";
-import { ApiError } from "../../lib/api";
 import { shownRegions } from "../../test/regions";
 import { openScreenBench, screenResponse } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
+import { makeSettings } from "../../test/settings";
 
-vi.mock("../../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/api")>()),
-  fetchScreenFixture: vi.fn(),
-  fetchDeliveryV3Timeline: vi.fn(async () => ({ events: [] })),
-  fetchDeliveryV3Digest: vi.fn(async () => ({
-    lastViewedSeq: null,
-    seq: 0,
-    complete: true,
-    entries: [],
-  })),
-  markDeliveryV3DigestSeen: vi.fn(async () => undefined),
-  fetchSpecs: vi.fn(async () => ({ specs: [], invalid: [] })),
-  fetchAgentPlugins: vi.fn(async () => ({ agents: [] })),
-  fetchProjectAgents: vi.fn(async () => ({ agents: [], orphanedOverrides: [] })),
-  fetchSettings: vi.fn(async () => ({ jigs: {} })),
-  fetchTestbenchPlan: vi.fn(async () => {
-    throw new (await import("../../lib/api")).ApiError("Not found", 404);
-  }),
-}));
+const FETCH_SCREEN_FIXTURE = "GET /projects/demo/benches/fixture/delivery/screens/:screen";
+
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
 }));
 
 beforeEach(() => {
-  vi.mocked(api.fetchScreenFixture).mockReset();
-  vi.mocked(api.fetchScreenFixture).mockImplementation(async (name) =>
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/timeline", { events: [] });
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/v3/digest", {
+    lastViewedSeq: null,
+    seq: 0,
+    complete: true,
+    entries: [],
+  });
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/v3/digest/seen");
+  server.answer("GET /projects/:projectId/testbench/specs", { specs: [], invalid: [] });
+  server.answer("GET /agents", { agents: [] });
+  server.answer("GET /projects/:projectId/agents", { agents: [], orphanedOverrides: [] });
+  server.answer("GET /settings", makeSettings());
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "Not found" }),
+  );
+  server.answer(FETCH_SCREEN_FIXTURE, ({ params: { screen: name } }) =>
     [
       "delivery",
       "digest",
@@ -87,14 +85,18 @@ describe("DCB-WU-028 the fixture bench", () => {
     openScreenBench("unit");
     expect(await screen.findByRole("heading", { name: "Timeline of WU-005" })).toBeInTheDocument();
     expect(screen.getByTestId("unit-facts")).toBeInTheDocument();
-    expect(api.fetchDeliveryV3Timeline).toHaveBeenCalledWith("demo", 0, "WU-005");
+    expect(
+      server.requests("GET /projects/:projectId/benches/:benchId/delivery/v3/timeline"),
+    ).toEqual([{ path: "/projects/demo/benches/0/delivery/v3/timeline?unit=WU-005" }]);
   });
 
   it("dcb_wu_003_opens_the_digest_in_place_of_the_board", async () => {
     openScreenBench("digest");
     expect(await screen.findByTestId("v3-digest")).toBeInTheDocument();
     expect(shownRegions()).not.toContain("stack-board");
-    expect(api.fetchDeliveryV3Digest).toHaveBeenCalledWith("demo", 0);
+    expect(server.requests("GET /projects/:projectId/benches/:benchId/delivery/v3/digest")).toEqual(
+      [{ path: "/projects/demo/benches/0/delivery/v3/digest" }],
+    );
     expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
   });
 
@@ -111,7 +113,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   });
 
   it("dcb_wu_028_shows_the_bench_page_when_the_server_registered_no_fixture_bench", async () => {
-    vi.mocked(api.fetchScreenFixture).mockRejectedValue(new ApiError("Not Found", 404));
+    server.answer(FETCH_SCREEN_FIXTURE, refusal(404, "Not Found"));
     openScreenBench("delivery");
     expect(await screen.findByTestId("bench-page")).toBeInTheDocument();
     expect(screen.queryByTestId("screen-fixture-bench")).toBeNull();
@@ -120,7 +122,7 @@ describe("DCB-WU-028 the fixture bench", () => {
   it("dcb_wu_028_shows_the_bench_page_without_delivery_state", () => {
     openScreenBench();
     expect(screen.getByTestId("bench-page")).toBeInTheDocument();
-    expect(api.fetchScreenFixture).not.toHaveBeenCalled();
+    expect(server.requests(FETCH_SCREEN_FIXTURE)).toEqual([]);
   });
 });
 
