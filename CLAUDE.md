@@ -90,6 +90,13 @@ Give each layer to `gh stack link` as a pull request number, not as a branch nam
 
 To merge, the operator runs `/review-gate:merge-stack` for the highest layer that the merge notice names, and then runs the command that it prints. That command does the merge, so no agent runs it.
 
+## Cases, gates and commits of a `deliver-next` run
+
+- **Mark**: a test shows a spec case when its title, or the title of a `describe` block around it, names the case id. [docs/testing.md](docs/testing.md#one-owning-test-for-each-spec-case) says which test owns a case.
+- **Evidence**: a case passes on a test that names it, or on a lint guard that the case names. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
+- **Gate**: a gate runs the Vitest suite. A Playwright case (`e2e/**/*.spec.ts`) is not in that run, so the verifier finds it outside the set.
+- **Commits**: a coder follows the commit rules of this file, in [Working agreements](#working-agreements) and in [CI gates you cannot infer from the code](#ci-gates-you-cannot-infer-from-the-code).
+
 ## Vocabulary
 
 Never reintroduce the legacy terms. Slot is a **bench**, application is a **project**, service is a **component**, launcher is a **tool**, prompt is a **jig**, worktree is a **workspace**. Definitions, status labels, and action labels are in [docs/brand.md](docs/brand.md#vocabulary).
