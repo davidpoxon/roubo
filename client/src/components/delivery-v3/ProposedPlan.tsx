@@ -32,8 +32,8 @@ import ControlState from "./ControlState";
 // 409 PLAN_CHANGED, the dialog shows the new text and says that it changed. It
 // then has "Use the new plan" in place of "Confirm plan", as the first
 // confirmation does (see PlanConfirmation): a press that was meant for the
-// earlier plan confirms nothing. An error goes with the hash that it was about,
-// and once the kernel handles a control: what it says may not hold then.
+// earlier plan confirms nothing. An error goes with the hash that it was about.
+// One about a change of the mode goes once the kernel handles a control too.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
@@ -68,8 +68,9 @@ export default function ProposedPlan({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{
     hash: string;
-    // The last control that the kernel had handled then.
-    handled: number;
+    // For an error about a waiting change of the mode, the last control that the
+    // kernel had handled then, else null.
+    handled: number | null;
     message: string;
   } | null>(null);
 
@@ -106,7 +107,10 @@ export default function ProposedPlan({
     } catch (err) {
       setError({
         hash: shown,
-        handled: record.controls.handled_seq,
+        handled:
+          err instanceof api.ApiError && err.code === "MODE_PENDING"
+            ? record.controls.handled_seq
+            : null,
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -152,7 +156,7 @@ export default function ProposedPlan({
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
         {error !== null &&
           error.hash === hash &&
-          error.handled === record.controls.handled_seq &&
+          (error.handled === null || error.handled === record.controls.handled_seq) &&
           !modeWaits && (
             <p role="alert" className={FIELD_ERROR_CLASS}>
               {error.message}

@@ -190,6 +190,15 @@ describe("a confirmation that the record or the kernel refuses", () => {
     expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
   });
 
+  it("dcb_wu_039_an_error_of_the_send_stays_when_the_kernel_handles_another_control", async () => {
+    server.answer(PLAN_CONFIRM, refusal(500, "Internal Server Error"));
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    await within(dialog).findByRole("alert");
+    rerender(tabOf(undefined, v3ControlsOf(1)));
+    expect(within(dialog).getByRole("alert")).toBeVisible();
+  });
+
   it("dcb_wu_039_shows_the_reason_of_the_kernel_and_offers_the_confirmation_again", async () => {
     const refused = v3ControlsOf(1, [
       {
