@@ -22,8 +22,8 @@ import { loadState, saveState } from "./state.js";
  * is never used as an object key, keeping the persisted shape off the CodeQL
  * prototype-pollution surface. The key carries the project because bench ids
  * restart at 1 in each project (#1499). A row written before #1499 has no
- * `projectId`; only `clearEntry` with an `undefined` project matches it, which
- * is how the startup sweep and the crash cleanup clear the rows they replay.
+ * `projectId`; only a call with an `undefined` project matches it, which is how
+ * the startup sweep and the crash cleanup clear the rows they replay.
  *
  * Out of scope here: the cleanup sweep that consumes the ledger (#657)
  * and the LifecycleEngine wiring that calls these methods (#650). This
@@ -132,7 +132,8 @@ export function clearEntry(pluginId: string, projectId: string | undefined, benc
  * Takes the processes and the compose projects from the ledger entry for
  * (pluginId, projectId, benchId), but for `composeProjects`: their containers can
  * run on, and the entry is the only record of them (#2052). The next startup sweep
- * takes them down. The stopped projects stay as they are.
+ * stops them, or takes them down when their bench is gone. The stopped projects stay
+ * as they are.
  */
 export function keepComposeProjects(
   pluginId: string,
@@ -210,9 +211,9 @@ export function removeComposeProject(composeProject: string): void {
 }
 
 /**
- * Notes that a Stop stopped a compose project of the (pluginId, projectId,
- * benchId) entry: its containers still exist, so Clear must take them down, and
- * the startup sweep must not (#2052). A no-op when the entry does not list it.
+ * Notes that a compose project of the (pluginId, projectId, benchId) entry is
+ * stopped: its containers still exist, so Clear must take them down, and the startup
+ * sweep must not (#2052). A no-op when the entry does not list it.
  */
 export function stopComposeProject(
   pluginId: string,
@@ -237,7 +238,7 @@ export function stopComposeProject(
  */
 export function getEntry(
   pluginId: string,
-  projectId: string,
+  projectId: string | undefined,
   benchId: number,
 ): ResourceOwnershipEntry | undefined {
   const data = loadState();

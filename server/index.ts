@@ -350,9 +350,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   console.log("Initializing bench manager...");
   benchManager.initialize();
 
-  // Startup orphan sweep (#657): replay the ledger and reap any compose
-  // project that escaped a hard host kill (matching `roubo-<projectId>-bench-<N>`
-  // only), before reconcile rebuilds the live bench view. Best-effort: a failure
+  // Startup orphan sweep (#657): replay the ledger and stop any compose project
+  // that ran on after the last quit or kill of Roubo (matching
+  // `roubo-<projectId>-bench-<N>` only), before reconcile rebuilds the live bench view. Best-effort: a failure
   // here must not block boot.
   console.log("Sweeping orphaned compose projects...");
   await benchManager.sweepOrphanedComposeProjects().catch((err) => {

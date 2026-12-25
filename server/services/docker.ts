@@ -120,6 +120,20 @@ export async function composeStop(
 }
 
 /**
+ * Stops each container of a compose project that runs, but for the ones of `keep`,
+ * and ends a command that starts one. It runs no `pre_stop` hook. Throws when Docker
+ * did not do it.
+ */
+export async function stopRunningContainers(projectName: string, keep: string[]): Promise<void> {
+  await endStartingCommands(projectName);
+  const ids = (await docker.listContainers())
+    .filter((c) => c.Labels?.["com.docker.compose.project"] === projectName)
+    .filter((c) => !keep.some((id) => c.Id.startsWith(id)))
+    .map((c) => c.Id);
+  if (ids.length > 0) assertDone(await runCommand("docker", ["stop", ...ids], process.cwd()));
+}
+
+/**
  * Takes down the services of one compose file, and runs their `pre_stop` hooks.
  * The services of another file of the project stay. Throws when Docker did not do
  * it, as for a file that asks for a variable (#2049): `composeDownByProject` needs

@@ -50,6 +50,7 @@ vi.mock("../services/docker.js", () => ({
   composeStop: vi.fn(),
   composeDown: vi.fn(),
   composeDownByProject: vi.fn(),
+  stopRunningContainers: vi.fn(),
   isStartingContainers: vi.fn(() => false),
   waitForHealthy: vi.fn(async () => true),
   getContainerStatus: vi.fn(),

@@ -565,7 +565,10 @@ describe("refreshComponentStatuses", () => {
 // supervisor fires when a component plugin crashes, and the boot-time orphan sweep.
 describe("handleComponentPluginPreRestart", () => {
   it("stops every owned process and compose project, then clears the ledger entry (AC1, AC2)", async () => {
-    expectConsole("info", "pre-restart cleanup: composeDown(roubo-test-project-bench-1) succeeded");
+    expectConsole(
+      "info",
+      "pre-restart cleanup: stopped the containers of roubo-test-project-bench-1",
+    );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "process",
@@ -585,12 +588,12 @@ describe("handleComponentPluginPreRestart", () => {
     expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
   });
 
-  it("logs a normal-level composeDown success naming the project (CP-TC-073, #894)", async () => {
+  it("logs at a normal level which project it cleaned up (CP-TC-073, #894)", async () => {
     // A successful pre-restart teardown is observable at a normal level.
     expectConsole(
       "info",
-      "[bench-manager] pre-restart cleanup: composeDown(roubo-test-project-bench-1) succeeded for " +
-        "plugin 'process' project 'test-project' bench 1",
+      "[bench-manager] pre-restart cleanup: stopped the containers of roubo-test-project-bench-1 " +
+        "for plugin 'process' project 'test-project' bench 1",
     );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
@@ -1268,7 +1271,7 @@ describe("handleComponentPluginSwapped", () => {
 });
 
 describe("sweepOrphanedComposeProjects", () => {
-  it("downs every ledger-recorded roubo-* project and clears the entries (AC5)", async () => {
+  it("downs each ledger-recorded roubo-* project whose bench is gone and clears the entries (AC5)", async () => {
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "database",
