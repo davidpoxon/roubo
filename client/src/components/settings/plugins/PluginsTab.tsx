@@ -100,7 +100,8 @@ function PluginList({
       ) : (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(360px,1fr))] gap-4">
           {plugins.map((p) => (
-            <PluginCard key={p.id} plugin={p} hostApiVersion={hostApiVersion} />
+            // A bundled plugin and a user plugin can have the same id.
+            <PluginCard key={`${p.source}:${p.id}`} plugin={p} hostApiVersion={hostApiVersion} />
           ))}
         </div>
       )}

@@ -36,6 +36,7 @@ import {
   useConnectionStatus as _useConnectionStatus,
   useConsentStatus as _useConsentStatus,
 } from "../../../hooks/usePlugins";
+import type { PluginRecord } from "@roubo/shared";
 import PluginsTab from "./PluginsTab";
 import { makeGithubRecord as record } from "../../../../../shared/test/plugins";
 
@@ -149,6 +150,26 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
       // Regression guard: ensure the inner container hasn't reverted to a vertical stack.
       expect(gridContainer.className).not.toContain("space-y-3");
     }
+  });
+
+  it("shows a bundled plugin and a user plugin with the same id once each, also in a new order", () => {
+    const bundled = record();
+    const user = record({ source: "user" });
+    const other = record({ id: "my-tool", manifest: null });
+    const show = (plugins: PluginRecord[]) =>
+      mockedUsePlugins.mockReturnValue({
+        data: { hostApiVersion: "1.0.0", plugins },
+        isLoading: false,
+        error: null,
+      } as unknown as ReturnType<typeof _usePlugins>);
+
+    show([other, bundled, user]);
+    const { rerender } = render(<PluginsTab />);
+    show([bundled, user, { ...other, source: "user" }]);
+    rerender(<PluginsTab />);
+
+    const names = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(["Plugins", "GitHub.com", "GitHub.com", "my-tool"]);
   });
 
   it("says so when no plugin is installed", () => {
