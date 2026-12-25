@@ -44,19 +44,21 @@ function count(n: number, one: string, many: string): string {
 // The cases of a gate: `48 of 48 cases met, 3 by your answer`. A case that
 // the operator answered Met counts as met by their answer. A gate that runs
 // again raises a decision for the same case again, so the last answer of a
-// case is the one that counts, and a case counts one time. A gate with a
-// failed or an undecided case says so.
+// case is the one that counts, and a case counts one time. A decision that
+// names no case, such as the verdict of a bug, is no case of the gate and does
+// not count. A gate with a failed or an undecided case says so.
 function gateText(record: DeliveryV3Record, gate: DeliveryV3Record["gates"][number]): string {
   const cases = gate.passed + gate.failed + gate.undecided;
   const lastAnswer = new Map<string, string | null>();
   for (const decision of record.decisions) {
     if (
       decision.kind === "gate_case" &&
+      decision.case !== null &&
       decision.unit === gate.unit &&
       decision.by === "operator" &&
       (decision.status === "answered" || decision.status === "overturned")
     ) {
-      lastAnswer.set(decision.case ?? decision.id, decision.answer);
+      lastAnswer.set(decision.case, decision.answer);
     }
   }
   const byAnswer = [...lastAnswer.values()].filter((answer) => answer === "Met").length;
