@@ -1,18 +1,25 @@
 // The screen "Adjustments" of the v3 Delivery tab (DCB-WU-036): the link of
 // the header opens it, one filter selects the state and one the kind, and each
 // line opens to the facts of its adjustment (DCB-TC-168, DCB-TC-169,
-// DCB-TC-170, DCB-TC-171, DCB-TC-172).
+// DCB-TC-170, DCB-TC-171, DCB-TC-172). The notice has the button "Promote"
+// (DCB-WU-037: DCB-TC-174, DCB-TC-175, DCB-TC-176).
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-import type { DeliveryV3Adjustment } from "@roubo/shared/delivery-v3/contract";
+import type {
+  DeliveryV3Adjustment,
+  DeliveryV3Control,
+  DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
 import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { expectNoAxeFindings } from "../../test/axe";
-import { v3Tab, v3View } from "../../test/delivery-v3";
+import { sentV3Controls, v3Tab, v3View } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { deliveryAdjustment } from "../../../../shared/test/delivery-v3";
+import { writtenControl } from "../../../../shared/delivery-v3/test/written-controls";
 
 const recordOf = (adjustments: DeliveryV3Adjustment[]) =>
   deliveryV3Record({ contract: "3.1.0", adjustments });
@@ -280,5 +287,126 @@ describe("the screen Adjustments", () => {
     await userEvent.click(link());
     await userEvent.click(screen.getByRole("button", { name: "Back to the plan" }));
     expect(screen.queryByRole("radiogroup", { name: "State" })).toBeNull();
+  });
+});
+
+// DCB-WU-037: the button "Promote" of a notice.
+describe("the button Promote", () => {
+  const NOTICE = deliveryAdjustment({ id: "ADJ-004", effect: "notice", title: "A notice" });
+  const DISMISSED = deliveryAdjustment({ id: "ADJ-005", effect: "dismissed", title: "Gone" });
+
+  const promote = (id: string) => within(lineOf(id)).queryByRole("button", { name: "Promote" });
+  const stateOfControl = (id: string) => within(lineOf(id)).getByTestId("control-state");
+
+  beforeEach(() => {
+    server.answer("POST /projects/:projectId/benches/:benchId/delivery/v3/controls", {
+      control_seq: 7,
+    });
+  });
+
+  async function openNotice() {
+    const rendered = await openAdjustments([NOTICE, DISMISSED]);
+    await chooseState(/^All/);
+    await userEvent.click(toggleOf("ADJ-004"));
+    return rendered;
+  }
+
+  it("dcb_tc_175_stands_on_a_finding_that_is_a_notice_only", async () => {
+    await openAdjustments([
+      NOTICE,
+      DISMISSED,
+      deliveryAdjustment({ id: "bug", kind: "bug", effect: "notice" }),
+    ]);
+    await chooseState(/^All/);
+    for (const id of ["ADJ-004", "ADJ-005", "bug"]) await userEvent.click(toggleOf(id));
+    expect(promote("ADJ-004")).toBeInTheDocument();
+    expect(promote("ADJ-005")).toBeNull();
+    expect(promote("bug")).toBeNull();
+  });
+
+  it("dcb_tc_175_sends_one_finding_promote_and_then_takes_no_press", async () => {
+    const { rerender } = await openNotice();
+    await userEvent.click(promote("ADJ-004") as HTMLElement);
+
+    expect(sentV3Controls()).toEqual([
+      { kind: "finding.promote", target: null, data: { adjustment: "ADJ-004" } },
+    ]);
+    expect(stateOfControl("ADJ-004")).toHaveAttribute("data-control-status", "sent");
+    expect(promote("ADJ-004")).toHaveAttribute("aria-disabled", "true");
+    expect(promote("ADJ-004")).toHaveFocus();
+    await userEvent.click(promote("ADJ-004") as HTMLElement);
+    expect(sentV3Controls()).toHaveLength(1);
+
+    // The kernel asks about the finding: the button goes, and its focus goes
+    // to the line.
+    rerender(tabOf([{ ...NOTICE, effect: "asked", decision: "D-012" }, DISMISSED]));
+    expect(promote("ADJ-004")).toBeNull();
+    expect(toggleOf("ADJ-004")).toHaveFocus();
+    await chooseState(/^Open/);
+    expect(factsOf("ADJ-004")).toContainEqual(["Decision", "D-012"]);
+  });
+
+  it("dcb_tc_176_shows_a_refused_promotion_with_its_reason_after_a_reload", async () => {
+    // A new page: the control comes from the history of the view.
+    renderWithProviders(
+      v3Tab(
+        v3View(
+          deliveryV3Record({
+            contract: "3.1.0",
+            adjustments: [NOTICE],
+            controls: {
+              handled_seq: 7,
+              refused: [{ source: "bench", seq: 7, reason: "finding_decided" }],
+            } as DeliveryV3Record["controls"],
+          }),
+          {
+            history: [
+              {
+                ...writtenControl("finding.promote"),
+                control_seq: 7,
+                data: { adjustment: "ADJ-004" },
+              } as DeliveryV3Control,
+            ],
+          },
+        ),
+      ),
+    );
+    await userEvent.click(link());
+    await chooseState(/^Notices/);
+    await userEvent.click(toggleOf("ADJ-004"));
+    expect(stateOfControl("ADJ-004")).toHaveAttribute("data-control-status", "refused");
+    expect(stateOfControl("ADJ-004")).toHaveTextContent("finding_decided");
+  });
+
+  it.each(["wound_down", "complete"] as const)(
+    "dcb_tc_175_is_not_there_in_the_phase_%s",
+    async (phase) => {
+      const { rerender } = await openNotice();
+      rerender(v3Tab(v3View({ ...recordOf([NOTICE, DISMISSED]), phase })));
+      expect(promote("ADJ-004")).toBeNull();
+    },
+  );
+
+  it("dcb_wu_037_shows_why_the_bench_refused_a_send", async () => {
+    server.answer(
+      "POST /projects/:projectId/benches/:benchId/delivery/v3/controls",
+      refusal(409, { error: "The phase does not permit it", code: "PHASE_REFUSES" }),
+    );
+    const { rerender } = await openNotice();
+    await userEvent.click(promote("ADJ-004") as HTMLElement);
+    await within(lineOf("ADJ-004")).findByRole("alert");
+    rerender(v3Tab(v3View({ ...recordOf([NOTICE, DISMISSED]), phase: "wound_down" })));
+    expect(within(lineOf("ADJ-004")).getByRole("alert")).toHaveTextContent(
+      "The phase does not permit it",
+    );
+  });
+
+  it("dcb_tc_174_promotes_with_the_keyboard", async () => {
+    const { container } = await openNotice();
+    await userEvent.tab();
+    expect(promote("ADJ-004")).toHaveFocus();
+    expectNoAxeFindings(await axe(container));
+    await userEvent.keyboard("{Enter}");
+    expect(sentV3Controls()).toHaveLength(1);
   });
 });

@@ -9,7 +9,7 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { v3Layer } from "../../shared/test/delivery-v3.js";
-import { openDeliveryTab } from "./_support/delivery-page.js";
+import { openDeliveryTab, postedControl } from "./_support/delivery-page.js";
 
 // The controls of the operator over a whole delivery of contract 3, in the
 // BUILT app (DCB-WU-012).
@@ -128,12 +128,6 @@ function merged(): ScriptedStack[] {
       layers: ["WU-001", "WU-002", "WU-003"].map((unit) => v3Layer(unit, "merged")),
     },
   ];
-}
-
-function postedControl(page: Page) {
-  return page.waitForResponse(
-    (res) => res.request().method() === "POST" && res.url().endsWith("/delivery/v3/controls"),
-  );
 }
 
 test.describe("DCB-TC-079 steer a delivery from the bench to the final approval", () => {
