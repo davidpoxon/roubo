@@ -41,15 +41,28 @@ const withDecision = (patch: Parameters<typeof v3Decision>[0] = {}): DeliveryV3R
 });
 
 describe("the focus after Back to the board", () => {
-  it.each(["Cases, time and digest", "Steer and control"])(
+  // The link "Adjustments" has the count of the open ones in its name.
+  it.each([/^Cases, time and digest$/, /^Adjustments/, /^Steer and control$/])(
     "goes back to the link %s of the header",
     async (name) => {
-      renderWithProviders(v3Tab(v3View()));
+      renderWithProviders(v3Tab(v3View(deliveryV3Record({ contract: "3.1.0", adjustments: [] }))));
       await press(button(name));
       await back();
       expect(button(name)).toHaveFocus();
     },
   );
+
+  it("goes back to the link Adjustments from Back to the plan, before the plan is confirmed", async () => {
+    const record = deliveryV3Record({
+      contract: "3.1.0",
+      adjustments: [],
+      phase: "awaiting_confirmation",
+    });
+    renderWithProviders(v3Tab(v3View(record)));
+    await press(button(/^Adjustments/));
+    await press(button("Back to the plan"));
+    expect(button(/^Adjustments/)).toHaveFocus();
+  });
 
   it("goes back to the layer that opened the unit view", async () => {
     renderWithProviders(v3Tab(v3View()));
