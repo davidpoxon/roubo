@@ -72,7 +72,6 @@ const ROUTES = {
   "DELETE /projects/:projectId/benches/:benchId": "teardownBench",
   "POST /projects/:projectId/benches/:benchId/assign-container": "assignContainer",
   "DELETE /projects/:projectId/benches/:benchId/assign-container/:component": "unassignContainer",
-  "GET /projects/:projectId/benches/:benchId/audit-log": "fetchAuditLog",
   "POST /projects/:projectId/benches/:benchId/cleanup-and-retry": "cleanupAndRetryBench",
   "GET /projects/:projectId/benches/:benchId/components/:component/logs": "fetchComponentLogs",
   "POST /projects/:projectId/benches/:benchId/components/:component/start": "startComponent",

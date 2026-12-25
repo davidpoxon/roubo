@@ -39,10 +39,7 @@ export default function Setup() {
     ? (editProject?.repoPath ?? "")
     : (searchParams.get("repoPath") ?? "");
 
-  const [state, dispatch] = useReducer(
-    wizardReducer,
-    createInitialState(repoPath, isEditMode, projectId),
-  );
+  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath, projectId));
 
   // Client-side Zod validation
   const { fieldErrors } = useConfigValidation(state.config);
@@ -148,8 +145,7 @@ export default function Setup() {
 
   // Validate all sections whenever config changes
   useEffect(() => {
-    const sections = WIZARD_SECTIONS.filter((s) => s !== "review");
-    for (const section of sections) {
+    for (const section of WIZARD_SECTIONS) {
       const status = validateSection(section, state.config);
       if (status !== undefined && status !== state.sectionStatus[section]) {
         dispatch({ type: "SET_SECTION_STATUS", payload: { section, status } });

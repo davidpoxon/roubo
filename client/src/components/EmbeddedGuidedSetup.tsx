@@ -33,7 +33,7 @@ interface Props {
 }
 
 export default function EmbeddedGuidedSetup({ repoPath, onReady, onSaved }: Props) {
-  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath, false));
+  const [state, dispatch] = useReducer(wizardReducer, createInitialState(repoPath));
 
   const { data: scanData } = useScanRepo(repoPath, !!repoPath);
   useEnvKeys(); // prefetch env keys for child sections
@@ -85,8 +85,7 @@ export default function EmbeddedGuidedSetup({ repoPath, onReady, onSaved }: Prop
   // Validate all sections whenever config changes; dispatching the same status is
   // a no-op because SET_SECTION_STATUS returns the existing state when unchanged.
   useEffect(() => {
-    const sections = WIZARD_SECTIONS.filter((s) => s !== "review");
-    for (const section of sections) {
+    for (const section of WIZARD_SECTIONS) {
       const status = validateSection(section, state.config);
       if (status !== undefined) {
         dispatch({ type: "SET_SECTION_STATUS", payload: { section, status } });

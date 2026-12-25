@@ -101,6 +101,9 @@ jobs:
       # #1976: fail the build if two test files hold the same helper. It belongs
       # in the shared test folder of docs/testing.md.
       - run: npm run lint:test-helper-copies
+      # #2040: fail the build if no page of the app uses a module of the client.
+      # Its tests would test code that no user can reach.
+      - run: npm run lint:client-reach
 
   format:
     runs-on: ubuntu-latest

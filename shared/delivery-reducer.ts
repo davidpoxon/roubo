@@ -1,9 +1,8 @@
 // The delivery reducer: one pure fold of a validated delivery record plus an
 // ordered event list into a `DeliverySnapshot` (SB-FR-008, SB-FR-010, SB-FR-011).
-// The server (`server/lib/delivery-snapshot.ts`) and the client
-// (`client/src/hooks/useDeliverySnapshot.ts`) both call this module and neither
-// stores a snapshot: the record and the events are the state, the snapshot is a
-// projection of them.
+// The server folds (`server/lib/delivery-snapshot.ts`), and the client shows the
+// snapshot that the server sends. Nobody stores a snapshot: the record and the
+// events are the state, the snapshot is a projection of them.
 //
 // Purity. `foldDelivery` does no I/O, reads no clock (the caller passes `now`
 // when it wants a staleness age) and mutates none of its inputs: every section it

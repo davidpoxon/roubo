@@ -34,7 +34,6 @@ export const OPTED_IN = [
   "client/src/components/settings/plugins/PluginIcon.tsx",
   "client/src/components/settings/plugins/PluginsTab.tsx",
   "client/src/components/settings/plugins/SourceLabel.tsx",
-  "client/src/components/settings/plugins/StatusPill.tsx",
   "client/src/components/settings/plugins/UninstallPluginDialog.tsx",
   "client/src/components/settings/plugins/ViewLogsDialog.tsx",
   "client/src/components/settings/plugins/install-screens.tsx",
