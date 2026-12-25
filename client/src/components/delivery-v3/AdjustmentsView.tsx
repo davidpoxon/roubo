@@ -27,9 +27,10 @@ import { RAIL_PANEL } from "./panel-classes";
 // so markup in it makes no element.
 //
 // An opened entry stays in the list when a new record takes it out of the
-// filter, so it stays open and keeps the focus. Its line stays when the
-// operator closes it too, until a change of a filter, which closes and drops
-// each entry that the new filters do not hold.
+// filter, so it stays open and keeps the focus. When the operator then closes
+// it, its line stays too, so the focus stays. A change of a filter closes and
+// drops each entry that the new filters do not hold. With no open adjustment,
+// the filter "Open" says so, also above a line that stays.
 
 export default function AdjustmentsView({
   record,
@@ -47,11 +48,12 @@ export default function AdjustmentsView({
   const [filter, setFilter] = useState<AdjustmentFilter>("open");
   const [kind, setKind] = useState(EACH_KIND);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  // Each entry that the operator opened since the last change of a filter.
+  // Each entry that the operator closed after it left the filters.
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const { entries, counts, kinds } = useMemo(() => selectAdjustments(record), [record]);
   const shown = entries.filter(
-    (entry) => inAdjustmentFilters(entry, filter, kind) || kept.has(entry.id),
+    (entry) =>
+      inAdjustmentFilters(entry, filter, kind) || opened.has(entry.id) || kept.has(entry.id),
   );
 
   function select(nextFilter: AdjustmentFilter, nextKind: string) {
@@ -66,12 +68,14 @@ export default function AdjustmentsView({
     setKept(new Set([...kept].filter((id) => held.has(id))));
   }
 
-  function toggle(id: string) {
+  function toggle(entry: AdjustmentEntry) {
     const next = new Set(opened);
-    if (!next.delete(id)) next.add(id);
+    if (!next.delete(entry.id)) next.add(entry.id);
+    else if (!inAdjustmentFilters(entry, filter, kind)) setKept(new Set(kept).add(entry.id));
     setOpened(next);
-    setKept(new Set(kept).add(id));
   }
+
+  const noneOpen = filter === "open" && counts.open === 0;
 
   return (
     <section
@@ -103,13 +107,12 @@ export default function AdjustmentsView({
         ]}
       />
       <div className={`${RAIL_PANEL} min-h-0 overflow-y-auto`}>
-        {shown.length === 0 ? (
+        {(noneOpen || shown.length === 0) && (
           <p className="p-3 text-13 text-text-secondary">
-            {filter === "open" && counts.open === 0
-              ? "No adjustment is open"
-              : "No adjustment matches the filters"}
+            {noneOpen ? "No adjustment is open" : "No adjustment matches the filters"}
           </p>
-        ) : (
+        )}
+        {shown.length > 0 && (
           <ul aria-label="Adjustments" className="flex min-w-0 flex-col divide-y divide-border">
             {shown.map((entry) => (
               <Entry
@@ -117,7 +120,7 @@ export default function AdjustmentsView({
                 entry={entry}
                 now={now}
                 isOpen={opened.has(entry.id)}
-                onToggle={() => toggle(entry.id)}
+                onToggle={() => toggle(entry)}
               />
             ))}
           </ul>

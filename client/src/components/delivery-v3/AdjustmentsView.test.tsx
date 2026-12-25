@@ -195,6 +195,18 @@ describe("the screen Adjustments", () => {
     expect(stateFilter().getByRole("radio", { name: "All 182" })).toBeInTheDocument();
   });
 
+  it("dcb_wu_036_drops_a_line_that_was_closed_before_it_left_the_filter", async () => {
+    const plan = deliveryAdjustment({ kind: "plan", effect: "proposed" });
+    const { rerender } = await openAdjustments([plan]);
+    await userEvent.click(toggleOf("adj-1"));
+    await userEvent.click(toggleOf("adj-1"));
+
+    rerender(tabOf([{ ...plan, effect: "confirmed" }]));
+
+    expect(lines()).toHaveLength(0);
+    expect(screen.getByText("No adjustment is open")).toBeInTheDocument();
+  });
+
   it("dcb_wu_036_puts_the_text_and_the_later_lines_of_a_title_in_the_page_on_opening", async () => {
     await openAdjustments([
       deliveryAdjustment({ effect: "asked", title: "First line\nSecond line", text: "The text." }),

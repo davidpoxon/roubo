@@ -469,7 +469,7 @@ The filter **State** starts on **Open**, and each of its choices shows its count
 | **Closed**  | each other adjustment, also one with an effect that a later version of the contract adds                                 |
 | **All**     | each adjustment                                                                                                          |
 
-The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, until you change a filter, also after you close it.
+The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, also after you then close it, until you change a filter.
 
 ## A first delivery, step by step
 
