@@ -23,7 +23,7 @@ import { planHash, v3Layer, v3Proposal } from "../../shared/test/delivery-v3.js"
 //
 // Axe gives 0 violations on the dialog in both themes (DCB-TC-192). The keyboard
 // of that case is in ProposedPlan.test.tsx, but for the focus after the
-// confirmation: only a browser takes it from the button that is disabled then.
+// confirmation: only a browser takes it from a button that becomes disabled.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";

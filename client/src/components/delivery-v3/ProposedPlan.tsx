@@ -39,6 +39,10 @@ import ControlState from "./ControlState";
 // confirmation: the record still has the old mode, and the confirmation would
 // set it back. The server refuses it too, for a view that does not have the
 // change yet.
+//
+// While it waits, "Confirm plan" is pending and not disabled: it ignores a
+// press and keeps the focus. A browser takes the focus from a button that
+// becomes disabled, and it can then leave the dialog, so Escape does nothing.
 
 export default function ProposedPlan({
   view,
@@ -166,7 +170,7 @@ export default function ProposedPlan({
           ) : (
             <Button
               variant="primary"
-              isDisabled={sending || modeWaits || state?.status === "sent"}
+              isPending={sending || modeWaits || state?.status === "sent"}
               onPress={() => void confirm(hash)}
             >
               {sending && <Spinner />}

@@ -70,9 +70,14 @@ describe("DCB-TC-185: change only the plan with a confirmation during a run", ()
     expect(server.requests(PLAN_CONFIRM).map(({ body }) => body)).toEqual([
       { plan_hash: H2, overrides: [], soft_budget_usd: 60, mode: "auto" },
     ]);
-    // The confirmation waits for the kernel, so a second press sends nothing.
+    // The confirmation waits for the kernel, so a second press sends nothing. The
+    // button is not disabled, because it then loses the focus in a browser.
     expect(await within(dialog).findByText(/^plan\.confirm sent\./)).toBeVisible();
-    expect(confirmButton(dialog)).toBeDisabled();
+    const waiting = within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" });
+    expect(waiting).toHaveAttribute("aria-disabled", "true");
+    expect(waiting).toBeEnabled();
+    await user.click(waiting);
+    expect(server.requests(PLAN_CONFIRM)).toHaveLength(1);
   });
 
   it("test_dcb_tc_185_the_phase_winding_down_has_no_confirm_plan_and_names_the_phases_that_have_it", async () => {
@@ -84,12 +89,12 @@ describe("DCB-TC-185: change only the plan with a confirmation during a run", ()
   it("dcb_wu_039_a_change_of_the_mode_that_the_kernel_has_not_read_holds_the_confirmation", async () => {
     const history = v3History(v3Control(1, "mode.switch", { mode: "auto" }));
     const { rerender, dialog } = await openPlan(undefined, {}, history);
-    expect(confirmButton(dialog)).toBeDisabled();
+    expect(confirmButton(dialog)).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByRole("status")).toHaveTextContent(
       "The kernel applies your change of the mode first.",
     );
     rerender(tabOf(undefined, { mode: "auto", ...v3ControlsOf(1) }, history));
-    expect(confirmButton(dialog)).toBeEnabled();
+    expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
   });
 });
 
@@ -182,7 +187,7 @@ describe("a confirmation that the record or the kernel refuses", () => {
     // The kernel refuses the switch, so the record keeps its mode.
     rerender(tabOf(undefined, v3ControlsOf(1)));
     expect(within(dialog).queryByRole("alert")).toBeNull();
-    expect(confirmButton(dialog)).toBeEnabled();
+    expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
   });
 
   it("dcb_wu_039_shows_the_reason_of_the_kernel_and_offers_the_confirmation_again", async () => {
@@ -199,7 +204,7 @@ describe("a confirmation that the record or the kernel refuses", () => {
     const { dialog } = await openPlan(undefined, refused, history);
     expect(dialog).toHaveTextContent("The kernel refused");
     expect(dialog).toHaveTextContent("the plan is not ready");
-    expect(confirmButton(dialog)).toBeEnabled();
+    expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
   });
 });
 
