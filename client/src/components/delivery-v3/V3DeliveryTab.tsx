@@ -218,6 +218,9 @@ export default function V3DeliveryTab({
       screenShown.current = false;
       focusOpener(tab.current, openerLink.current ?? opener);
       openerLink.current = null;
+      // The board read the opener as it mounted. A later screen of the header
+      // must not open the fold of this layer again.
+      setOpener(null);
     }
   }, [opened, opener]);
   // Opens a screen from a control of the board, the strip or the rail.

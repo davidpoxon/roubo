@@ -82,6 +82,12 @@ describe("the focus after Back to the board", () => {
     await press(button(/^Open WU-023/));
     await back();
     expect(button(/^Open WU-023/)).toHaveFocus();
+
+    // A fold that the operator closed stays closed after a screen of the header.
+    await press(button(/^Fold \d planned$/));
+    await press(button("Steer and control"));
+    await back();
+    expect(button(/^\+\d planned$/)).toHaveAttribute("aria-expanded", "false");
   });
 
   it.each([
