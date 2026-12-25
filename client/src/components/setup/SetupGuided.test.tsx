@@ -147,7 +147,7 @@ describe("SetupGuided", () => {
     expect(btn).toBeDisabled();
   });
 
-  it("save button is enabled when all sections are valid/pristine", () => {
+  it("save button is enabled when the config has no error and no port conflict", () => {
     // Build valid state through reducer
     let state = createInitialState("/repo", "test");
     state = wizardReducer(state, {
