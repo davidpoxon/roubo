@@ -1669,7 +1669,7 @@ interface MemoEntry {
   state: FoldState;
 }
 
-export interface DeliveryReducer {
+interface DeliveryReducer {
   fold(inputs: DeliveryFoldInputs): DeliverySnapshot;
   // Drop what is remembered for one delivery, or for every delivery.
   forget(deliveryId?: string): void;

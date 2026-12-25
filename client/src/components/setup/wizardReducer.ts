@@ -42,7 +42,6 @@ export function nextAvailablePort(
 }
 
 export type WizardSection = "project" | "layout" | "components" | "tools" | "users" | "benches";
-type SectionStatus = "pristine" | "valid" | "invalid";
 
 export const WIZARD_SECTIONS: WizardSection[] = [
   "project",
@@ -59,7 +58,7 @@ const NAME_PATTERN = /^[a-z0-9-]+$/;
 export function validateSection(
   section: WizardSection,
   config: Partial<RouboConfig>,
-): SectionStatus | undefined {
+): "valid" | "invalid" | undefined {
   switch (section) {
     case "project": {
       // FR-070 (WU-057): `repo` lives in the plugin Configure modal now, not
@@ -132,7 +131,6 @@ export const SECTION_LABELS: Record<WizardSection, string> = {
 
 export interface WizardState {
   config: Partial<RouboConfig>;
-  sectionStatus: Record<WizardSection, SectionStatus>;
   validationErrors: Record<string, string>;
   portConflicts: ConfigValidationResult["portConflicts"];
   repoPath: string;
@@ -157,10 +155,6 @@ export type WizardAction =
   | { type: "UPDATE_PORT"; payload: { key: string; port: PortConfig } }
   | { type: "SET_TOOLS"; payload: ToolConfig[] }
   | { type: "UPDATE_BENCHES"; payload: BenchesConfig }
-  | {
-      type: "SET_SECTION_STATUS";
-      payload: { section: WizardSection; status: SectionStatus };
-    }
   | { type: "SET_VALIDATION_ERRORS"; payload: Record<string, string> }
   | { type: "MERGE_VALIDATION_ERRORS"; payload: Record<string, string> }
   | {
@@ -171,12 +165,8 @@ export type WizardAction =
   | { type: "LOAD_EXISTING_CONFIG"; payload: RouboConfig };
 
 export function createInitialState(repoPath: string, currentProjectId?: string): WizardState {
-  const sectionStatus = {} as Record<WizardSection, SectionStatus>;
-  for (const s of WIZARD_SECTIONS) sectionStatus[s] = "pristine";
-
   return {
     config: { benches: { max: 5 } },
-    sectionStatus,
     validationErrors: {},
     portConflicts: [],
     repoPath,
@@ -283,16 +273,6 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         config: { ...state.config, benches: action.payload },
       };
 
-    case "SET_SECTION_STATUS":
-      if (state.sectionStatus[action.payload.section] === action.payload.status) return state;
-      return {
-        ...state,
-        sectionStatus: {
-          ...state.sectionStatus,
-          [action.payload.section]: action.payload.status,
-        },
-      };
-
     case "SET_VALIDATION_ERRORS":
       return { ...state, validationErrors: action.payload };
 
@@ -371,17 +351,8 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, config, scanResult: scan };
     }
 
-    case "LOAD_EXISTING_CONFIG": {
-      const sectionStatus = { ...state.sectionStatus };
-      for (const s of WIZARD_SECTIONS) {
-        sectionStatus[s] = validateSection(s, action.payload) ?? "valid";
-      }
-      return {
-        ...state,
-        config: action.payload,
-        sectionStatus,
-      };
-    }
+    case "LOAD_EXISTING_CONFIG":
+      return { ...state, config: action.payload };
 
     default:
       return state;

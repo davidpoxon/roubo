@@ -14,7 +14,6 @@ import {
   nextAvailablePort,
   wizardReducer,
   validateSection,
-  WIZARD_SECTIONS,
   type WizardState,
   type WizardAction,
 } from "./wizardReducer";
@@ -292,13 +291,6 @@ describe("validateSection", () => {
 });
 
 describe("createInitialState", () => {
-  it("sets all sections to pristine", () => {
-    const state = createInitialState("/repo");
-    for (const s of WIZARD_SECTIONS) {
-      expect(state.sectionStatus[s]).toBe("pristine");
-    }
-  });
-
   it("sets benches max to 5", () => {
     const state = createInitialState("/repo");
     expect(state.config.benches?.max).toBe(5);
@@ -540,18 +532,6 @@ describe("wizardReducer", () => {
     });
   });
 
-  describe("SET_SECTION_STATUS", () => {
-    it("updates status for a specific section", () => {
-      const state = makeState();
-      const next = wizardReducer(state, {
-        type: "SET_SECTION_STATUS",
-        payload: { section: "project", status: "valid" },
-      });
-      expect(next.sectionStatus.project).toBe("valid");
-      expect(next.sectionStatus.layout).toBe("pristine");
-    });
-  });
-
   describe("SET_VALIDATION_ERRORS", () => {
     it("replaces validation errors", () => {
       const state = makeState();
@@ -735,48 +715,6 @@ describe("wizardReducer", () => {
   });
 
   describe("LOAD_EXISTING_CONFIG", () => {
-    it("sets all sections to valid when config is fully valid", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "npm run dev" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      for (const s of WIZARD_SECTIONS) {
-        expect(next.sectionStatus[s]).toBe("valid");
-      }
-    });
-
-    it("sets a section to invalid when the config has incomplete components", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      expect(next.sectionStatus.components).toBe("invalid");
-    });
-
     it("replaces config with the provided config", () => {
       const state = makeState({
         config: { project: { name: "old" } as ProjectConfig },
@@ -797,27 +735,6 @@ describe("wizardReducer", () => {
         payload: config,
       });
       expect(next.config).toEqual(config);
-    });
-
-    it("validates users section as valid when users are present and well-formed", () => {
-      const state = makeState();
-      const config: RouboConfig = {
-        project: {
-          name: "test",
-          displayName: "Test",
-          repo: "org/repo",
-        },
-        layout: { type: "single-repo" },
-        components: { web: { type: "process", command: "npm run dev" } },
-        ports: { web: { base: 3000 } },
-        benches: { max: 5 },
-        users: [{ name: "Alice", properties: { role: "admin" } }],
-      };
-      const next = wizardReducer(state, {
-        type: "LOAD_EXISTING_CONFIG",
-        payload: config,
-      });
-      expect(next.sectionStatus.users).toBe("valid");
     });
   });
 
