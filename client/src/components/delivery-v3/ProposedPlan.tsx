@@ -1,5 +1,4 @@
-import { useContext, useMemo, useState } from "react";
-import { QueryClientContext } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { lastControlOf, selectControlEntries } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import type { PlanConfirmRequest } from "@roubo/shared/delivery-v3/selectors/plan";
 import {
@@ -8,9 +7,8 @@ import {
   type ProposalModel,
 } from "@roubo/shared/delivery-v3/selectors/proposal";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
+import type { DialogControl } from "../../hooks/useDialogControl";
 import { usePressHold } from "../../hooks/usePressHold";
-import * as api from "../../lib/api";
 import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
@@ -44,6 +42,12 @@ import ControlState from "./ControlState";
 // also goes once the phase changes or the kernel handles a control. The error of
 // a failed send stays.
 //
+// The tab holds the request and its error (`confirmation`), because the
+// operator can close the dialog before the answer comes (DCB-WU-050). The strip
+// shows the error while the dialog is closed. A dialog that closes drops an
+// error that it no longer shows, because the operator has read the plan that
+// waits now.
+//
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
 // set it back. The server refuses it too, for a view that does not have the
@@ -56,32 +60,27 @@ import ControlState from "./ControlState";
 export default function ProposedPlan({
   view,
   proposal,
-  projectId,
-  benchId,
+  confirmation,
   onClose,
 }: {
   view: DeliveryV3View;
   // The open proposal of the record of the view.
   proposal: ProposalModel;
-  projectId: string;
-  benchId: number;
+  // The confirmation that the tab sends, with its error.
+  confirmation: DialogControl<PlanConfirmRequest>;
   onClose: () => void;
 }) {
-  const queryClient = useContext(QueryClientContext);
   const { record } = view;
   const { hash } = proposal;
   const recordState = `${record.phase} ${record.controls.handled_seq}`;
   const planText = [proposal.title, proposal.text, proposal.reason].join("\n");
   const [seenText, setSeenText] = useState(planText);
   const changed = planText !== seenText;
-  const [own, setOwn] = useState<Array<{ seq: number; request: PlanConfirmRequest }>>([]);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<{
-    hash: string;
-    // For a refusal of the bench, the state of the record then, else null.
-    recordState: string | null;
-    message: string;
-  } | null>(null);
+  const { sent, sending, error } = confirmation;
+  const errorHolds =
+    error !== null &&
+    error.request.plan_hash === hash &&
+    (error.recordState === null || error.recordState === recordState);
   const { held, hold } = usePressHold();
 
   const entries = useMemo(
@@ -89,12 +88,12 @@ export default function ProposedPlan({
       selectControlEntries(record, {
         controls: view.controls,
         history: view.history,
-        own: own.map(({ seq, request }) => ({
+        own: sent.map(({ seq, request }) => ({
           seq,
           request: { kind: "plan.confirm", target: null, data: { ...request } },
         })),
       }),
-    [record, view.controls, view.history, own],
+    [record, view.controls, view.history, sent],
   );
   const state = lastControlOf(
     entries.filter((entry) => entry.data.plan_hash === hash),
@@ -104,29 +103,22 @@ export default function ProposedPlan({
   const modeWaits = lastControlOf(entries, "mode.switch")?.status === "sent";
   const waits = held || sending || modeWaits || state?.status === "sent";
 
-  async function confirm(shown: string): Promise<void> {
+  function confirm(shown: string): void {
     if (waits) return;
-    setSending(true);
-    setError(null);
-    const request: PlanConfirmRequest = {
-      plan_hash: shown,
-      overrides: [],
-      soft_budget_usd: record.cost.soft_budget_usd,
-      mode: record.mode,
-    };
-    try {
-      const sent = await api.confirmDeliveryV3Plan(projectId, benchId, request);
-      setOwn((current) => [...current, { seq: sent.control_seq, request }]);
-    } catch (err) {
-      setError({
-        hash: shown,
-        recordState: err instanceof api.ApiError && err.status === 409 ? recordState : null,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setSending(false);
-      void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
-    }
+    void confirmation.send(
+      {
+        plan_hash: shown,
+        overrides: [],
+        soft_budget_usd: record.cost.soft_budget_usd,
+        mode: record.mode,
+      },
+      recordState,
+    );
+  }
+
+  function close(): void {
+    if (!errorHolds) confirmation.clearError();
+    onClose();
   }
 
   return (
@@ -134,7 +126,7 @@ export default function ProposedPlan({
       isOpen
       isDismissable={!held}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) close();
       }}
       title={PROPOSAL_TITLE}
       widthClassName="max-w-2xl"
@@ -164,17 +156,14 @@ export default function ProposedPlan({
         ))}
         {proposal.canConfirm && modeWaits && <p role="status">{PROPOSAL_MODE_WAITS_TEXT}</p>}
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
-        {error !== null &&
-          error.hash === hash &&
-          (error.recordState === null || error.recordState === recordState) &&
-          !modeWaits && (
-            <p role="alert" className={FIELD_ERROR_CLASS}>
-              {error.message}
-            </p>
-          )}
+        {errorHolds && !modeWaits && (
+          <p role="alert" className={FIELD_ERROR_CLASS}>
+            {error.message}
+          </p>
+        )}
       </div>
       <div className={DIALOG_ACTIONS_CLASS}>
-        <Button onPress={onClose}>{proposal.canConfirm ? "Not now" : "Close"}</Button>
+        <Button onPress={close}>{proposal.canConfirm ? "Not now" : "Close"}</Button>
         {proposal.canConfirm &&
           hash !== null &&
           (changed ? (
@@ -192,7 +181,7 @@ export default function ProposedPlan({
               variant="primary"
               aria-disabled={waits || undefined}
               className={WAITING_PRIMARY_CLASS}
-              onPress={() => void confirm(hash)}
+              onPress={() => confirm(hash)}
             >
               {sending && <Spinner />}
               Confirm plan {proposal.shortHash}

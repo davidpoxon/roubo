@@ -1,8 +1,8 @@
-import { useContext, useMemo, useState } from "react";
-import { QueryClientContext } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import {
   selectLedgerChange,
+  type LedgerAcceptRequest,
   type LedgerChangeModel,
 } from "@roubo/shared/delivery-v3/selectors/ledger";
 import {
@@ -11,9 +11,8 @@ import {
   type V3ControlEntry,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
-import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
+import type { DialogControl } from "../../hooks/useDialogControl";
 import { stampAriaModal } from "../../lib/aria-modal";
-import * as api from "../../lib/api";
 import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
@@ -45,6 +44,12 @@ import ControlState from "./ControlState";
 // `aria-disabled` and sends nothing, because a disabled button can lose the
 // focus, and Escape then does not close the dialog. Once the kernel applies
 // it, the record has no change and the tab closes the dialog.
+//
+// The tab holds the request and its error, because the dialog can close before
+// the answer comes: on Escape, or when another change takes the place of this
+// one (DCB-WU-050). The strip shows the error while the dialog is closed. An
+// error about another digest does not show here, and goes once the dialog
+// closes.
 
 // A column head, as the prototype has it: small, in the secondary tone, as
 // written.
@@ -198,66 +203,54 @@ export function LedgerChangeDialog({
 }
 
 /**
- * The dialog of the changed ledger of the view, which sends the accept for the
- * bench. With no change in the record, it shows nothing.
+ * The dialog of the changed ledger of the view, which sends the accept through
+ * the tab. With no change in the record, it shows nothing.
  */
 export default function LedgerChange({
   view,
-  projectId,
-  benchId,
+  accept,
   onClose,
 }: {
   view: DeliveryV3View;
-  projectId: string;
-  benchId: number;
+  // The accept that the tab sends, with its error.
+  accept: DialogControl<LedgerAcceptRequest>;
   onClose: () => void;
 }) {
-  const queryClient = useContext(QueryClientContext);
-  const [own, setOwn] = useState<Array<{ seq: number; digest: string }>>([]);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { sent } = accept;
   const change = selectLedgerChange(view.record, view.now);
   const digest = change?.digest ?? null;
   const since = change?.since ?? null;
 
   // The last accept of the change that the dialog shows, from the view and
-  // from the accepts that this dialog sent.
+  // from the accepts that this page sent.
   const state = useMemo(() => {
     const entries = selectControlEntries(view.record, {
       controls: view.controls,
       history: view.history,
-      own: own.map((sent) => ({
-        seq: sent.seq,
-        request: { kind: "ledger.accept", target: null, data: { digest: sent.digest } },
+      own: sent.map(({ seq, request }) => ({
+        seq,
+        request: { kind: "ledger.accept", target: null, data: { ...request } },
       })),
     }).filter((entry) => entry.kind !== "ledger.accept" || entry.data.digest === digest);
     return lastControlOf(entries, "ledger.accept", since);
-  }, [view.record, view.controls, view.history, own, digest, since]);
+  }, [view.record, view.controls, view.history, sent, digest, since]);
 
   if (change === null) return null;
 
-  async function accept(shown: string): Promise<void> {
-    setSending(true);
-    setError(null);
-    try {
-      const sent = await api.acceptDeliveryV3Ledger(projectId, benchId, { digest: shown });
-      setOwn((current) => [...current, { seq: sent.control_seq, digest: shown }]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSending(false);
-      void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
-    }
-  }
+  // The error of the last accept, when it is about the change that shows.
+  const error = accept.error?.request.digest === digest ? accept.error.message : null;
 
   return (
     <LedgerChangeDialog
       change={change}
       state={state}
-      isSending={sending}
+      isSending={accept.sending}
       error={error}
-      onAccept={(shown) => void accept(shown)}
-      onClose={onClose}
+      onAccept={(shown) => void accept.send({ digest: shown })}
+      onClose={() => {
+        if (error === null) accept.clearError();
+        onClose();
+      }}
     />
   );
 }

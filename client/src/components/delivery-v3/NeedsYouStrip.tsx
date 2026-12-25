@@ -65,7 +65,9 @@ import OpenCapPrompt from "./OpenCapPrompt";
 //               It needs the project and the bench to send the control.
 //
 // The state of the last resume or approval that the bench sent shows under
-// its item, with the error of a refused send.
+// its item, with the error of a refused send. An accept of a ledger or a
+// confirmation of a plan that failed shows under its item while its dialog is
+// closed (DCB-WU-050).
 
 export default function NeedsYouStrip({
   view,
@@ -81,6 +83,8 @@ export default function NeedsYouStrip({
   onModelRefused,
   isRelaunching = false,
   relaunchError = null,
+  ledgerError = null,
+  planError = null,
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
@@ -105,6 +109,10 @@ export default function NeedsYouStrip({
   isRelaunching?: boolean;
   // The error of the last relaunch, or null.
   relaunchError?: string | null;
+  // The error of the last accept of a ledger and of the last confirmation of a
+  // proposed plan, or null. The dialog of each shows its own while it is open.
+  ledgerError?: string | null;
+  planError?: string | null;
 }) {
   const now = useViewClock(view.now, countOn);
   const items = useMemo(
@@ -201,6 +209,8 @@ export default function NeedsYouStrip({
                   isRelaunching={isRelaunching}
                 />
               </div>
+              {item.kind === "ledger" && <ItemError text={ledgerError} />}
+              {item.kind === "plan" && <ItemError text={planError} />}
               {item.kind === "stopped" && relaunchError !== null && (
                 <ItemRow>
                   <p
@@ -223,6 +233,17 @@ export default function NeedsYouStrip({
 // A row of an item under its text: the state of a control or an error.
 function ItemRow({ children }: { children: ReactNode }) {
   return <div className="col-start-2 min-w-0 sm:col-span-2">{children}</div>;
+}
+
+// The error of a request whose dialog closed before the answer came.
+function ItemError({ text }: { text: string | null }) {
+  return text === null ? null : (
+    <ItemRow>
+      <p role="alert" className={FIELD_ERROR_CLASS}>
+        {text}
+      </p>
+    </ItemRow>
+  );
 }
 
 interface Bench {

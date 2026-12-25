@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
 import { takesAdjustments } from "@roubo/shared/delivery-v3/selectors/controls";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
-import { RESUME_REQUEST, steerScreenOffers } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import {
+  RESUME_REQUEST,
+  shortId,
+  steerScreenOffers,
+} from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { selectProposal } from "@roubo/shared/delivery-v3/selectors/proposal";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { useDialogControl } from "../../hooks/useDialogControl";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
@@ -114,6 +119,12 @@ import V3Summary from "./V3Summary";
 // its confirmation (see ProposedPlan). The dialog closes once the record has
 // no open proposal. When another plan takes the place of the one that it
 // shows, the dialog stays and shows the new text.
+//
+// The tab holds the request of each of these two dialogs and its error (see
+// useDialogControl), because a dialog can close before the answer comes
+// (DCB-WU-050). While the dialog is closed, its item of the strip shows the
+// error. The error goes with the next send, and once the record has no change
+// or no proposal.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -195,11 +206,15 @@ export default function V3DeliveryTab({
   if (openedLedger !== null && pendingLedger?.digest !== openedLedger) {
     setOpenedLedger(null);
   }
+  const ledgerAccept = useDialogControl(projectId, benchId, api.acceptDeliveryV3Ledger);
+  if (ledgerAccept.error !== null && pendingLedger === null) ledgerAccept.clearError();
   const [planOpened, setPlanOpened] = useState(false);
   const proposal = selectProposal(view.record);
   // The proposal left the record: forget that it was open, so a later one does
   // not open the dialog by itself.
   if (planOpened && proposal === null) setPlanOpened(false);
+  const planConfirm = useDialogControl(projectId, benchId, api.confirmDeliveryV3Plan);
+  if (planConfirm.error !== null && proposal === null) planConfirm.clearError();
   const back = () => setOpened(null);
   const tab = useRef<HTMLDivElement>(null);
   const [opener, setOpener] = useState(() => openerOf(initialView));
@@ -297,19 +312,13 @@ export default function V3DeliveryTab({
           />
         )}
         {openedLedger !== null && pendingLedger?.digest === openedLedger && (
-          <LedgerChange
-            view={view}
-            projectId={projectId}
-            benchId={benchId}
-            onClose={() => setOpenedLedger(null)}
-          />
+          <LedgerChange view={view} accept={ledgerAccept} onClose={() => setOpenedLedger(null)} />
         )}
         {planOpened && proposal !== null && (
           <ProposedPlan
             view={view}
             proposal={proposal}
-            projectId={projectId}
-            benchId={benchId}
+            confirmation={planConfirm}
             onClose={() => setPlanOpened(false)}
           />
         )}
@@ -346,6 +355,16 @@ export default function V3DeliveryTab({
                 onModelRefused={relaunch.askModel}
                 isRelaunching={relaunch.isStarting}
                 relaunchError={relaunchError}
+                ledgerError={
+                  openedLedger !== null || ledgerAccept.error === null
+                    ? null
+                    : `The accept of ledger ${shortId(ledgerAccept.error.request.digest)} failed: ${ledgerAccept.error.message}`
+                }
+                planError={
+                  planOpened || planConfirm.error === null
+                    ? null
+                    : `The confirmation of plan ${shortId(planConfirm.error.request.plan_hash)} failed: ${planConfirm.error.message}`
+                }
               />
             )}
             <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
