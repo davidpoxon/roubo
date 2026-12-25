@@ -1,9 +1,26 @@
 // The summary of a delivery at its end (DCB-WU-012): the `approval` and the
 // `complete` screens.
 import { describe, expect, it } from "vitest";
-import { V3_PHASES } from "../contract";
+import { V3_PHASES, type DeliveryV3Decision } from "../contract";
 import { selectSummary, showsSummary } from "./summary";
 import { screenView } from "../../test/delivery-v3.js";
+
+// A `gate_case` decision of the gate WU-007 that the operator answered.
+function asked(id: string, caseId: string | null, answer: string): DeliveryV3Decision {
+  const [decision] = screenView("approval").record.decisions;
+  if (decision === undefined) throw new Error("no decision");
+  return {
+    ...decision,
+    id,
+    kind: "gate_case",
+    unit: "WU-007",
+    case: caseId,
+    options: ["Met", "Not met"],
+    answer,
+    by: "operator",
+    status: "answered",
+  };
+}
 
 describe("the summary of a delivery", () => {
   it("test_dcb_tc_092_shows_in_awaiting_approval_and_complete_only", () => {
@@ -35,6 +52,7 @@ describe("the summary of a delivery", () => {
       ...decision,
       kind: "gate_case" as const,
       unit: "WU-007",
+      case: "TC-001",
       options: ["Met", "Not met"],
     };
     const summary = selectSummary({
@@ -45,17 +63,25 @@ describe("the summary of a delivery", () => {
       gates: [{ unit: "WU-007", status: "failed", passed: 45, failed: 2, undecided: 1 }],
       decisions: [
         { ...gateCase, id: "D-2", answer: "Met", by: "operator", status: "answered" },
-        { ...gateCase, id: "D-3", answer: "Not met", by: "operator", status: "answered" },
+        {
+          ...gateCase,
+          id: "D-3",
+          case: "TC-002",
+          answer: "Not met",
+          by: "operator",
+          status: "answered",
+        },
         // A case of another gate, and a case that the judge answered.
         {
           ...gateCase,
           id: "D-4",
           unit: "WU-099",
+          case: "TC-003",
           answer: "Met",
           by: "operator",
           status: "answered",
         },
-        { ...gateCase, id: "D-5", answer: "Met", by: "judge", status: "answered" },
+        { ...gateCase, id: "D-5", case: "TC-004", answer: "Met", by: "judge", status: "answered" },
         { ...decision, id: "D-6", by: "judge", status: "taken" },
         { ...decision, id: "D-7", by: "agent", status: "answered" },
         { ...decision, id: "D-8", by: null, answer: null, status: "raised" },
@@ -77,19 +103,6 @@ describe("the summary of a delivery", () => {
 
   it("counts a case one time when its gate asked about it again, with its last answer", () => {
     const base = screenView("approval").record;
-    const [decision] = base.decisions;
-    if (decision === undefined) throw new Error("no decision");
-    const asked = (id: string, caseId: string, answer: string) => ({
-      ...decision,
-      id,
-      kind: "gate_case" as const,
-      unit: "WU-007",
-      case: caseId,
-      options: ["Met", "Not met"],
-      answer,
-      by: "operator" as const,
-      status: "answered" as const,
-    });
     const summary = selectSummary({
       ...base,
       decisions: [
@@ -103,6 +116,17 @@ describe("the summary of a delivery", () => {
       ],
     });
     expect(summary.facts.find((fact) => fact.key === "gate:WU-007")?.text).toBe(
+      "4 of 4 cases met, 1 by your answer",
+    );
+  });
+
+  it("does not count a Met answer on a bug, which names no case, as a case of the gate", () => {
+    const base = screenView("approval").record;
+    const gateFact = (decisions: DeliveryV3Decision[]) =>
+      selectSummary({ ...base, decisions }).facts.find((fact) => fact.key === "gate:WU-007")?.text;
+    const bug = asked("D-1", null, "Met");
+    expect(gateFact([bug])).toBe("4 of 4 cases met");
+    expect(gateFact([bug, asked("D-2", "TC-001", "Met")])).toBe(
       "4 of 4 cases met, 1 by your answer",
     );
   });
