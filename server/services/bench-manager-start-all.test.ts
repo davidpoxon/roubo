@@ -218,7 +218,7 @@ describe("startAllComponents / stopAllComponents", () => {
       return { success: true };
     });
     vi.mocked(processManager.startProcess).mockImplementation((...args) => {
-      // Extract component name from the engine process id: "<pluginId>:<benchId>:<component>"
+      // Extract component name from the engine process id: "<pluginId>:<projectId>:<benchId>:<component>"
       const pid = args[0] as string;
       const componentKey = pid.split(":").pop() ?? "";
       startOrder.push(componentKey);
@@ -275,7 +275,7 @@ describe("startAllComponents / stopAllComponents", () => {
   // (sweepOrphanedComposeProjects) instead of the integrated stop path, so it
   // never proves that the recorded PIDs are terminated. stopAllComponents calls
   // processManager.stopProcess once per engine-recorded id
-  // (`<pluginId>:<benchId>:<name>`) and once for the legacy host id
+  // (`<pluginId>:<projectId>:<benchId>:<name>`) and once for the legacy host id
   // (processId(projectId, benchId, name)) of every component, alongside
   // transitioning each component to stopped.
   it("calls stopProcess for each engine-recorded id while stopping every component", async () => {
@@ -318,7 +318,7 @@ describe("startAllComponents / stopAllComponents", () => {
     expect(bench.components.frontend.status).toBe("stopped");
 
     // The recorded PIDs are terminated: stopProcess is invoked once per
-    // engine-recorded id (`<pluginId>:<benchId>:<name>`, the binding the
+    // engine-recorded id (`<pluginId>:<projectId>:<benchId>:<name>`, the binding the
     // resolver returns: database for db, process for the rest) and once for the
     // legacy host id (`<projectId>-bench-<benchId>-<name>`) of each component.
     for (const [pluginId, name] of [
@@ -326,7 +326,7 @@ describe("startAllComponents / stopAllComponents", () => {
       ["process", "backend"],
       ["database", "db"],
     ] as const) {
-      expect(processManager.stopProcess).toHaveBeenCalledWith(`${pluginId}:1:${name}`);
+      expect(processManager.stopProcess).toHaveBeenCalledWith(`${pluginId}:test-project:1:${name}`);
       expect(processManager.stopProcess).toHaveBeenCalledWith(`test-project-bench-1-${name}`);
     }
     // One engine id + one legacy id per component (3 components) and no extras.
@@ -363,8 +363,8 @@ describe("startAllComponents / stopAllComponents", () => {
     await expect(benchManager.stopAllComponents("test-project", 1)).resolves.toBeUndefined();
 
     // The unordered fallback still stopped every component's engine process.
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:a");
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:b");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:a");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:b");
     const bench = benchManager.getBench("test-project", 1);
     if (!bench) throw new Error("expected bench");
     expect(bench.components.a.status).toBe("stopped");
@@ -422,19 +422,19 @@ describe("startAllComponents / stopAllComponents", () => {
       "process",
       "test-project",
       1,
-      "process:1:backend",
+      "process:test-project:1:backend",
     );
     expect(ledgerService.removeProcess).toHaveBeenCalledWith(
       "process",
       "test-project",
       1,
-      "process:1:backend:migration",
+      "process:test-project:1:backend:migration",
     );
     expect(ledgerService.removeProcess).toHaveBeenCalledWith(
       "process",
       "test-project",
       1,
-      "process:1:backend:setup",
+      "process:test-project:1:backend:setup",
     );
   });
 
@@ -574,7 +574,7 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     // Setup is now run by the LifecycleEngine through process-manager (#663),
     // under the engine's per-component setup id, not core's runCommand.
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "process:1:backend:setup",
+      "process:test-project:1:backend:setup",
       "npm",
       ["ci"],
       expect.any(Object),

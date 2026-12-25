@@ -321,7 +321,7 @@ function seedRunningBench(): void {
     API_PLUGIN_ID,
     PROJECT_ID,
     BENCH_ID,
-    `${API_PLUGIN_ID}:${BENCH_ID}:${API_COMPONENT}`,
+    `${API_PLUGIN_ID}:${PROJECT_ID}:${BENCH_ID}:${API_COMPONENT}`,
   );
   liveComposeProjects.add(COMPOSE_PROJECT);
 

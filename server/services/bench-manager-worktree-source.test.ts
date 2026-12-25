@@ -15,6 +15,7 @@ import {
   setupMetaRepoGitmodulesMocks,
   gitlinks,
   setupExistingBench,
+  processManager,
 } from "../test/bench-manager.js";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { DEFAULT_BRANCH_RESOLUTION_ERROR } from "./git-helpers.js";
@@ -1114,6 +1115,7 @@ describe("cleanupAndRetryBench", () => {
 
     // Verify cleanup was performed
     expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(execModule.runCommand).toHaveBeenCalledWith(
       "git",
       ["worktree", "list", "--porcelain"],

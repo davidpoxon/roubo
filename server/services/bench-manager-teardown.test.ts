@@ -83,8 +83,8 @@ describe("teardownBench", () => {
     benchManager.teardownBench("test-project", 1);
     await oneTurn();
 
-    expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:1:db");
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
+    expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(dockerService.composeDown).toHaveBeenCalled();
   });
 
@@ -1052,7 +1052,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
           pluginId: "process",
           projectId: "test-project",
           benchId: 1,
-          processIds: ["process:1:backend"],
+          processIds: ["process:test-project:1:backend"],
           composeProjects: [],
         },
         {
@@ -1085,8 +1085,8 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
       expect(leftovers).toEqual([]);
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
-      expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
-      expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:1:db");
+      expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
+      expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
       expect(dockerService.composeDown).toHaveBeenCalledTimes(1);
       expect(dockerService.composeDown).toHaveBeenCalledWith(
         "roubo-test-project-bench-1",
@@ -1118,8 +1118,8 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
 
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 7);
-      expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
-      expect(processManager.stopProcess).toHaveBeenCalledWith("process:7:backend");
+      expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
+      expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:7:backend");
     });
 
     it("stops every bench when the repo is missing", async () => {
@@ -1131,7 +1131,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       ]);
 
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 1);
-      expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
+      expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
       expect(dockerService.composeDown).toHaveBeenCalledWith(
         "roubo-test-project-bench-1",
         expect.any(String),
@@ -1190,7 +1190,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
           pluginId: "database",
           projectId: "test-project",
           benchId: 1,
-          processIds: ["database:1:db:migration"],
+          processIds: ["database:test-project:1:db:migration"],
           composeProjects: ["roubo-test-project-bench-1"],
         },
       ]);
@@ -1228,11 +1228,11 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         "database",
         "test-project",
         1,
-        "database:1:db:migration",
+        "database:test-project:1:db:migration",
       );
       expect(warnings.some((w) => w.includes("stays in the ledger"))).toBe(true);
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 7);
-      expect(processManager.stopProcess).toHaveBeenCalledWith("process:7:backend");
+      expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:7:backend");
       for (const ws of [workspacePath, bench7Path]) {
         expect(execModule.runCommand).toHaveBeenCalledWith(
           "git",

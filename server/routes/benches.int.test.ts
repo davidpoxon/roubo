@@ -31,6 +31,7 @@ import { useLiveProjects } from "../test/live-projects.js";
 import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
 import { consoleLines } from "../test/output.js";
+import { isAlive } from "../test/process.js";
 import { waitFor } from "../test/waits.js";
 import { whileWriteFails } from "../test/write-fails.js";
 
@@ -335,6 +336,38 @@ describe("the components of a bench", () => {
 
     const stopped = await request(app).post(`${url}/components/backend/stop`).expect(200);
     expect(stopped.body.components).toMatchObject({ backend: { status: "stopped" } });
+  });
+
+  // #2032: bench numbers restart at 1 in each project.
+  it("run beside the same component of a bench with the same number in another project", async () => {
+    const post = (projectId: string, action: string) =>
+      request(app).post(`/${projectId}/benches/1/components/backend/${action}`).expect(200);
+    const backendOf = async (projectId: string) => {
+      await benchManager.refreshComponentStatuses();
+      const backend = benchManager.getBench(projectId, 1)?.components.backend;
+      return { status: backend?.status, pid: Number(backend?.pid) };
+    };
+    addProject();
+    addBench();
+    live.addProject("p2", {
+      components: { backend: runs() },
+      ports: { backend: { base: 6000 } },
+    });
+    live.addBench({ id: 1, projectId: "p2", workspacePath });
+
+    await post("p1", "start");
+    const first = await backendOf("p1");
+    await post("p2", "start");
+    const second = await backendOf("p2");
+
+    expect(second.pid).not.toBe(first.pid);
+    expect([first.pid, second.pid].map(isAlive)).toEqual([true, true]);
+
+    await post("p1", "stop");
+
+    expect([first.pid, second.pid].map(isAlive)).toEqual([false, true]);
+    expect(await backendOf("p1")).toMatchObject({ status: "stopped" });
+    expect(await backendOf("p2")).toEqual({ status: "running", pid: second.pid });
   });
 
   it("do not start in a bench with no workspace", async () => {

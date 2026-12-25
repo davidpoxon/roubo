@@ -491,7 +491,10 @@ describe("getComponentLogs", () => {
 
     const logs = benchManager.getComponentLogs("test-project", 1, "backend");
 
-    expect(processManager.getProcessLogLines).toHaveBeenCalledWith("process:1:backend", undefined);
+    expect(processManager.getProcessLogLines).toHaveBeenCalledWith(
+      "process:test-project:1:backend",
+      undefined,
+    );
     expect(logs).toEqual(lines);
   });
 
@@ -508,7 +511,10 @@ describe("getComponentLogs", () => {
       { source: "stdout", text: "compose up", ts: "2026-06-21T00:00:00.000Z" },
     ]);
     // Plugin-backed read does not fall through to the process buffer.
-    expect(processManager.getProcessLogLines).not.toHaveBeenCalledWith("database:1:db", undefined);
+    expect(processManager.getProcessLogLines).not.toHaveBeenCalledWith(
+      "database:test-project:1:db",
+      undefined,
+    );
   });
 });
 

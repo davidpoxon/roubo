@@ -177,7 +177,7 @@ const twoBenches = (): ResourceOwnershipEntry[] => [
     pluginId: "database",
     projectId: "lantern",
     benchId: 2,
-    processIds: ["process:2:api"],
+    processIds: ["process:lantern:2:api"],
     composeProjects: ["roubo-lantern-bench-2"],
   },
   {

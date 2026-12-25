@@ -73,6 +73,7 @@ import {
 import { getLoginShell, loginShellScriptArgs } from "./env.js";
 import { assertSafeWorkspacePath, UnsafePathError } from "../lib/safe-path.js";
 import { benchConfig, isBenchStale, takeComponentSnapshot } from "../lib/bench-config.js";
+import { pluginProcessId } from "../lib/plugin-process-id.js";
 import { resolveFocusedSpec } from "../lib/testbench-spec-discovery.js";
 import { resolveTestbenchHost } from "./testbench-host-resolver.js";
 import { resolveSpecFolder } from "../lib/spec-folder.js";
@@ -228,6 +229,17 @@ function getComponentOrder(components: Record<string, ComponentConfig>): string[
 
 function benchKey(projectId: string, benchId: number): string {
   return `${projectId}:${benchId}`;
+}
+
+/** The id of the process that the engine runs for a component of `bench`. */
+function componentProcessId(
+  pluginId: string,
+  bench: Bench,
+  componentName: string,
+  phase?: "setup" | "migration",
+): string {
+  const owner = { pluginId, projectId: bench.projectId, benchId: bench.id };
+  return pluginProcessId(owner, componentName, phase);
 }
 
 function processId(projectId: string, benchId: number, component: string): string {
@@ -493,7 +505,7 @@ export async function reconcile() {
           bench.components[name] = { name, status: newStatus, containerId, setupComplete: true };
         }
       } else if (pluginId) {
-        const pid = `${pluginId}:${bench.id}:${name}`;
+        const pid = componentProcessId(pluginId, bench, name);
         const procStatus = processManager.getProcessStatus(pid);
         if (procStatus.alive) {
           if (bench.components[name]) {
@@ -1273,7 +1285,9 @@ async function stopBenchForUnregister(
     const ids = [processId(projectId, benchId, name)];
     await attempt(`resolving component ${name}'s plugin`, () => {
       const binding = resolveBenchBinding(projectId, benchId, name);
-      if (!isNotBound(binding)) ids.unshift(`${binding.pluginId}:${benchId}:${name}`);
+      if (!isNotBound(binding)) {
+        ids.unshift(pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, name));
+      }
     });
     for (const id of ids) {
       await attempt(`stopProcess(${id})`, () => processManager.stopProcess(id));
@@ -2289,7 +2303,7 @@ async function runTeardownBackground(
         if (descriptor?.kind === "docker") continue;
         const binding = resolveBenchBinding(projectId, benchId, name);
         if (!isNotBound(binding)) {
-          await processManager.stopProcess(`${binding.pluginId}:${benchId}:${name}`);
+          await processManager.stopProcess(componentProcessId(binding.pluginId, bench, name));
         }
         await processManager.stopProcess(processId(projectId, benchId, name));
         bench.components[name].status = "stopped";
@@ -2525,7 +2539,7 @@ function clearLedgerForBench(projectId: string, benchId: number): void {
 /**
  * Components that were running/starting when their plugin crashed, captured by
  * the pre-restart hook (#886). Keyed by pluginId; each value is a set of
- * `benchId:componentName` handles.
+ * `projectId:benchId:componentName` handles.
  *
  * The pre-restart hook pushes the crashing component to `error` so the crash is
  * observable (AC2) rather than swallowed by the fast restart + re-provision
@@ -2537,8 +2551,8 @@ function clearLedgerForBench(projectId: string, benchId: number): void {
  */
 const pendingComponentRecovery = new Map<string, Set<string>>();
 
-function recoveryHandle(benchId: number, componentName: string): string {
-  return `${benchId}:${componentName}`;
+function recoveryHandle(bench: Bench, componentName: string): string {
+  return `${benchKey(bench.projectId, bench.id)}:${componentName}`;
 }
 
 export async function handleComponentPluginPreRestart(pluginId: string): Promise<void> {
@@ -2558,7 +2572,7 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
       if (componentConfig.plugin?.id !== pluginId) continue;
       const current = bench.components[name];
       if (!current || (current.status !== "running" && current.status !== "starting")) continue;
-      recoverySet.add(recoveryHandle(bench.id, name));
+      recoverySet.add(recoveryHandle(bench, name));
       buildReportStatus(
         bench.projectId,
         bench.id,
@@ -2641,7 +2655,7 @@ export async function handleComponentPluginRestarted(pluginId: string): Promise<
       // the fast path (a crash the pre-restart hook did not observe still reads
       // `running`); the pending set is the slow path (the pre-restart hook has
       // since pushed it to `error`, AC2). Either signal means "recover it".
-      const wasPending = pending?.has(recoveryHandle(bench.id, name)) ?? false;
+      const wasPending = pending?.has(recoveryHandle(bench, name)) ?? false;
       if (priorStatus !== "running" && priorStatus !== "starting" && !wasPending) continue;
       await launchComponent(bench.projectId, bench.id, name).catch((err) => {
         console.warn(
@@ -2751,8 +2765,7 @@ export function findBindingsBrokenBySwap(pluginId: string, next: PluginManifest)
  * `names` bind to the plugin: the rows of the bench's ledger entry, keyed on
  * (pluginId, projectId, benchId), whose handle names the bench or one of those
  * components: the compose project `roubo-<projectId>-bench-<N>`, or a process
- * id the engine gave one of `names`, `<pluginId>:<N>:<component>` and its
- * phase ids.
+ * id the engine gave one of `names` (pluginProcessId) and its phase ids.
  */
 function ledgerRowsOfBench(
   pluginId: string,
@@ -2762,7 +2775,7 @@ function ledgerRowsOfBench(
   const entry = ledger.getEntry(pluginId, bench.projectId, bench.id);
   if (!entry) return { processIds: [], composeProjects: [] };
   const composeProject = dockerService.getComposeProjectName(bench.projectId, bench.id);
-  const bases = names.map((name) => `${pluginId}:${bench.id}:${name}`);
+  const bases = names.map((name) => componentProcessId(pluginId, bench, name));
   return {
     processIds: entry.processIds.filter((id) =>
       bases.some((base) => id === base || id.startsWith(`${base}:`)),
@@ -2786,9 +2799,10 @@ function isLongRunningHandle(
   processId: string,
 ): boolean {
   for (const name of names) {
-    const base = `${pluginId}:${bench.id}:${name}`;
-    if (processId === `${base}:setup` || processId === `${base}:migration`) return false;
-    if (processId === base && bench.components[name]?.status === "completed") return false;
+    const idOf = (phase?: "setup" | "migration") =>
+      componentProcessId(pluginId, bench, name, phase);
+    if (processId === idOf("setup") || processId === idOf("migration")) return false;
+    if (processId === idOf() && bench.components[name]?.status === "completed") return false;
   }
   return true;
 }
@@ -2933,7 +2947,9 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   for (const name of Object.keys(bench.components)) {
     const binding = resolveBenchBinding(projectId, benchId, name);
     if (!isNotBound(binding)) {
-      await processManager.stopProcess(`${binding.pluginId}:${benchId}:${name}`).catch(() => {});
+      await processManager
+        .stopProcess(componentProcessId(binding.pluginId, bench, name))
+        .catch(() => {});
     }
     await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
   }
@@ -3823,11 +3839,8 @@ export async function stopComponent(
     );
   }
 
-  const enginePid = isNotBound(binding)
-    ? undefined
-    : `${binding.pluginId}:${benchId}:${componentName}`;
-  if (enginePid) {
-    await processManager.stopProcess(enginePid);
+  if (!isNotBound(binding)) {
+    await processManager.stopProcess(componentProcessId(binding.pluginId, bench, componentName));
   }
   // Also stop the legacy host-id process (idempotent) so a process started
   // before this refactor's id scheme is cleaned up.
@@ -3839,13 +3852,13 @@ export async function stopComponent(
   // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
   // CP-TC-056 S002). Removal is per-resource, never a whole-entry clear: the
   // ledger keys on (pluginId, projectId, benchId), not per component, so a
-  // sibling component bound to the same plugin keeps its rows. The engine records the component's process ids under
-  // `<pluginId>:<benchId>:<name>` plus the `:migration` / `:setup` phase ids.
+  // sibling component bound to the same plugin keeps its rows. The rows of a
+  // component are its process, its migration and its setup.
   if (!isNotBound(binding)) {
-    const enginePidBase = `${binding.pluginId}:${benchId}:${componentName}`;
-    ledger.removeProcess(binding.pluginId, projectId, benchId, enginePidBase);
-    ledger.removeProcess(binding.pluginId, projectId, benchId, `${enginePidBase}:migration`);
-    ledger.removeProcess(binding.pluginId, projectId, benchId, `${enginePidBase}:setup`);
+    for (const phase of [undefined, "migration", "setup"] as const) {
+      const id = componentProcessId(binding.pluginId, bench, componentName, phase);
+      ledger.removeProcess(binding.pluginId, projectId, benchId, id);
+    }
     // The compose project name is per bench (one project, many services), so drop
     // it only when no other still-live component bound to this plugin shares it.
     if (
@@ -4290,11 +4303,11 @@ export function getComponentLogs(
     return componentLogStore.getComponentLogLines(projectId, benchId, componentName, tail);
   }
   // A declarative plugin-backed component's process logs are captured by
-  // process-manager under the engine's id scheme (`${pluginId}:${benchId}:${name}`).
+  // process-manager under the engine's id (pluginProcessId).
   const binding = resolveBenchBinding(projectId, benchId, componentName);
   const pid = isNotBound(binding)
     ? processId(projectId, benchId, componentName)
-    : `${binding.pluginId}:${benchId}:${componentName}`;
+    : pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, componentName);
   return processManager.getProcessLogLines(pid, tail);
 }
 
@@ -4613,7 +4626,9 @@ export async function refreshComponentStatuses() {
         // plugin's health hook instead (#887, AC1).
         await refreshImperativeComponentStatus(bench, name, pluginId, componentStatus, config);
       } else if (pluginId) {
-        const procStatus = processManager.getProcessStatus(`${pluginId}:${bench.id}:${name}`);
+        const procStatus = processManager.getProcessStatus(
+          componentProcessId(pluginId, bench, name),
+        );
         if (procStatus.alive && componentStatus.status === "starting") {
           componentStatus.status = "running";
         } else if (

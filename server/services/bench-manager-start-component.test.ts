@@ -83,7 +83,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "backend");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "dotnet",
       ["run", "--project", "src/Api/Api.csproj"],
       expect.any(Object),
@@ -376,7 +376,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "frontend");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:frontend",
+      "process:test-project:1:frontend",
       "npm",
       ["run", "dev"],
       {},
@@ -407,7 +407,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "frontend");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:frontend",
+      "process:test-project:1:frontend",
       "npm",
       ["run", "dev"],
       expect.objectContaining({ VITE_API_URL: "http://localhost:5000" }),
@@ -434,7 +434,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "backend");
 
     expect(processManager.startProcess).toHaveBeenCalledWith(
-      "process:1:backend",
+      "process:test-project:1:backend",
       "dotnet",
       ["run", "--urls=http://localhost:5000"],
       expect.any(Object),
@@ -464,7 +464,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "db");
 
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "database:1:db:migration",
+      "database:test-project:1:db:migration",
       "dotnet",
       ["ef", "database", "update"],
       expect.objectContaining({ HOST_PORT: "5432" }),
@@ -498,7 +498,7 @@ describe("startComponent", () => {
     await benchManager.startComponent("test-project", 1, "db");
 
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "database:1:db:migration",
+      "database:test-project:1:db:migration",
       "dotnet",
       ["run", "--project", "responda-service/Seeder", "connection-string"],
       expect.objectContaining({ HOST_PORT: "5432" }),
@@ -538,7 +538,7 @@ describe("startComponent", () => {
       }),
     );
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "database:1:db:migration",
+      "database:test-project:1:db:migration",
       "dotnet",
       ["ef", "database", "update"],
       expect.objectContaining({ GITHUB_PAT: "my-pat", DB_NAME: "mydb" }),
@@ -1186,7 +1186,7 @@ describe("stopComponent", () => {
 
     await benchManager.stopComponent("test-project", 1, "backend");
 
-    expect(processManager.stopProcess).toHaveBeenCalledWith("process:1:backend");
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
   });
 
   it("updates status to stopped", async () => {
@@ -1283,7 +1283,7 @@ describe("startComponent (per-component Start setup gating)", () => {
     await benchManager.startComponent("test-project", 1, "backend");
 
     expect(processManager.runProcess).toHaveBeenCalledWith(
-      "process:1:backend:setup",
+      "process:test-project:1:backend:setup",
       "npm",
       ["ci"],
       expect.any(Object),

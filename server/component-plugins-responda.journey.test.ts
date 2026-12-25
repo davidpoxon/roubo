@@ -395,8 +395,8 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
         // dependsOn ordering across the bench: the database started before both
         // process components, and api (web dependsOn api) started before web.
         expect(startOrder).toEqual([
-          `${PROCESS_PLUGIN_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_API}`,
-          `${PROCESS_PLUGIN_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_WEB}`,
+          `${PROCESS_PLUGIN_ID}:${RESPONDA_PROJECT_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_API}`,
+          `${PROCESS_PLUGIN_ID}:${RESPONDA_PROJECT_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_WEB}`,
         ]);
       },
     );
@@ -523,13 +523,15 @@ describe("Dogfood-parity E2E (CP-TC-033): responda bench runs entirely on plugin
         // plugin (the PIDs an integrated stop would terminate).
         expect(
           ledger.getEntry(DB_PLUGIN_ID, RESPONDA_PROJECT_ID, RESPONDA_BENCH_ID)?.processIds,
-        ).toContain(`${DB_PLUGIN_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_DB}:migration`);
+        ).toContain(
+          `${DB_PLUGIN_ID}:${RESPONDA_PROJECT_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_DB}:migration`,
+        );
         expect(
           ledger.getEntry(PROCESS_PLUGIN_ID, RESPONDA_PROJECT_ID, RESPONDA_BENCH_ID)?.processIds,
         ).toEqual(
           expect.arrayContaining([
-            `${PROCESS_PLUGIN_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_API}`,
-            `${PROCESS_PLUGIN_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_WEB}`,
+            `${PROCESS_PLUGIN_ID}:${RESPONDA_PROJECT_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_API}`,
+            `${PROCESS_PLUGIN_ID}:${RESPONDA_PROJECT_ID}:${RESPONDA_BENCH_ID}:${RESPONDA_WEB}`,
           ]),
         );
         const downSpy = vi
@@ -648,7 +650,9 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
         results[ROUBO_SERVER] = serverRun.result.status;
         expect(serverRun.result.status).toBe("running");
         expect(results).toEqual({ [ROUBO_DB]: "running", [ROUBO_SERVER]: "running" });
-        expect(startOrder).toEqual([`${PROCESS_PLUGIN_ID}:${ROUBO_BENCH_ID}:${ROUBO_SERVER}`]);
+        expect(startOrder).toEqual([
+          `${PROCESS_PLUGIN_ID}:${ROUBO_PROJECT_ID}:${ROUBO_BENCH_ID}:${ROUBO_SERVER}`,
+        ]);
       },
     );
 
@@ -673,7 +677,7 @@ describe("Dogfood-parity E2E (CP-TC-034): roubo bench starts identically on plug
         expect(liveComposeProjects.has(ROUBO_COMPOSE)).toBe(true);
         expect(
           ledger.getEntry(PROCESS_PLUGIN_ID, ROUBO_PROJECT_ID, ROUBO_BENCH_ID)?.processIds,
-        ).toContain(`${PROCESS_PLUGIN_ID}:${ROUBO_BENCH_ID}:${ROUBO_SERVER}`);
+        ).toContain(`${PROCESS_PLUGIN_ID}:${ROUBO_PROJECT_ID}:${ROUBO_BENCH_ID}:${ROUBO_SERVER}`);
         const downSpy = vi
           .spyOn(dockerService, "composeDownByProject")
           .mockImplementation(async (projectName: string) => {
