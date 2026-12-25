@@ -5,9 +5,11 @@
 // DCB-TC-042, DCB-TC-044, DCB-TC-045, DCB-TC-046, DCB-TC-132, DCB-TC-133).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { PRESS_HOLD_MS } from "../../hooks/usePressHold";
+import { passTime, useFakeClockUser } from "../../test/fake-clock";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import PlanConfirmation from "./PlanConfirmation";
 import V3DeliveryTab from "./V3DeliveryTab";
@@ -53,6 +55,10 @@ function coderRow(): HTMLElement {
 
 const unitRow = (unit: string) => unitElement(unit, "plan-unit");
 const confirmButton = () => screen.getByTestId("plan-confirm");
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   server.answer(CONFIRM_DELIVERY_V3_PLAN, { control_seq: 1 });
@@ -249,7 +255,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       data: { role: "coder", model: "model-a", effort: "high" },
     };
     rerender(plan(v3View(before, { controls: [edit], history: [edit] })));
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
+    await waitFor(() => expect(confirmButton()).toHaveAttribute("aria-disabled", "true"));
     // The kernel applies the edit and writes the plan with a new hash.
     const after = record(
       {
@@ -266,7 +272,7 @@ describe("DCB-TC-040: change a role and confirm only the new plan", () => {
       "plan-A2",
     );
     rerender(plan(v3View({ ...after, plan: { ...after.plan, hash: "plan-A2" } })));
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(confirmButton()).not.toHaveAttribute("aria-disabled"));
     expect(screen.queryByTestId("plan-changed-note")).toBeNull();
     for (const row of screen.getAllByTestId("plan-unit")) {
       expect(within(row).getByLabelText<HTMLSelectElement>(/^Effort of /).value).toBe("high");
@@ -302,7 +308,7 @@ describe("what the kernel gets from the plan", () => {
     renderWithProviders(plan(v3View(record())));
     await userEvent.click(confirmButton());
     expect(await screen.findByText(/^The confirmation is sent\./)).toBeInTheDocument();
-    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1);
   });
 });
@@ -361,16 +367,16 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     expect(screen.getByLabelText<HTMLSelectElement>("Model of WU-003").value).toBe("");
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "high");
     // No model that the operator did not choose: the confirmation waits.
-    expect(confirmButton().hasAttribute("disabled")).toBe(true);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByTestId("plan-confirm-note").textContent).toContain("WU-003");
     // Set back to "Not set", the effort is no edit and the confirmation opens.
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "");
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(confirmButton()).not.toHaveAttribute("aria-disabled"));
     expect(within(unitRow("WU-003")).queryByTestId("plan-unit-edited")).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Effort of WU-003"), "high");
-    expect(confirmButton().hasAttribute("disabled")).toBe(true);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
     await userEvent.selectOptions(screen.getByLabelText("Model of WU-003"), "model-a");
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(confirmButton()).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(confirmButton());
     await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toHaveProperty("overrides", [
@@ -384,7 +390,7 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     await sendCoderEdit();
     // The view of the bench has not listed the edit yet.
     rerender(plan(v3View(before)));
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(true));
+    await waitFor(() => expect(confirmButton()).toHaveAttribute("aria-disabled", "true"));
     await userEvent.click(confirmButton());
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
   });
@@ -419,9 +425,10 @@ describe("DCB-WU-009: the review fixes of the plan edits", () => {
     expect(unitRow("WU-007").getAttribute("data-changed")).toBe("true");
     // The new plan has no confirmation before the operator takes it.
     expect(screen.queryByTestId("plan-confirm")).toBeNull();
-    await userEvent.click(screen.getByTestId("plan-accept-new"));
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
-    await userEvent.click(confirmButton());
+    const user = useFakeClockUser();
+    await user.click(screen.getByTestId("plan-accept-new"));
+    await passTime(PRESS_HOLD_MS);
+    await user.click(confirmButton());
     await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
       plan_hash: "plan-A2",
@@ -536,13 +543,36 @@ describe("DCB-TC-041: mark a plan that changed after the bench showed it", () =>
     await userEvent.type(screen.getByLabelText("Soft budget in USD"), "{Enter}");
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
     expect(screen.getByTestId("plan-accept-new").textContent).toBe("Use the new plan");
-    await userEvent.click(screen.getByTestId("plan-accept-new"));
-    await waitFor(() => expect(confirmButton().hasAttribute("disabled")).toBe(false));
-    await userEvent.click(confirmButton());
+    const user = useFakeClockUser();
+    await user.click(screen.getByTestId("plan-accept-new"));
+    await passTime(PRESS_HOLD_MS);
+    await user.click(confirmButton());
     await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
     expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)[0].body).toMatchObject({
       plan_hash: "plan-B",
     });
+  });
+
+  it("dcb_wu_046_a_double_click_takes_the_new_plan_keeps_the_focus_and_confirms_nothing", async () => {
+    const user = useFakeClockUser();
+    const before = record();
+    const { rerender } = renderWithProviders(plan(v3View(before)));
+    rerender(plan(v3View(planB(before))));
+    await user.dblClick(screen.getByRole("button", { name: "Use the new plan" }));
+    const confirm = screen.getByRole("button", { name: "Confirm the plan" });
+    expect(confirm).toHaveFocus();
+    await passTime(PRESS_HOLD_MS - 100);
+    await user.keyboard("{Enter}");
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toEqual([]);
+
+    await passTime(100);
+    expect(confirm).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    // The button waits for the kernel now, and the focus is still on it.
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).toHaveFocus();
   });
 });
 

@@ -44,6 +44,15 @@ export function buttonClass(
     .join(" ");
 }
 
+/**
+ * The disabled look for a primary button that waits with `aria-disabled`, so
+ * that it keeps the focus. The ground does not change on hover or press. The
+ * button still takes the pointer: a click that went through it would move the
+ * focus away.
+ */
+export const WAITING_PRIMARY_CLASS =
+  "aria-disabled:opacity-40 aria-disabled:cursor-default aria-disabled:data-[hovered]:bg-accent aria-disabled:data-[pressed]:bg-accent";
+
 // DESIGN.md Nav item. The selected destination sits on accent-muted in
 // accent-text at medium weight; the rest take a bg-hover wash on hover. The
 // ring sits tight to the row.

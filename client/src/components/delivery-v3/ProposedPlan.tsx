@@ -9,12 +9,13 @@ import {
 } from "@roubo/shared/delivery-v3/selectors/proposal";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
+import { usePressHold } from "../../hooks/usePressHold";
 import * as api from "../../lib/api";
 import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import Dialog, { DIALOG_ACTIONS_CLASS } from "../ui/Dialog";
-import { FIELD_ERROR_CLASS } from "../ui/styles";
+import { FIELD_ERROR_CLASS, WAITING_PRIMARY_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
 
 // The dialog of a plan that a change of the spec proposes during a run
@@ -32,18 +33,24 @@ import ControlState from "./ControlState";
 // 409 PLAN_CHANGED, the dialog shows the new text and says that it changed. It
 // then has "Use the new plan" in place of "Confirm plan", as the first
 // confirmation does (see PlanConfirmation): a press that was meant for the
-// earlier plan confirms nothing. An error goes with the hash that it was about.
-// A refusal of the bench (409) is about the record too, such as its phase or a
-// waiting change of the mode, so it also goes once the phase changes or the
-// kernel handles a control. The error of a failed send stays.
+// earlier plan confirms nothing. The two are one button element, which keeps
+// the focus, and "Confirm plan" is held for a moment after the press, so a
+// double click does not confirm the new plan (see usePressHold). The dialog can
+// get smaller at that press, so for that moment a click beside it does not close
+// it.
+//
+// An error goes with the hash that it was about. A refusal of the bench (409) is
+// about the record too, such as its phase or a waiting change of the mode, so it
+// also goes once the phase changes or the kernel handles a control. The error of
+// a failed send stays.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
 // set it back. The server refuses it too, for a view that does not have the
 // change yet.
 //
-// While it waits, "Confirm plan" is pending and not disabled: it ignores a
-// press and keeps the focus. A browser takes the focus from a button that
+// While it waits, "Confirm plan" is `aria-disabled` and not disabled: it ignores
+// a press and keeps the focus. A browser takes the focus from a button that
 // becomes disabled, and it can then leave the dialog, so Escape does nothing.
 
 export default function ProposedPlan({
@@ -75,6 +82,7 @@ export default function ProposedPlan({
     recordState: string | null;
     message: string;
   } | null>(null);
+  const { held, hold } = usePressHold();
 
   const entries = useMemo(
     () =>
@@ -93,8 +101,10 @@ export default function ProposedPlan({
     "plan.confirm",
   );
   const modeWaits = lastControlOf(entries, "mode.switch")?.status === "sent";
+  const waits = held || sending || modeWaits || state?.status === "sent";
 
   async function confirm(shown: string): Promise<void> {
+    if (waits) return;
     setSending(true);
     setError(null);
     const request: PlanConfirmRequest = {
@@ -121,7 +131,7 @@ export default function ProposedPlan({
   return (
     <Dialog
       isOpen
-      isDismissable
+      isDismissable={!held}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -167,13 +177,20 @@ export default function ProposedPlan({
         {proposal.canConfirm &&
           hash !== null &&
           (changed ? (
-            <Button variant="primary" onPress={() => setSeenText(planText)}>
+            <Button
+              variant="primary"
+              onPress={() => {
+                setSeenText(planText);
+                hold();
+              }}
+            >
               Use the new plan
             </Button>
           ) : (
             <Button
               variant="primary"
-              isPending={sending || modeWaits || state?.status === "sent"}
+              aria-disabled={waits || undefined}
+              className={WAITING_PRIMARY_CLASS}
               onPress={() => void confirm(hash)}
             >
               {sending && <Spinner />}
