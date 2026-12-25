@@ -52,7 +52,7 @@ const STRINGS = {
   // The last verified catalog is shown, with its staleness (b), or why it is not.
   savedCopyShown: (ago: string) => `. Showing the last verified catalog, fetched ${ago}.`,
   noSavedCopy: ", and there is no saved copy of its catalog.",
-  savedCopyRefused: ", and the saved copy of its catalog failed verification.",
+  savedCopyRefused: ", and the saved copy of its catalog could not be verified or read.",
   // (c) installed plugins stay available, new installs paused until reconnect.
   pausedOffline:
     "Installed plugins remain available; new installs are paused until you're back online.",

@@ -684,7 +684,7 @@ describe("Marketplace catalog", () => {
         "the saved copy is refused",
         ["cache"],
         () => null,
-        "The marketplace is unreachable, and the saved copy of its catalog failed verification.",
+        "The marketplace is unreachable, and the saved copy of its catalog could not be verified or read.",
         /until you're back online/,
       ],
       [
@@ -705,7 +705,7 @@ describe("Marketplace catalog", () => {
         "both are refused",
         ["network", "cache"],
         () => null,
-        "The marketplace sent a catalog that Roubo could not verify, and the saved copy of its catalog failed verification.",
+        "The marketplace sent a catalog that Roubo could not verify, and the saved copy of its catalog could not be verified or read.",
         /until the marketplace sends a catalog that Roubo can verify/,
       ],
     ])("says why when %s", (_what, refused, fetchedAt, lead, paused) => {

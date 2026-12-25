@@ -363,6 +363,13 @@ describe("getVerifiedCatalog empty degrade (bottoms out empty, no seed floor, #9
     expect(result).toEqual({ entries: [], source: "cache", fetchedAt: null, refused: ["cache"] });
   });
 
+  it("names both catalogs when it refuses the fetched one and the cache (#2083)", async () => {
+    await writeFile(path.join(cacheDir, CACHE_FILENAME), "{}", "utf8");
+    const fetchImpl = vi.fn(async () => new Response("{}")) as unknown as typeof fetch;
+    const result = await clientWith({ fetchImpl }).getVerifiedCatalog({ forceRefresh: true });
+    expect(result.refused).toEqual(["network", "cache"]);
+  });
+
   it("rejects a tampered cached envelope and serves an empty listing (TC-046)", async () => {
     const keys = makeKeys();
     const rootPublicKeyPem = spkiPem(keys.rootPub);
