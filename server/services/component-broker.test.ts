@@ -957,7 +957,10 @@ describe("per-call BrokerContext resolver (#686; precise routing #687, multiplex
     call("host.process.logs", { benchId: 1 });
     await call("host.process.stop", { benchId: 2 });
 
-    const idOf = (method: keyof typeof pm) => vi.mocked(pm[method]).mock.calls.map(([id]) => id);
+    const idOf = (method: keyof typeof pm) => {
+      const calls: unknown[][] = vi.mocked(pm[method]).mock.calls;
+      return calls.map(([id]) => id);
+    };
     const [first] = idOf("startProcess");
     const [second] = idOf("runProcess");
     expect(first).not.toBe(second);

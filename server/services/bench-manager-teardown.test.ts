@@ -134,7 +134,7 @@ describe("teardownBench", () => {
     });
 
     it("stops with a retry", async () => {
-      vi.mocked(fs.default.existsSync).mockReturnValue(false);
+      vi.mocked(fs.existsSync).mockReturnValue(false);
       const bench = benchManager.getBench("test-project", 1);
       if (!bench) throw new Error("expected bench");
       bench.error = "workspace error";
