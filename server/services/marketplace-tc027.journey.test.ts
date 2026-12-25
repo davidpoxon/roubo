@@ -58,13 +58,9 @@
 // provenance is DRIVEN by the server-side fact this journey pins: the install record
 // grades unverified (unverified === true, sourceId !== first-party), which
 // recordProvenance() maps to the one amber Unverified treatment across list, card, and
-// drawer. Two harness realities force a distinct fixture id rather than the literal
-// `ghe`: in the e2e/integration harness `ghe` is a bundled plugin (already
-// installed) AND the first-party seed catalog serves a `ghe` entry, so a
-// workplace `ghe` entry would collide cross-source (the pick-a-source ambiguity path,
-// CPHMTP-TC-033/034, a DIFFERENT case) and read as already-installed. A distinct,
-// non-bundled, non-first-party id keeps the journey the clean browse -> filter ->
-// unverified -> install -> provenance path CPHMTP-TC-027 specifies.
+// drawer. The fixture id is a neutral one, not the literal `ghe` of the case: the
+// browse -> filter -> unverified -> install -> provenance path that CPHMTP-TC-027
+// specifies depends on the source and the digest of the entry, not on its id.
 //
 // Drift guard: each it() is named after its CPHMTP-TC-027 step id(s) and the step's
 // expected observation is kept explicit, so a change to the authoritative
@@ -114,7 +110,7 @@ const WORKPLACE_CATALOG_URL = "https://marketplace.acme.example.invalid/catalog.
 const WORKPLACE_ASSET_URL = "https://marketplace.acme.example.invalid/acme-hosted-widget-1.0.0.tgz";
 const WORKPLACE_CREDENTIAL = "acme-workplace-token";
 const WORKPLACE_SOURCE = { url: WORKPLACE_CATALOG_URL, credential: WORKPLACE_CREDENTIAL };
-// A distinct, non-bundled, non-first-party id (see the header note on why not `ghe`).
+// A neutral id that the first-party catalog does not list (see the header note).
 const PLUGIN_ID = "acme-hosted-widget";
 // A first-party catalog entry so the merged list demonstrably carries entries from
 // BOTH sources (S001-O01) and a green first-party chip (S002-O01) alongside the amber

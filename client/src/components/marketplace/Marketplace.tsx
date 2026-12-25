@@ -228,8 +228,8 @@ export default function Marketplace() {
   // Falls back to the raw source id, so a source the status rows do not describe
   // still names its origin rather than rendering an empty chip.
   const labelFor = (id: string): string => sourceLabels.get(id) ?? id;
-  // Only registered third-party sources can be unavailable: the first-party chain
-  // always has the bundled seed to fall back on. Called out per source, so one
+  // The server marks only registered third-party sources as unavailable; the
+  // offline banner speaks for the first-party one. Called out per source, so one
   // dead source never implies the others failed (CPHMTP-NFR-007).
   const unavailable = useMemo(() => sources.filter((s) => s.unavailable), [sources]);
   const incomplete = sources.filter((s) => s.skippedEntries);

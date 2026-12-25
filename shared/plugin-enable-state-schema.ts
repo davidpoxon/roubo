@@ -7,7 +7,7 @@ import { z } from "zod";
 export const PLUGIN_ENABLE_STATE_SCHEMA_VERSION = 1 as const;
 
 /**
- * Manifest ids of the bundled plugins shipped in `<repo>/plugins/`. The
+ * Manifest ids of the plugins that Roubo once shipped as bundled ones. The
  * greenfield migration path seeds `plugins-state.json` with one `"disabled"`
  * entry per id so a fresh install opts in to each integration explicitly.
  */

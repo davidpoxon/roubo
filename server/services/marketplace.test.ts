@@ -411,7 +411,7 @@ describe("annotate enrichment: declared permissions + lifecycle (#883)", () => {
     // pointing at the __fixtures__ one-shot component fixture), complementing the
     // client render test in client/src/components/marketplace/Marketplace.test.tsx.
     // The fixture lives under server/services/__fixtures__ (a test-only path),
-    // never the shipped seed catalog, so nothing user-visible is introduced.
+    // never the published catalog, so nothing user-visible is introduced.
     listInstalled.mockReturnValue([]);
     setCatalog("network", [
       ...ENTRIES,
@@ -927,8 +927,8 @@ describe("multi-source listing (#962)", () => {
 
   /**
    * What a third-party client resolves to when it can serve nothing at all:
-   * unreachable with no usable cache. There is no third-party seed floor, so the
-   * chain bottoms out at an empty result with a null fetchedAt.
+   * unreachable with no usable cache. The chain bottoms out at an empty result
+   * with a null fetchedAt.
    */
   function unreachable(): ThirdPartyCatalogResult {
     return { entries: [], skippedEntries: 0, source: "cache", fetchedAt: null };

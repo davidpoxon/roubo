@@ -119,14 +119,14 @@ export async function setCutListDiskCacheEnabled(
 
 /**
  * #850 (CPHM-TC-051): flip the marketplace catalog client between reachable
- * (network source) and unreachable (degrade to cache/seed) for the duration of
+ * (network source) and unreachable (degrade to the cache) for the duration of
  * one offline-journey step, via the ROUBO_E2E-gated
  * `/test/__set-marketplace-reachable` endpoint. The toggle busts the catalog
  * memo so the served source flips on the next read, and the response carries the
  * freshly resolved source so the spec can assert the degrade/reconnect at the
  * catalog-client boundary. `/test/__reset` restores reachable:true so the toggle
  * never leaks into a later spec (IP-NFR-018). Returns the resolved catalog source
- * ("network" | "cache" | "seed").
+ * ("network" | "cache").
  */
 export async function setMarketplaceReachable(
   request: APIRequestContext,
@@ -297,7 +297,7 @@ export async function registerFixtureProject(
     // component to in the fixture roubo.yaml (alongside the default `app`
     // process component). The route writes both bindings, so a spec can model
     // an existing roubo.yaml that binds process + a second component plugin
-    // (e.g. CPHM-TC-061 binding process + database).
+    // (e.g. CPHM-TC-057 binding process + database).
     componentPlugin?: string;
     // CPHMTP-TC-073 (#989): optional third-party marketplace URLs written into
     // the fixture roubo.yaml `marketplaces:` block, so the project-open flow has

@@ -657,7 +657,7 @@ router.post("/__set-cut-list-disk-cache", (req: Request, res: Response) => {
 
 // POST /test/__set-marketplace-reachable (#850, CPHM-TC-051): flip the catalog
 // client between reachable (network source) and unreachable (degrade to
-// cache/seed) at runtime, so the marketplace-offline-journey e2e can walk the
+// the cache) at runtime, so the marketplace-offline-journey e2e can walk the
 // offline -> install-blocked -> reconnect path without real network. The toggle
 // busts the catalog memo so the served source flips on the next read; the
 // response carries the freshly resolved `source` so the spec can assert the

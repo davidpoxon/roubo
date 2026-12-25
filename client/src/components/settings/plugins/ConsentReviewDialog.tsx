@@ -9,9 +9,9 @@ import ProvenanceBadge from "../../marketplace/ProvenanceBadge";
 import { trustTreatmentOf, type PluginProvenance } from "../../marketplace/plugin-provenance";
 
 // Consent affordance for an already-installed component plugin (#938).
-// Bundled component plugins (process / database) ship installed but never pass
-// through the marketplace install flow, so they have no ConsentRecord and no
-// reachable way to mint one: every bench start then fails with `not-consented`.
+// A component plugin that nobody installed through the app, such as one that was
+// put in the plugins folder by hand, has no ConsentRecord, and every bench start
+// then fails with `not-consented`.
 // This focused dialog shows the plugin's declared permission categories (via the
 // shared CATEGORY_META / declaredCategories) behind an acknowledge gate and, on
 // confirm, POSTs /consent through useGrantConsent to mint the record. It is

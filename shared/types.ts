@@ -269,7 +269,7 @@ export type InstallErrorCode =
   // The catalog entry has been revoked / taken down (CP-FR-021): it cannot be
   // installed or updated.
   | "revoked"
-  // The static catalog failed signature verification (CP-FR-021): a tampered,
+  // The first-party catalog failed signature verification (CP-FR-021): a tampered,
   // missing, or unsigned catalog. The marketplace fails closed (zero listings).
   | "catalog-unverified"
   // The hosted marketplace could not be reached / verified, so the catalog is
@@ -286,18 +286,19 @@ export interface InstallErrorBody {
 
 // --- Marketplace catalog (CP-FR-020 / CP-NFR-007 / CP-US-010, #688) ----
 //
-// The marketplace serves a first-party-curated catalog of plugins (both
-// `component` and `integration` kinds). The catalog is a static, checked-in
-// manifest read server-side; each entry is cross-referenced against the
-// installed plugin set to annotate its install / update state.
+// The marketplace lists the first-party catalog of plugins, and the catalogs of
+// the sources that the user adds. The server fetches each catalog and keeps a
+// saved copy. It compares each entry with the installed plugins to annotate its
+// install / update state.
 //
-// Channel integrity (CP-FR-021, #690): the catalog is wrapped in a signed
-// envelope (a detached ed25519 signature over the canonical payload bytes,
-// verified against a bundled first-party public key) and every entry carries an
-// expected content `integrity` digest plus an optional `revoked` flag. The
-// `verified` flag is a display-only first-party curation marker, distinct from
-// the cryptographic signature: a card shows "Verified" when `verified` is true
-// AND the catalog signature validated. There is no third-party submission path.
+// Channel integrity (CP-FR-021, #690): the first-party catalog is wrapped in a
+// signed envelope (a detached ed25519 signature over the canonical payload bytes,
+// verified with the operational key that the signed key-ring names) and each of
+// its entries carries an expected content `integrity` digest plus an optional
+// `revoked` flag. The `verified` flag is a display-only first-party curation
+// marker, distinct from the cryptographic signature: a card shows "Verified" when
+// `verified` is true AND the catalog signature validated. The catalog of an added
+// source has no signature, and none of its entries is `verified`.
 
 /**
  * Plugin kinds surfaced by the marketplace. Mirrors the host's plugin-manifest
@@ -309,7 +310,7 @@ export interface InstallErrorBody {
 export type MarketplaceKind = "component" | "integration" | "agent";
 
 /**
- * One curated catalog entry as authored in the static manifest. The `source`
+ * One catalog entry, as the catalog of a source gives it. The `source`
  * is a discriminated union (mirroring the installer's InstallSource) naming where
  * the install/update flow stages the plugin from: a `git` source is cloned (its
  * optional `directory` names the subdirectory of the cloned repository that holds
@@ -375,10 +376,9 @@ export interface MarketplaceCatalogEntry {
 /**
  * The signed catalog payload. The hosted-marketplace catalog carries
  * `schemaVersion` / `generatedAt` / `keyId` (the `keyId` resolves the
- * operational signing key through the signed key-ring, CPHM-FR-007); the legacy
- * bundled seed catalog omits them and is verified directly against the bundled
- * first-party key. Both shapes are accepted, so these provenance fields are
- * optional.
+ * operational signing key through the signed key-ring, CPHM-FR-007). They are
+ * optional here because the catalog client reads the payload before
+ * it verifies the signature.
  */
 export interface SignedMarketplaceCatalogPayload {
   entries: MarketplaceCatalogEntry[];
@@ -388,12 +388,11 @@ export interface SignedMarketplaceCatalogPayload {
 }
 
 /**
- * The signed catalog envelope as authored in the static manifest. `signature`
+ * The signed envelope of the first-party catalog, as the server fetches it. `signature`
  * is a base64-encoded detached ed25519 signature over the canonical bytes of
  * `payload` (see the server's marketplace-integrity service). The server
- * verifies the signature (against the key-ring-resolved operational key for the
- * hosted catalog, or the bundled key for the seed) and fails closed (zero
- * listings) on any mismatch.
+ * verifies the signature against the operational key that the key-ring resolves,
+ * and fails closed on any mismatch.
  */
 export interface SignedMarketplaceCatalog {
   payload: SignedMarketplaceCatalogPayload;
@@ -478,14 +477,14 @@ export interface MarketplaceListing extends MarketplaceCatalogEntry {
   // `declaredPermissions` and `lifecycle` are NOT part of the signed catalog
   // `payload` (putting them there requires the out-of-band signing key and would
   // trip the marketplace drift guard); the server derives them in `annotate()` by
-  // reading the plugin's declared manifest (the installed record, or the bundled
-  // `plugins/<id>` source), the same way `installed` / `updateAvailable` are
-  // derived.
+  // reading the plugin's declared manifest (the installed record, or the folder of
+  // the source tree that a git entry names, which only the e2e catalog does), the
+  // same way `installed` / `updateAvailable` are derived.
   //
   // `declaredPermissions` is the plugin's declared permission set (the drawer
   // runs `declaredCategories()` over it to list each requested category with a
   // human-readable label + detail); `null` when the manifest is unavailable
-  // pre-install (a non-bundled or release-sourced, not-yet-installed entry).
+  // pre-install (an entry that is not installed, in the packaged app).
   // `lifecycle` is the component lifecycle shape (long-running / one-shot), or
   // `null` for integration plugins and when the manifest is unavailable.
   // `agentCompatibility` is the agent-CLI window an AGENT-kind entry declared
@@ -612,8 +611,8 @@ export interface MarketplaceCatalogResponse {
 }
 
 /**
- * Error body returned by `GET /api/marketplace/plugins` when the static catalog
- * fails signature verification (CP-FR-021). The server fails closed: it returns
+ * Error body returned by `GET /api/marketplace/plugins` when the first-party
+ * catalog fails signature verification (CP-FR-021). The server fails closed: it returns
  * this typed error (HTTP 502) with zero listings rather than a silent empty
  * success, so the client can render an unverified-catalog error and render no
  * plugin cards (CP-TC-118). Distinct from a transport / registry-unavailable

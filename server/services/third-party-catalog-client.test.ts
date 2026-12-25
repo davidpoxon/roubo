@@ -10,7 +10,7 @@ import type { MarketplaceCatalogEntry, MarketplaceSource } from "@roubo/shared";
 // redirected getRouboDir), and a no-op log sink so the run is silent. It shares
 // the DI fixture shape with catalog-client.test.ts but never touches the signed
 // verify chain: third-party sources are unsigned by construction, so there is no
-// key-ring, no signature, and no seed floor.
+// key-ring and no signature.
 
 // getRouboDir() is redirected at a per-test temp base so the DEFAULT per-source
 // cache path derivation (`<rouboDir>/marketplace/sources/<id>`) is exercised for
@@ -181,9 +181,8 @@ describe("createThirdPartyCatalogClient no-verifier construction (CPHMTP-TC-057)
     expect((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
   });
 
-  it("has no seed floor: a total failure resolves to an empty result, never a seed", async () => {
-    // Network down and no cache on disk. A first-party client would serve the
-    // bundled seed here; the third-party client must serve an empty listing.
+  it("resolves a total failure to an empty result", async () => {
+    // Network down and no cache on disk.
     const client = clientFor(makeSource(), { fetchImpl: failingFetch });
 
     const result = await client.getCatalog({ forceRefresh: true });
@@ -195,7 +194,7 @@ describe("createThirdPartyCatalogClient no-verifier construction (CPHMTP-TC-057)
 });
 
 describe("createThirdPartyCatalogClient cache degrade (CPHMTP-TC-037)", () => {
-  it("serves the source's own per-source cache when the network is down, never a seed", async () => {
+  it("serves the source's own per-source cache when the network is down", async () => {
     const source = makeSource();
     // Phase 1: a successful fetch warms this source's cache.
     await clientFor(source, { fetchImpl: fetchReturning(sampleEntries()) }).getCatalog({

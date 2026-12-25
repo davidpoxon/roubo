@@ -745,11 +745,10 @@ describe("PluginCard: unverified and orphaned badges (#977)", () => {
     expect(screen.getByTestId("plugin-source-label").dataset.source).toBe("user");
   });
 
-  // A seeded first-party default now carries a STAMPED first-party provenance row
-  // (the seed install writes one, #981), and that row is what earns the verified
-  // treatment: the badge grades the seed by its ledger row, not its self-asserted
-  // id. Post-clean-break a seed is `source: "user"` like any other install.
-  it("shows the verified first-party treatment for a seeded plugin carrying a stamped first-party row", () => {
+  // An install from the first-party marketplace stamps a first-party provenance
+  // row (#966), and that row is what earns the verified treatment: the badge
+  // grades the plugin by its ledger row, not its self-asserted id.
+  it("shows the verified first-party treatment for a plugin carrying a stamped first-party row", () => {
     render(
       <PluginCard
         plugin={record({
@@ -780,7 +779,7 @@ describe("PluginCard: unverified and orphaned badges (#977)", () => {
   // (in practice one predating the ledger, now that every install path stamps one,
   // #981) must not wear the first-party treatment: absence fails closed to
   // unverified, not first-party.
-  it("shows Unverified for a non-seeded plugin installed with no provenance fields", () => {
+  it("shows Unverified for a plugin installed with no provenance fields", () => {
     render(
       <PluginCard
         plugin={record({ id: "from-some-git-url", source: "user" })}

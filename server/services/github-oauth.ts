@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import * as credentialStore from "./credential-store.js";
 import { readEnvValue } from "./env.js";
 
-// Plugin-scoped OAuth helper for the bundled github-com integration plugin.
+// Plugin-scoped OAuth helper for the first-party github-com integration plugin.
 // The plugin reads its token from credentialStore.get("github-com",
 // "github-token"); this module is the only writer in the host process.
 //

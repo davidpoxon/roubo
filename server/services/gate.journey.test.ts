@@ -135,8 +135,8 @@ describe("VG-TC-040: last gating case passes, gate closes #451, Phase 3 unblocks
     ).toEqual([]);
   });
 
-  it("S002: close gate & unblock Phase 3 -> audit logs a close referencing #451 and the plugin, gate reads closed (S002-O01, S002-O02)", async () => {
-    // S002: click 'Close gate & unblock Phase 3' and wait for completion. Drive the
+  it("S002: sign off the batch -> audit logs a close referencing #451 and the plugin, gate reads closed (S002-O01, S002-O02)", async () => {
+    // S002: click 'Sign off batch' and wait for completion. Drive the
     // REAL onGatePassed (#721) against the shared fake plugin.
     await onGatePassed(PROJECT_ID, gate, PLUGIN_ID, deps);
 

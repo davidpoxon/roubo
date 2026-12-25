@@ -9,7 +9,7 @@ import {
 
 // CPHM-TC-051 (CPHM-FR-009 / CPHM-NFR-003 / CPHM-US-002): end-to-end
 // proof of the offline marketplace journey. The app degrades to the last-known
-// catalog (the on-disk cache), bundled plugins keep running, a NEW install while
+// catalog (the on-disk cache), installed plugins keep running, a NEW install while
 // the marketplace is unreachable is paused with a clear message (not a crash),
 // and reconnecting un-pauses installs.
 //
@@ -64,10 +64,10 @@ const NOW = "2026-06-28T10:00:00.000Z";
 // contract).
 const CATALOG_SLICE = "catalog-client: degrade chain + marketplace-unreachable gate";
 
-// A bundled plugin: github-com ships bundled with Roubo (source "bundled") in the
-// e2e harness, so it is the "bundled plugin keeps running offline" subject for
-// AC1/S004. It is also served by the warmed catalog cache.
-const SEEDED_PLUGIN_ID = "github-com";
+// The installed plugin of S004. The app ships no plugin; the e2e harness puts
+// github-com in place as a "bundled" one, so its record has that source. It is
+// also served by the warmed catalog cache.
+const INSTALLED_PLUGIN_ID = "github-com";
 
 // The new-install subject for AC2/S005: a not-yet-installed catalog entry.
 // `database` is a component entry present in the warmed catalog cache but absent
@@ -99,7 +99,7 @@ test.beforeEach(async ({ request }) => {
   await resetWithScenario(request, SCENARIO, NOW, { plugins: ["github-com"] });
 });
 
-test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a new install is paused clearly, reconnect resumes installs", async ({
+test("CPHM-TC-051: offline marketplace journey: installed plugins keep running, a new install is paused clearly, reconnect resumes installs", async ({
   request,
   page,
 }) => {
@@ -169,15 +169,15 @@ test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a 
       `offline banner's staleness but it was absent; owning slice ${CATALOG_SLICE}`,
   ).toBe(true);
 
-  // ---- S004: the bundled plugin is operational offline.
-  // Expected: GET /api/plugins shows the bundled github-com plugin running
+  // ---- S004: the installed plugin is operational offline.
+  // Expected: GET /api/plugins shows the github-com plugin of the harness running
   // (source "bundled", status "enabled") with no live network.
-  const seededOffline = await fetchPluginRecord(request, SEEDED_PLUGIN_ID);
-  expectSeededRunning(seededOffline, "S004");
+  const installedOffline = await fetchPluginRecord(request, INSTALLED_PLUGIN_ID);
+  expectInstalledRunning(installedOffline, "S004");
 
-  // ---- S005: click Install on a NEW (non-seeded, not-installed) plugin.
+  // ---- S005: click Install on a NEW (not-installed) plugin.
   // Expected: blocked with the clear marketplace-unreachable message (503), the
-  // app does not crash, and the seeded plugin stays running.
+  // app does not crash, and the installed plugin stays running.
   const s005 = await request.post(`/api/marketplace/plugins/${NEW_INSTALL_ID}/install`);
   const s005Body = (await s005.json()) as InstallErrorBody;
   expect(
@@ -196,7 +196,7 @@ test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a 
       `${JSON.stringify(s005Body.error)}; owning slice ${CATALOG_SLICE}`,
   ).toBe(UNREACHABLE_MESSAGE);
 
-  // The app did not crash: the shell still serves and the seeded plugin is still
+  // The app did not crash: the shell still serves and the installed plugin is still
   // running after the blocked install.
   const afterBlockShell = await request.get("/api/plugins");
   expect(
@@ -204,8 +204,8 @@ test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a 
     `S005 diverged: the app did not stay healthy after a blocked install ` +
       `(GET /api/plugins returned ${afterBlockShell.status()}); owning slice ${CATALOG_SLICE}`,
   ).toBe(200);
-  const seededAfterBlock = await fetchPluginRecord(request, SEEDED_PLUGIN_ID);
-  expectSeededRunning(seededAfterBlock, "S005");
+  const installedAfterBlock = await fetchPluginRecord(request, INSTALLED_PLUGIN_ID);
+  expectInstalledRunning(installedAfterBlock, "S005");
 
   // ---- S006: reconnect and re-open the Plugins view.
   // Expected: the live catalog is fetched + verified (source flips back to
@@ -237,20 +237,20 @@ test("CPHM-TC-051: offline marketplace journey: bundled plugins keep running, a 
 });
 
 /**
- * Assert a bundled plugin is running: present, source "bundled", status
+ * Assert the plugin that the harness installed is running: present, source "bundled", status
  * "enabled". The message names the diverging step + expected/actual + owning
  * slice (#850 acceptance criterion 3).
  */
-function expectSeededRunning(record: PluginRecord | undefined, stepId: string): void {
+function expectInstalledRunning(record: PluginRecord | undefined, stepId: string): void {
   expect(
     record?.source,
-    `${stepId} diverged: expected the seeded plugin "${SEEDED_PLUGIN_ID}" to be a ` +
+    `${stepId} diverged: expected the installed plugin "${INSTALLED_PLUGIN_ID}" to be a ` +
       `bundled plugin running offline but its record was ${JSON.stringify(record)}; ` +
       `owning slice ${CATALOG_SLICE}`,
   ).toBe("bundled");
   expect(
     record?.status,
-    `${stepId} diverged: expected the seeded plugin "${SEEDED_PLUGIN_ID}" to stay ` +
+    `${stepId} diverged: expected the installed plugin "${INSTALLED_PLUGIN_ID}" to stay ` +
       `running (status "enabled") offline but it was "${record?.status}"; owning slice ${CATALOG_SLICE}`,
   ).toBe("enabled");
 }

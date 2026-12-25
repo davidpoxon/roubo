@@ -400,14 +400,13 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
 // from createCatalogClient. The trust separation holds BY CONSTRUCTION, not by a
 // runtime flag (CPHMTP-NFR-001, #959): the first-party signed verify chain
 // (verifyEnvelopePair) is a closure INSIDE createCatalogClient, so a sibling
-// top-level factory cannot reach it. There is no verifier / key-ring parameter,
-// no signature step, and no seed floor here. The degrade chain is
-// NETWORK -> CACHE only:
+// top-level factory cannot reach it. There is no verifier / key-ring parameter
+// and no signature step here. The degrade chain is NETWORK -> CACHE only:
 //   * network: guardedFetch the registered source URL, size-cap it, serve the
 //     plain (unsigned) entries and warm a per-source cache;
 //   * cache: on any network failure, serve this source's OWN per-source cache;
 //   * total failure (no network payload, no usable cache): an empty per-source
-//     result (never a first-party seed), with the degrade logged (CPHMTP-NFR-007).
+//     result (never first-party entries), with the degrade logged (CPHMTP-NFR-007).
 // getCatalog never throws. Nothing here sets `verified`: only the first-party
 // path can. A third-party entry is served with the fields of an entry and no
 // others, and a malformed one is left out and counted (#2005).
@@ -448,7 +447,7 @@ export interface ThirdPartyCatalogResult {
   entries: MarketplaceCatalogEntry[];
   /** How many malformed entries the catalog has besides `entries` (#2005). */
   skippedEntries: number;
-  /** Where the served entries came from. No `seed`: third-party sources have no seed floor. */
+  /** Where the served entries came from. */
   source: "network" | "cache";
   /** ISO timestamp the served entries were fetched; null when served from an empty degrade. */
   fetchedAt: string | null;
@@ -471,7 +470,7 @@ export interface ThirdPartyCatalogClientOptions {
    * Directory the per-source cache file lives in. Defaults to
    * `<rouboDir>/marketplace/sources/<source.id>`, so each source is namespaced
    * under its own id and never collides with another source or the first-party
-   * cache/seed (CPHMTP-TC-043 / TC-060 / TC-061).
+   * cache (CPHMTP-TC-043 / TC-060 / TC-061).
    */
   cacheDir?: string;
   /**
@@ -651,7 +650,7 @@ export function createThirdPartyCatalogClient(
         return fromCache;
       }
       // Total failure: no network payload and no usable per-source cache. Serve an
-      // empty per-source listing (never a first-party seed) with the degrade
+      // empty per-source listing (never first-party entries) with the degrade
       // logged (CPHMTP-NFR-007); getCatalog never throws.
       log(
         `marketplace: source ${source.id} has no reachable catalog and no usable cache; ` +
@@ -946,9 +945,9 @@ export async function __setE2EMarketplaceReachable(
 // above) bottoms out at the file this writes, keyed to the same cache dir + filename
 // + JSON shape the client reads. It mirrors the offline-journey `e2eFetch` seam in
 // spirit (deterministic, no real network, ROUBO_E2E-only) but for the unsigned
-// third-party path, which has no signature chain and degrades to cache rather than
-// a seed floor. A no-op outside the e2e gate (returns null); none of this is
-// reachable in a production build. Returns the written cache file path.
+// third-party path, which has no signature chain. A no-op outside the e2e gate
+// (returns null); none of this is reachable in a production build. Returns the
+// written cache file path.
 export async function seedThirdPartyCacheForE2E(
   sourceId: string,
   entries: MarketplaceCatalogEntry[],
