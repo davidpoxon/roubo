@@ -969,6 +969,7 @@ describe("the components of a bench", () => {
     });
 
     describe("whose start fails (#2059)", () => {
+      const project = getComposeProjectName("p1", 1);
       /** `docker compose up` creates the container, and then its port is in use. */
       const failToStart = async (cause = "port-in-use", error = portInUse) => {
         fs.writeFileSync(inDocker(cause), "");
@@ -993,9 +994,9 @@ describe("the components of a bench", () => {
 
       it("leave the ones that run in the ledger as up", async () => {
         await start("cache").expect(200);
+        ledger.recordComposeProject("another", "p1", 1, project);
         await failToStart();
-        await benchManager.sweepOrphanedComposeProjects();
-        expect(running()).toEqual([]);
+        expect(ledger.getEntry("runner", "p1", 1)).toMatchObject({ composeProjects: [project] });
       });
 
       // An update of the plugin swaps it.
@@ -1019,6 +1020,34 @@ describe("the components of a bench", () => {
         fs.rmSync(inDocker("pulling-cache"));
         await started;
         expect(running()).toEqual(["cache"]);
+      });
+
+      it.each([
+        ["up", "runs", [project], []],
+        ["stopped", "does not run", [], [project]],
+      ])(
+        "leave the ledger of another plugin as %s when its container %s",
+        async (state, _, composeProjects, stoppedComposeProjects) => {
+          ledger.recordComposeProject("another", "p1", 1, project);
+          fs.mkdirSync(inDocker(project));
+          fs.writeFileSync(inDocker(`${project}/of-another`), state);
+          await failToStart();
+
+          const row = (id: string) => ledger.getEntry(id, "p1", 1);
+          expect(row("runner")).toMatchObject({
+            composeProjects: [],
+            stoppedComposeProjects: [project],
+          });
+          expect(row("another")).toMatchObject({ composeProjects });
+          expect(row("another")?.stoppedComposeProjects ?? []).toEqual(stoppedComposeProjects);
+        },
+      );
+
+      it("stay as up in the ledger when a container that they need runs", async () => {
+        fs.mkdirSync(inDocker(project));
+        fs.writeFileSync(inDocker(`${project}/dependency`), "up");
+        await failToStart();
+        expect(ledger.getAllEntries()).toMatchObject([{ composeProjects: [project] }]);
       });
 
       it("need no Docker for a Clear when Docker made none", async () => {

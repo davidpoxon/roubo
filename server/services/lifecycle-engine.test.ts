@@ -157,12 +157,7 @@ describe("lifecycle-engine runDescriptor", () => {
     });
 
     it.each([
-      [
-        "Docker answers only after it",
-        undefined,
-        "stopped",
-        ["recordComposeProject", "stopComposeProject"],
-      ],
+      ["Docker answers only after it", undefined, "stopped", ["recordComposeProject"]],
       ["Docker answers only before it", "none", undefined, ["recordComposeProject"]],
     ] as const)(
       "keeps the project in the ledger when a start fails and %s (#2059)",
@@ -181,6 +176,29 @@ describe("lifecycle-engine runDescriptor", () => {
 
         const project = ["db-plugin", "proj1", 3, "roubo-proj1-bench-3"];
         for (const call of calls) expect(h.led[call]).toHaveBeenCalledExactlyOnceWith(...project);
+        expect(h.led.removeComposeProject).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["ends", true, false],
+      ["begins", false, true],
+    ])(
+      "keeps the project in the ledger when a start fails and another one %s while Docker answers (#2059)",
+      async (_, before, after) => {
+        const h = setup();
+        vi.mocked(h.docker.composeUp).mockResolvedValue({ success: false, stdout: "", stderr: "" });
+        vi.mocked(h.docker.isStartingContainers)
+          .mockReturnValueOnce(before)
+          .mockReturnValueOnce(after);
+
+        await runDescriptor(
+          { schemaVersion: 1, kind: "docker", composeFile: "compose.yml", service: "postgres" },
+          h.ctx,
+          { processManager: h.pm, docker: h.docker, ledger: h.led },
+        );
+
+        expect(h.led.recordComposeProject).toHaveBeenCalledOnce();
         expect(h.led.removeComposeProject).not.toHaveBeenCalled();
       },
     );

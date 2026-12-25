@@ -97,6 +97,9 @@ export function makeLedger() {
     recordProcess: vi.fn(),
     recordComposeProject: vi.fn(),
     stopComposeProject: vi.fn(),
+    stopComposeProjectForAll: vi.fn(),
+    getEntry: vi.fn(),
+    isComposeProjectUpForAnother: vi.fn(() => false),
     removeComposeProject: vi.fn(),
   };
 }

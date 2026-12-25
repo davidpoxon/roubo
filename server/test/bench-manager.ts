@@ -73,6 +73,8 @@ vi.mock("../services/resource-ownership-ledger.js", () => ({
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
   stopComposeProject: vi.fn(),
+  stopComposeProjectForAll: vi.fn(),
+  isComposeProjectUpForAnother: vi.fn(() => false),
   keepComposeProjects: vi.fn(),
 }));
 
