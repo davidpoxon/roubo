@@ -107,13 +107,14 @@ export function useSplitGate(projectId: string) {
 // issue is closed, so both the open gate's state and the overview list are
 // invalidated to re-read the server's `signedOff` signal. The server rejects a
 // non-passed gate (409, fail-closed) and a gate with no tracker / no active
-// integration (409), and a plugin lacking the capability (422); the caller
-// surfaces the error.
+// integration (409), a gate that an open issue blocks (409, #2076), and a plugin
+// lacking the capability (422); the caller surfaces the error. Both queries are
+// read again after a refusal too, so that the page names a blocker it did not know.
 export function useSignOffGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.signOffGate(projectId, gateId),
-    onSuccess: (_data, gateId) => {
+    onSettled: (_data, _error, gateId) => {
       queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
     },

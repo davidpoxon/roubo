@@ -28,10 +28,11 @@
 // observable in the same log as create and link.
 
 import type { CreateIssueResult } from "@roubo/plugin-sdk";
-import type { TrackerActionAuditEntry } from "@roubo/shared";
+import type { NormalizedIssue, TrackerActionAuditEntry } from "@roubo/shared";
 import type { VerifyUnit } from "../lib/gate-evaluator.js";
 import { resolveActivePlugin } from "./active-plugin.js";
-import { onGatePassed, onGateReopened } from "./gate-lifecycle-coordinator.js";
+import { gateTrackerExternalId } from "./gate-external-id.js";
+import { onGatePassed, onGateReopened, openBlockersOf } from "./gate-lifecycle-coordinator.js";
 import { hasConsent } from "./plugin-consent-state.js";
 import * as pluginManager from "./plugin-manager.js";
 
@@ -282,6 +283,35 @@ export async function addBlockedBy(
 }
 
 /**
+ * The open issues that hold the close of these gates (VG-FR-010, #2076). A caller
+ * that closes more than one gate reads them all here before its first
+ * `closeGate`, so that a held gate leaves no other one closed.
+ *
+ * The read is a part of the close, so it has the guards of `closeGate`: a plugin
+ * without consent is refused and audited here. A plugin rejection propagates,
+ * because a gate whose blockers are unknown must not be closed.
+ */
+export async function readCloseBlockers(
+  projectId: string,
+  gates: readonly VerifyUnit[],
+  deps: TrackerActionGatewayDeps = defaultDeps(),
+): Promise<string[]> {
+  const pluginId = requireActivePlugin(projectId, deps);
+  const issues: NormalizedIssue[] = [];
+  for (const gate of gates) {
+    if (!gate.tracker?.ref) continue;
+    const refs = { gateId: gate.id, trackerRef: gate.tracker.ref };
+    enforceGuards(projectId, pluginId, "closeGate", refs, deps);
+    issues.push(
+      await deps.invoke<NormalizedIssue>(pluginId, "getIssue", {
+        externalId: gateTrackerExternalId(gate.tracker),
+      }),
+    );
+  }
+  return openBlockersOf(issues);
+}
+
+/**
  * Close a passed gate's tracker issue (VG-FR-007/VG-FR-011). Gated on consent (close
  * reuses the existing `applyTransition` capability, so there is no create/link
  * flag); audit-logged through the tracker-action log around the shipped
@@ -293,8 +323,9 @@ export async function addBlockedBy(
  * gate-close granularity by `onGatePassed`'s own `GateAuditLog` entry
  * (`outcome: "already-done"`), not duplicated in this unified ledger.
  *
- * Hand this ONLY a gate the caller has confirmed is `passed`; like
- * `onGatePassed`, the gateway does not re-evaluate gate state.
+ * Hand this ONLY a gate the caller has confirmed is `passed` and that no open
+ * issue holds (`readCloseBlockers`); like `onGatePassed`, the gateway does not
+ * re-evaluate gate state.
  */
 export async function closeGate(
   projectId: string,

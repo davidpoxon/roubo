@@ -24,9 +24,9 @@ export interface LiveTracker {
   /** The id of the plugin, for `integration.plugin` of a project. */
   id: string;
   /** Put an open issue with this id in the tracker, which a user can close. */
-  open(externalId: string): void;
+  open(externalId: string, fields?: Partial<NormalizedIssue>): void;
   /** Put a closed issue with this id in the tracker, which a user can reopen. */
-  closed(externalId: string): void;
+  closed(externalId: string, fields?: Partial<NormalizedIssue>): void;
   /** Put an issue with a comment of `octocat` in the tracker. */
   addWithComment(issue: Partial<NormalizedIssue>, comment: string): void;
   /** The issue as the tracker has it now. */
@@ -96,15 +96,16 @@ export function useLiveTracker(id: string, manifest: Partial<PluginManifest> = {
   });
   return {
     id,
-    open: (externalId) =>
-      put(makeIssue({ integrationId: id, externalId, allowedTransitions: ["close"] })),
-    closed: (externalId) =>
+    open: (externalId, fields) =>
+      put(makeIssue({ integrationId: id, externalId, allowedTransitions: ["close"], ...fields })),
+    closed: (externalId, fields) =>
       put(
         makeIssue({
           integrationId: id,
           externalId,
           currentState: "closed",
           allowedTransitions: ["reopen"],
+          ...fields,
         }),
       ),
     addWithComment(fields, body) {

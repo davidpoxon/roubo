@@ -62,9 +62,14 @@ import {
   type GateOverridesFile,
 } from "@roubo/shared/gate-overrides-contract";
 import { EmptyNotesError, fileFixIssueAndBlock } from "../services/fix-issue-filer.js";
-import { TrackerActionError, closeGate, reopenGate } from "../services/tracker-action-gateway.js";
+import {
+  TrackerActionError,
+  closeGate,
+  readCloseBlockers,
+  reopenGate,
+} from "../services/tracker-action-gateway.js";
 import { resolveActivePlugin } from "../services/active-plugin.js";
-import { isDone } from "../services/gate-lifecycle-coordinator.js";
+import { isDone, openBlockersOf } from "../services/gate-lifecycle-coordinator.js";
 import { gateTrackerExternalId } from "../services/gate-external-id.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import type { NormalizedIssue } from "@roubo/shared";
@@ -251,9 +256,13 @@ function evaluateLoadedGate(
   return { gateId: unit.id, milestone: unit.milestone ?? null, ...state };
 }
 
-// A gate response with the derived `signedOff` signal attached (#833).
-// Source of truth is the gate's tracker-issue state, NOT a Roubo-owned marker.
-type SignedOffGateStateResponse = GateStateResponse & { signedOff: boolean };
+// A gate response with what the gate's tracker issue says: `signedOff` (#833), and
+// `openBlockers`, the open issues that hold its sign-off (#2076).
+// Source of truth is the tracker, NOT a Roubo-owned marker.
+type SignedOffGateStateResponse = GateStateResponse & {
+  signedOff: boolean;
+  openBlockers: string[];
+};
 
 // The real filed gates whose tracker issues a sign-off / reopen / signed-off
 // computation acts on (#911). A normally-loaded gate is its own single
@@ -265,30 +274,32 @@ function signOffTargets(loaded: LoadedVerifyUnit): readonly VerifyUnit[] {
   return loaded.mergedFrom ?? [loaded.unit];
 }
 
-// Derive the `signedOff` signal for a gate from its tracker-issue state and
-// attach it to the projected response (#833, VG-FR-007 AC). To bound plugin
-// RPCs, only a `passed` gate is ever checked: a non-passed gate is signed-off =
-// false by definition, and a gate with any target lacking a filed tracker issue
-// (or no active integration) is likewise false. For a passed, fully-filed gate
-// every target's tracker issue is fetched and `signedOff` is whether ALL of them
-// are done (a merged gate is signed off only when every source issue is: issue
-// #911). The `getIssue` RPC is fail-closed: a tracker hiccup yields
-// `signedOff = false` rather than 500-ing a read (VG-NFR-005, fail-closed: never
-// report a gate as signed off on uncertain state).
+// Derive the `signedOff` signal and the `openBlockers` of a gate from its
+// tracker-issue state and attach them to the projected response (#833, VG-FR-007
+// AC; #2076, VG-FR-010). To bound plugin RPCs, only a `passed` gate is checked, and
+// the one gate that a request names (`named`), so that its page can name what
+// blocks it whatever its status is. A non-passed gate is signed-off = false by
+// definition, and a gate with any target lacking a filed tracker issue (or no
+// active integration) is likewise false. For a passed, fully-filed gate every
+// target's tracker issue is fetched and `signedOff` is whether ALL of them are done
+// (a merged gate is signed off only when every source issue is: issue #911). The
+// `getIssue` RPC is fail-closed: a tracker hiccup yields `signedOff = false` rather
+// than 500-ing a read (VG-NFR-005, fail-closed: never report a gate as signed off on
+// uncertain state). It names no blocker then; the sign-off route reads them again,
+// and refuses when it cannot.
 async function withSignedOff(
   projectId: string,
   loaded: LoadedVerifyUnit,
   response: GateStateResponse,
+  named: boolean,
 ): Promise<SignedOffGateStateResponse> {
   const targets = signOffTargets(loaded);
   const trackers = targets.map((t) => t.tracker);
-  if (response.status !== "passed" || trackers.some((tr) => !tr?.ref)) {
-    return { ...response, signedOff: false };
-  }
+  const unread = { ...response, signedOff: false, openBlockers: [] };
+  const isPassed = response.status === "passed";
+  if (!(isPassed || named) || trackers.some((tr) => !tr?.ref)) return unread;
   const active = resolveActivePlugin(projectId);
-  if (!active) {
-    return { ...response, signedOff: false };
-  }
+  if (!active) return unread;
   try {
     // The contract's `tracker.ref` is a BARE issue id; the bundled GitHub plugins
     // key on a qualified `owner/repo#<n>` externalId (issue #1006). Qualify each
@@ -301,9 +312,13 @@ async function withSignedOff(
         }),
       ),
     );
-    return { ...response, signedOff: issues.every((issue) => isDone(issue)) };
+    return {
+      ...response,
+      signedOff: isPassed && issues.every((issue) => isDone(issue)),
+      openBlockers: openBlockersOf(issues),
+    };
   } catch {
-    return { ...response, signedOff: false };
+    return unread;
   }
 }
 
@@ -391,15 +406,21 @@ function deriveBlockedBy(
 // GET handlers and the merge / split re-projection so every gate response carries
 // the same fields (milestone + gatingCaseIds + blockedBy). The single-gate GET
 // still projects the whole set so the requested gate's upstream sign-off state is
-// known.
+// known; `namedId` is that gate.
 async function projectGates(
   projectId: string,
   repoPath: string,
   gates: readonly LoadedVerifyUnit[],
+  namedId?: string,
 ): Promise<ProjectedGateStateResponse[]> {
   const signed = await Promise.all(
     gates.map((loaded) =>
-      withSignedOff(projectId, loaded, evaluateLoadedGate(projectId, repoPath, loaded)),
+      withSignedOff(
+        projectId,
+        loaded,
+        evaluateLoadedGate(projectId, repoPath, loaded),
+        loaded.unit.id === namedId,
+      ),
     ),
   );
   const signedOffById = new Map(signed.map((g) => [g.gateId, g.signedOff]));
@@ -514,7 +535,7 @@ router.get(
       const { gates } = effectiveGates(repoPath, req.params.projectId);
       // Project the whole effective set (not just the requested gate) so this
       // gate's upstream `blockedBy` reflects its siblings' sign-off state (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates);
+      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
       const state = states.find((g) => g.gateId === req.params.gateId);
       if (state === undefined) {
         throw new RouteError(404, `Gate '${req.params.gateId}' not found`);
@@ -797,7 +818,8 @@ router.post(
 //
 // Fail-closed (AC): the close runs ONLY when the gate's evaluated status is
 // `passed`; any other status is a 409 (the guard is load-bearing server-side,
-// not just a disabled button). When the gate has no filed tracker issue the
+// not just a disabled button), and so is a gate that an open issue blocks (#2076,
+// VG-FR-010). When the gate has no filed tracker issue the
 // request degrades loudly with a 409 rather than a silent no-op that appears to
 // succeed (VG-FR-011, VG-NFR-005). The privileged close is audit-logged by the
 // gateway. TrackerActionError from the gateway maps via handleError (422
@@ -843,6 +865,20 @@ router.post(
         );
       }
 
+      // An open issue that blocks the gate holds it, a fix issue filed for a failed
+      // case most of all (VG-FR-010, #2076). All targets are read before the first
+      // close, so a held merged gate leaves no source issue closed.
+      const blockers = await readCloseBlockers(req.params.projectId, targets);
+      if (blockers.length > 0) {
+        throw new RouteError(
+          409,
+          `Gate '${req.params.gateId}' cannot be signed off: ${blockers.join(", ")} ` +
+            (blockers.length === 1
+              ? "blocks it and is still open. Close it first."
+              : "block it and are still open. Close them first."),
+        );
+      }
+
       // Close each source issue in turn. Not atomic: a mid-loop plugin rejection
       // (TrackerActionError) propagates via handleError, leaving earlier sources
       // closed (partial progress), mirroring the single-gate 500/409-on-rejection.
@@ -851,7 +887,7 @@ router.post(
       }
       // Re-project the whole effective set so the response carries the updated
       // signedOff plus milestone / gatingCaseIds / blockedBy (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates);
+      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
       res.json(states.find((g) => g.gateId === req.params.gateId));
     } catch (err) {
       handleError(res, err);
@@ -898,7 +934,7 @@ router.delete(
       }
       // Re-project the whole effective set so the response carries the updated
       // signedOff plus milestone / gatingCaseIds / blockedBy (#914).
-      const states = await projectGates(req.params.projectId, repoPath, gates);
+      const states = await projectGates(req.params.projectId, repoPath, gates, req.params.gateId);
       res.json(states.find((g) => g.gateId === req.params.gateId));
     } catch (err) {
       handleError(res, err);
