@@ -152,10 +152,13 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     }
   });
 
-  it("shows a bundled plugin and a user plugin with the same id once each, also in a new order", () => {
-    const bundled = record();
-    const user = record({ source: "user" });
-    const other = record({ id: "my-tool", manifest: null });
+  it("shows each plugin of one id once, also when another plugin goes", () => {
+    const other = record({ id: "my-tool", manifest: null, source: "user" });
+    const sameId = [
+      record({ pluginDir: "/bundled/github-com" }),
+      record({ pluginDir: "/user/github-com", source: "user" }),
+      record({ pluginDir: "/user/github-com-copy", source: "user" }),
+    ];
     const show = (plugins: PluginRecord[]) =>
       mockedUsePlugins.mockReturnValue({
         data: { hostApiVersion: "1.0.0", plugins },
@@ -163,13 +166,13 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
         error: null,
       } as unknown as ReturnType<typeof _usePlugins>);
 
-    show([other, bundled, user]);
+    show([other, ...sameId]);
     const { rerender } = render(<PluginsTab />);
-    show([bundled, user, { ...other, source: "user" }]);
+    show(sameId);
     rerender(<PluginsTab />);
 
     const names = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(names).toEqual(["Plugins", "GitHub.com", "GitHub.com", "my-tool"]);
+    expect(names).toEqual(["Plugins", "GitHub.com", "GitHub.com", "GitHub.com"]);
   });
 
   it("says so when no plugin is installed", () => {
