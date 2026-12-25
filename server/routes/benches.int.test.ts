@@ -39,11 +39,10 @@ import { useLivePlugins } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { isAlive } from "../test/process.js";
 import { waitFor } from "../test/waits.js";
 import { whileWriteFails } from "../test/write-fails.js";
-import { expectConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -89,7 +88,7 @@ function loseConfig(): void {
   manifest.configSchema = { type: "object", required: ["port"] };
   projectRegistry.revalidateComponentBindings();
   delete manifest.configSchema;
-  consoleLines();
+  expectConsole("info", /surface=project-config .* outcome=rejected/);
   const file = path.join(live.dir, "repo-p1", ".roubo", "roubo.yaml");
   fs.writeFileSync(file, "components: [");
   expect(projectRegistry.reloadConfig("p1").config).toBeUndefined();
@@ -97,6 +96,11 @@ function loseConfig(): void {
 
 /** What a forced removal of `p1` does with its benches. */
 async function removeBenchesByForce(): Promise<void> {
+  // Its folder is no git repository, or is not there.
+  expectConsole(
+    "warn",
+    /Force unregister (worktree remove failed for bench 1 |of 'p1': repository .* is missing, so bench 1's)/,
+  );
   await benchManager.removeProjectBenchWorkspaces("p1", path.join(live.dir, "repo-p1"), []);
   benchManager.dropProjectBenches("p1");
 }
@@ -450,7 +454,6 @@ describe("the components of a bench", () => {
     });
 
     it("stop when the project is removed by force", async () => {
-      consoleLines();
       await removeBenchesByForce();
       expect(pids.map(isAlive)).toEqual([false, false]);
     });
@@ -495,7 +498,6 @@ describe("the components of a bench", () => {
     });
 
     it("do not start when the project is removed by force", async () => {
-      consoleLines();
       await removeBenchesByForce();
       await started;
 
@@ -539,13 +541,7 @@ describe("the components of a bench", () => {
         await cleared("p1", 1);
       },
     ],
-    [
-      "goes with its project, which is removed by force",
-      async () => {
-        consoleLines();
-        await removeBenchesByForce();
-      },
-    ],
+    ["goes with its project, which is removed by force", removeBenchesByForce],
     [
       "is cleaned up and set up again",
       async (bench) => {
@@ -650,6 +646,11 @@ describe("the components of a bench", () => {
         env: { NEEDED_PORT: "5432" },
       },
     });
+
+    const removeByForceWithoutDocker = async () => {
+      expectConsole("warn", "stays in the ledger, so the startup sweep takes it down");
+      await removeBenchesByForce();
+    };
 
     beforeEach(() => {
       const script = [
@@ -790,14 +791,13 @@ describe("the components of a bench", () => {
       });
 
       it("go with the next clear after a cleanup and retry", async () => {
-        const lines = consoleLines();
+        expectConsole("warn", `left its containers: ${noDocker}`);
         projectRegistry.updateProjectSettings("p1", {
           worktreeSource: { branchFromDefault: false, pullLatest: false },
         });
         bench.error = "Component 'backend' failed to start";
         await request(app).post(`${url}/cleanup-and-retry`).expect(200);
         await benchManager.whenWorkspaceProvisioned("p1", 1);
-        expect(lines).toContainEqual(expect.stringContaining(`left its containers: ${noDocker}`));
 
         startDocker();
         await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
@@ -807,15 +807,14 @@ describe("the components of a bench", () => {
 
       it.each([
         ["a start of Roubo", () => benchManager.sweepOrphanedComposeProjects()],
-        ["the project is removed by force", removeBenchesByForce],
+        ["the project is removed by force", removeByForceWithoutDocker],
         [
           "their plugin restarts after a crash (CP-TC-073)",
           () => benchManager.handleComponentPluginPreRestart("runner"),
         ],
       ])("go at the next start of Roubo with Docker, after %s", async (_, takeDown) => {
-        const lines = consoleLines();
+        expectConsole("warn", new RegExp(`failed for .*${noDocker}`));
         await takeDown();
-        expect(lines).toContainEqual(expect.stringMatching(new RegExp(`failed for .*${noDocker}`)));
         expect(ledger.getAllEntries()).toMatchObject([
           { processIds: [], composeProjects: [getComposeProjectName("p1", 1)] },
         ]);
@@ -884,7 +883,7 @@ describe("the components of a bench", () => {
         ["Roubo starts", () => benchManager.sweepOrphanedComposeProjects()],
         ["their plugin crashes", () => benchManager.handleComponentPluginPreRestart("runner")],
       ])("stay with their bench when %s", async (_, happens) => {
-        consoleLines();
+        allowConsole("info", "pre-restart cleanup: composeDown(roubo-p1-bench-1) succeeded");
         await stop();
         await happens();
         expect(containers()).toEqual(["db"]);
@@ -900,10 +899,10 @@ describe("the components of a bench", () => {
       });
 
       it("go at the next start of Roubo with Docker, after the project is removed by force", async () => {
-        consoleLines();
         await stop();
         fs.writeFileSync(inDocker("off"), "");
-        await removeBenchesByForce();
+        expectConsole("warn", new RegExp(`failed for .*${noDocker}`));
+        await removeByForceWithoutDocker();
 
         fs.rmSync(inDocker("off"));
         await benchManager.sweepOrphanedComposeProjects();
@@ -913,7 +912,7 @@ describe("the components of a bench", () => {
     });
 
     it("hold up neither Stop nor Clear when Docker did not run at their start (#2052)", async () => {
-      consoleLines();
+      expectConsole("warn", "failed for a bench that started no container");
       fs.writeFileSync(inDocker("off"), "");
       const bench = addWorktree({ db: docker("db") });
       const res = await start("db");

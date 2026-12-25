@@ -23,12 +23,16 @@ import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js
 import { getLoginShell, loginShellScriptArgs } from "./env.js";
 import { thrownBy } from "../test/thrown.js";
 import { oneTurn } from "../test/waits.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
 describe("startAllComponents / stopAllComponents", () => {
   it("throws INVALID_STATE for a blank-workspace-path bench (allowlist-rejected)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      "Bench test-project:1 loaded in error state: unsafe persisted workspace path",
+    );
     const config = makeConfig();
     const project = makeProject({ config });
     vi.mocked(stateService.loadState).mockReturnValue({
@@ -48,8 +52,6 @@ describe("startAllComponents / stopAllComponents", () => {
     expect((err as { code: string }).code).toBe("INVALID_STATE");
 
     expect(benchManager.getBench("test-project", 1)?.error).toBeTruthy();
-
-    warnSpy.mockRestore();
   });
 
   it("returns bench in provisioning state with pending steps", () => {

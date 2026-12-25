@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   ABORTABLE,
   benchManager,
@@ -24,6 +24,7 @@ import {
 } from "../test/bench-manager.js";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { oneTurn } from "../test/waits.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
@@ -572,6 +573,7 @@ describe("background provisioning", () => {
     });
 
     it("falls through to the recursive update when a --reference call fails", async () => {
+      expectConsole("warn", "Could not borrow objects for submodule 'path/to/sub1'");
       setupReuse({ reuseMainCheckout: true }, { referenceFails: true });
 
       benchManager.createBench("test-project");
@@ -776,6 +778,8 @@ describe("background provisioning", () => {
   });
 
   it("cleans up workspace on failure when path exists", async () => {
+    expectConsole("warn", "Pre-flight worktree remove failed for bench 1");
+    expectConsole("warn", "Failed-provisioning worktree remove failed for bench 1");
     setupCreateBenchMocks();
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 1,
@@ -860,7 +864,7 @@ describe("background provisioning", () => {
   });
 
   it("pre-flight removes the admin dir by hand when git refuses both removes (#1433)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Pre-flight worktree remove failed");
     setupCreateBenchMocks();
     setupProcessMocks();
     vi.mocked(fs.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
@@ -907,17 +911,13 @@ describe("background provisioning", () => {
       recursive: true,
       force: true,
     });
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Pre-flight worktree remove failed"),
-    );
     // Bench should end up idle despite the failed remove (worktree-only create)
     const bench = benchManager.getBench("test-project", 1);
     expect(bench?.status).toBe("idle");
-    warnSpy.mockRestore();
   });
 
   it("continues after submodule failure with error phase", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Submodule init warning");
     const config = makeConfig({
       layout: { type: "meta-repo", submodules: { sub1: "path/to/sub1" } },
     });
@@ -959,7 +959,6 @@ describe("background provisioning", () => {
 
   describe("submodule validation", () => {
     it("raises fatal provisioning error when .gitmodules file does not exist", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
       const config = makeConfig({
         layout: { type: "meta-repo", submodules: { api: "services/api" } },
       });
@@ -984,7 +983,6 @@ describe("background provisioning", () => {
     });
 
     it("raises fatal provisioning error when declared submodule missing from .gitmodules", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
       const config = makeConfig({
         layout: { type: "meta-repo", submodules: { api: "services/api" } },
       });
@@ -1016,7 +1014,6 @@ describe("background provisioning", () => {
     });
 
     it("raises fatal provisioning error when submodule path in .gitmodules mismatches roubo.yaml", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
       const config = makeConfig({
         layout: { type: "meta-repo", submodules: { api: "services/api" } },
       });
@@ -1154,10 +1151,10 @@ describe("background provisioning", () => {
         allow: ["Bash(*)"],
         deny: [],
       });
-      vi.mocked(claudeSettingsLocal.injectPermissions).mockImplementation(() => {
+      vi.mocked(claudeSettingsLocal.injectPermissions).mockImplementationOnce(() => {
         throw new Error("ENOSPC");
       });
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expectConsole("warn", "Failed to inject permissions for bench 1: Error: ENOSPC");
 
       benchManager.createBench("test-project");
 
@@ -1165,12 +1162,6 @@ describe("background provisioning", () => {
         const bench = benchManager.getBench("test-project", 1);
         expect(bench?.status).toBe("idle");
       });
-
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to inject permissions"),
-        expect.any(Error),
-      );
-      warnSpy.mockRestore();
     });
   });
 
@@ -1222,15 +1213,6 @@ describe("background provisioning", () => {
   });
 
   describe("autoStartComponents global setting", () => {
-    beforeEach(() => {
-      // Defensively reset injectPermissions in case the
-      // "continues provisioning and logs a warning when injectPermissions throws"
-      // test (in another describe) leaked a throwing implementation. CI has been
-      // observed to run these tests in an order where the leak surfaces, even
-      // though restoreMocks/clearAllMocks should otherwise prevent it.
-      vi.mocked(claudeSettingsLocal.injectPermissions).mockReset();
-    });
-
     afterEach(() => {
       // Restore the default loadSettings mock so autoStartComponents=true does
       // not leak into later tests. vi.clearAllMocks in the global beforeEach
@@ -1539,18 +1521,6 @@ describe("createBench global cap", () => {
     return project;
   }
 
-  // Counts only the warnings emitted by the cap's fail-open path, ignoring the
-  // unrelated git/worktree warnings the background flow may also log.
-  const capWarnCount = () =>
-    vi
-      .mocked(console.warn)
-      .mock.calls.filter(
-        (args) =>
-          typeof args[0] === "string" &&
-          args[0].includes("[bench-manager]") &&
-          args[0].includes("settings.json"),
-      ).length;
-
   it("creates a bench when the global count is below the cap (GBL-TC-006)", () => {
     seed(2);
     setCap(5);
@@ -1674,6 +1644,10 @@ describe("createBench global cap", () => {
   });
 
   it("fails open and warns exactly once when settings.json is corrupt (GBL-TC-016)", () => {
+    const warned = expectConsole(
+      "warn",
+      "settings.json unreadable; using the global bench limit of the last good settings",
+    );
     setupCreateBenchMocks();
     setupProcessMocks();
     setupDockerServiceMocks();
@@ -1695,14 +1669,18 @@ describe("createBench global cap", () => {
 
     const first = benchManager.createBench("test-project");
     expect(first.status).toBe("preparing");
-    expect(capWarnCount()).toBe(1);
+    expect(warned).toHaveLength(1);
 
     // Second create in the same process must not warn again.
     benchManager.createBench("test-project");
-    expect(capWarnCount()).toBe(1);
+    expect(warned).toHaveLength(1);
   });
 
   it("HR-TC-034 keeps the cap of the last good settings when settings.json no longer parses", () => {
+    expectConsole(
+      "warn",
+      "settings.json unreadable; using the global bench limit of the last good settings",
+    );
     seed(2);
     // settings.json held benches.maxGlobal 2, then was hand-edited to '{': the
     // throwing read fails, and the fail-open read serves the last good settings.
@@ -1742,7 +1720,7 @@ describe("createBench global cap", () => {
 
     const bench = benchManager.createBench("test-project");
     expect(bench.status).toBe("preparing");
-    expect(capWarnCount()).toBe(0);
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("reads the cap via a single loadSettings call and no extra fs reads (GBL-TC-019)", () => {

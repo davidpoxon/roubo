@@ -234,16 +234,6 @@ export function useBenchManager() {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();
-    // bench-manager logs intentional warn/error for failed git ops, worktree
-    // removes, permission injection, etc. All paths these tests deliberately
-    // exercise via mocks. Tests assert on the resulting bench state / retry
-    // behavior; the log text itself is not the contract.
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "debug").mockImplementation(() => {});
-    // pre-restart cleanup now logs a normal-level composeDown success (#894).
-    vi.spyOn(console, "info").mockImplementation(() => {});
-
     benchManager = await import("../services/bench-manager.js");
     projectRegistry = await import("../services/project-registry.js");
     stateService = await import("../services/state.js");

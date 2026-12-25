@@ -20,6 +20,7 @@ import { deliverySnapshot } from "../test/delivery-fixtures";
 import { server } from "../test/fake-server";
 import { integrationWith } from "../test/integration";
 import { useProjectIntegration } from "./useProjectIntegration";
+import { expectConsole } from "../../../shared/test/console.js";
 
 const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
@@ -166,15 +167,13 @@ describe("useNotificationStream", () => {
   });
 
   it("logs SSE connection errors to console.error", () => {
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const lines = expectConsole("error", "[useNotificationStream] SSE error: Event");
 
     renderHookWithProviders(() => useNotificationStream());
 
-    const errorEvent = new Event("error");
-    mockSource._fireError(errorEvent);
+    mockSource._fireError(new Event("error"));
 
-    expect(consoleSpy).toHaveBeenCalledWith("[useNotificationStream] SSE error:", errorEvent);
-    consoleSpy.mockRestore();
+    expect(lines).toHaveLength(1);
   });
 
   it("fires showNotification for new action-needed notification", () => {
@@ -422,7 +421,7 @@ describe("useNotificationStream", () => {
     });
 
     it("lets a dropped connection reconnect on its own, and opens no second stream", () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      expectConsole("error", "[useNotificationStream] SSE error");
       renderHookWithProviders(() => useNotificationStream());
       mockSource.readyState = 0;
       mockSource._fireError();
@@ -433,7 +432,7 @@ describe("useNotificationStream", () => {
       // The reconnect delay passes on a fake clock, so the test does not wait for it.
       useFakeClock();
       try {
-        vi.spyOn(console, "error").mockImplementation(() => {});
+        expectConsole("error", "[useNotificationStream] SSE error");
         const queryClient = makeQueryClient();
         server.answer(FETCH_DELIVERY, deliverySnapshot(7));
         const { result } = renderHookWithProviders(
@@ -481,7 +480,7 @@ describe("useNotificationStream", () => {
     it("stops reconnecting once unmounted", async () => {
       vi.useFakeTimers();
       try {
-        vi.spyOn(console, "error").mockImplementation(() => {});
+        expectConsole("error", "[useNotificationStream] SSE error");
         const { unmount } = renderHookWithProviders(() => useNotificationStream());
         mockSource.readyState = 2;
         mockSource._fireError();

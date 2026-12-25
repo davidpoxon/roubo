@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createMockChild as _createMockChild } from "../test/fixtures.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 function createMockChild(pid = 12345) {
   return _createMockChild(pid);
@@ -393,7 +394,7 @@ describe("stopProcess", () => {
     mockTreeKill.mockImplementation((_pid, signal, cb) => {
       if (signal === "SIGKILL") cb?.(new Error("kill EPERM"));
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "SIGKILL failed for PID 88888: kill EPERM");
 
     const child = createMockChild(88888);
     mockSpawn.mockReturnValue(child);
@@ -405,8 +406,6 @@ describe("stopProcess", () => {
     await stopPromise;
 
     expect(getProcessStatus("eperm-test").alive).toBe(false);
-    expect(warn).toHaveBeenCalledWith("SIGKILL failed for PID 88888:", "kill EPERM");
-    warn.mockRestore();
   });
 
   it("resolves on exit even when the close never comes (#1387)", async () => {

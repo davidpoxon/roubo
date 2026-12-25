@@ -111,11 +111,27 @@ const sharedFake = Object.entries(SHARED_FAKES).map(([module, fake]) => ({
   message: `This module has a shared fake: use ${fake} (docs/testing.md).`,
 }));
 
+// A test that replaces a method of the console hides each line that it does not know
+// of (#1855). `expectConsole` names the line, and each other line fails the test.
+const replacedConsole = [
+  "CallExpression[callee.property.name='spyOn'][arguments.0.name='console']",
+  "CallExpression[callee.property.name='spyOn'][arguments.0.property.name='console']",
+  "CallExpression[callee.property.name='stubGlobal'][arguments.0.value='console']",
+  "AssignmentExpression[left.object.name='console']",
+  "AssignmentExpression[left.object.property.name='console']",
+  "AssignmentExpression[left.property.name='console']",
+  "CallExpression[callee.object.name='Object'][arguments.0.name='console']",
+].map((selector) => ({
+  selector,
+  message:
+    "Do not replace the console. Name the line with `expectConsole` or `allowConsole` of shared/test/console.ts (docs/development.md, Testing).",
+}));
+
 // One rule holds every restricted syntax of a file, and a later block
 // replaces the list of an earlier one. So a block that restricts the syntax
 // of a folder with Vitest files adds `vitestFileSyntax` for those files.
 const testFileSyntax = [...conditionalAssertion, ...matcherAsStatement, ...testRetry];
-const measuredFileSyntax = [...testFileSyntax, ...supportCodeImport];
+const measuredFileSyntax = [...testFileSyntax, ...supportCodeImport, ...replacedConsole];
 const vitestFileSyntax = [...measuredFileSyntax, ...sharedFake];
 
 // SB-NFR-009 (SB-TC-083): no file of the delivery feature folders sets inner
@@ -226,6 +242,15 @@ export default tseslint.config(
   {
     files: ["server/services/terminal-agent-launch-tc-047.perf.int.test.ts"],
     rules: { "no-restricted-syntax": ["error", ...measuredFileSyntax] },
+  },
+
+  // A helper of the tests replaces no method of the console either (#1855). There are
+  // two exceptions: the guard itself, and `captureOutput`, which passes each call on
+  // to the guard.
+  {
+    files: ["**/test/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}", "client/src/test/console-guard.ts", "server/test/output.ts"],
+    rules: { "no-restricted-syntax": ["error", ...replacedConsole] },
   },
 
   // A test checks more than a class name, and one that is disabled names an issue, at

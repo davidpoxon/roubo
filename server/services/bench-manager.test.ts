@@ -19,6 +19,7 @@ import {
 } from "../test/bench-manager.js";
 import type { BenchNotification } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
@@ -56,7 +57,7 @@ describe("initialize", () => {
   });
 
   it("loads a persisted bench whose workspace path fails the safe-path allowlist in an error state", () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = expectConsole("warn", "unsafe persisted workspace path");
     const config = makeConfig();
     const project = makeProject({ config });
     const safe = makePersistedBench({ id: 1 });
@@ -80,12 +81,7 @@ describe("initialize", () => {
     expect(errored?.workspacePath).toBe("");
     expect(errored?.error).toMatch(/safe-path allowlist/);
 
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("unsafe persisted workspace path"),
-    );
-
-    warnSpy.mockRestore();
+    expect(warnSpy).toHaveLength(1);
   });
 
   it("restores notifications from persisted state", () => {

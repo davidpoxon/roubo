@@ -265,6 +265,7 @@ import * as activePlugin from "./active-plugin.js";
 import { need } from "../../shared/test/items.js";
 import { progressEnds, pullsAtOnce } from "../test/dockerode.js";
 import { methodNotFound } from "../../shared/test/plugins.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 let dockerPullMock = pullsAtOnce;
 let dockerFollowProgressMock = progressEnds;
@@ -3211,6 +3212,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
 
   type InvokerArgs = [string, string, unknown, { timeoutMs?: number }?];
   let invokerMock: ReturnType<typeof vi.fn<(...a: InvokerArgs) => Promise<unknown>>>;
+  let logged: string[];
 
   beforeEach(() => {
     pluginManager.__test.reset();
@@ -3221,10 +3223,9 @@ describe("getConnectionStatus (IP-WU-044)", () => {
       <T>(...args: InvokerArgs) => invokerMock(...args) as Promise<T>,
     );
     // IP-TC-153 / IP-NFR-023: every observed state transition is written to the
-    // host structured logger (console.info JSON line). Suppress here so the
-    // tests that don't care about the log do not leak it to stdout; the
-    // IP-TC-153 sub-describe below reads the captured calls off this spy.
-    vi.spyOn(console, "info").mockImplementation(() => {});
+    // host structured logger (console.info JSON line). The IP-TC-153
+    // sub-describe below reads the lines.
+    logged = allowConsole("info", '"event":"plugin.connection-state.changed"');
   });
 
   afterEach(() => {
@@ -3495,8 +3496,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
   // IP-TC-153 / IP-NFR-023: every transition is written to the host's structured
   // logger (console.info as a JSON line). Under ROUBO_E2E=1 the same entries
   // are mirrored to an in-memory tap so Playwright specs (IP-TC-169) can poll
-  // without scraping the server's stdout. These tests reuse the parent
-  // describe's `console.info` spy (installed in the outer beforeEach).
+  // without scraping the server's stdout.
   describe("connection-state structured logging (IP-TC-153)", () => {
     const originalRouboE2E = process.env.ROUBO_E2E;
 
@@ -3508,16 +3508,7 @@ describe("getConnectionStatus (IP-WU-044)", () => {
       }
     });
 
-    function decodeEmittedEntries(): unknown[] {
-      const spy = vi.mocked(console.info);
-      return spy.mock.calls.map((args) => {
-        const first = args[0];
-        if (typeof first !== "string") {
-          throw new Error("console.info expected a JSON string, got " + typeof first);
-        }
-        return JSON.parse(first) as unknown;
-      });
-    }
+    const decodeEmittedEntries = () => logged.map((line) => JSON.parse(line) as unknown);
 
     it("emits a JSON log line on the first observation (null → state)", async () => {
       invokerMock.mockResolvedValueOnce({

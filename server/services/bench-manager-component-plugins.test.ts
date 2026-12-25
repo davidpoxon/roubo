@@ -18,6 +18,7 @@ import {
 import type { ComponentStatus, ResourceOwnershipEntry } from "@roubo/shared";
 import { makeConfig, makeProject, makePersistedBench } from "../test/fixtures.js";
 import { oneTurn } from "../test/waits.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
@@ -152,6 +153,7 @@ describe("buildReportStatus / buildReportLog (plugin-backed parity sinks)", () =
   });
 
   it("drops a reported url whose scheme is not http or https", () => {
+    expectConsole("warn", "ignoring reported URL for component 'backend'");
     seedBench();
     const report = benchManager.buildReportStatus("test-project", 1);
 
@@ -166,6 +168,7 @@ describe("buildReportStatus / buildReportLog (plugin-backed parity sinks)", () =
   });
 
   it("drops a malformed reported url without dropping the rest of the push", () => {
+    expectConsole("warn", "ignoring reported URL for component 'backend'");
     seedBench();
     const report = benchManager.buildReportStatus("test-project", 1);
 
@@ -191,6 +194,7 @@ describe("buildReportStatus / buildReportLog (plugin-backed parity sinks)", () =
     ["a redirect", "https://example.test/x>out"],
     ["a quote", "https://example.test/x'id'"],
   ])("drops a reported url carrying %s", (_label, url) => {
+    expectConsole("warn", "ignoring reported URL for component 'backend'");
     seedBench();
     const report = benchManager.buildReportStatus("test-project", 1);
 
@@ -202,6 +206,7 @@ describe("buildReportStatus / buildReportLog (plugin-backed parity sinks)", () =
   });
 
   it("keeps the previously reported url when a later push is rejected", () => {
+    expectConsole("warn", "ignoring reported URL for component 'backend'");
     seedBench();
     const report = benchManager.buildReportStatus("test-project", 1);
 
@@ -560,6 +565,7 @@ describe("refreshComponentStatuses", () => {
 // supervisor fires when a component plugin crashes, and the boot-time orphan sweep.
 describe("handleComponentPluginPreRestart", () => {
   it("stops every owned process and compose project, then clears the ledger entry (AC1, AC2)", async () => {
+    expectConsole("info", "pre-restart cleanup: composeDown(roubo-test-project-bench-1) succeeded");
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "process",
@@ -580,6 +586,12 @@ describe("handleComponentPluginPreRestart", () => {
   });
 
   it("logs a normal-level composeDown success naming the project (CP-TC-073, #894)", async () => {
+    // A successful pre-restart teardown is observable at a normal level.
+    expectConsole(
+      "info",
+      "[bench-manager] pre-restart cleanup: composeDown(roubo-test-project-bench-1) succeeded for " +
+        "plugin 'process' project 'test-project' bench 1",
+    );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "process",
@@ -590,15 +602,8 @@ describe("handleComponentPluginPreRestart", () => {
       },
     ]);
     vi.mocked(dockerService.composeDownByProject).mockResolvedValue(undefined);
-    const infoSpy = vi.mocked(console.info);
 
     await benchManager.handleComponentPluginPreRestart("process");
-
-    // A successful pre-restart teardown is now observable at a normal level.
-    expect(infoSpy).toHaveBeenCalledWith(
-      "[bench-manager] pre-restart cleanup: composeDown(roubo-test-project-bench-1) succeeded for " +
-        "plugin 'process' project 'test-project' bench 1",
-    );
   });
 
   it("touches only the crashed plugin's entries, leaving a sibling plugin's resources alone (AC3)", async () => {
@@ -631,6 +636,10 @@ describe("handleComponentPluginPreRestart", () => {
   });
 
   it("clears the ledger entry even when a stop fails (best-effort)", async () => {
+    expectConsole(
+      "warn",
+      "pre-restart cleanup: stopProcess(process:test-project:1:backend) failed",
+    );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
         pluginId: "process",
@@ -1002,6 +1011,10 @@ describe("handleComponentPluginSwapped", () => {
   }
 
   it("HR-TC-056 marks only the project's own bench when two projects each hold a bench 2", async () => {
+    expectConsole(
+      "warn",
+      "plugin swap: 'process' did not re-bind bench 2 of 'lantern'; marked stale",
+    );
     const { lantern, harbour } = setupTwoProjectsWithBenchTwo();
     vi.mocked(dockerService.isComposeProjectRunning).mockResolvedValue(false);
     const swapState = await import("./plugin-swap-state.js");
@@ -1091,6 +1104,10 @@ describe("handleComponentPluginSwapped", () => {
   });
 
   it("HR-TC-056 marks the plugin and the bench stale when a resource does not re-bind, and leaves it running", async () => {
+    expectConsole(
+      "warn",
+      "plugin swap: 'process' did not re-bind bench 1 of 'test-project'; marked stale",
+    );
     const bench = setupSwappedBench();
     vi.mocked(dockerService.isComposeProjectRunning).mockResolvedValue(false);
     const swapState = await import("./plugin-swap-state.js");
@@ -1158,6 +1175,10 @@ describe("handleComponentPluginSwapped", () => {
   });
 
   it("HR-TC-056 still marks the bench stale when its long-running process has exited", async () => {
+    expectConsole(
+      "warn",
+      "plugin swap: 'process' did not re-bind bench 1 of 'test-project'; marked stale",
+    );
     setupSwappedBench();
     useLedger([
       {
@@ -1178,6 +1199,10 @@ describe("handleComponentPluginSwapped", () => {
   });
 
   it("marks the bench stale when the new process does not translate a bound component", async () => {
+    expectConsole(
+      "warn",
+      "plugin swap: 'process' did not re-bind bench 1 of 'test-project'; marked stale",
+    );
     setupSwappedBench();
     vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("translate failed"));
     const swapState = await import("./plugin-swap-state.js");
@@ -1428,6 +1453,7 @@ describe("imperative component dispatch (#887)", () => {
   });
 
   it("stops the component when the stop hook throws after it reported a status (#1922)", async () => {
+    expectConsole("warn", "imperative stop hook failed for 'backend'");
     setupExistingBench();
     setupProcessMocks();
     vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
@@ -1515,6 +1541,7 @@ describe("imperative component dispatch (#887)", () => {
   });
 
   it("completes stop even when the stop hook throws (best-effort teardown)", async () => {
+    expectConsole("warn", "imperative stop hook failed for 'backend'");
     setupExistingBench();
     setupProcessMocks();
     vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
@@ -1784,6 +1811,11 @@ describe("imperative component dispatch (#887)", () => {
   });
 
   it("stops what the plugin started itself when the plugin cannot be asked to (#2030)", async () => {
+    expectConsole("warn", "imperative stop hook failed for 'backend' (plugin 'process', bench 1)");
+    expectConsole(
+      "warn",
+      "imperative cleanup hook failed for 'backend' (plugin 'process', bench 1)",
+    );
     setupExistingBench();
     setupProcessMocks();
     vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());

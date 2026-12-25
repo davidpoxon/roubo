@@ -6,7 +6,7 @@ import { addCatalog, goOffline, publish, unsignedCatalog } from "../test/live-ca
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceCatalogEntry } from "@roubo/shared";
 import router from "./marketplace.js";
@@ -176,17 +176,19 @@ describe("GET /plugins", () => {
   ])("skips an entry of another source that %s, and lists the rest (#2005)", async (_, broken) => {
     await publish([catalogEntry("mysql")]);
     const acme = await addCatalog([broken as MarketplaceCatalogEntry, catalogEntry("redis")]);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logged = expectConsole("warn", /malformed entries, not listed: 1 \(the first is entry 1/);
     const online = await list();
     expect(idsOf(online)).toEqual(["mysql", "redis"]);
     expect(online.sources).toEqual([
       expect.not.objectContaining({ skippedEntries: expect.anything() }),
       expect.objectContaining({ id: acme, unavailable: false, skippedEntries: 1 }),
     ]);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(`${acme}.*entry 1`));
+    expect(logged[0]).toContain(`source ${acme}`);
 
     // The saved copy of the catalog has the same entry.
     invalidateSourceClient(acme);
+    expectConsole("warn", "catalog fetch failed");
+    expectConsole("warn", `source ${acme} fetch failed`);
     await goOffline();
     const offline = await list();
     expect(idsOf(offline)).toEqual(["mysql", "redis"]);

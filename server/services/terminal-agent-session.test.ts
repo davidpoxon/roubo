@@ -97,6 +97,7 @@ import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { AgentCommandNotFoundError } from "./env.js";
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const manifest = { id: "acme-agent", name: "Acme Agent", kind: "agent" } as PluginManifest;
 
@@ -1042,9 +1043,11 @@ describe("spawned-notifier launch wiring (#1113)", () => {
     const first = await launch();
 
     prepare({ capabilities: { notification: spawnedNotifier(CONSTANT_TOKEN) } });
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      "[terminal] ignoring a correlation token already registered to another session",
+    );
     const second = await launch();
-    warnSpy.mockRestore();
 
     // The first owner keeps the token; the second session is simply not
     // notifier-wired rather than able to raise notifications against the first.
@@ -1219,10 +1222,9 @@ describe("file-notifier launch wiring (#1264)", () => {
       if (String(target) === getNotifierPath()) throw new Error("EACCES");
     });
     prepare({ capabilities: { notification: fileNotifier() } });
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Failed to install the agent notifier program");
 
     const session = await launch();
-    warnSpy.mockRestore();
 
     const targets = stateMocks.atomicWrite.mock.calls.map(([t]) => String(t));
     expect(targets.some((t) => t.endsWith(path.join(".acme", "hooks.json")))).toBe(false);
@@ -1431,8 +1433,8 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
   });
 
   it("does not flag a session that outlives the early window as a launch failure", async () => {
-    // It is an unexpected exit instead (exit 3), which logs; keep the suite silent.
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // It is an unexpected exit instead (exit 3), which logs.
+    expectConsole("warn", /ended unexpectedly: exit code 3 /);
     prepare({ command: "acme" });
     const session = await launch();
 
@@ -1444,12 +1446,6 @@ describe("post-spawn launch-failure detection (AP-FR-015)", () => {
     vi.mocked(Date.now).mockRestore();
 
     expect(replayFor(session.id).launchFailure).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("ended unexpectedly"),
-      expect.anything(),
-      expect.anything(),
-      expect.stringContaining("exit code 3"),
-    );
   });
 });
 
@@ -1466,12 +1462,8 @@ function exitAfter(ms: number, exit: { exitCode: number; signal?: number }): voi
 const FORTY_FIVE_MINUTES = 45 * 60 * 1000;
 
 describe("unexpected exit after launch", () => {
-  beforeEach(() => {
-    // The unexpected-exit line is a real console.warn; keep the suite silent.
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-  });
-
   it("records a late kill on the session with its signal, code and agent", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const session = await launch();
 
@@ -1488,6 +1480,7 @@ describe("unexpected exit after launch", () => {
   });
 
   it("records a child killed directly by a signal, which node-pty reports as exit 0", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const session = await launch();
 
@@ -1500,6 +1493,7 @@ describe("unexpected exit after launch", () => {
   });
 
   it("persists the record with the session so it survives a restart", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const session = await launch();
     stateMocks.atomicWrite.mockClear();
@@ -1512,20 +1506,15 @@ describe("unexpected exit after launch", () => {
   });
 
   it("logs the exit so it reaches the app log", async () => {
+    expectConsole("warn", /ended unexpectedly: .*SIGKILL/);
     prepare({ command: "acme" });
     await launch();
 
     exitAfter(FORTY_FIVE_MINUTES, { exitCode: 137 });
-
-    expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining("ended unexpectedly"),
-      expect.anything(),
-      expect.anything(),
-      expect.stringContaining("SIGKILL"),
-    );
   });
 
   it("raises a notice naming the exit, even for a launch that supplied no exit hook", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const session = await launch();
 
@@ -1542,6 +1531,7 @@ describe("unexpected exit after launch", () => {
   });
 
   it("leaves the plain agent-exited notice out, since the specific one supersedes it", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const onAgentExit = vi.fn();
     await launch({ onAgentExit });
@@ -1552,6 +1542,7 @@ describe("unexpected exit after launch", () => {
   });
 
   it("carries the record on the replay frame and on the live exit frame", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const session = await launch();
     const socket = fakeSocket();
@@ -1565,6 +1556,7 @@ describe("unexpected exit after launch", () => {
   });
 
   it("is not a launch failure, and a launch failure is not an unexpected exit", async () => {
+    expectConsole("warn", "ended unexpectedly");
     prepare({ command: "acme" });
     const late = await launch();
     exitAfter(FORTY_FIVE_MINUTES, { exitCode: 137 });
@@ -1594,7 +1586,7 @@ describe("unexpected exit after launch", () => {
     expect(getSession(session.id)?.unexpectedExit).toBeUndefined();
     expect(notificationService.createNotification).not.toHaveBeenCalled();
     expect(onAgentExit).toHaveBeenCalledWith(session.id);
-    expect(console.warn).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   describe("input into a terminal whose process has died", () => {
@@ -1605,6 +1597,7 @@ describe("unexpected exit after launch", () => {
       socket.handlers.get("message")?.(Buffer.from(JSON.stringify({ type: "input", data: "\r" })));
 
     it("leaves the notices that record how it died in place", async () => {
+      expectConsole("warn", "ended unexpectedly");
       prepare({ command: "acme" });
       const session = await launch();
       const socket = fakeSocket();
@@ -1645,7 +1638,7 @@ describe("unexpected exit after launch", () => {
 
       expect(getSession(session.id)?.unexpectedExit).toBeUndefined();
       expect(notificationService.createNotification).not.toHaveBeenCalled();
-      expect(console.warn).not.toHaveBeenCalled();
+      expect(unexpectedConsole()).toEqual([]);
       // The caller's own exit hook is not part of this change: a deliberate end
       // still reaches it, as it always has (an e2e journey ends a session this way).
       expect(onAgentExit).toHaveBeenCalledWith(session.id);

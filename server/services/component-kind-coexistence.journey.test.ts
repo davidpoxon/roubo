@@ -51,6 +51,7 @@ import { stepAssertionsOf } from "../../shared/test/journey.js";
 import "../test/live-keychain.js";
 import { mountPluginRoots, type PluginRoots } from "../test/plugin-roots.js";
 import { waitFor } from "../test/waits.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(here, "..", "..");
@@ -332,9 +333,8 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
 
     const { default: oauthRouter } = await import("../routes/plugins-github-oauth.js");
 
-    // Silence the route's structured oauth-authorize / oauth-exchange info
-    // lines so they don't leak into test stdout (repo testing rule).
-    const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
+    expectConsole("info", '"kind":"oauth-authorize"');
+    expectConsole("info", '"kind":"oauth-exchange"');
 
     const app = express();
     app.use(express.json());
@@ -388,8 +388,6 @@ describe("CP-TC-029: the component kind coexists with integration plugins (#660)
         actual: { status: pollRes.status, body: pollRes.body },
       },
     );
-
-    consoleInfo.mockRestore();
   });
 
   // --- S004 ----------------------------------------------------------------

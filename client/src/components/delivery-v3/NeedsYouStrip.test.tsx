@@ -21,6 +21,7 @@ import { v3Layer, urgentV3Record } from "../../../../shared/test/delivery-v3";
 import { v3View, screenTab } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
 import { server } from "../../test/fake-server";
+import { unexpectedConsole } from "../../../../shared/test/console.js";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -214,31 +215,24 @@ describe("the actions of the stopped host and of the permission request", () => 
 
 describe("the lines of an item", () => {
   it("keeps one line for each of two decisions with the same unit and the same question", () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const record = deliveryV3Record();
-      const first = at(record.decisions, 0);
-      renderWithProviders(
-        <NeedsYouStrip
-          view={viewOf({
-            ...record,
-            host: { ...record.host, run_seen_at: NOW },
-            decisions: [first, { ...first, id: "D-9" }],
-          })}
-          projectId="demo"
-          benchId={4}
-        />,
-      );
-      const decision = items().find((item) => item.getAttribute("data-kind") === "decision");
-      if (decision === undefined) throw new Error("no decision item");
-      expect(within(decision).getAllByTestId("needs-you-line")).toHaveLength(2);
-      // React names no two children with the same key.
-      expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toHaveLength(
-        0,
-      );
-    } finally {
-      errors.mockRestore();
-    }
+    const record = deliveryV3Record();
+    const first = at(record.decisions, 0);
+    renderWithProviders(
+      <NeedsYouStrip
+        view={viewOf({
+          ...record,
+          host: { ...record.host, run_seen_at: NOW },
+          decisions: [first, { ...first, id: "D-9" }],
+        })}
+        projectId="demo"
+        benchId={4}
+      />,
+    );
+    const decision = items().find((item) => item.getAttribute("data-kind") === "decision");
+    if (decision === undefined) throw new Error("no decision item");
+    expect(within(decision).getAllByTestId("needs-you-line")).toHaveLength(2);
+    // React writes an error for two children with the same key.
+    expect(unexpectedConsole()).toEqual([]);
   });
 });
 

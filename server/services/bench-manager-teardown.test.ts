@@ -23,6 +23,7 @@ import {
 } from "../test/bench-manager.js";
 import { makeConfig, makeProject } from "../test/fixtures.js";
 import { oneTurn } from "../test/waits.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 useBenchManager();
 
@@ -147,6 +148,7 @@ describe("teardownBench", () => {
     });
 
     it("stops with a forced unregister", async () => {
+      expectConsole("warn", "repository /repos/test-project is missing, so bench 1's workspace");
       await benchManager.removeProjectBenchWorkspaces("test-project", "/repos/test-project", []);
 
       expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
@@ -385,7 +387,7 @@ describe("teardownBench", () => {
   it("transitions bench to error state when worktree remove fails", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = expectConsole("error", "Git command failed for bench 1 at");
     // Directory exists on disk and worktree is registered, but remove fails (e.g. locked)
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -411,9 +413,8 @@ describe("teardownBench", () => {
     const removeStep = bench.teardownSteps.find((s) => s.id === "remove-workspace");
     expect(removeStep?.status).toBe("error");
     expect(removeStep?.error).toMatch(/worktree remove/);
-    expect(errorSpy.mock.calls[0][0]).toContain("bench 1");
-    expect(errorSpy.mock.calls[0][0]).toContain("/home/.roubo/workspaces/test-project/bench-1");
-    expect(errorSpy.mock.calls[0][0]).toContain("worktree remove");
+    expect(logged[0]).toContain("/home/.roubo/workspaces/test-project/bench-1");
+    expect(logged[0]).toContain("worktree remove");
     // Both representations survive together (#1205, AC1): the persisted record is
     // never dropped while the in-memory bench is kept, which is the divergence
     // #1191 fixed from the other direction.
@@ -435,7 +436,6 @@ describe("teardownBench", () => {
         retryable: true,
       }),
     );
-    errorSpy.mockRestore();
     expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
     await oneTurn();
   });
@@ -443,7 +443,7 @@ describe("teardownBench", () => {
   it("transitions bench to error state when branch delete fails", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = expectConsole("error", "Git command failed for bench 1 at");
     // Directory exists on disk and worktree is registered; remove succeeds but branch is checked out elsewhere
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -473,7 +473,7 @@ describe("teardownBench", () => {
     const removeStep = bench.teardownSteps.find((s) => s.id === "remove-workspace");
     expect(removeStep?.status).toBe("error");
     expect(removeStep?.error).toMatch(/branch -D/);
-    expect(errorSpy.mock.calls[0][0]).toContain("branch -D");
+    expect(logged[0]).toContain("branch -D");
     expect(stateService.removeBench).not.toHaveBeenCalled();
     expect(benchManager.getBench("test-project", 1)).toBeDefined();
     expect(benchManager.isBenchLive("test-project", 1)).toBe(true);
@@ -492,7 +492,6 @@ describe("teardownBench", () => {
         retryable: true,
       }),
     );
-    errorSpy.mockRestore();
   });
 
   it("reports no leftovers when the failure happens before workspace removal (#1205)", async () => {
@@ -518,7 +517,7 @@ describe("teardownBench", () => {
   it("re-persists and re-broadcasts on a repeated teardown failure (#1205)", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expectConsole("error", "Git command failed for bench 1 at");
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
@@ -551,13 +550,11 @@ describe("teardownBench", () => {
     expect(sseService.broadcastBenchStatus).toHaveBeenCalledWith(bench);
     expect(stateService.removeBench).not.toHaveBeenCalled();
     expect(benchManager.getBench("test-project", 1)).toBeDefined();
-    errorSpy.mockRestore();
   });
 
   it("succeeds when worktree directory is missing on disk (stale metadata)", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     // Directory is gone but git still has the worktree registered
     vi.mocked(fs.existsSync).mockReturnValue(false);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -589,14 +586,12 @@ describe("teardownBench", () => {
     const pruneCalls = calls.filter((c) => c[1][0] === "worktree" && c[1][1] === "prune");
     expect(pruneCalls).toHaveLength(0);
     // Recovery path should not log any errors
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("succeeds when branch is already deleted", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "list") {
@@ -623,14 +618,12 @@ describe("teardownBench", () => {
     expect(bench.status).not.toBe("error");
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("succeeds when workspace is an orphaned directory not registered as a worktree", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Directory exists on disk but is no longer tracked as a worktree
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
@@ -661,14 +654,13 @@ describe("teardownBench", () => {
     const removeCalls = calls.filter((c) => c[1][0] === "worktree" && c[1][1] === "remove");
     expect(removeCalls).toHaveLength(0);
     // rmSync should have succeeded cleanly: no warnings
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("keeps the bench and names the directory when rmSync cannot remove the orphan (#1205)", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Could not remove workspace directory");
     // Directory exists on disk but is no longer tracked as a worktree, and the
     // rmSync that would clear it fails. Before #1205 this warn was swallowed and
     // teardown carried on to drop the bench from state and memory, orphaning the
@@ -708,7 +700,6 @@ describe("teardownBench", () => {
         retryable: true,
       }),
     );
-    warnSpy.mockRestore();
   });
 
   it("falls back to worktree remove --force when worktree list fails", async () => {
@@ -916,21 +907,17 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     });
     // Git does not track the directory, so only rmSync can remove it.
     vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", `Could not remove workspace directory ${workspacePath} for bench 1`);
+    expectConsole("warn", `workspace ${workspacePath} stays on disk: EACCES`);
 
     const { leftovers } = await benchManager.removeProjectBenchWorkspaces(
       "test-project",
       "/repos/test-project",
       [{ id: 1, workspacePath }],
     );
-    const warnings = warn.mock.calls.map((c) => String(c[0]));
-    warn.mockRestore();
     vi.mocked(fs.rmSync).mockReset();
 
     expect(leftovers).toEqual([workspacePath]);
-    expect(
-      warnings.some((w) => w.includes(workspacePath) && w.includes("stays on disk: EACCES")),
-    ).toBe(true);
   });
 
   it("refuses a new bench while a forced unregister removes workspaces (#1435)", async () => {
@@ -1041,7 +1028,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
   it("a forced unregister with the repo missing runs no git and reports every workspace (#1435)", async () => {
     setupExistingBench();
     vi.mocked(fs.existsSync).mockReturnValue(false);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnings = expectConsole("warn", "stay on disk");
 
     const { leftovers } = await benchManager.removeProjectBenchWorkspaces(
       "test-project",
@@ -1051,11 +1038,9 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         { id: 7, workspacePath: "/home/.roubo/workspaces/test-project/bench-7" },
       ],
     );
-    const warnings = warn.mock.calls.map((c) => String(c[0]));
-    warn.mockRestore();
 
     expect(leftovers).toEqual([workspacePath, "/home/.roubo/workspaces/test-project/bench-7"]);
-    expect(warnings.filter((w) => w.includes("stay on disk"))).toHaveLength(2);
+    expect(warnings).toHaveLength(2);
     expect(execModule.runCommand).not.toHaveBeenCalled();
     expect(fs.rmSync).not.toHaveBeenCalled();
   });
@@ -1191,6 +1176,10 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     });
 
     it("stops every bench when the repo is missing", async () => {
+      expectConsole(
+        "warn",
+        "Force unregister of 'test-project': repository /repos/test-project is missing",
+      );
       await liveBenchWithComponents();
       vi.mocked(fs.existsSync).mockImplementation((p) => p === workspacePath);
 
@@ -1227,6 +1216,10 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     });
 
     it("takes a compose project down by name when its workspace is already gone", async () => {
+      expectConsole(
+        "warn",
+        "Force unregister of 'test-project': repository /repos/test-project is missing",
+      );
       await liveBenchWithComponents();
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
@@ -1238,6 +1231,17 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     });
 
     it("logs each stop that fails and carries on with the rest and with the removal", async () => {
+      expectConsole("warn", "closing terminals failed for bench 1: pty boom");
+      expectConsole("warn", "reading the ledger failed for bench 1: ledger boom");
+      expectConsole(
+        "warn",
+        "stopProcess(test-project-bench-1-backend) failed for bench 1: kill boom",
+      );
+      expectConsole(
+        "warn",
+        "composeDown(roubo-test-project-bench-1) failed for bench 1: down boom",
+      );
+      expectConsole("warn", "bench 1's compose project stays in the ledger");
       await liveBenchWithComponents();
       repoPresent();
       vi.mocked(terminalService.destroyBenchSessions).mockImplementationOnce(() => {
@@ -1257,8 +1261,6 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       vi.mocked(ledgerService.getAllEntries).mockImplementationOnce(() => {
         throw new Error("ledger boom");
       });
-      const warn = vi.mocked(console.warn);
-      warn.mockClear();
 
       const { leftovers } = await benchManager.removeProjectBenchWorkspaces(
         "test-project",
@@ -1268,12 +1270,8 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
           { id: 7, workspacePath: bench7Path },
         ],
       );
-      const warnings = warn.mock.calls.map((c) => String(c[0]));
 
       expect(leftovers).toEqual([]);
-      for (const boom of ["pty boom", "ledger boom", "kill boom", "down boom"]) {
-        expect(warnings.some((w) => w.includes("Force unregister") && w.includes(boom))).toBe(true);
-      }
       // The failures on bench 1 stop neither bench 1's other steps nor bench 7.
       expect(dockerService.composeDownByProject).toHaveBeenCalled();
       expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
@@ -1287,7 +1285,6 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         1,
         ["roubo-test-project-bench-1"],
       );
-      expect(warnings.some((w) => w.includes("stays in the ledger"))).toBe(true);
       expect(terminalService.destroyBenchSessions).toHaveBeenCalledWith("test-project", 7);
       expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:7:backend");
       for (const ws of [workspacePath, bench7Path]) {
@@ -1464,6 +1461,10 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
     ].join("\n");
 
     it("removes only prunable worktrees under the project root that no bench owns", async () => {
+      expectConsole(
+        "info",
+        "Removed leaked worktree /home/.roubo/workspaces/test-project/bench-3-old",
+      );
       setupExistingBench();
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
@@ -1488,7 +1489,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       setupExistingBench();
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expectConsole("warn", "/repos/test-project/.git/worktrees/bench-9");
       vi.mocked(fs.readdirSync).mockReturnValueOnce(["bench-9"] as never);
       vi.mocked(fs.readFileSync).mockImplementation(() => {
         throw new Error("ENOENT");
@@ -1501,10 +1502,6 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       });
 
       await benchManager.reconcile();
-
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("/repos/test-project/.git/worktrees/bench-9"),
-      );
       expect(fs.rmSync).not.toHaveBeenCalled();
     });
   });
@@ -1691,7 +1688,7 @@ describe("extractWorkspacePermissions via teardown", () => {
   it("logs a warning for unexpected errors and does not fail teardown", async () => {
     setupExistingBench();
     setupProcessMocks();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "extractWorkspacePermissions failed: Error: EPERM: permission denied");
     vi.mocked(execModule.runCommand).mockResolvedValue({
       code: 0,
       stdout: "",
@@ -1707,13 +1704,8 @@ describe("extractWorkspacePermissions via teardown", () => {
     const bench = benchManager.teardownBench("test-project", 1);
     await oneTurn();
 
-    expect(warnSpy).toHaveBeenCalledWith(
-      "[bench-manager] extractWorkspacePermissions failed:",
-      expect.any(Error),
-    );
     expect(bench.error).toBeUndefined();
     expect(stateService.removeBench).toHaveBeenCalledWith("test-project", 1);
-    warnSpy.mockRestore();
   });
 });
 

@@ -138,6 +138,7 @@ const LAUNCH_BASE = {
 };
 import { assignIssue, unassignIssue, createBenchAndAssignFromIssue } from "./issue-assignment.js";
 import { AgentLaunchFailureError, missingBinaryFailure } from "./agent-launch-failure.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 /** A plain GitHub issue: numeric `#<n>` tail, github-com integration, open. */
 function githubIssue(overrides: Partial<NormalizedIssue> = {}): NormalizedIssue {
@@ -449,19 +450,12 @@ describe("assignIssue", () => {
         ok: false,
         stderr: "fatal: unable to fetch\n",
       });
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expectConsole("warn", "Could not update submodules for bench 1");
       mockAgentSession("term-fail");
 
-      try {
-        const result = await assignIssue("project1", 1, githubIssue(), []);
-        expect(result.bench.branch).toBe("issue-42-fix-login-bug");
-        expect(result.terminalSessionId).toBe("term-fail");
-        expect(warn).toHaveBeenCalledWith(
-          expect.stringContaining("Could not update submodules for bench 1"),
-        );
-      } finally {
-        warn.mockRestore();
-      }
+      const result = await assignIssue("project1", 1, githubIssue(), []);
+      expect(result.bench.branch).toBe("issue-42-fix-login-bug");
+      expect(result.terminalSessionId).toBe("term-fail");
     });
   });
 
@@ -798,20 +792,16 @@ describe("assignIssue", () => {
       stdout: "",
       stderr: "",
     });
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "No AI coding agent is available");
 
     const result = await assignIssue("project1", 1, githubIssue({ body: "Body" }), []);
 
     expect(terminalService.createAgentSession).not.toHaveBeenCalled();
     expect(result.terminalSessionId).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("No AI coding agent is available"),
-    );
     // A console warning reaches nobody. The missing session must also come back
     // on the response so the user is told why and what to do (AP-NFR-003).
     expect(result.launchWarning).toContain("No AI coding agent is available to launch");
     expect(result.launchWarning).toContain("Settings");
-    warnSpy.mockRestore();
   });
 
   it("writes jig without executing when autoExecute is false", async () => {
@@ -1067,7 +1057,7 @@ describe("createBenchAndAssignFromIssue", () => {
     vi.mocked(terminalService.createAgentSession).mockRejectedValue(
       new Error("Failed to spawn terminal (shell: /not/found/claude, cwd: /workspace): ..."),
     );
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", /Failed to start an agent session for bench 1 .*: Error: /);
 
     const result = await createBenchAndAssignFromIssue("project1", githubIssue(), []);
 
@@ -1075,10 +1065,6 @@ describe("createBenchAndAssignFromIssue", () => {
     if (result.status !== "success") throw new Error("expected success");
     expect(result.terminalSessionId).toBeUndefined();
     expect(result.bench.assignedIssue).toBeDefined();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Failed to start an agent session"),
-      expect.any(Error),
-    );
     // The spawn failure is reported to the user too, carrying the reason
     // (AP-NFR-003), not just logged server-side.
     expect(result.launchWarning).toContain("no agent session opened");
@@ -1099,7 +1085,10 @@ describe("createBenchAndAssignFromIssue", () => {
     vi.mocked(terminalService.createAgentSession).mockRejectedValue(
       new AgentLaunchFailureError(failure),
     );
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      /Failed to start an agent session for bench 1 .*: AgentLaunchFailureError: /,
+    );
 
     const result = await createBenchAndAssignFromIssue("project1", githubIssue(), []);
 
@@ -1111,7 +1100,6 @@ describe("createBenchAndAssignFromIssue", () => {
       "Tried: /usr/bin/acme, /opt/acme/bin/acme",
     );
     expect(notification?.launchFailure?.class).toBe("missing-binary");
-    warnSpy.mockRestore();
   });
 
   it("persists the launch failure so it survives a restart", async () => {
@@ -1123,7 +1111,10 @@ describe("createBenchAndAssignFromIssue", () => {
     vi.mocked(terminalService.createAgentSession).mockRejectedValue(
       new AgentLaunchFailureError(failure),
     );
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      /Failed to start an agent session for bench 1 .*: AgentLaunchFailureError: /,
+    );
 
     await createBenchAndAssignFromIssue("project1", githubIssue(), []);
 
@@ -1137,7 +1128,6 @@ describe("createBenchAndAssignFromIssue", () => {
         ]),
       }),
     );
-    warnSpy.mockRestore();
   });
 
   it("announces a fallback to an agent other than the configured default (AP-NFR-003)", async () => {
@@ -1882,7 +1872,7 @@ describe("default jig hierarchy injection", () => {
     vi.mocked(terminalService.createAgentSession).mockRejectedValue(
       new Error("terminal spawn failed"),
     );
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", /Failed to start an agent session for bench 1 .*: Error: /);
 
     const result = await createBenchAndAssignFromIssue(
       "project1",
@@ -1893,10 +1883,6 @@ describe("default jig hierarchy injection", () => {
     expect(result.status).toBe("success");
     if (result.status !== "success") throw new Error("expected success");
     expect(result.bench.injectedJigId).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Failed to start an agent session"),
-      expect.any(Error),
-    );
   });
 
   it("records injected jig ID on bench when assignIssue resolves via hierarchy", async () => {

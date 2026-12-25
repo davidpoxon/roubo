@@ -53,9 +53,9 @@ import {
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
 import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
-import { consoleLines } from "../test/output.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { allowConsole, expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const LINE_RE =
   /^\[input-watcher\] surface=\S+ path=\S+ outcome=(applied|rejected|deduped|self-write|refused) hash8=([0-9a-f]{8}|none) durationMs=\d+$/;
@@ -136,7 +136,8 @@ beforeEach(() => {
   hoisted.rouboDir = stateDir;
   hoisted.projects = [{ id: "proj", repoPath: projectDir }];
   resetSelfWriteTokens();
-  lines = consoleLines();
+  // The log line of each apply, and of each watch that arms again.
+  lines = allowConsole("info", "[input-watcher] ");
   watches = [];
 });
 
@@ -191,17 +192,16 @@ describe("watchInput allowlist", () => {
     await w.ready;
     const before = vi.mocked(watch).mock.calls.length;
 
+    const refused = expectConsole("warn", "[input-watcher] arm refused");
     fs.symlinkSync(outsideDir, plugins);
-    await waitFor(() => lines.some((l) => l.includes("arm refused")));
+    await waitFor(() => refused.length > 0);
     fs.writeFileSync(path.join(outsideDir, "a.txt"), "changed");
     await quiet(SETTLE_AND_POLL);
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toEqual([]);
     expect(vi.mocked(watch).mock.calls.length).toBe(before);
-    expect(lines.filter((l) => l.includes("arm refused"))).toEqual([
-      `[input-watcher] arm refused path=${plugins} reason=outside-roots`,
-    ]);
+    expect(refused).toEqual([`[input-watcher] arm refused path=${plugins} reason=outside-roots`]);
   });
 
   it("HR-TC-046 refuses unread an entry of a watched directory that is a symlink outside every root", async () => {
@@ -462,7 +462,7 @@ describe("watchInput lifecycle", () => {
     const rearmed = lines.filter((l) => l.includes("re-armed"));
     expect(rearmed).toEqual([`[input-watcher] re-armed path=${plugins}`]);
     expect(rearmed[0]).not.toContain("outcome=");
-    expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+    expect(unexpectedConsole()).toEqual([]);
     expect(seen.every((c) => c.path !== path.join(plugins, "existing"))).toBe(true);
     await waitFor(() => applyLines().some((l) => l.endsWith(" action=register")));
   });
@@ -510,7 +510,7 @@ describe("watchInput lifecycle", () => {
       expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
         `[input-watcher] re-armed path=${plugins}`,
       ]);
-      expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+      expect(unexpectedConsole()).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
