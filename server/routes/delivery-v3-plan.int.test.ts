@@ -252,6 +252,18 @@ describe("the confirmation of a plan that is proposed during a run", () => {
     expect(read.body.controls[0].data).toMatchObject({ soft_budget_usd: 60, mode: "auto" });
   });
 
+  it("dcb_wu_039_a_mode_switch_that_the_kernel_has_not_handled_holds_the_confirmation", async () => {
+    writeRecord(proposing({ mode: "attended" }));
+    const mode = await postControl({ kind: "mode.switch", target: null, data: { mode: "auto" } });
+    expect(mode.status).toBe(201);
+    const early = await confirmOf(H2);
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe("MODE_PENDING");
+    expect(storedCount()).toBe(1);
+    writeRecord(proposing({ controls: { handled_seq: 1, refused: [] } }));
+    expect((await confirmOf(H2)).status).toBe(201);
+  });
+
   it.each([
     [
       "the_hash_of_an_older_proposal",

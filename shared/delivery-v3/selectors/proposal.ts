@@ -30,6 +30,9 @@ export const PROPOSAL_RUNS_ON_TEXT =
 export const PROPOSAL_UNREAD_TEXT =
   "Roubo cannot read the full hash of this plan, so it cannot confirm it. Confirm the plan in the main session with plan.confirm.";
 
+export const PROPOSAL_MODE_WAITS_TEXT =
+  "The kernel applies your change of the mode first. You can confirm the plan after that.";
+
 const TITLE_FORM = /\bIts hash is (sha256:[0-9a-f]{64})\.$/;
 const REASON_FORM =
   /^the hash is now (sha256:[0-9a-f]{64}), because the confirmed plan changed\.?$/;

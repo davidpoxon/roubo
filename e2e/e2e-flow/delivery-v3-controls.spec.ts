@@ -6,7 +6,6 @@ import {
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
 import { expectNoWcagAaViolationsBothThemes, injectAxe } from "./_support/axe-contrast.js";
-import { tabTo } from "./_support/keyboard.js";
 import { resetWithScenario } from "./_support/scenario.js";
 import {
   ScriptedKernel,
@@ -317,6 +316,15 @@ async function postControl(
 }
 
 // ── DCB-TC-128 ──
+
+/** Presses Tab until `target` has the focus, at most 200 times. */
+async function tabTo(page: Page, target: Locator, label: string): Promise<void> {
+  for (let press = 0; press < 200; press += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error(`${label}: the focus never reached the target`);
+}
 
 async function focusIsVisible(target: Locator): Promise<boolean> {
   return target.evaluate((element) => {

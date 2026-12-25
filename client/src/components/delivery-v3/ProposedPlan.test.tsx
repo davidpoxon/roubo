@@ -1,9 +1,9 @@
 // The dialog of a plan that a change of the spec proposes during a run
 // (DCB-WU-039): the strip item opens it, it shows the texts and the hash of the
 // proposal, confirms exactly that plan, and closes with the proposal
-// (DCB-TC-185, DCB-TC-187, DCB-TC-188). The keyboard and axe are in the journey
-// test, as the contrast and the focus need a browser (DCB-TC-192).
-import { screen, waitFor, within } from "@testing-library/react";
+// (DCB-TC-185, DCB-TC-187, DCB-TC-188), and it works with the keyboard only
+// (DCB-TC-192). Axe runs in the browser, which has the colors of both themes.
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Adjustment, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -14,6 +14,7 @@ import {
   v3Proposal,
   v3RecordOfProposals,
 } from "../../../../shared/test/delivery-v3";
+import { useDeliveryView } from "../../hooks/useDeliveryView";
 import { v3Tab, v3View } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -39,6 +40,12 @@ async function openPlan(...args: Parameters<typeof tabOf>) {
   const { rerender } = renderWithProviders(tabOf(...args));
   await user.click(screen.getByRole("button", { name: OPEN }));
   return { user, rerender, dialog: await screen.findByRole("dialog", { name: ITEM }) };
+}
+
+/** The tab over the view that the server answers. */
+function LiveTab() {
+  const { data } = useDeliveryView("demo", 4);
+  return data?.contract === "v3" ? v3Tab(data) : null;
 }
 
 const confirmButton = (dialog: HTMLElement) =>
@@ -133,22 +140,37 @@ describe("DCB-TC-188: a list of units that gives no plan", () => {
 
 describe("a confirmation that the record or the kernel refuses", () => {
   it("dcb_wu_039_after_plan_changed_the_dialog_shows_the_new_text_and_says_that_it_changed", async () => {
-    const message = "The plan changed after the view showed it.";
+    const changed = v3Proposal({ title: `The spec drops WU-009. Its hash is ${H3}.` });
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/delivery/view",
+      v3View(v3RecordOfProposals()),
+      v3View(v3RecordOfProposals([changed])),
+    );
     server.answer(
       PLAN_CONFIRM,
-      refusal(409, { error: message, code: "PLAN_CHANGED", plan_hash: H3 }),
+      refusal(409, { error: "The plan changed.", code: "PLAN_CHANGED", plan_hash: H3 }),
+      { control_seq: 1 },
     );
-    const { user, rerender, dialog } = await openPlan();
+    const user = userEvent.setup();
+    renderWithProviders(<LiveTab />);
+    await user.click(await screen.findByRole("button", { name: OPEN }));
+    const dialog = await screen.findByRole("dialog", { name: ITEM });
     await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
-    // The next read of the view brings the new plan.
-    rerender(tabOf([v3Proposal({ title: `The spec drops WU-009. Its hash is ${H3}.` })]));
+    // The refusal reads the view again, which has the new plan.
+    const next = await within(dialog).findByRole("button", { name: "Use the new plan" });
     expect(dialog).toHaveTextContent("The spec drops WU-009.");
     expect(dialog).not.toHaveTextContent("The spec adds WU-009.");
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "The plan changed while you read it",
     );
-    expect(confirmButton(dialog)).toHaveAccessibleName("Confirm plan ccccccc");
+    // No press confirms the new plan before the operator takes it.
+    expect(confirmButton(dialog)).toBeNull();
+    await user.click(next);
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan ccccccc" }));
+    expect(server.requests(PLAN_CONFIRM).map(({ body }) => body)).toEqual([
+      expect.objectContaining({ plan_hash: H2 }),
+      expect.objectContaining({ plan_hash: H3 }),
+    ]);
   });
 
   it("dcb_wu_039_shows_the_reason_of_the_kernel_and_offers_the_confirmation_again", async () => {
@@ -166,5 +188,34 @@ describe("a confirmation that the record or the kernel refuses", () => {
     expect(dialog).toHaveTextContent("The kernel refused");
     expect(dialog).toHaveTextContent("the plan is not ready");
     expect(confirmButton(dialog)).toBeEnabled();
+  });
+});
+
+describe("DCB-TC-192: confirm a proposed plan with the keyboard only", () => {
+  it("test_dcb_tc_192_escape_closes_the_dialog_and_the_focus_goes_back_and_enter_confirms", async () => {
+    server.answer(PLAN_CONFIRM, { control_seq: 1 });
+    const user = userEvent.setup();
+    renderWithProviders(tabOf());
+    const open = screen.getByRole("button", { name: OPEN });
+    act(() => open.focus());
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: ITEM });
+    for (let press = 0; press < 4; press += 1) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.requests(PLAN_CONFIRM)).toEqual([]);
+
+    await user.keyboard("{Enter}");
+    const again = await screen.findByRole("dialog", { name: ITEM });
+    await user.tab();
+    await user.tab();
+    expect(within(again).getByRole("button", { name: "Confirm plan bbbbbbb" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await within(again).findByText(/^plan\.confirm sent\./)).toBeVisible();
+    expect(server.requests(PLAN_CONFIRM)).toHaveLength(1);
   });
 });

@@ -31,15 +31,20 @@
 //        409 PLAN_CHANGED + plan_hash: the hash of the open proposal is another
 //        409 PLAN_HASH_UNREAD: the texts of the proposal give no full hash
 //        409 PHASE_REFUSES: the record has no open proposal
+//        409 MODE_PENDING: the kernel has not handled a mode.switch of the
+//            bench yet, so the record has the old mode, and the confirmation
+//            would set it back
 //
 // The kernel checks the hash again when it reads the control. A plan that
 // changed after this check and before that read makes the kernel refuse the
 // control, and the record shows the refusal in `controls.refused`
 // (DCB-TC-042).
 import { Router, type Response } from "express";
+import type { Bench } from "@roubo/shared";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { PlanConfirmRequest } from "@roubo/shared/delivery-v3/selectors/plan";
 import {
+  PROPOSAL_MODE_WAITS_TEXT,
   PROPOSAL_UNREAD_TEXT,
   proposalPhasePermits,
   selectProposal,
@@ -51,6 +56,7 @@ import {
   v3ControlRateLimiter,
   v3RecordOrRefuse,
 } from "./delivery-v3-controls.js";
+import { pendingV3Controls } from "../services/delivery-v3/control-store.js";
 import { specBenchOf } from "./delivery-v3.js";
 
 const router = Router();
@@ -154,6 +160,7 @@ function firstConfirmation(
 // The confirmation of the open proposal of a run, or undefined once the refusal
 // is sent.
 function proposalConfirmation(
+  bench: Bench,
   record: DeliveryV3Record,
   confirmation: PlanConfirmRequest,
   res: Response,
@@ -180,6 +187,10 @@ function proposalConfirmation(
       "The confirmation of a plan that is proposed during a run takes no override",
     );
   }
+  if (pendingV3Controls(bench, record).some((control) => control.kind === "mode.switch")) {
+    res.status(409).json({ error: PROPOSAL_MODE_WAITS_TEXT, code: "MODE_PENDING" });
+    return undefined;
+  }
   return {
     plan_hash: proposal.hash,
     overrides: [],
@@ -201,7 +212,7 @@ router.post(
     const record = v3RecordOrRefuse(bench, res);
     if (record === undefined) return;
     const confirmation = proposalPhasePermits(record.phase)
-      ? proposalConfirmation(record, body, res)
+      ? proposalConfirmation(bench, record, body, res)
       : firstConfirmation(record, body, res);
     if (confirmation === undefined) return;
     issueAndAnswer(

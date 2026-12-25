@@ -1,8 +1,13 @@
 import { useContext, useMemo, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { lastControlOf, selectControlEntries } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import type { DeliveryV3Mode } from "@roubo/shared/delivery-v3/contract";
 import type { PlanConfirmRequest } from "@roubo/shared/delivery-v3/selectors/plan";
-import { PROPOSAL_TITLE, type ProposalModel } from "@roubo/shared/delivery-v3/selectors/proposal";
+import {
+  PROPOSAL_MODE_WAITS_TEXT,
+  PROPOSAL_TITLE,
+  type ProposalModel,
+} from "@roubo/shared/delivery-v3/selectors/proposal";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import * as api from "../../lib/api";
@@ -25,15 +30,16 @@ import ControlState from "./ControlState";
 // dialog says why (see selectors/proposal.ts).
 //
 // When the record gets another plan while the dialog is open, such as after a
-// 409 PLAN_CHANGED, the dialog shows the new text and says that it changed. An
-// error belongs to the hash that it was about, so it goes with that text.
+// 409 PLAN_CHANGED, the dialog shows the new text and says that it changed. It
+// then has "Use the new plan" in place of "Confirm plan", as the first
+// confirmation does (see PlanConfirmation): a press that was meant for the
+// earlier plan confirms nothing. An error belongs to the hash and the mode that
+// it was about, so it goes with them.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
-// set it back.
-
-const MODE_WAITS_TEXT =
-  "The kernel applies your change of the mode first. You can confirm the plan after that.";
+// set it back. The server refuses it too, for a view that does not have the
+// change yet.
 
 export default function ProposedPlan({
   view,
@@ -53,10 +59,15 @@ export default function ProposedPlan({
   const { record } = view;
   const { hash } = proposal;
   const planText = [proposal.title, proposal.text, proposal.reason].join("\n");
-  const [firstText] = useState(planText);
+  const [seenText, setSeenText] = useState(planText);
+  const changed = planText !== seenText;
   const [own, setOwn] = useState<Array<{ seq: number; request: PlanConfirmRequest }>>([]);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<{ hash: string; message: string } | null>(null);
+  const [error, setError] = useState<{
+    hash: string;
+    mode: DeliveryV3Mode;
+    message: string;
+  } | null>(null);
 
   const entries = useMemo(
     () =>
@@ -89,7 +100,11 @@ export default function ProposedPlan({
       const sent = await api.confirmDeliveryV3Plan(projectId, benchId, request);
       setOwn((current) => [...current, { seq: sent.control_seq, request }]);
     } catch (err) {
-      setError({ hash: shown, message: err instanceof Error ? err.message : String(err) });
+      setError({
+        hash: shown,
+        mode: request.mode,
+        message: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setSending(false);
       void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
@@ -107,7 +122,7 @@ export default function ProposedPlan({
       widthClassName="max-w-2xl"
     >
       <div className="flex max-h-[60vh] flex-col gap-3 overflow-auto text-13 text-text-body">
-        {planText !== firstText && (
+        {changed && (
           <Callout role="alert" title="The plan changed while you read it">
             <p>This is the text of the new plan. Read it before you confirm.</p>
           </Callout>
@@ -129,9 +144,9 @@ export default function ProposedPlan({
         {proposal.notes.map((note) => (
           <p key={note}>{note}</p>
         ))}
-        {proposal.canConfirm && modeWaits && <p role="status">{MODE_WAITS_TEXT}</p>}
+        {proposal.canConfirm && modeWaits && <p role="status">{PROPOSAL_MODE_WAITS_TEXT}</p>}
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
-        {error !== null && error.hash === hash && (
+        {error !== null && error.hash === hash && error.mode === record.mode && !modeWaits && (
           <p role="alert" className={FIELD_ERROR_CLASS}>
             {error.message}
           </p>
@@ -139,16 +154,22 @@ export default function ProposedPlan({
       </div>
       <div className={DIALOG_ACTIONS_CLASS}>
         <Button onPress={onClose}>{proposal.canConfirm ? "Not now" : "Close"}</Button>
-        {proposal.canConfirm && hash !== null && (
-          <Button
-            variant="primary"
-            isDisabled={sending || modeWaits || state?.status === "sent"}
-            onPress={() => void confirm(hash)}
-          >
-            {sending && <Spinner />}
-            Confirm plan {proposal.shortHash}
-          </Button>
-        )}
+        {proposal.canConfirm &&
+          hash !== null &&
+          (changed ? (
+            <Button variant="primary" onPress={() => setSeenText(planText)}>
+              Use the new plan
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              isDisabled={sending || modeWaits || state?.status === "sent"}
+              onPress={() => void confirm(hash)}
+            >
+              {sending && <Spinner />}
+              Confirm plan {proposal.shortHash}
+            </Button>
+          ))}
       </div>
     </Dialog>
   );
