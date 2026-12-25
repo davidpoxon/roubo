@@ -1047,6 +1047,9 @@ describe("the components of a bench", () => {
         await happens();
         expect(running()).toEqual([]);
         expect(containers()).toEqual(["db"]);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { projectId: "p1", composeProjects: [], stoppedComposeProjects: [project] },
+        ]);
 
         // As after a start of Roubo, only the ledger names them.
         await benchManager.handleComponentPluginSwapped("runner");
@@ -1061,6 +1064,18 @@ describe("the components of a bench", () => {
         await benchManager.handleComponentPluginPreRestart("runner");
         const stopped = { composeProjects: [], stoppedComposeProjects: [project] };
         expect(ledger.getAllEntries()).toMatchObject([stopped, stopped]);
+      });
+
+      it("stay in the ledger when one starts before Roubo stopped the others", async () => {
+        fs.writeFileSync(inDocker("slow-stop"), "");
+        const swept = startRoubo();
+        await waitFor(() => fs.existsSync(inDocker("stopping")));
+        await start("cache").expect(200);
+        fs.rmSync(inDocker("slow-stop"));
+        await swept;
+
+        expect(running()).toEqual(["cache"]);
+        expect(ledger.getAllEntries()).toMatchObject([{ composeProjects: [project] }]);
       });
 
       it("run on when the user assigned them to a component", async () => {

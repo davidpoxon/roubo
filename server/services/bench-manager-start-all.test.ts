@@ -482,8 +482,8 @@ describe("startAllComponents / stopAllComponents", () => {
 
     await benchManager.stopAllComponents("test-project", 1);
 
-    expect(vi.mocked(ledgerService.stopComposeProject).mock.calls).toEqual([
-      ["database", "test-project", 1, "roubo-test-project-bench-1"],
+    expect(vi.mocked(ledgerService.stopComposeProjectForAll).mock.calls).toEqual([
+      ["roubo-test-project-bench-1"],
     ]);
     expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("database", "other-project", 1);
   });

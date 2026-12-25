@@ -585,7 +585,11 @@ describe("handleComponentPluginPreRestart", () => {
 
     expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
-    expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
+    // The row keeps the project until Docker took it down.
+    expect(ledgerService.keepComposeProjects).toHaveBeenCalledWith("process", "test-project", 1, [
+      "roubo-test-project-bench-1",
+    ]);
+    expect(ledgerService.removeComposeProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
   });
 
   it("logs at a normal level which project it cleaned up (CP-TC-073, #894)", async () => {
@@ -1286,7 +1290,7 @@ describe("sweepOrphanedComposeProjects", () => {
     await benchManager.sweepOrphanedComposeProjects();
 
     expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-2");
-    expect(ledgerService.clearEntry).toHaveBeenCalledWith("database", "test-project", 2);
+    expect(ledgerService.removeComposeProject).toHaveBeenCalledWith("roubo-test-project-bench-2");
   });
 
   it("leaves a non-roubo compose project untouched (AC5)", async () => {
@@ -1309,8 +1313,8 @@ describe("sweepOrphanedComposeProjects", () => {
   });
 
   // #1499: a state.json written before the project id existed has rows with no
-  // projectId. The sweep still downs their compose projects and clears each row
-  // by its own key, so the rows do not outlive the first boot.
+  // projectId. The sweep still downs their compose projects and takes them from the
+  // ledger, so the rows do not outlive the first boot.
   it("reaps and clears a row written before #1499, which has no projectId", async () => {
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
@@ -1333,8 +1337,10 @@ describe("sweepOrphanedComposeProjects", () => {
 
     expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-test-project-bench-1");
     expect(dockerService.composeDownByProject).toHaveBeenCalledWith("roubo-other-project-bench-1");
-    expect(ledgerService.clearEntry).toHaveBeenCalledWith("database", undefined, 1);
-    expect(ledgerService.clearEntry).toHaveBeenCalledWith("database", "other-project", 1);
+    expect(vi.mocked(ledgerService.removeComposeProject).mock.calls).toEqual([
+      ["roubo-test-project-bench-1"],
+      ["roubo-other-project-bench-1"],
+    ]);
   });
 
   it("is a no-op when the ledger is empty", async () => {
