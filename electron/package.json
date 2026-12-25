@@ -46,8 +46,8 @@
     "@electron-forge/publisher-github": "8.0.1",
     "@electron-forge/shared-types": "8.0.1",
     "@electron/rebuild": "4.2.1",
-    "@types/node": "26.6.6",
-    "electron": "45.4.1",
+    "@types/node": "26.6.7",
+    "electron": "45.5.0",
     "ts-node": "10.9.2",
     "typescript": "6.0.3"
   }
