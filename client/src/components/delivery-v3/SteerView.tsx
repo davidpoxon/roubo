@@ -280,8 +280,8 @@ function UnitChoice({
 }
 
 const NOTE_TONE = {
-  sent: "bg-bg-inset text-text-secondary",
-  applied: "bg-bg-inset text-text-secondary",
+  sent: "bg-bg-hover text-text-secondary",
+  applied: "bg-bg-hover text-text-secondary",
   refused: "bg-danger-surface text-danger-text",
 } as const;
 
