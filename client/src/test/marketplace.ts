@@ -116,7 +116,7 @@ export function provenance(over: Partial<PluginProvenance> = {}): PluginProvenan
 
 /** The refusal of an install of `process` that names none of the `sourceIds` that serve it. */
 export function ambiguousSourceError(sourceIds: string[]): ApiError {
-  const message = `Plugin "process" is served by ${sourceIds.length} sources.`;
+  const message = `Plugin "process" is served by ${sourceIds.length} sources. Choose which source to install it from.`;
   const code = "ambiguous-source";
   return new ApiError(message, 409, code, { error: message, code, sourceIds });
 }

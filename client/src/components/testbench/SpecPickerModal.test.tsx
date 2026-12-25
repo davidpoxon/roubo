@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -6,23 +6,12 @@ import type { DiscoveredSpec, InvalidSpec } from "../../lib/api";
 import type { ManualPathState } from "../../hooks/useTestbenchSpecs";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
+import { refusal, server } from "../../test/fake-server";
+
+const SET_SPEC_LIFECYCLE = "PUT /projects/:projectId/testbench/specs/:slug/lifecycle";
 
 const mockUseTestbenchSpecs = vi.hoisted(() => vi.fn());
 const mockUseManualPathValidation = vi.hoisted(() => vi.fn());
-// #1166: the lifecycle write is the only network call the picker makes itself
-// (the rest go through the mocked hooks above), so stub it at the api boundary
-// and keep the real useSpecLifecycleMutation, whose cache invalidation is part
-// of what these tests exercise.
-const mockSetSpecLifecycle = vi.hoisted(() => vi.fn());
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    setSpecLifecycle: (...args: unknown[]) => mockSetSpecLifecycle(...args),
-  };
-});
-
 // Mock only the two data-fetching hooks; keep the real pure helpers
 // (partitionSpecs / deriveSpecSummary), which SpecPickerModal imports from the
 // same module and which need no mocking.
@@ -97,7 +86,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockUseTestbenchSpecs.mockReturnValue(specsQuery(SPECS));
   mockUseManualPathValidation.mockReturnValue({ status: "idle" } satisfies ManualPathState);
-  mockSetSpecLifecycle.mockResolvedValue({
+  server.answer(SET_SPEC_LIFECYCLE, {
     archived: true,
     reason: null,
     supersededBy: null,
@@ -784,10 +773,17 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("button", { name: "Archive" }));
 
       await waitFor(() =>
-        expect(mockSetSpecLifecycle).toHaveBeenCalledWith("p1", "testbench", {
-          archived: true,
-          reason: "Shipped in #212",
-        }),
+        expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([
+          {
+            path: "/projects/p1/testbench/specs/testbench/lifecycle",
+            body: {
+              lifecycle: {
+                archived: true,
+                reason: "Shipped in #212",
+              },
+            },
+          },
+        ]),
       );
       // The confirm step closes and the picker list returns.
       await waitFor(() =>
@@ -805,7 +801,12 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("button", { name: "Archive" }));
 
       await waitFor(() =>
-        expect(mockSetSpecLifecycle).toHaveBeenCalledWith("p1", "testbench", { archived: true }),
+        expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([
+          {
+            path: "/projects/p1/testbench/specs/testbench/lifecycle",
+            body: { lifecycle: { archived: true } },
+          },
+        ]),
       );
     });
 
@@ -832,10 +833,17 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("button", { name: "Supersede" }));
 
       await waitFor(() =>
-        expect(mockSetSpecLifecycle).toHaveBeenCalledWith("p1", "testbench", {
-          archived: true,
-          supersededBy: "billing",
-        }),
+        expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([
+          {
+            path: "/projects/p1/testbench/specs/testbench/lifecycle",
+            body: {
+              lifecycle: {
+                archived: true,
+                supersededBy: "billing",
+              },
+            },
+          },
+        ]),
       );
     });
 
@@ -848,7 +856,12 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("menuitem", { name: /Restore/ }));
 
       await waitFor(() =>
-        expect(mockSetSpecLifecycle).toHaveBeenCalledWith("p1", "retired-flow", null),
+        expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([
+          {
+            path: "/projects/p1/testbench/specs/retired-flow/lifecycle",
+            body: { lifecycle: null },
+          },
+        ]),
       );
     });
 
@@ -861,12 +874,16 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("menuitem", { name: /Restore/ }));
 
       await waitFor(() =>
-        expect(mockSetSpecLifecycle).toHaveBeenCalledWith("p1", "billing-v1", null),
+        expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([
+          { path: "/projects/p1/testbench/specs/billing-v1/lifecycle", body: { lifecycle: null } },
+        ]),
       );
     });
 
     it("surfaces a refused write without dismissing the confirm step", async () => {
-      mockSetSpecLifecycle.mockRejectedValue(new Error("manifest.json is not valid JSON"));
+      const error =
+        "manifest.json in .specifications/testbench/ is not valid JSON; refusing to overwrite it";
+      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error }));
       const user = userEvent.setup();
       renderModal();
 
@@ -874,12 +891,14 @@ describe("SpecPickerModal", () => {
       await user.click(screen.getByRole("menuitem", { name: /Archive/ }));
       await user.click(screen.getByRole("button", { name: "Archive" }));
 
-      expect(await screen.findByText("manifest.json is not valid JSON")).toBeInTheDocument();
+      expect(await screen.findByText(error)).toBeInTheDocument();
       expect(screen.getByText("Archive this specification")).toBeInTheDocument();
     });
 
     it("surfaces a refused Restore, which has no confirm step to report it in", async () => {
-      mockSetSpecLifecycle.mockRejectedValue(new Error("manifest.json could not be read"));
+      const error =
+        "manifest.json in .specifications/retired-flow/ could not be read; refusing to overwrite it";
+      server.answer(SET_SPEC_LIFECYCLE, refusal(409, { error }));
       const user = userEvent.setup();
       renderModal();
       await user.click(screen.getByRole("button", { name: /Show archived/ }));
@@ -889,7 +908,7 @@ describe("SpecPickerModal", () => {
 
       // Restore applies straight from the menu, so the failure has to land in
       // the list view or it lands nowhere and the row silently stays archived.
-      expect(await screen.findByText("manifest.json could not be read")).toBeInTheDocument();
+      expect(await screen.findByText(error)).toBeInTheDocument();
       expect(screen.getByText("Discovered specs")).toBeInTheDocument();
     });
 
@@ -903,7 +922,7 @@ describe("SpecPickerModal", () => {
 
       expect(screen.queryByText("Archive this specification")).not.toBeInTheDocument();
       expect(screen.getByText("Discovered specs")).toBeInTheDocument();
-      expect(mockSetSpecLifecycle).not.toHaveBeenCalled();
+      expect(server.requests(SET_SPEC_LIFECYCLE)).toEqual([]);
     });
   });
 });

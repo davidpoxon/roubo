@@ -8,160 +8,78 @@
 // React state, so a signed-off batch reads back as signed off (the button shows
 // "Reopen") after navigating away and back. A signed-off gate can be reopened.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import BatchView from "./BatchView";
+import type { CaseStatus } from "@roubo/shared/testbench-contracts";
+import { refusal, server } from "../../test/fake-server";
+import { makeGate, testbenchPlan } from "../../test/testbench-plan";
+import {
+  benchResults,
+  caseResult,
+  makeCase,
+  oneStepCase,
+  retired,
+} from "../../../../shared/test/testbench";
 
-vi.mock("../../lib/api");
-import * as api from "../../lib/api";
-const mockedApi = vi.mocked(api);
+const MARK_OBSERVATION =
+  "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/observations/:observationId";
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const emptyPlan = (filteredToGateIds: string[]) => testbenchPlan([], { filteredToGateIds });
 
-function emptyPlan(filteredToGateIds: string[]) {
-  return {
-    plan: { $schema: "x", schemaVersion: "1.0.0", specSlug: "demo", cases: [] },
-    results: null,
-    stale: false,
-    planHash: "h",
-    recovered: false,
-    filteredToGateIds,
-  };
-}
-
-function planWithCase(filteredToGateIds: string[]) {
-  // The ?gateIds= subset uses the gate's RAW declared ids, so an all-L3/L4 gate
-  // still returns a case row here (the #912 batch-view half of the bug).
-  return {
-    plan: {
-      $schema: "x",
-      schemaVersion: "1.0.0",
-      specSlug: "demo",
-      cases: [
-        {
-          id: "TC-L3",
-          title: "An L3 case",
-          area: "demo",
-          level: 3,
-          type: "functional",
-          steps: [],
-          tags: [],
-          linked_requirement_ids: ["FR-001"],
-          linked_user_story_ids: [],
-        },
-      ],
-    },
-    results: null,
-    stale: false,
-    planHash: "h",
-    recovered: false,
-    filteredToGateIds,
-  };
-}
+// The ?gateIds= subset uses the gate's RAW declared ids, so an all-L3/L4 gate
+// still returns a case row here (the #912 batch-view half of the bug).
+const planWithCase = (filteredToGateIds: string[]) =>
+  testbenchPlan([makeCase("TC-L3", { title: "An L3 case", level: 3 })], { filteredToGateIds });
 
 // A subset plan whose only case is retired (#1161). The plan is NOT empty, but the
 // rollup excludes every non-live case, so the live case list would otherwise be an
 // unlabelled empty card.
-function planWithOnlyRetiredCase(filteredToGateIds: string[]) {
-  return {
-    plan: {
-      $schema: "x",
-      schemaVersion: "1.2.0",
-      specSlug: "demo",
-      cases: [
-        {
-          id: "TC-RETIRED",
-          title: "A retired case",
-          area: "demo",
-          level: 1,
-          type: "functional",
-          steps: [],
-          tags: [],
-          linked_requirement_ids: ["FR-001"],
-          linked_user_story_ids: [],
-          lifecycle: { state: "retired", reason: "covered by TC-002" },
-        },
-      ],
-    },
-    results: null,
-    stale: false,
-    planHash: "h",
-    recovered: false,
-    filteredToGateIds,
-  };
-}
-
-function gateState(overrides: Record<string, unknown>) {
-  return {
-    gateId: "WU-099",
-    status: "pending",
-    unresolvedCaseIds: [],
-    coveringUnitIds: [],
-    signedOff: false,
-    ...overrides,
-  };
-}
+const planWithOnlyRetiredCase = (filteredToGateIds: string[]) =>
+  testbenchPlan(
+    [retired(makeCase("TC-RETIRED", { title: "A retired case" }), "covered by TC-002")],
+    { filteredToGateIds },
+  );
 
 // A subset plan with one gating case plus a recorded result at the given effective
 // status, so the batch view can render and select the case (#735, VG-US-006).
-function planWithCaseStatus(derivedStatus: string) {
-  return {
-    plan: {
-      $schema: "x",
-      schemaVersion: "1.0.0",
-      specSlug: "demo",
-      cases: [
-        {
-          id: "TC-024",
-          title: "A gating case",
-          area: "demo",
-          level: 1,
-          type: "functional",
-          steps: [],
-          tags: [],
-          linked_requirement_ids: ["FR-009"],
-          linked_user_story_ids: [],
-        },
-      ],
-    },
-    results: {
-      schemaVersion: "1.0.0",
-      planHash: "h",
-      caseResults: {
-        "TC-024": { observationMarks: {}, derivedStatus },
-      },
-    },
-    stale: false,
-    planHash: "h",
-    recovered: false,
+const planWithCaseStatus = (status: CaseStatus) =>
+  testbenchPlan([oneStepCase("TC-024", { title: "A gating case" })], {
+    results: benchResults({ "TC-024": caseResult(status) }),
     filteredToGateIds: ["WU-099"],
-  };
-}
+  });
 
 describe("BatchView", () => {
   it("fetches the plan filtered to the gate's gating subset (AC2)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({
         status: "pending",
         unresolvedCaseIds: ["TC-1"],
         coveringUnitIds: ["WU-10"],
-      }) as never,
+      }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await waitFor(() =>
-      expect(mockedApi.fetchTestbenchPlan).toHaveBeenCalledWith("p1", 3, ["WU-099"]),
+      expect(server.requests("GET /projects/:projectId/benches/:benchId/testbench/plan")).toEqual([
+        { path: "/projects/p1/benches/3/testbench/plan?gateIds=WU-099" },
+      ]),
     );
   });
 
   it("elides a phase with no gating cases with a clear label, not an empty card (AC2)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "passed" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "passed" }));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await waitFor(() => expect(screen.getByText(/no gating cases/i)).toBeTruthy());
@@ -171,8 +89,14 @@ describe("BatchView", () => {
     // The gate narrows to empty (all L3/L4), so the server reports no_gating_cases,
     // but the ?gateIds= subset still returns the raw L3 case row. The notice must
     // fire off the gate status, and the L3 case must NOT render as a case row.
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "no_gating_cases" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithCase(["WU-099"]) as never);
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "no_gating_cases" }),
+    );
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCase(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     // Both the gate-state panel and the case-list elision notice surface the
@@ -186,8 +110,11 @@ describe("BatchView", () => {
     // The gate still reports `pending` (the server does not read lifecycle yet), and
     // the subset plan carries a case row, but the rollup excludes it as retired. The
     // notice must fire off the empty LIVE rollup, never an unlabelled empty card (AC2).
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "pending" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithOnlyRetiredCase(["WU-099"]) as never);
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "pending" }));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithOnlyRetiredCase(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await waitFor(() => expect(screen.getByText(/no gating cases in scope/i)).toBeTruthy());
@@ -195,14 +122,18 @@ describe("BatchView", () => {
   });
 
   it("disables 'Sign off batch' when the gate has not passed (AC3)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({
         status: "failed",
         unresolvedCaseIds: ["TC-1"],
         coveringUnitIds: ["WU-10"],
-      }) as never,
+      }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await screen.findByText("Failed");
@@ -210,14 +141,18 @@ describe("BatchView", () => {
     expect(signOff.getAttribute("data-disabled")).not.toBeNull();
     // Even if fired (stale UI), no server call is made for a non-passed gate.
     await userEvent.click(signOff);
-    expect(mockedApi.signOffGate).not.toHaveBeenCalled();
+    expect(server.requests("POST /projects/:projectId/gates/:gateId/sign-off")).toEqual([]);
   });
 
   it("enables 'Sign off batch' for a passed, not-signed-off gate (AC5)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "passed", signedOff: false }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "passed", signedOff: false }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await screen.findByText(/no gating cases/i);
@@ -227,18 +162,16 @@ describe("BatchView", () => {
 
   it("VG-TC-038: enables 'Sign off batch' when the last gating case is marked passed", async () => {
     // The server judges the gate, so it answers "passed" only after the mark.
-    const marked = { ...planWithCaseStatus("passed").results.caseResults["TC-024"], notes: [] };
-    mockedApi.fetchGate.mockImplementation(async () =>
-      mockedApi.markObservation.mock.calls.length === 0
-        ? (gateState({ unresolvedCaseIds: ["TC-024"], coveringUnitIds: ["WU-10"] }) as never)
-        : (gateState({ status: "passed" }) as never),
+    server.answer("GET /projects/:projectId/gates/:gateId", () =>
+      server.requests(MARK_OBSERVATION).length === 0
+        ? makeGate({ unresolvedCaseIds: ["TC-024"], coveringUnitIds: ["WU-10"] })
+        : makeGate({ status: "passed" }),
     );
-    const data = planWithCaseStatus("not_started");
-    data.plan.cases[0].steps = [
-      { id: "S001", instruction: "Look", observations: [{ id: "S001-O01", expected: "It works" }] },
-    ] as never;
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(data as never);
-    mockedApi.markObservation.mockResolvedValue(marked as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("not_started"),
+    );
+    server.answer(MARK_OBSERVATION, caseResult("passed"));
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await userEvent.click(await screen.findByText("A gating case"));
@@ -246,7 +179,12 @@ describe("BatchView", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Pass" }));
 
-    expect(mockedApi.markObservation).toHaveBeenCalledWith("p1", 3, "TC-024", "S001-O01", "pass");
+    expect(server.requests(MARK_OBSERVATION)).toEqual([
+      {
+        path: "/projects/p1/benches/3/testbench/cases/TC-024/observations/O1",
+        body: { result: "pass" },
+      },
+    ]);
     expect(await screen.findByText(/All gating cases passed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign off batch" })).toBeEnabled();
   });
@@ -254,12 +192,18 @@ describe("BatchView", () => {
   it("signs off via the server and re-reads 'Reopen' from server state, not local state (AC5)", async () => {
     // First read: passed, not signed off. After the mutation invalidates, the
     // gate re-reads as signed off, so the button must toggle from server state.
-    mockedApi.fetchGate
-      .mockResolvedValueOnce(gateState({ status: "passed", signedOff: false }) as never)
-      .mockResolvedValue(gateState({ status: "passed", signedOff: true }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
-    mockedApi.signOffGate.mockResolvedValue(
-      gateState({ status: "passed", signedOff: true }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "passed", signedOff: false }),
+      makeGate({ status: "passed", signedOff: true }),
+    );
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
+    server.answer(
+      "POST /projects/:projectId/gates/:gateId/sign-off",
+      makeGate({ status: "passed", signedOff: true }),
     );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
@@ -271,16 +215,23 @@ describe("BatchView", () => {
     await userEvent.click(signOff);
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy());
-    expect(mockedApi.signOffGate).toHaveBeenCalledWith("p1", "WU-099");
+    expect(server.requests("POST /projects/:projectId/gates/:gateId/sign-off")).toEqual([
+      { path: "/projects/p1/gates/WU-099/sign-off" },
+    ]);
   });
 
   it("shows 'Reopen' (server-sourced, persists across navigation) for a signed-off gate and reopens (AC5/AC6)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "passed", signedOff: true }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "passed", signedOff: true }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
-    mockedApi.reopenGate.mockResolvedValue(
-      gateState({ status: "passed", signedOff: false }) as never,
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
+    server.answer(
+      "DELETE /projects/:projectId/gates/:gateId/sign-off",
+      makeGate({ status: "passed", signedOff: false }),
     );
 
     // A fresh render (e.g. after navigating away and back) re-reads the server
@@ -289,16 +240,25 @@ describe("BatchView", () => {
     const reopen = await screen.findByRole("button", { name: "Reopen" });
     expect(reopen.getAttribute("data-disabled")).toBeNull();
     await userEvent.click(reopen);
-    await waitFor(() => expect(mockedApi.reopenGate).toHaveBeenCalledWith("p1", "WU-099"));
+    await waitFor(() =>
+      expect(server.requests("DELETE /projects/:projectId/gates/:gateId/sign-off")).toEqual([
+        { path: "/projects/p1/gates/WU-099/sign-off" },
+      ]),
+    );
   });
 
   it("surfaces a clear error when sign-off fails (VG-NFR-005, loud degrade)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "passed", signedOff: false }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "passed", signedOff: false }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
-    mockedApi.signOffGate.mockRejectedValue(
-      new Error("Gate 'WU-099' has no tracker issue, so it cannot be signed off."),
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
+    server.answer(
+      "POST /projects/:projectId/gates/:gateId/sign-off",
+      refusal(409, { error: "Gate 'WU-099' has no tracker issue, so it cannot be signed off." }),
     );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
@@ -309,10 +269,14 @@ describe("BatchView", () => {
   });
 
   it("opens the fix-issue panel when the selected gating case is failed (VG-US-006, VG-TC-045 S001)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "failed", unresolvedCaseIds: ["TC-024"] }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "failed", unresolvedCaseIds: ["TC-024"] }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithCaseStatus("failed") as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("failed"),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     // Select the failed gating case; the fix-issue panel opens with the notes +
@@ -323,12 +287,12 @@ describe("BatchView", () => {
   });
 
   it("labels a gate case whose result is stale, in its row and its detail (#1696)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "stale" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue({
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "stale" }));
+    server.answer("GET /projects/:projectId/benches/:benchId/testbench/plan", {
       ...planWithCaseStatus("passed"),
       stale: true,
       currentCaseIds: [],
-    } as never);
+    });
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     const row = await screen.findByTestId("case-row");
@@ -340,11 +304,11 @@ describe("BatchView", () => {
   });
 
   it("labels no gate case when its result is current (#1696)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "passed" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue({
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "passed" }));
+    server.answer("GET /projects/:projectId/benches/:benchId/testbench/plan", {
       ...planWithCaseStatus("passed"),
       currentCaseIds: ["TC-024"],
-    } as never);
+    });
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await userEvent.click(await screen.findByTestId("case-row"));
@@ -353,10 +317,14 @@ describe("BatchView", () => {
   });
 
   it("renders at most one primary button with a failed case selected (#1329)", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "failed", unresolvedCaseIds: ["TC-024"] }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "failed", unresolvedCaseIds: ["TC-024"] }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithCaseStatus("failed") as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("failed"),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await userEvent.click(await screen.findByTestId("case-row"));
@@ -376,10 +344,14 @@ describe("BatchView", () => {
   });
 
   it("does not open the fix-issue panel for a non-failed selected case", async () => {
-    mockedApi.fetchGate.mockResolvedValue(
-      gateState({ status: "pending", unresolvedCaseIds: ["TC-024"] }) as never,
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "pending", unresolvedCaseIds: ["TC-024"] }),
     );
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(planWithCaseStatus("passed") as never);
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("passed"),
+    );
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     const row = await screen.findByTestId("case-row");
@@ -390,8 +362,11 @@ describe("BatchView", () => {
   });
 
   it("invokes onBack from the back action", async () => {
-    mockedApi.fetchGate.mockResolvedValue(gateState({ status: "passed" }) as never);
-    mockedApi.fetchTestbenchPlan.mockResolvedValue(emptyPlan(["WU-099"]) as never);
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "passed" }));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      emptyPlan(["WU-099"]),
+    );
     const onBack = vi.fn();
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={onBack} />);
     const back = await screen.findByRole("button", { name: /Back to batches/ });

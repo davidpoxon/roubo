@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
@@ -7,10 +7,10 @@ import { ProjectPermissionsEditorPage } from "./ProjectPermissionsEditorPage";
 import { useProjectPermissions } from "../../hooks/useProjectPermissions";
 import { useToast } from "../../hooks/useToast";
 import { useProjects } from "../../hooks/useProjects";
-import * as api from "../../lib/api";
 import { permissionsResult } from "../../test/permissions";
 import { LocationCapture } from "../../test/location";
 import type { AgentPermissionsCapabilities } from "@roubo/shared";
+import { server } from "../../test/fake-server";
 
 vi.mock("../../hooks/useProjectPermissions", () => ({
   useProjectPermissions: vi.fn(),
@@ -24,15 +24,9 @@ vi.mock("../../hooks/useToast", () => ({
   useToast: vi.fn(() => ({ addToast: vi.fn() })),
 }));
 
-// The import dialog this page opens fetches the source project's rules itself.
-vi.mock("../../lib/api", () => ({
-  fetchProjectPermissions: vi.fn(),
-}));
-
 const mockedUseProjectPermissions = vi.mocked(useProjectPermissions);
 const mockedUseToast = vi.mocked(useToast);
 const mockedUseProjects = vi.mocked(useProjects);
-const mockedFetchProjectPermissions = vi.mocked(api.fetchProjectPermissions);
 
 /** A resolved agent that honours both axes and all three tiers. */
 const FULL_CAPABILITIES: AgentPermissionsCapabilities = {
@@ -503,7 +497,7 @@ describe("agent-generic permissions surface (AP-FR-016, AP-TC-081, AP-TC-101)", 
           { id: "other", repoPath: "/home/user/other" },
         ],
       } as unknown as ReturnType<typeof useProjects>);
-      mockedFetchProjectPermissions.mockResolvedValue({
+      server.answer("GET /projects/:projectId/permissions", {
         allow: [],
         deny: [],
         ask: ["Bash(git push:*)"],

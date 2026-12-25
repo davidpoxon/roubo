@@ -14,9 +14,9 @@
 // precedent: a real QueryClientProvider, the REAL Marketplace / MarketplaceCard /
 // MarketplaceConsentModal / ProvenanceBadge components and the REAL useMarketplace
 // React Query hooks (catalog query, install-preview mutation, and the confirm
-// mutation with its real cache-invalidation seam), with only the `../../lib/api`
-// boundary mocked. useToast is mocked so addToast can be captured and no console
-// noise escapes.
+// mutation with its real cache-invalidation seam), over the real `api.ts`. The
+// fake server (`client/src/test/fake-server.ts`) gives the answers. useToast is
+// mocked so addToast can be captured and no console noise escapes.
 //
 // ── S005-O02 and where it is pinned ──
 //
@@ -41,47 +41,21 @@
 // expected-vs-actual message naming the diverged step (and its observation id)
 // plus the owning slice from this unit's blocked_by/covers set.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makePluginRecord } from "../../../../shared/test/plugins";
 import { render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { InstallPreview, MarketplaceListing, PluginManifest } from "@roubo/shared";
 import Marketplace from "./Marketplace";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchMarketplaceCatalog: vi.fn(),
-    installFromMarketplace: vi.fn(),
-    updateFromMarketplace: vi.fn(),
-    confirmInstallPlugin: vi.fn(),
-    cancelInstallPlugin: vi.fn(),
-    grantPluginConsent: vi.fn(),
-  };
-});
+import { server } from "../../test/fake-server";
 
 const addToast = vi.fn();
 vi.mock("../../hooks/useToast", () => ({
   useToast: () => ({ addToast }),
 }));
 
-import {
-  fetchMarketplaceCatalog,
-  installFromMarketplace,
-  updateFromMarketplace,
-  confirmInstallPlugin,
-  cancelInstallPlugin,
-  grantPluginConsent,
-} from "../../lib/api";
 import { FIRST_PARTY_STATUS, listing } from "../../test/marketplace";
-
-const mockedFetch = vi.mocked(fetchMarketplaceCatalog);
-const mockedInstall = vi.mocked(installFromMarketplace);
-const mockedUpdate = vi.mocked(updateFromMarketplace);
-const mockedConfirm = vi.mocked(confirmInstallPlugin);
-const mockedCancel = vi.mocked(cancelInstallPlugin);
-const mockedGrantConsent = vi.mocked(grantPluginConsent);
 
 // ── Owning slices (AP-FR-020) ──
 //
@@ -171,23 +145,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   setCatalog([listing(), agentListing()]);
   // The kind filter is applied SERVER-side (the catalog query carries `kind`), so
-  // the mocked boundary honours it rather than letting the grid appear to filter.
-  mockedFetch.mockImplementation((params?: { q?: string; kind?: string }) =>
-    Promise.resolve({
-      curated: true,
-      listings: catalogListings.filter((l) => params?.kind === undefined || l.kind === params.kind),
-      source: "network",
-      fetchedAt: FETCHED_AT,
-      sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: FETCHED_AT }],
-    }),
-  );
-  mockedInstall.mockResolvedValue(agentPreview());
-  mockedUpdate.mockResolvedValue(agentPreview());
-  mockedConfirm.mockResolvedValue({ plugin: { id: PLUGIN_ID } } as Awaited<
-    ReturnType<typeof confirmInstallPlugin>
-  >);
-  mockedCancel.mockResolvedValue(undefined);
-  mockedGrantConsent.mockResolvedValue({
+  // the fake server honours it rather than letting the grid appear to filter.
+  server.answer("GET /marketplace/plugins", ({ query }) => ({
+    curated: true,
+    listings: catalogListings.filter((l) => !query.has("kind") || l.kind === query.get("kind")),
+    source: "network",
+    fetchedAt: FETCHED_AT,
+    sources: [{ ...FIRST_PARTY_STATUS, fetchedAt: FETCHED_AT }],
+  }));
+  server.answer("POST /marketplace/plugins/:id/install", agentPreview());
+  server.answer("POST /marketplace/plugins/:id/update", agentPreview());
+  server.answer("POST /plugins/install/:stagingToken/confirm", {
+    plugin: makePluginRecord({ id: PLUGIN_ID, manifest: agentManifest() }),
+  });
+  server.answer("POST /plugins/install/:stagingToken/cancel");
+  server.answer("POST /plugins/:pluginId/consent", {
     pluginId: PLUGIN_ID,
     acknowledgedCategories: ["network"],
     consentedAt: FETCHED_AT,
@@ -284,9 +256,9 @@ describe("AP-TC-118 S005/S006: the published agent plugin's marketplace listing 
     );
     await waitFor(() =>
       expect(
-        mockedInstall,
+        server.requests("POST /marketplace/plugins/:id/install"),
         `AP-TC-118 step S006 (S006-O01) diverged: expected the Install button to stage "${PLUGIN_ID}". Owning slice: ${SLICE_MARKETPLACE}.`,
-      ).toHaveBeenCalledWith(PLUGIN_ID, undefined),
+      ).toEqual([{ path: "/marketplace/plugins/acme-agent/install", body: {} }]),
     );
 
     const modal = await findByTestId("marketplace-consent-modal");
@@ -315,11 +287,15 @@ describe("AP-TC-118 S005/S006: the published agent plugin's marketplace listing 
 
     await waitFor(() =>
       expect(
-        mockedConfirm,
+        server.requests("POST /plugins/install/:stagingToken/confirm"),
         `AP-TC-118 step S006 (S006-O01) diverged: expected confirming the prompt to commit the staged package. Owning slice: ${SLICE_MARKETPLACE}.`,
-      ).toHaveBeenCalledWith(STAGING_TOKEN),
+      ).toEqual([{ path: "/plugins/install/staging-acme-agent/confirm" }]),
     );
-    await waitFor(() => expect(mockedGrantConsent).toHaveBeenCalledWith(PLUGIN_ID, ["network"]));
+    await waitFor(() =>
+      expect(server.requests("POST /plugins/:pluginId/consent")).toEqual([
+        { path: "/plugins/acme-agent/consent", body: { acknowledgedCategories: ["network"] } },
+      ]),
+    );
     await waitFor(() => expect(queryByTestId("marketplace-consent-modal")).not.toBeInTheDocument());
     // The server's input-changed notice is the one notice of the install
     // (HR-TC-022), so the client adds no success toast of its own.
