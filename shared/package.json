@@ -42,6 +42,7 @@
     "./delivery-v3/view": "./delivery-v3/view.ts",
     "./delivery-v3/digest": "./delivery-v3/digest.ts",
     "./delivery-v3/screen-fixture": "./delivery-v3/screen-fixture.ts",
+    "./delivery-v3/selectors/adjustments": "./delivery-v3/selectors/adjustments.ts",
     "./delivery-v3/selectors/board": "./delivery-v3/selectors/board.ts",
     "./delivery-v3/selectors/can-merge": "./delivery-v3/selectors/can-merge.ts",
     "./delivery-v3/selectors/controls": "./delivery-v3/selectors/controls.ts",

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  DeliveryV3Adjustment,
   DeliveryV3Control,
   DeliveryV3Decision,
   DeliveryV3Layer,
@@ -254,5 +255,31 @@ export function afterMergeOfWu002(record: DeliveryV3Record): DeliveryV3Record {
       units: ["WU-003", "WU-004", "WU-005", "WU-006"],
       ready_units: ["WU-004"],
     },
+  };
+}
+
+/**
+ * An adjustment of contract 3.1.0 with each fact that can be null at null: a
+ * finding of an agent that is a notice. `over` replaces fields.
+ */
+export function deliveryAdjustment(over: Partial<DeliveryV3Adjustment> = {}): DeliveryV3Adjustment {
+  return {
+    id: "adj-1",
+    kind: "finding",
+    source: "agent",
+    author: null,
+    unit: null,
+    gate: null,
+    case: null,
+    ref: null,
+    title: null,
+    text: null,
+    severity: null,
+    anchor: null,
+    effect: "notice",
+    decision: null,
+    reason: null,
+    at: "2026-12-15T09:40:00Z",
+    ...over,
   };
 }

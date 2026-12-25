@@ -9,11 +9,14 @@
 // repeat the pass in the light theme: the built app checks both in a real browser
 // (e2e/e2e-flow/delivery-v3-controls.spec.ts and delivery-v3-map.spec.ts).
 import fs from "node:fs";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
-import { openScreenBench, screenResponse } from "../../test/delivery-v3";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import { openScreenBench, screenResponse, v3Tab, v3View } from "../../test/delivery-v3";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { SCREENS } from "../../../../shared/test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
 import { makeSettings } from "../../test/settings";
@@ -72,4 +75,42 @@ describe("DCB-TC-020: pass axe in each view and dialog", () => {
       expectNoAxeFindings(await axe(document.body, WCAG_21_AA));
     });
   }
+});
+
+describe("DCB-TC-166: a delivery of contract 3.0.0", () => {
+  it("test_dcb_tc_166_has_no_link_adjustments_and_shows_the_tab_and_the_directive", async () => {
+    const base = deliveryV3Record();
+    expect(base.contract).toBe("3.0.0");
+    const record = {
+      ...base,
+      directives: [
+        {
+          id: "dir-1",
+          source: "session" as const,
+          seq: 1,
+          text: "Lay out the stacks in one row.",
+          units: ["WU-003"],
+          at: base.updated_at,
+          withdrawn_at: null,
+        },
+      ],
+    };
+    renderWithProviders(v3Tab(v3View(record)));
+    const views = within(screen.getByRole("navigation", { name: "Views of the delivery" }));
+    expect(views.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Dependencies",
+      "Cases, time and digest",
+      "Steer and control",
+    ]);
+    for (const region of ["header", "main-session", "needs-you", "stack-board", "rail"]) {
+      expect(document.querySelector(`[data-region="${region}"]`), region).not.toBeNull();
+    }
+
+    await userEvent.click(views.getByRole("button", { name: "Steer and control" }));
+    const directives = screen.getByRole("list", { name: "Steering notes and their directives" });
+    expect(directives).toHaveTextContent("Lay out the stacks in one row.");
+    expect(directives).toHaveTextContent("WU-003");
+    expect(screen.queryByRole("button", { name: /Withdraw/ })).toBeNull();
+    expect(screen.queryByRole("list", { name: /Withdrawn/ })).toBeNull();
+  });
 });

@@ -1,0 +1,284 @@
+// The screen "Adjustments" of the v3 Delivery tab (DCB-WU-036): the link of
+// the header opens it, one filter selects the state and one the kind, and each
+// line opens to the facts of its adjustment (DCB-TC-168, DCB-TC-169,
+// DCB-TC-170, DCB-TC-171, DCB-TC-172).
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { axe } from "vitest-axe";
+import type { DeliveryV3Adjustment } from "@roubo/shared/delivery-v3/contract";
+import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { expectNoAxeFindings } from "../../test/axe";
+import { v3Tab, v3View } from "../../test/delivery-v3";
+import { renderWithProviders } from "../../test/renderWithProviders";
+import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { deliveryAdjustment } from "../../../../shared/test/delivery-v3";
+
+const recordOf = (adjustments: DeliveryV3Adjustment[]) =>
+  deliveryV3Record({ contract: "3.1.0", adjustments });
+
+const tabOf = (adjustments: DeliveryV3Adjustment[]) => v3Tab(v3View(recordOf(adjustments)));
+
+const link = () => screen.getByRole("button", { name: /^Adjustments/ });
+const stateFilter = () => within(screen.getByRole("radiogroup", { name: "State" }));
+const kindFilter = () => within(screen.getByRole("radiogroup", { name: "Kind" }));
+const chooseState = (name: RegExp) => userEvent.click(stateFilter().getByRole("radio", { name }));
+const lines = () => screen.queryAllByTestId("v3-adjustment");
+const lineOf = (id: string) => {
+  const found = lines().find((line) => line.dataset.adjustment === id);
+  if (found === undefined) throw new Error(`no line of ${id}`);
+  return found;
+};
+const toggleOf = (id: string) => within(lineOf(id)).getByRole("button");
+const factsOf = (id: string) =>
+  within(lineOf(id))
+    .getAllByRole("term")
+    .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+
+async function openAdjustments(adjustments: DeliveryV3Adjustment[]) {
+  const rendered = renderWithProviders(tabOf(adjustments));
+  await userEvent.click(link());
+  return rendered;
+}
+
+const at = (minute: number) => `2026-12-15T09:${String(minute).padStart(2, "0")}:00Z`;
+
+const ONE_OF_EACH = [
+  deliveryAdjustment({
+    id: "adj-bug",
+    kind: "bug",
+    effect: "fix_unit",
+    author: "operator",
+    title: "The strip shows no count",
+    at: at(1),
+  }),
+  deliveryAdjustment({ id: "adj-unit", kind: "unit", effect: "asked", title: "A unit", at: at(2) }),
+  deliveryAdjustment({ id: "adj-case", kind: "case", effect: "kept", title: "A case", at: at(3) }),
+  deliveryAdjustment({
+    id: "adj-plan",
+    kind: "plan",
+    effect: "proposed",
+    title: "A plan",
+    at: at(4),
+  }),
+  deliveryAdjustment({
+    id: "adj-finding",
+    author: "agent",
+    source: "session",
+    unit: "WU-003",
+    severity: "medium",
+    anchor: "src/parser.ts:12",
+    title: "A stale name",
+    text: "The parser keeps a stale name.",
+    decision: "D-1",
+    at: at(5),
+  }),
+];
+
+// Five open adjustments, 125 notices and 23 closed ones.
+function manyAdjustments(): DeliveryV3Adjustment[] {
+  const many = (count: number, over: Partial<DeliveryV3Adjustment>, name: string) =>
+    Array.from({ length: count }, (_, index) =>
+      deliveryAdjustment({ ...over, id: `${name}-${index}` }),
+    );
+  return [
+    deliveryAdjustment({ id: "open-1", kind: "plan", effect: "proposed" }),
+    deliveryAdjustment({
+      id: "open-2",
+      kind: "plan",
+      effect: "refused",
+      title: "Move WU-004",
+      reason: "WU-004 is merged.",
+    }),
+    deliveryAdjustment({ id: "open-3", kind: "unit", effect: "asked" }),
+    deliveryAdjustment({ id: "open-4", kind: "bug", effect: "fix_unit" }),
+    deliveryAdjustment({ id: "open-5", effect: "issue" }),
+    ...many(125, { effect: "notice" }, "notice"),
+    ...many(22, { kind: "bug", effect: "met" }, "met"),
+    deliveryAdjustment({ id: "issued", effect: "issue", ref: "demo#12" }),
+  ];
+}
+
+describe("the screen Adjustments", () => {
+  it("dcb_tc_169_lists_each_adjustment_with_its_kind_effect_author_time_and_title", async () => {
+    await openAdjustments(ONE_OF_EACH);
+    await chooseState(/^All/);
+    expect(lines().map((line) => line.dataset.adjustment)).toEqual([
+      "adj-finding",
+      "adj-plan",
+      "adj-case",
+      "adj-unit",
+      "adj-bug",
+    ]);
+    const time = localDayClockText(at(1), deliveryV3Record().updated_at);
+    for (const text of ["bug", "fix unit", "operator", time, "The strip shows no count"]) {
+      expect(lineOf("adj-bug")).toHaveTextContent(text);
+    }
+    expect(lineOf("adj-plan")).toHaveTextContent("no author");
+
+    await userEvent.click(toggleOf("adj-finding"));
+    expect(factsOf("adj-finding")).toEqual([
+      ["ID", "adj-finding"],
+      ["Source", "session"],
+      ["Unit", "WU-003"],
+      ["Severity", "medium"],
+      ["Place", "src/parser.ts:12"],
+      ["Text", "The parser keeps a stale name."],
+      ["Decision", "D-1"],
+    ]);
+  });
+
+  it("dcb_tc_170_filters_by_state_and_by_kind_and_keeps_an_opened_entry_open", async () => {
+    const adjustments = manyAdjustments();
+    renderWithProviders(tabOf(adjustments));
+    expect(link()).toHaveAccessibleName("Adjustments 5");
+
+    await userEvent.click(link());
+    expect(stateFilter().getByRole("radio", { name: "Open 5" })).toBeChecked();
+    expect(lines()).toHaveLength(5);
+    for (const name of ["Notices 125", "Closed 23", "All 153"]) {
+      expect(stateFilter().getByRole("radio", { name })).toBeInTheDocument();
+    }
+
+    await userEvent.click(toggleOf("open-2"));
+    expect(lineOf("open-2")).toHaveTextContent("Move WU-004");
+    expect(factsOf("open-2")).toContainEqual(["Reason", "WU-004 is merged."]);
+    expect(within(screen.getByTestId("v3-adjustment-facts")).queryByRole("button")).toBeNull();
+
+    await chooseState(/^All/);
+    expect(toggleOf("open-2")).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(kindFilter().getByRole("radio", { name: "finding" }));
+    expect(lines()).toHaveLength(127);
+  });
+
+  it("dcb_tc_170_an_opened_entry_stays_open_and_keeps_the_focus_when_a_new_record_comes", async () => {
+    const adjustments = manyAdjustments();
+    const { rerender } = renderWithProviders(tabOf(adjustments));
+    await userEvent.click(link());
+    await userEvent.click(toggleOf("open-1"));
+    const toggle = toggleOf("open-1");
+    expect(toggle).toHaveFocus();
+
+    // One more notice, and the kernel confirms the opened plan: it is closed
+    // now, and it stays in the list.
+    rerender(
+      tabOf([
+        ...adjustments.map((entry) =>
+          entry.id === "open-1" ? { ...entry, effect: "confirmed" } : entry,
+        ),
+        deliveryAdjustment({ id: "new", at: at(59) }),
+      ]),
+    );
+
+    expect(toggleOf("open-1")).toBe(toggle);
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(stateFilter().getByRole("radio", { name: "Notices 126" })).toBeInTheDocument();
+    expect(stateFilter().getByRole("radio", { name: "Open 4" })).toBeInTheDocument();
+
+    // Closed by the operator, its line stays and keeps the focus.
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+
+    // A change of the filter drops the entry that the filter does not hold.
+    await chooseState(/^Notices/);
+    expect(lines().map((line) => line.dataset.adjustment)).not.toContain("open-1");
+  });
+
+  it("dcb_tc_171_says_that_no_adjustment_is_open", async () => {
+    await openAdjustments(
+      Array.from({ length: 182 }, (_, index) => deliveryAdjustment({ id: `adj-${index}` })),
+    );
+    expect(stateFilter().getByRole("radio", { name: "Open 0" })).toBeChecked();
+    expect(screen.getByText("No adjustment is open")).toBeInTheDocument();
+    expect(stateFilter().getByRole("radio", { name: "All 182" })).toBeInTheDocument();
+  });
+
+  it("dcb_wu_036_drops_a_line_that_was_closed_before_it_left_the_filter", async () => {
+    const plan = deliveryAdjustment({ kind: "plan", effect: "proposed" });
+    const { rerender } = await openAdjustments([plan]);
+    await userEvent.click(toggleOf("adj-1"));
+    await userEvent.click(toggleOf("adj-1"));
+
+    rerender(tabOf([{ ...plan, effect: "confirmed" }]));
+
+    expect(lines()).toHaveLength(0);
+    expect(screen.getByText("No adjustment is open")).toBeInTheDocument();
+  });
+
+  it("dcb_wu_036_puts_the_text_and_the_later_lines_of_a_title_in_the_page_on_opening", async () => {
+    await openAdjustments([
+      deliveryAdjustment({ effect: "asked", title: "First line\nSecond line", text: "The text." }),
+    ]);
+    expect(lineOf("adj-1")).not.toHaveTextContent("Second line");
+    expect(screen.queryByText("The text.")).toBeNull();
+    await userEvent.click(toggleOf("adj-1"));
+    expect(lineOf("adj-1")).toHaveTextContent("Second line");
+    expect(screen.getByText("The text.")).toBeInTheDocument();
+  });
+
+  it("dcb_wu_036_says_that_no_adjustment_matches_the_filters", async () => {
+    await openAdjustments(ONE_OF_EACH);
+    await chooseState(/^Notices/);
+    await userEvent.click(kindFilter().getByRole("radio", { name: "bug" }));
+    expect(screen.getByText("No adjustment matches the filters")).toBeInTheDocument();
+  });
+
+  it("dcb_tc_172_shows_a_title_a_text_and_a_place_as_text_only", async () => {
+    const markup = "<img src=x onerror=alert(1)> [a link](https://example.com) javascript:alert(1)";
+    await openAdjustments([
+      deliveryAdjustment({ effect: "asked", title: markup, text: markup, anchor: markup }),
+    ]);
+    await userEvent.click(toggleOf("adj-1"));
+    const line = lineOf("adj-1");
+    expect(toggleOf("adj-1")).toHaveTextContent(markup);
+    expect(factsOf("adj-1")).toContainEqual(["Text", markup]);
+    expect(factsOf("adj-1")).toContainEqual(["Place", markup]);
+    expect(within(line).queryByRole("img")).toBeNull();
+    expect(within(line).queryByRole("link")).toBeNull();
+    expect(line.querySelector("img, a")).toBeNull();
+  });
+
+  it("dcb_tc_168_shows_a_kind_and_an_effect_of_a_later_minor_version_by_their_names", async () => {
+    renderWithProviders(
+      v3Tab(
+        v3View(
+          deliveryV3Record({
+            contract: "3.4.0",
+            adjustments: [deliveryAdjustment({ kind: "audit", effect: "queued" })],
+          }),
+        ),
+      ),
+    );
+    await userEvent.click(link());
+    await chooseState(/^All/);
+    expect(lineOf("adj-1")).toHaveTextContent("audit");
+    expect(lineOf("adj-1")).toHaveTextContent("queued");
+    await chooseState(/^Closed/);
+    expect(lines()).toHaveLength(1);
+  });
+
+  it("dcb_wu_036_has_no_axe_violation_with_an_opened_entry", async () => {
+    const { container } = await openAdjustments(ONE_OF_EACH);
+    await userEvent.click(toggleOf("adj-plan"));
+    expectNoAxeFindings(await axe(container));
+  });
+
+  it("dcb_wu_036_the_back_button_returns_to_the_board", async () => {
+    await openAdjustments(ONE_OF_EACH);
+    expect(link()).toHaveAttribute("aria-current", "page");
+    await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
+    expect(lines()).toHaveLength(0);
+    expect(link()).not.toHaveAttribute("aria-current");
+  });
+
+  it("dcb_wu_036_opens_before_the_plan_is_confirmed_and_goes_back_to_the_plan", async () => {
+    renderWithProviders(
+      v3Tab(v3View({ ...recordOf(ONE_OF_EACH), phase: "awaiting_confirmation" })),
+    );
+    await userEvent.click(link());
+    await userEvent.click(screen.getByRole("button", { name: "Back to the plan" }));
+    expect(screen.queryByRole("radiogroup", { name: "State" })).toBeNull();
+  });
+});
