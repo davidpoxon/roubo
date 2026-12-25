@@ -4,7 +4,7 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
 The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
@@ -48,6 +48,8 @@ Roubo reads two major versions of the record.
 | Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version) |
 | No record file                                  | [The set-up](#a-bench-with-no-delivery)    |
 | No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)  |
+
+Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
 
 A version selector reads the major version that the record names (`contract` in contract 3, `schemaVersion` or the version in `$schema` in the old contract) and picks the reader. Events are selected the same way: Roubo takes events of major 2 (the old contract) and major 3.
 
@@ -130,7 +132,7 @@ A change of the spec can give a new plan while the delivery runs, in a delivery 
 
 - When the plan changes while the dialog is open, the dialog shows the new text under the notice **The plan changed while you read it**, with **Use the new plan** in place of **Confirm plan**. Read the new text and press it, and the confirmation opens again. The bench answers 409 `PLAN_CHANGED` to a confirmation of the earlier plan and writes no control.
 - The confirmation is open in the phases running and paused. In another phase the dialog has no **Confirm plan**, and says so.
-- The hash comes from the text that the kernel wrote. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
+- The record has no field for the hash of a new plan. Roubo reads the hash from the text that the kernel wrote: the end of the title of the adjustment, or its reason once the confirmed plan changed after the proposal. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
 - After you switched the mode, the confirmation waits until the kernel has applied the switch, because it would set the old mode back. The bench answers 409 `MODE_PENDING` to a confirmation before that.
 
 ## The header
@@ -394,6 +396,8 @@ Each control goes to the kernel, which reads it at its next read of the controls
 
 A complete delivery takes no more controls, and its header has no link **Steer and control**.
 
+A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
+
 ### The state of a control
 
 Each control that the bench sends shows its state in text, so it reads the same with each color set to gray:
@@ -411,6 +415,19 @@ The last control of the panel **Delivery control** shows its state under the but
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
 While a delivery is paused, its layers wait with the reason `paused`. **Wind down** stops the delivery before its plan is done, and its phase becomes wound down. **Switch to auto**, and the **Switch to attended** that replaces it, change the mode of the delivery, and the kernel writes the new mode to the record.
+
+### After a bug or a promoted finding
+
+Once the kernel applies **Add a bug**, the bug shows in [the adjustments](#adjustments) with the effect fix unit. The kernel adds a fix unit for it to the verify gate. A delivery that waits for your final approval runs again. The bug brings up to two kinds of [decision](#the-decision-card):
+
+- **Is the bug fixed?** It comes once the fix unit has published its layer and no required check of the layer failed or waits, or once the unit is merged. It is a `gate_case` decision with no case. **Met** ends the bug, and **Not met**, with a reason, starts another round.
+- **One more round, or accept the bug?** It comes when the bug is not fixed at the round limit, or when its fix unit is skipped or retired. It is a `fix_rounds` decision with the options **one more round** and **accept the bug**.
+
+Once the kernel applies **Promote**, it raises a `choice` decision about the finding, with these options:
+
+- **add a fix unit**: the finding becomes a bug of a verify gate, as above. The option shows only when a gate covers the unit of the finding, or a verifier of a gate returned it.
+- **file an issue**: the kernel files an issue for the finding, and writes its reference to the adjustment. The option shows only when the repository has a tracker.
+- **dismiss**: nothing follows.
 
 ### Steer the delivery
 
