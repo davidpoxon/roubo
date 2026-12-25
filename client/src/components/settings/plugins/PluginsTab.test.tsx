@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ToastProvider from "../../ToastProvider";
 
@@ -100,7 +100,7 @@ beforeEach(() => {
 });
 
 describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
-  it("renders bundled and third-party sections with the Install plugin CTA", () => {
+  it("lists each installed plugin together, with the Install plugin CTA", () => {
     mockedUsePlugins.mockReturnValue({
       data: {
         hostApiVersion: "1.0.0",
@@ -119,8 +119,9 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     const installBtn = screen.getByTestId("install-plugin");
     expect(installBtn).toBeEnabled();
 
-    const cards = screen.getAllByTestId("plugin-card");
-    expect(cards).toHaveLength(2);
+    const list = screen.getByRole("region", { name: "Installed plugins" });
+    expect(within(list).getByRole("heading", { name: "GitHub.com" })).toBeInTheDocument();
+    expect(within(list).getByRole("heading", { name: "my-tool" })).toBeInTheDocument();
   });
 
   it("IP-WU-051 / IP-TC-114: card containers use CSS Grid auto-fit minmax(360px, 1fr)", () => {
@@ -150,15 +151,15 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     }
   });
 
-  it("shows the empty-state message when there are no third-party plugins", () => {
+  it("says so when no plugin is installed", () => {
     mockedUsePlugins.mockReturnValue({
-      data: { hostApiVersion: "1.0.0", plugins: [record()] },
+      data: { hostApiVersion: "1.0.0", plugins: [] },
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof _usePlugins>);
 
     render(<PluginsTab />);
-    expect(screen.getByText(/No third-party plugins installed yet/i)).toBeTruthy();
+    expect(screen.getByText("No plugins installed yet.")).toBeInTheDocument();
   });
 
   it("shows a loader while loading", () => {

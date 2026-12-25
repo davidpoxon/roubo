@@ -9,28 +9,18 @@ import InstallPluginDialog from "./InstallPluginDialog";
 const STRINGS = {
   heading: "Plugins",
   descriptionPrefix:
-    "Integrations that fetch issues into Roubo. Bundled plugins ship with the app; third-party plugins live under ",
+    "Plugins give Roubo its issue sources, component types and agents. Installed plugins live under ",
   descriptionSuffix: ".",
   pluginsDir: "~/.roubo/plugins/",
   installCta: "Install plugin",
   loadingPlugins: "Loading plugins...",
   loadFailedPrefix: "Failed to load plugins: ",
-  bundledHeading: "Bundled",
-  thirdPartyHeading: "Third-party",
-  bundledAriaLabel: "Bundled plugins",
-  thirdPartyAriaLabel: "Third-party plugins",
-  noBundled: "No bundled plugins found.",
-  noThirdParty: "No third-party plugins installed yet.",
-  thirdPartyHintPrefix: "Click ",
-  thirdPartyHintCta: "Install plugin",
-  thirdPartyHintSuffix: " to add one from a Git URL or local directory.",
+  listAriaLabel: "Installed plugins",
+  noPlugins: "No plugins installed yet.",
+  hintPrefix: "Click ",
+  hintCta: "Install plugin",
+  hintSuffix: " to add one from a Git URL or local directory.",
 };
-
-function partition(plugins: PluginRecord[]) {
-  const bundled = plugins.filter((p) => p.source === "bundled");
-  const user = plugins.filter((p) => p.source === "user");
-  return { bundled, user };
-}
 
 export default function PluginsTab() {
   const { data, isLoading, error } = usePlugins();
@@ -96,45 +86,24 @@ function PluginList({
   plugins: PluginRecord[];
   hostApiVersion: string;
 }) {
-  const { bundled, user } = partition(plugins);
   return (
-    <>
-      <section aria-label={STRINGS.bundledAriaLabel} className="space-y-3">
-        <h4 className="text-11 font-semibold uppercase tracking-label text-text-secondary">
-          {STRINGS.bundledHeading}
-        </h4>
-        {bundled.length === 0 ? (
-          <p className="text-12 text-text-secondary">{STRINGS.noBundled}</p>
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(360px,1fr))] gap-4">
-            {bundled.map((p) => (
-              <PluginCard key={p.id} plugin={p} hostApiVersion={hostApiVersion} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section aria-label={STRINGS.thirdPartyAriaLabel} className="space-y-3">
-        <h4 className="text-11 font-semibold uppercase tracking-label text-text-secondary">
-          {STRINGS.thirdPartyHeading}
-        </h4>
-        {user.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
-            <p className="text-12 text-text-secondary">{STRINGS.noThirdParty}</p>
-            <p className="mt-1 text-11 text-text-secondary">
-              {STRINGS.thirdPartyHintPrefix}
-              <span className="font-medium">{STRINGS.thirdPartyHintCta}</span>
-              {STRINGS.thirdPartyHintSuffix}
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(360px,1fr))] gap-4">
-            {user.map((p) => (
-              <PluginCard key={p.id} plugin={p} hostApiVersion={hostApiVersion} />
-            ))}
-          </div>
-        )}
-      </section>
-    </>
+    <section aria-label={STRINGS.listAriaLabel}>
+      {plugins.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+          <p className="text-12 text-text-secondary">{STRINGS.noPlugins}</p>
+          <p className="mt-1 text-11 text-text-secondary">
+            {STRINGS.hintPrefix}
+            <span className="font-medium">{STRINGS.hintCta}</span>
+            {STRINGS.hintSuffix}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(360px,1fr))] gap-4">
+          {plugins.map((p) => (
+            <PluginCard key={p.id} plugin={p} hostApiVersion={hostApiVersion} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

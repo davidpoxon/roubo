@@ -139,8 +139,8 @@ export default function PluginCard({ plugin, hostApiVersion }: Props) {
             )}
           </div>
           {/*
-            SourceLabel says where the plugin lives on THIS machine (bundled with
-            the app, or unpacked under ~/.roubo/plugins); the badge says which
+            SourceLabel says where the plugin lives on THIS machine (in the folder
+            of ROUBO_BUNDLED_PLUGINS_DIR, or under ~/.roubo/plugins); the badge says which
             marketplace source served it and at what trust level (CPHMTP-FR-006,
             #977). Different facts, so both render: the installed tab is one
             of the surfaces the persistent Unverified badge must reach, and an
