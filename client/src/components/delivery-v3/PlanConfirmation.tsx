@@ -27,11 +27,17 @@ import {
 } from "@roubo/shared/delivery-v3/selectors/plan";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
+import { usePressHold } from "../../hooks/usePressHold";
 import * as api from "../../lib/api";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import { focusRing } from "../ui/focus-ring";
-import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
+import {
+  FIELD_ERROR_CLASS,
+  FIELD_LABEL_CLASS,
+  INPUT_CLASS,
+  WAITING_PRIMARY_CLASS,
+} from "../ui/styles";
 import PermissionMode from "./PermissionMode";
 import PlanSettings from "./PlanSettings";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
@@ -60,6 +66,15 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // no mark. A confirmation that the kernel refused
 // shows its reason in the `refusal` region too (DCB-TC-042). `shownPlan` is
 // the plan that a screen fixture showed before the plan of its record.
+//
+// "Use the new plan" and "Confirm the plan" are one button element, so the
+// focus stays on it when the operator takes the new plan. The confirmation is
+// held for a moment after that press (see usePressHold): a double click takes
+// the new plan and does not confirm it. One click needs the hold too: the
+// button is the submit button before the browser ends the click, so the same
+// click submits the form. While the confirmation waits, for this
+// or for another reason, it is `aria-disabled` and sends nothing, because a
+// disabled button loses the focus.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const SELECT_CLASS = `min-w-0 rounded-control border bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
@@ -158,6 +173,7 @@ export default function PlanConfirmation({
   const [sending, setSending] = useState(false);
   const [sentSeq, setSentSeq] = useState<number | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const { held, hold } = usePressHold();
 
   const refresh = () =>
     void queryClient?.invalidateQueries({ queryKey: deliveryViewQueryKey(projectId, benchId) });
@@ -260,13 +276,14 @@ export default function PlanConfirmation({
   }
 
   async function confirm() {
+    if (held || blocked !== null) return;
     const parsed = parseSoftBudget(budget);
     if (!parsed.ok) {
       setBudgetError(parsed.error);
       return;
     }
     setBudgetError(null);
-    if (seen.hash === null || blocked !== null) return;
+    if (seen.hash === null) return;
     setSending(true);
     setSendError(null);
     try {
@@ -288,6 +305,7 @@ export default function PlanConfirmation({
   const acceptNewPlan = () => {
     setSeen(record.plan);
     setSendError(null);
+    hold();
   };
 
   const showRefusal = refusal !== null || changes !== null;
@@ -668,7 +686,8 @@ export default function PlanConfirmation({
                   type="submit"
                   variant="primary"
                   data-testid="plan-confirm"
-                  isDisabled={blocked !== null}
+                  aria-disabled={held || blocked !== null || undefined}
+                  className={WAITING_PRIMARY_CLASS}
                   aria-describedby={confirmNoteId}
                 >
                   Confirm the plan

@@ -5,7 +5,7 @@
 // (DCB-TC-192). Axe runs in the browser, which has the colors of both themes.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Adjustment, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import {
   planHash,
@@ -17,6 +17,8 @@ import {
 import { useDeliveryView } from "../../hooks/useDeliveryView";
 import { v3Tab, v3View } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
+import { PRESS_HOLD_MS } from "../../hooks/usePressHold";
+import { passTime, useFakeClockUser } from "../../test/fake-clock";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
 const PLAN_CONFIRM = "POST /projects/:projectId/benches/:benchId/delivery/v3/plan-confirm";
@@ -50,6 +52,10 @@ function LiveTab() {
 
 const confirmButton = (dialog: HTMLElement) =>
   within(dialog).queryByRole("button", { name: /^Confirm plan/ });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   server.answer(
@@ -156,7 +162,7 @@ describe("a confirmation that the record or the kernel refuses", () => {
       refusal(409, { error: "The plan changed.", code: "PLAN_CHANGED", plan_hash: H3 }),
       { control_seq: 1 },
     );
-    const user = userEvent.setup();
+    const user = useFakeClockUser();
     renderWithProviders(<LiveTab />);
     await user.click(await screen.findByRole("button", { name: OPEN }));
     const dialog = await screen.findByRole("dialog", { name: ITEM });
@@ -170,7 +176,18 @@ describe("a confirmation that the record or the kernel refuses", () => {
     );
     // No press confirms the new plan before the operator takes it.
     expect(confirmButton(dialog)).toBeNull();
-    await user.click(next);
+    // The second click of a double click, on the same button, confirms nothing.
+    await user.dblClick(next);
+    expect(confirmButton(dialog)).toHaveFocus();
+    // The dialog got smaller, so that click can land beside it: it stays open.
+    await user.click(document.body);
+    expect(dialog).toBeInTheDocument();
+    await passTime(PRESS_HOLD_MS - 100);
+    expect(confirmButton(dialog)).toHaveAttribute("aria-disabled", "true");
+    expect(server.requests(PLAN_CONFIRM)).toHaveLength(1);
+    await passTime(100);
+    expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
+    expect(confirmButton(dialog)).toHaveFocus();
     await user.click(within(dialog).getByRole("button", { name: "Confirm plan ccccccc" }));
     expect(server.requests(PLAN_CONFIRM).map(({ body }) => body)).toEqual([
       expect.objectContaining({ plan_hash: H2 }),

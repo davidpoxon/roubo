@@ -116,7 +116,7 @@ The kernel can write another plan while you read the first one. The tab keeps th
 
 - shows the notice **The plan changed after you saw it** above both columns. The notice names the new plan and each change, such as `Plan a2 has 3 changes: WU-005 changed, WU-009 is new, and WU-004 now needs WU-009.`, and each unit that left the plan
 - marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had. A unit whose only change is the units that it waits for has no badge: the notice names it. The estimates of the **Confirm** panel carry no badge, as they follow from the units
-- shows **Use the new plan** in place of **Confirm the plan**. Your budget, your mode and your changes of a model or an effort stay
+- shows **Use the new plan** in place of **Confirm the plan**. Your budget, your mode and your changes of a model or an effort stay. The confirmation opens one second after you press it, so a double click does not confirm the new plan
 
 The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice, with the title **The kernel refused your confirmation**, the reason of the kernel and the line `The delivery did not start.`
 
@@ -128,7 +128,7 @@ A change of the spec can give a new plan while the delivery runs, in a delivery 
 
 **Review the new plan** opens a dialog with the text of the plan, its hash and the reason of the kernel, when it gives one. **Confirm plan** with the start of the hash, such as **Confirm plan b81d07c**, confirms exactly that plan. The confirmation changes the plan only: it has no change of a model or an effort, and the soft budget and the mode stay as the record has them. **Not now** closes the dialog and sends nothing, and the item stays in the strip. The dialog closes when the record has no open proposal, such as after the kernel applied your confirmation or withdrew the plan.
 
-- When the plan changes while the dialog is open, the dialog shows the new text under the notice **The plan changed while you read it**, with **Use the new plan** in place of **Confirm plan**. Read the new text and press it, and the confirmation opens again. The bench answers 409 `PLAN_CHANGED` to a confirmation of the earlier plan and writes no control.
+- When the plan changes while the dialog is open, the dialog shows the new text under the notice **The plan changed while you read it**, with **Use the new plan** in place of **Confirm plan**. Read the new text and press it, and the confirmation opens again one second later. The bench answers 409 `PLAN_CHANGED` to a confirmation of the earlier plan and writes no control.
 - The confirmation is open in the phases running and paused. In another phase the dialog has no **Confirm plan**, and says so.
 - The hash comes from the text that the kernel wrote. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
 - After you switched the mode, the confirmation waits until the kernel has applied the switch, because it would set the old mode back. The bench answers 409 `MODE_PENDING` to a confirmation before that.
