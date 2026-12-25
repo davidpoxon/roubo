@@ -114,7 +114,7 @@ describe("composeUp", () => {
 });
 
 describe("composeStop", () => {
-  it("calls runCommand with stop <service> args", async () => {
+  it("stops a service with its compose file, so that its pre_stop hooks run", async () => {
     mockRunCommand.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
 
     await composeStop("roubo-project-bench-1", "docker-compose.yml", "/repo", "db");
@@ -126,7 +126,7 @@ describe("composeStop", () => {
     );
   });
 
-  it("omits the service arg when none is given so the whole project stops", async () => {
+  it("stops the services of the file when no service is given", async () => {
     mockRunCommand.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
 
     await composeStop("roubo-project-bench-1", "docker-compose.yml", "/repo");
