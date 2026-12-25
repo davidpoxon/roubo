@@ -94,14 +94,27 @@ To merge, the operator runs `/review-gate:merge-stack` for the highest layer tha
 
 Never reintroduce the legacy terms. Slot is a **bench**, application is a **project**, service is a **component**, launcher is a **tool**, prompt is a **jig**, worktree is a **workspace**. Definitions, status labels, and action labels are in [docs/brand.md](docs/brand.md#vocabulary).
 
+## Decisions
+
+When a decision is the user's to make, ask it with `AskUserQuestion`, at any point of the task. Never leave it as a question or an "if you want" offer in prose. This includes a choice that blocks the work, a criterion that looks wrong, and an optional follow-up at the end. Do not ask about a choice that the request, the code or these rules already settle: take it, and say so in the report.
+
+- Ask a decision that blocks the work when it comes up, and continue with the work that it does not block. Ask the other ones together, before the final report.
+- Ask at least one question for each decision, and at most four questions in each call. Make more calls when there are more decisions.
+- Put the context that the user needs in the question itself, because the user may not see the text before the call.
+- Give two to four options, each with a short consequence, and put the recommended option first. When a decision has more alternatives, split it into more than one question. Or offer the strongest ones, and let the automatic "Other" answer cover the rest.
+- After the user answers, act on each answer in the same session, then report what you did.
+- A note that asks for no choice (a risk, a limit, an observation) stays in the report, not in a question.
+- An agent without `AskUserQuestion` (a subagent, or a headless `claude -p` run) does not make the decision itself. It returns each decision in its final report as a question. The question has two to four options, a short consequence for each, and the recommended option first. A calling session then asks the user with `AskUserQuestion`. A headless run leaves the questions in its output for the person who ran it.
+- When an agent file, a brief or a skill says who makes a decision, or how to ask it, follow that instead. This includes a skill that needs a typed answer, or a question copied with no change.
+
 ## Working agreements
 
 - Configuration is `roubo.yaml`. Do not propose `settings.json` or other JSON alternatives.
 - Deferred work is cited by issue number. File the GitHub issue first, then write the reference inline (`#119`). Never "a follow-up issue", never the issue title alone, and never an inline description instead of the filed issue.
 - A PR is done when CI is green, main merges cleanly, and every review comment is resolved.
-- When a design decision needs input, offer three or more concrete options in plain language. No ASCII diagrams.
+- When a design decision needs input, ask it as "Decisions" says, with three or four concrete options in plain language. No ASCII diagrams.
 - Delegate narrowly. Subagents are for read-only exploration you would otherwise do serially across unrelated areas; cap at three concurrent for one task. Implementation, refactors, and anything that writes to the tree stay in this thread. An independent pre-push review (below) is the one other use: a session cannot review code it just wrote.
-- The issue is the spec. Before finishing, list each acceptance criterion and how the change meets it. If a criterion looks wrong, say so. Do not quietly skip or reshape it.
+- The issue is the spec. Before finishing, list each acceptance criterion and how the change meets it. If a criterion looks wrong, ask the user, as "Decisions" says. Do not quietly skip or reshape it.
 - Bugs: reproduce first, then a failing test, then the fix. If it does not reproduce, or is already fixed on the branch, stop and report.
 - Before you write a test, read [docs/testing.md](docs/testing.md). In short: test only production code, at the lowest level that can see the behaviour, with no exception for a test that is the only test of a spec case.
 - When a fix applies at one site, search for sibling sites and callers with the same defect and fix them in the same change.
