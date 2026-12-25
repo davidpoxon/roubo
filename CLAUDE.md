@@ -107,6 +107,6 @@ Never reintroduce the legacy terms. Slot is a **bench**, application is a **proj
 - When a fix applies at one site, search for sibling sites and callers with the same defect and fix them in the same change.
 - Before committing, grep for prose that describes what you changed (comments, docstrings, docs, specs) and correct what is now false. Claim no more than the evidence shows.
 - Stage by explicit path, never `git add -A` or `git add .`. Commit with `-s` for the DCO sign-off, unless the commit is authored by `poxon-agent[bot]`: a bot cannot certify the DCO, so its commits carry no `Signed-off-by` line.
-- Review before pushing: run the pre-push checklist first, then have the branch's diff reviewed against the issue by someone fresh who did not write it. A new commit means reviewing again.
+- Review before pushing: run the pre-push checklist first, then have the branch's diff reviewed against the issue by someone fresh who did not write it, and fix each finding that holds up. After a new commit, have only the new changes reviewed. A rebase that leaves the diff unchanged needs no new review. When a finding is about a layer below yours, do not fix it in your layer: report it, and push your layer.
 - Never merge. Merging is the user's action.
 - Size written deliverables to their content, not to a default. Match the length and section depth of the nearest existing example of the same artifact in this repo.
