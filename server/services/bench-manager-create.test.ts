@@ -129,9 +129,10 @@ describe("createBench", () => {
   });
 
   it.each([
-    [2, "takes another number than", 5],
-    [1, "takes, when no other is free, the number of", 1],
-  ])("%i: %s a removed bench whose containers wait for the sweep (#2065)", (id, _, max) => {
+    [2, "takes another number than", 5, { projectId: "test-project" }],
+    [2, "takes, with the ledger of v0.4.5, another number than", 5, {}],
+    [1, "takes, when no other is free, the number of", 1, { projectId: "test-project" }],
+  ])("%i: %s a removed bench whose containers wait for the sweep (#2065)", (id, _, max, key) => {
     const config = makeConfig({ benches: { max } });
     setupCreateBenchMocks({ project: makeProject({ config }) });
     setupProcessMocks();
@@ -140,8 +141,8 @@ describe("createBench", () => {
     );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
+        ...key,
         pluginId: "database",
-        projectId: "test-project",
         benchId: 1,
         processIds: [],
         composeProjects: ["roubo-test-project-bench-1"],

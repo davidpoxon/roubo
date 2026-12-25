@@ -659,8 +659,14 @@ function findNextBenchNumber(projectId: string, maxBenches: number): number | nu
   const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter((n) => !usedIds.has(n));
   // The containers of a bench that was removed by force can wait for the startup
   // sweep. A new bench of the same number would get their data, so take another
-  // number when there is one (#2065).
-  return free.find((n) => !canHaveContainers(projectId, n)) ?? free[0] ?? null;
+  // number when there is one (#2065). By name: a row written before #1499 names no
+  // project.
+  const inLedger = ledger
+    .getAllEntries()
+    .flatMap((row) => [...row.composeProjects, ...(row.stoppedComposeProjects ?? [])]);
+  const isClean = (n: number) =>
+    !inLedger.includes(dockerService.getComposeProjectName(projectId, n));
+  return free.find(isClean) ?? free[0] ?? null;
 }
 
 /**
@@ -2598,8 +2604,8 @@ function clearBenchRuntimeState(
   // Drop this bench's cached ProvisionDescriptors (#888, CP-TC-002). Now
   // that provisionComponent trusts the descriptor cache on start rather than
   // re-translating, a leftover entry keyed on this (projectId, benchId, component)
-  // would be served to a DIFFERENT bench that reuses this id (findNextBenchNumber
-  // returns the lowest free id), launching it with a stale descriptor from the
+  // would be served to a DIFFERENT bench that reuses this id (see
+  // findNextBenchNumber), launching it with a stale descriptor from the
   // cleared bench's config. This is the same id-reuse leak the audit-log and
   // broker-context clears above prevent. Runs after the docker-down step that
   // reads these descriptors to tear compose projects down.
@@ -2633,8 +2639,8 @@ function ledgerRowBench(entry: ResourceOwnershipEntry): string {
 }
 
 /**
- * Drops a ledger row, but for the compose projects that a failed `down` left and
- * those that a Stop stopped (#2052).
+ * Drops a ledger row, but for the compose projects that Docker did not stop or take
+ * down, and those that the ledger lists as stopped (#2052).
  */
 function releaseLedgerRow(entry: ResourceOwnershipEntry, stillUp: string[]): void {
   const { pluginId, projectId, benchId } = entry;

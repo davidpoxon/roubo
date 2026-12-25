@@ -502,7 +502,7 @@ describe("startAllComponents / stopAllComponents", () => {
     benchManager.teardownBench("test-project", 1, false);
     await oneTurn();
 
-    // A new bench reusing id 1 (findNextBenchNumber returns the lowest free id) must
+    // A new bench reusing id 1 (see findNextBenchNumber) must
     // NOT inherit the cleared bench's cached descriptor: re-establish bench 1, start
     // again, and translate should run a second time rather than serve the previous
     // generation's descriptor.
