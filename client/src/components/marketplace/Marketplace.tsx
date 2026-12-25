@@ -12,6 +12,7 @@ import {
 } from "react-aria-components";
 import { stampAriaModal } from "../../lib/aria-modal";
 import { AlertTriangle, CloudOff, Loader2, Search, ShieldAlert, ShieldCheck } from "lucide-react";
+import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type {
   InstallErrorCode,
   InstallPreview,
@@ -466,7 +467,11 @@ export default function Marketplace() {
 
         {data && data.source !== "network" && (
           <div className="mb-5">
-            <MarketplaceOfflineBanner source={data.source} fetchedAt={data.fetchedAt} />
+            <MarketplaceOfflineBanner
+              source={data.source}
+              fetchedAt={data.fetchedAt}
+              refused={sources.find((s) => s.id === FIRST_PARTY_SOURCE_ID)?.refused}
+            />
           </div>
         )}
 

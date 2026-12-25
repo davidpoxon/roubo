@@ -84,8 +84,8 @@ function installErrorStatus(code: InstallErrorCode): number {
     // install/update is paused: 503 Service Unavailable.
     case "marketplace-unreachable":
       return 503;
-    // An unverified catalog should never reach an install/update, but map it
-    // defensively to 502 Bad Gateway.
+    // The marketplace answered with a catalog that Roubo refused (#2083): 502 Bad
+    // Gateway.
     case "catalog-unverified":
       return 502;
     case "internal":
@@ -164,8 +164,8 @@ router.get("/plugins", async (req, res) => {
       sourceId,
     });
     // Forward the first-party catalog's provenance so the client can render the
-    // offline / staleness banner when the marketplace was unreachable (the
-    // catalog degraded to its cache, source !== "network"; #851), plus the
+    // offline / staleness banner when the marketplace gave no catalog that could be
+    // verified (it degraded to its cache, source !== "network"; #851), plus the
     // per-source status of every source in the fan-out so a single dead source
     // renders as unavailable while the rest list normally (#962).
     const body: MarketplaceCatalogResponse = {

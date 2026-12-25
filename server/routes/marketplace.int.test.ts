@@ -10,6 +10,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceCatalogEntry } from "@roubo/shared";
 import router from "./marketplace.js";
+import { prefetch } from "../services/catalog-client.js";
+import { FIRST_PARTY_URL } from "../services/marketplace-sources-state.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
 import { invalidateSourceClient } from "../services/marketplace.js";
 import { getRouboDir } from "../services/state.js";
@@ -106,6 +108,19 @@ describe("GET /plugins", () => {
       fetchedAt: online.fetchedAt,
     });
     expect(lines).toHaveLength(1);
+  });
+
+  // CPHM-TC-049 (#2083): the client says that the marketplace answered.
+  it("lists the last catalog, and names the refused one, when the marketplace sends an unsigned one", async () => {
+    await publish([released("redis")]);
+    expectConsole("warn", "failed verification");
+    putOnline(FIRST_PARTY_URL, unsignedCatalog([released("valkey")]));
+    await prefetch();
+    expect(await list()).toMatchObject({
+      listings: [{ id: "redis" }],
+      source: "cache",
+      sources: [{ id: FIRST_PARTY_SOURCE_ID, refused: ["network"] }],
+    });
   });
 
   // CPHM-FR-009 (#993): the app has no catalog of its own to fall back on.
@@ -255,6 +270,18 @@ describe.each([
     await goOffline();
     const { body } = await post().expect(503);
     expect(body.code).toBe("marketplace-unreachable");
+  });
+
+  it("refuses with 502 while the marketplace sends a catalog that is not signed (#2083)", async () => {
+    await publish([released(id)]);
+    expectConsole("warn", "failed verification");
+    putOnline(FIRST_PARTY_URL, unsignedCatalog([released(id)]));
+    await prefetch();
+    const { body } = await post().expect(502);
+    expect(body).toEqual({
+      error: expect.stringContaining("sent a catalog that Roubo could not verify"),
+      code: "catalog-unverified",
+    });
   });
 
   it("answers 500 when it has no place for the release", async () => {
