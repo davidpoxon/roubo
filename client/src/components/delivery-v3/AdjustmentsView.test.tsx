@@ -15,7 +15,7 @@ import type {
 import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { expectNoAxeFindings } from "../../test/axe";
 import { sentV3Controls, v3Tab, v3View } from "../../test/delivery-v3";
-import { server } from "../../test/fake-server";
+import { refusal, server } from "../../test/fake-server";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { deliveryAdjustment } from "../../../../shared/test/delivery-v3";
@@ -386,6 +386,20 @@ describe("the button Promote", () => {
       expect(promote("ADJ-004")).toBeNull();
     },
   );
+
+  it("dcb_wu_037_shows_why_the_bench_refused_a_send", async () => {
+    server.answer(
+      "POST /projects/:projectId/benches/:benchId/delivery/v3/controls",
+      refusal(409, { error: "The phase does not permit it", code: "PHASE_REFUSES" }),
+    );
+    const { rerender } = await openNotice();
+    await userEvent.click(promote("ADJ-004") as HTMLElement);
+    await within(lineOf("ADJ-004")).findByRole("alert");
+    rerender(v3Tab(v3View({ ...recordOf([NOTICE, DISMISSED]), phase: "wound_down" })));
+    expect(within(lineOf("ADJ-004")).getByRole("alert")).toHaveTextContent(
+      "The phase does not permit it",
+    );
+  });
 
   it("dcb_tc_174_promotes_with_the_keyboard", async () => {
     const { container } = await openNotice();

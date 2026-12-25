@@ -9,7 +9,7 @@ import { axe } from "vitest-axe";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { expectNoAxeFindings } from "../../test/axe";
 import { sentV3Controls, v3Tab, v3View } from "../../test/delivery-v3";
-import { server } from "../../test/fake-server";
+import { refusal, server } from "../../test/fake-server";
 import { pasteInto } from "../../test/fields";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
@@ -108,12 +108,56 @@ describe("the form Add a bug", () => {
     expect(sentV3Controls()).toHaveLength(1);
   });
 
+  it("dcb_wu_037_picks_no_other_gate_when_the_chosen_one_leaves_the_record", async () => {
+    const { rerender } = await openScreen();
+    await userEvent.click(addButton());
+    await chooseGate(/^G-002/);
+    await fillIn();
+    rerender(v3Tab(v3View(recordOf({ gates: [gate("G-001"), gate("G-003")] }))));
+    await userEvent.click(send());
+    expect(faults()).toEqual(["Choose a verify gate."]);
+    expect(sentV3Controls()).toEqual([]);
+  });
+
+  it("dcb_wu_037_shows_why_the_bench_refused_a_send_and_keeps_the_values", async () => {
+    server.answer(
+      "POST /projects/:projectId/benches/:benchId/delivery/v3/controls",
+      refusal(409, {
+        error: "The phase wound down does not permit fix.add",
+        code: "PHASE_REFUSES",
+      }),
+    );
+    const { rerender } = await openScreen();
+    await userEvent.click(addButton());
+    await fillIn();
+    await userEvent.click(send());
+    await within(dialog()).findByRole("alert");
+    rerender(v3Tab(v3View(recordOf({ phase: "wound_down" }))));
+    expect(faults()).toEqual(["The phase wound down does not permit fix.add"]);
+    expect(field("Title")).toHaveValue("No count");
+    expect(send()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("dcb_wu_037_keeps_the_values_while_the_form_is_closed", async () => {
+    await openScreen();
+    await userEvent.click(addButton());
+    await chooseGate(/^G-002/);
+    await fillIn();
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Close" }));
+    await userEvent.click(addButton());
+    expect(gateMenu()).toHaveTextContent("G-002");
+    expect(field("Title")).toHaveValue("No count");
+  });
+
   it("dcb_tc_177_gives_no_button_with_no_gate", async () => {
     const { rerender } = await openScreen();
     await userEvent.click(addButton());
     rerender(v3Tab(v3View(recordOf({ gates: [] }))));
+    // The open form stays with what the operator wrote, and sends nothing.
+    expect(dialog()).toHaveTextContent("The delivery has no verify gate.");
+    expect(send()).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "Add a bug" })).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each(["wound_down", "complete"] as const)(

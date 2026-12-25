@@ -9,7 +9,7 @@ import {
   type AdjustmentFilter,
 } from "@roubo/shared/delivery-v3/selectors/adjustments";
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
-import type { V3ControlEntry } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import { lastControlOf, type V3ControlEntry } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { keyText } from "@roubo/shared/delivery-v3/selectors/owed";
 import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
@@ -17,9 +17,9 @@ import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
-import AddBugForm from "./AddBugForm";
+import AddBugForm, { type BugDraft } from "./AddBugForm";
 import ControlState from "./ControlState";
-import { RAIL_PANEL } from "./panel-classes";
+import { RAIL_PANEL, SENT_BUTTON_CLASS } from "./panel-classes";
 
 // The screen "Adjustments" of the v3 Delivery tab (DCB-WU-036). The link
 // "Adjustments" of the header opens it in place of the strip, the board and
@@ -60,15 +60,21 @@ export default function AdjustmentsView({
   const titleId = useId();
   // The time of the view, so a time of another day names its day.
   const { record, now } = view;
-  const { sent } = useV3Control(projectId, benchId);
-  const controls = useV3ControlEntries(view, sent);
-  const canAddBug =
-    record.gates.length > 0 && controlAvailability(record.phase, "fix.add").available;
+  // The send of the form of a bug. It lives here, so a failure stays when the
+  // dialog closes.
+  const bug = useV3Control(projectId, benchId);
+  const controls = useV3ControlEntries(view, bug.sent);
+  const lastBug = lastControlOf(controls, "fix.add");
+  const bugPhase = controlAvailability(record.phase, "fix.add");
+  const bugBlocked = !bugPhase.available
+    ? bugPhase.reason
+    : record.gates.length === 0
+      ? "The delivery has no verify gate."
+      : null;
+  const canAddBug = bugBlocked === null;
   const canPromote = controlAvailability(record.phase, "finding.promote").available;
   const [adding, setAdding] = useState(false);
-  // The form closes once the record permits no bug, and stays closed when it
-  // permits one again.
-  if (adding && !canAddBug) setAdding(false);
+  const [draft, setDraft] = useState(() => emptyBug(record));
   const [filter, setFilter] = useState<AdjustmentFilter>("open");
   const [kind, setKind] = useState(EACH_KIND);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -99,6 +105,14 @@ export default function AdjustmentsView({
     setOpened(next);
   }
 
+  // The form keeps what the operator wrote until the kernel applied it.
+  function openForm() {
+    if (lastBug?.status === "applied" || draft.ref + draft.title + draft.text === "") {
+      setDraft(emptyBug(record));
+    }
+    setAdding(true);
+  }
+
   const noneOpen = filter === "open" && counts.open === 0;
 
   return (
@@ -115,17 +129,22 @@ export default function AdjustmentsView({
           Adjustments
         </h2>
         {canAddBug && (
-          <Button size="sm" className="ml-auto" onPress={() => setAdding(true)}>
+          <Button size="sm" className="ml-auto" onPress={openForm}>
             Add a bug
           </Button>
         )}
       </div>
-      {adding && canAddBug && (
+      {adding && (
         <AddBugForm
-          view={view}
-          projectId={projectId}
-          benchId={benchId}
+          record={record}
+          draft={draft}
+          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+          onSend={(request) => void bug.send(request)}
           onClose={() => setAdding(false)}
+          blocked={bugBlocked}
+          sending={bug.sending}
+          error={bug.error}
+          last={lastBug}
         />
       )}
       <Segments
@@ -178,6 +197,11 @@ function promotionOf(controls: readonly V3ControlEntry[], id: string): V3Control
       .filter((control) => control.kind === "finding.promote" && control.data.adjustment === id)
       .at(-1) ?? null
   );
+}
+
+// The empty form of a bug, on the first verify gate of the record.
+function emptyBug(record: Pick<DeliveryV3View["record"], "gates">): BugDraft {
+  return { gate: record.gates[0]?.unit ?? "", ref: "", title: "", text: "" };
 }
 
 // One group of segments, of which one is selected (DESIGN.md Mode switch).
@@ -248,6 +272,9 @@ function Entry({
 }) {
   const detailId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
+  // The send of "Promote". The line stays while its entry closes and opens, so
+  // one press writes one control, and a failure stays.
+  const promote = useV3Control(projectId, benchId);
   return (
     <li data-testid="v3-adjustment" data-adjustment={entry.id} className="min-w-0">
       <button
@@ -289,18 +316,27 @@ function Entry({
               </div>
             ))}
           </dl>
-          {(canPromote || promotion !== null) && (
+          {(canPromote || promotion !== null || promote.error !== null) && (
             <div className="flex min-w-0 flex-col items-start gap-1.5 px-3 pb-2">
               {canPromote && (
                 <PromoteButton
-                  adjustment={entry.id}
-                  projectId={projectId}
-                  benchId={benchId}
-                  pending={promotion?.status === "sent"}
+                  pending={promote.sending || promotion?.status === "sent"}
+                  onPress={() =>
+                    void promote.send({
+                      kind: "finding.promote",
+                      target: null,
+                      data: { adjustment: entry.id },
+                    })
+                  }
                   fallbackRef={toggleRef}
                 />
               )}
               {promotion !== null && <ControlState entry={promotion} />}
+              {promote.error !== null && (
+                <p role="alert" className={FIELD_ERROR_CLASS}>
+                  {promote.error}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -309,23 +345,18 @@ function Entry({
   );
 }
 
-// The button "Promote" of a notice. While its control is sent, it is pending:
-// it takes no press and keeps the focus. When a new record takes the button
+// The button "Promote" of a notice. While its control is sent, it is off: it
+// sends nothing and keeps the focus. When a new record takes the button
 // away while it has the focus, the focus goes to the line of its entry.
 function PromoteButton({
-  adjustment,
-  projectId,
-  benchId,
   pending,
+  onPress,
   fallbackRef,
 }: {
-  adjustment: string;
-  projectId: string;
-  benchId: number;
   pending: boolean;
+  onPress: () => void;
   fallbackRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const { send, sending, error } = useV3Control(projectId, benchId);
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const button = ref.current;
@@ -335,20 +366,16 @@ function PromoteButton({
     };
   }, [fallbackRef]);
   return (
-    <>
-      <Button
-        ref={ref}
-        size="sm"
-        isPending={sending || pending}
-        onPress={() => void send({ kind: "finding.promote", target: null, data: { adjustment } })}
-      >
-        Promote
-      </Button>
-      {error !== null && (
-        <p role="alert" className={FIELD_ERROR_CLASS}>
-          {error}
-        </p>
-      )}
-    </>
+    <Button
+      ref={ref}
+      size="sm"
+      aria-disabled={pending || undefined}
+      className={SENT_BUTTON_CLASS}
+      onPress={() => {
+        if (!pending) onPress();
+      }}
+    >
+      Promote
+    </Button>
   );
 }

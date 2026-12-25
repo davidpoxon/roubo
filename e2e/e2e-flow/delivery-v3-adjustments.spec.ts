@@ -1,13 +1,10 @@
 import { expect, test } from "@playwright/test";
-import type {
-  DeliveryV3Adjustment,
-  DeliveryV3Decision,
-  DeliveryV3Record,
-} from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3Adjustment, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { resetWithScenario } from "./_support/scenario.js";
 import { ScriptedKernel, createScriptedBench } from "./_support/scripted-kernel.js";
-import { deliveryAdjustment, v3Layer } from "../../shared/test/delivery-v3.js";
+import { deliveryAdjustment, v3Decision, v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab, postedControl } from "./_support/delivery-page.js";
+import { expectNoWcagAaViolationsBothThemes, injectAxe } from "./_support/axe-contrast.js";
 
 // The screen "Adjustments" of a delivery of contract 3.1.0, in the BUILT app
 // (DCB-WU-037).
@@ -41,25 +38,16 @@ const BUG = deliveryAdjustment({
 
 const QUESTION = "Is the bug ADJ-001 fixed?";
 
-const DECISION: DeliveryV3Decision = {
+const DECISION = v3Decision({
   id: "D-1",
   kind: "gate_case",
   unit: "G-001",
-  case: null,
   question: QUESTION,
   options: ["Met", "Not met"],
   default: null,
-  evidence: "The fix unit of the bug is merged.",
-  significant: true,
-  status: "raised",
-  answer: null,
-  rationale: null,
   affected_units: ["G-001"],
-  by: null,
-  note: null,
   raised_at: new Date().toISOString(),
-  resolved_at: null,
-};
+});
 
 test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", () => {
   test.beforeEach(async ({ request }) => {
@@ -103,6 +91,8 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       await form.getByRole("textbox", { name: "Issue" }).fill("#451");
       await form.getByRole("textbox", { name: "Title" }).fill(String(BUG.title));
       await form.getByRole("textbox", { name: "Text" }).fill(String(BUG.text));
+      await injectAxe(page);
+      await expectNoWcagAaViolationsBothThemes(page, "the form Add a bug");
       const sent = postedControl(page);
       await form.getByRole("button", { name: "Send the bug" }).click();
       expect((await sent).status(), `${STORE}: the bug is written`).toBe(201);
@@ -128,6 +118,8 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       await expect(stateFilter.getByRole("radio", { name: "Open 1" }), LIST).toBeChecked();
       await expect(line, LIST).toContainText("fix unit");
       await expect(line, LIST).toContainText("operator");
+      await line.getByRole("button").click();
+      await expectNoWcagAaViolationsBothThemes(page, "the screen Adjustments");
       await back();
     });
 
