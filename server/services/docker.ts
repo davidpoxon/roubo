@@ -17,7 +17,8 @@ interface StartingCommand {
   ended: Promise<RunCommandResult>;
 }
 
-const TAKEN_DOWN = "The start was stopped, because the containers of the bench were taken down.";
+const TAKEN_DOWN =
+  "The start was ended, because the containers of the bench were stopped or taken down.";
 
 /** The commands that start containers now, by compose project. */
 const startingCommands = new Map<string, Set<StartingCommand>>();

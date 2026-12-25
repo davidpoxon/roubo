@@ -4,6 +4,7 @@ import {
   benchManager,
   claudeSettingsLocal,
   dockerService,
+  ledgerService,
   execModule,
   fs,
   gitHelpers,
@@ -125,6 +126,29 @@ describe("createBench", () => {
     expect(() => benchManager.createBench("test-project")).toThrow(
       expect.objectContaining({ code: "NO_BENCHES" }),
     );
+  });
+
+  it.each([
+    [2, "takes another number than", 5],
+    [1, "takes, when no other is free, the number of", 1],
+  ])("%i: %s a removed bench whose containers wait for the sweep (#2065)", (id, _, max) => {
+    const config = makeConfig({ benches: { max } });
+    setupCreateBenchMocks({ project: makeProject({ config }) });
+    setupProcessMocks();
+    vi.mocked(dockerService.getComposeProjectName).mockImplementation(
+      (projectId, benchNumber) => `roubo-${projectId}-bench-${benchNumber}`,
+    );
+    vi.mocked(ledgerService.getAllEntries).mockReturnValue([
+      {
+        pluginId: "database",
+        projectId: "test-project",
+        benchId: 1,
+        processIds: [],
+        composeProjects: ["roubo-test-project-bench-1"],
+      },
+    ]);
+
+    expect(benchManager.createBench("test-project").id).toBe(id);
   });
 
   it("assigns different bench IDs when called concurrently", () => {

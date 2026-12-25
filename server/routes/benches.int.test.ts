@@ -947,6 +947,14 @@ describe("the components of a bench", () => {
         expect(ledger.getAllEntries()).toEqual([]);
       });
 
+      it("are listed as stopped for each plugin when one of the plugins crashes", async () => {
+        expectConsole("info", "pre-restart cleanup: stopped the containers of roubo-p1-bench-1");
+        ledger.recordComposeProject("another", "p1", 1, project);
+        await benchManager.handleComponentPluginPreRestart("runner");
+        const stopped = { composeProjects: [], stoppedComposeProjects: [project] };
+        expect(ledger.getAllEntries()).toMatchObject([stopped, stopped]);
+      });
+
       it("run on when the user assigned them to a component", async () => {
         await start("cache").expect(200);
         await assign({ containerId: "cache", component: "db" }).expect(200);

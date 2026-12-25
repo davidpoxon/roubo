@@ -656,10 +656,11 @@ function findNextBenchNumber(projectId: string, maxBenches: number): number | nu
       usedIds.add(bench.id);
     }
   }
-  for (let i = 1; i <= maxBenches; i++) {
-    if (!usedIds.has(i)) return i;
-  }
-  return null;
+  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter((n) => !usedIds.has(n));
+  // The containers of a bench that was removed by force can wait for the startup
+  // sweep. A new bench of the same number would get their data, so take another
+  // number when there is one (#2065).
+  return free.find((n) => !canHaveContainers(projectId, n)) ?? free[0] ?? null;
 }
 
 /**
@@ -2648,16 +2649,18 @@ function releaseLedgerRow(entry: ResourceOwnershipEntry, stillUp: string[]): voi
 /**
  * Stops the containers of a compose project that the ledger lists as up. As after a
  * Stop, the next start of the bench finds their data, and a Clear takes them down
- * (#2065). When the bench is gone, nothing needs them, and they go with their data.
+ * (#2065). One that the user assigned to a component of the bench runs on. When the
+ * bench is gone, nothing needs them, and they go with their data. Returns what it
+ * did, for the log.
  */
-async function reapComposeProject(composeProject: string): Promise<void> {
+async function reapComposeProject(composeProject: string): Promise<string> {
   const bench = [...benches.values()].find(
     ({ projectId, id }) => dockerService.getComposeProjectName(projectId, id) === composeProject,
   );
   if (!bench) {
     await dockerService.composeDownByProject(composeProject);
     ledger.removeComposeProject(composeProject);
-    return;
+    return `took down ${composeProject} with its volumes`;
   }
   const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
   await dockerService.stopRunningContainers(composeProject, assigned);
@@ -2667,6 +2670,7 @@ async function reapComposeProject(composeProject: string): Promise<void> {
     ledger.recordComposeProject(pluginId, bench.projectId, bench.id, composeProject);
     ledger.stopComposeProject(pluginId, bench.projectId, bench.id, composeProject);
   }
+  return `stopped the containers of ${composeProject}`;
 }
 
 /** The ledger rows of a bench, one for each plugin that started something in it. */
@@ -2798,18 +2802,18 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
     const stillUp: string[] = [];
     for (const composeProject of entry.composeProjects) {
       try {
-        await reapComposeProject(composeProject);
+        const done = await reapComposeProject(composeProject);
         // Log the success at a normal level (#894): a silent one left the cleanup
         // unobservable.
         console.info(
-          `[bench-manager] pre-restart cleanup: stopped the containers of ${composeProject} for ` +
-            `plugin '${pluginId}' ${ledgerRowBench(entry)}`,
+          `[bench-manager] pre-restart cleanup: ${done} for plugin '${pluginId}' ` +
+            ledgerRowBench(entry),
         );
       } catch (err) {
         stillUp.push(composeProject);
         console.warn(
-          `[bench-manager] pre-restart cleanup: stopping the containers of ${composeProject} ` +
-            `failed for plugin '${pluginId}' ${ledgerRowBench(entry)}: ${err}`,
+          `[bench-manager] pre-restart cleanup of ${composeProject} failed for ` +
+            `plugin '${pluginId}' ${ledgerRowBench(entry)}: ${err}`,
         );
       }
     }
@@ -2827,8 +2831,8 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
  * down during the crash window) is skipped.
  */
 export async function handleComponentPluginRestarted(pluginId: string): Promise<void> {
-  // The pre-restart hook clears the ledger, so re-provision is driven from the
-  // live bench model. Auto-recovery (AC4) is scoped per component: re-launch only
+  // The pre-restart hook leaves nothing of the plugin in the ledger as up, so
+  // re-provision is driven from the live bench model. Auto-recovery (AC4) is scoped per component: re-launch only
   // a component bound to this plugin whose last observed status was `running` or
   // `starting`, so components the user had stopped (or never started) are left
   // untouched. The scope is deliberately per-component, not per-bench: in a
@@ -3106,8 +3110,8 @@ export async function sweepOrphanedComposeProjects(): Promise<void> {
       } catch (err) {
         stillUp.push(composeProject);
         console.warn(
-          `[bench-manager] startup sweep: stopping the containers of ${composeProject} failed ` +
-            `for plugin '${entry.pluginId}' ${ledgerRowBench(entry)}: ${err}`,
+          `[bench-manager] startup sweep of ${composeProject} failed for ` +
+            `plugin '${entry.pluginId}' ${ledgerRowBench(entry)}: ${err}`,
         );
       }
     }

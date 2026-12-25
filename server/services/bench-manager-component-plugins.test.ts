@@ -567,7 +567,7 @@ describe("handleComponentPluginPreRestart", () => {
   it("stops every owned process and compose project, then clears the ledger entry (AC1, AC2)", async () => {
     expectConsole(
       "info",
-      "pre-restart cleanup: stopped the containers of roubo-test-project-bench-1",
+      "pre-restart cleanup: took down roubo-test-project-bench-1 with its volumes",
     );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
       {
@@ -592,7 +592,7 @@ describe("handleComponentPluginPreRestart", () => {
     // A successful pre-restart teardown is observable at a normal level.
     expectConsole(
       "info",
-      "[bench-manager] pre-restart cleanup: stopped the containers of roubo-test-project-bench-1 " +
+      "[bench-manager] pre-restart cleanup: took down roubo-test-project-bench-1 with its volumes " +
         "for plugin 'process' project 'test-project' bench 1",
     );
     vi.mocked(ledgerService.getAllEntries).mockReturnValue([
