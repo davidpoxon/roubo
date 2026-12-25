@@ -123,6 +123,31 @@ describe("readComposeProjectState", () => {
   });
 });
 
+describe("stopRunningContainers", () => {
+  const container = (Id: string, project?: string) => ({
+    Id: Id.padEnd(64, "0"),
+    Labels: project === undefined ? {} : { "com.docker.compose.project": project },
+  });
+
+  it("stops the containers of the project, but for the ones to keep", async () => {
+    mockListContainers.mockResolvedValue([
+      container("a", "p"),
+      container("b", "p"),
+      container("c", "another"),
+      container("d"),
+    ]);
+    mockRunCommand.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    await stopRunningContainers("p", ["b".padEnd(12, "0")]);
+
+    expect(mockRunCommand).toHaveBeenCalledExactlyOnceWith(
+      "docker",
+      ["stop", "a".padEnd(64, "0")],
+      process.cwd(),
+    );
+  });
+});
+
 describe("composeUp", () => {
   const baseOpts = {
     composeFile: "docker-compose.yml",

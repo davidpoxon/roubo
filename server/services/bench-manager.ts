@@ -4375,8 +4375,10 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   }
 
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
+  const hadContainers = canHaveContainers(projectId, benchId);
+  const couldBeUp = canComposeProjectBeUp(projectId, benchId);
   const composeOwners = ledgerRowsOf(projectId, benchId)
-    .filter((entry) => entry.composeProjects.includes(composeProject))
+    .filter((entry) => entry.composeProjects.length > 0 || entry.stoppedComposeProjects?.length)
     .map((entry) => entry.pluginId);
 
   // One that does not stop, as when Docker does not run, holds up no other (#2052).
@@ -4389,15 +4391,22 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   for (const id of ledgerProcessIds(projectId, benchId)) {
     await processManager.stopProcess(id);
   }
-  // A component that the user gave another container does not stop its first one (#2061).
-  if (composeOwners.length > 0) {
+  // A component that the user gave another container does not stop its first one, also
+  // when each component was stopped before, and the ledger lists the project as
+  // stopped (#2061).
+  if (hadContainers) {
     const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
-    await dockerService.stopRunningContainers(composeProject, assigned).catch((err: unknown) => {
-      for (const pluginId of composeOwners) {
-        ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+    try {
+      await dockerService.stopRunningContainers(composeProject, assigned);
+    } catch (err) {
+      const isDockerOff = (await dockerService.hasComposeResources(composeProject)) === undefined;
+      if (couldBeUp || !isDockerOff) {
+        for (const pluginId of composeOwners) {
+          ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+        }
+        failures.push(err);
       }
-      failures.push(err);
-    });
+    }
   }
   // The ledger keeps what can run on.
   if (failures.length > 0) throw failures[0];

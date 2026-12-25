@@ -767,6 +767,24 @@ describe("the components of a bench", () => {
         expect(running()).toEqual([]);
       });
 
+      it("stop with their bench after each component was stopped", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        for (const name of ["db", "cache"]) {
+          await request(app).post(`${url}/components/${name}/stop`).expect(200);
+        }
+        expect(running()).toEqual(["db"]);
+
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
+
+      it("need no Docker for a second Stop", async () => {
+        await stop().expect(200);
+        fs.writeFileSync(inDocker("off"), "");
+        const res = await stop();
+        expect(res.status).toBe(200);
+      });
+
       it("leave the assigned one when it is of the same compose project", async () => {
         fs.writeFileSync(inDocker(`${getComposeProjectName("p1", 1)}/of-the-user`), "up");
         await assign({ containerId: "of-the-user", component: "db" }).expect(200);
