@@ -20,7 +20,7 @@
   "scripts": {
     "start": "electron-forge start",
     "start:dev": "cross-env ROUBO_DEV=1 electron-forge start",
-    "build": "tsc",
+    "build": "tsc && tsc -p tsconfig.test.json",
     "postinstall": "node ../scripts/postinstall/fix-node-pty-spawn-helper.mjs",
     "prepackage:deps": "npm install --prefix . --omit=dev --no-save --package-lock=false --workspaces=false --install-strategy=nested",
     "build:icons": "node scripts/build-icons.mjs",

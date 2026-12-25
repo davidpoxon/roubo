@@ -100,7 +100,7 @@ npm run lint:test-helper-copies
 npm run lint:client-reach
 ```
 
-> **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces, the Playwright specs and the Vitest files, and the CI `typecheck` job runs the same command. It does not cover `electron/`, nor the TypeScript files of `scripts/` that no test imports.
+> **Note.** `npm run typecheck` covers the SDK, the client, the server, the e2e fixture workspaces, the Playwright specs and the Vitest files, and the CI `typecheck` job runs the same command. It does not cover the TypeScript files of `scripts/` that no test imports, nor `electron/`: `npm run build` checks that one, app and tests, because it reads the types of the built server.
 
 ### Design-token gates
 
@@ -238,7 +238,7 @@ The CI gates that are not visible from the code, and the repo-specific gotchas w
 npm run electron:make
 ```
 
-This builds the client and server, then runs `electron-forge make`, producing an unsigned local DMG and ZIP under `electron/out/`. Unsigned artifacts trigger Gatekeeper warnings on other machines. They are fine for local testing, not for distribution.
+This runs `npm run build`, then `electron-forge make`, producing an unsigned local DMG and ZIP under `electron/out/`. Unsigned artifacts trigger Gatekeeper warnings on other machines. They are fine for local testing, not for distribution.
 
 Internally, `electron:make` performs a nested `npm install` inside `electron/` before invoking `electron-forge make`. This populates `electron/node_modules/` with the production dependencies (`mssql`, `node-pty`, `update-electron-app`) that npm normally hoists to the repo root. electron-forge's dependency walker (`flora-colossus`) cannot follow the hoist, so without this step packaging fails with `Failed to locate module "mssql" …`. The install uses `--no-save --package-lock=false` and does not modify any tracked files.
 
