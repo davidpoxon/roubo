@@ -16,6 +16,8 @@ const { listContainers, inspectContainer } = vi.hoisted(() => ({
 vi.mock("dockerode", () => ({
   default: class {
     listContainers = listContainers;
+    listVolumes = async () => ({ Volumes: [] });
+    listNetworks = async () => [];
     getContainer = (id: string) => ({ inspect: () => inspectContainer(id) });
   },
 }));
@@ -24,7 +26,7 @@ import router from "./benches.js";
 import { takeComponentSnapshot } from "../lib/bench-config.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
 import * as benchManager from "../services/bench-manager.js";
-import { getComposeProjectName } from "../services/docker.js";
+import { getComposeProjectName, isStartingContainers } from "../services/docker.js";
 import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { getProcessPid, stopAllProcesses } from "../services/process-manager.js";
@@ -628,6 +630,8 @@ describe("the components of a bench", () => {
   // the other commands it knows `docker stop`, for the containers of the bench.
   describe("with containers", () => {
     const noDocker = "failed to connect to the docker API";
+    const portInUse = "port is already allocated";
+    const noImage = "manifest unknown";
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
     const containers = (project = getComposeProjectName("p1", 1)) =>
       fs.readdirSync(inDocker(project)).sort();
@@ -666,7 +670,10 @@ describe("the components of a bench", () => {
         'mkdir -p "$3"; cd "$3"; shift 3',
         'hook() { if [ -e "$file" ]; then echo "$file" >> ../hooks; fi; }',
         'case "$1" in',
-        'up) printf up > "$3" ;;',
+        'up) while [ -e "../pulling-$3" ]; do sleep 0.02; done',
+        `  if [ -e ../no-image ]; then echo "${noImage}" >&2; exit 1; fi`,
+        '  printf up > "$3"',
+        `  if [ -e ../port-in-use ]; then printf created > "$3"; echo "${portInUse}" >&2; exit 1; fi ;;`,
         'stop) hook; if [ -e "$2" ]; then printf stopped > "$2"; fi ;;',
         'down) hook; if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
         "esac",
@@ -677,10 +684,12 @@ describe("the components of a bench", () => {
       fs.writeFileSync(inDocker("docker"), script.join("\n"), { mode: 0o755 });
       fs.writeFileSync(inDocker("default-port"), "5432");
       vi.stubEnv("PATH", `${inDocker("")}${path.delimiter}${process.env.PATH}`);
-      listContainers.mockImplementation(async () => {
+      listContainers.mockImplementation(async (options?: { all: boolean }) => {
         if (fs.existsSync(inDocker("off"))) throw new Error(noDocker);
         const project = getComposeProjectName("p1", 1);
-        const ofBench = (fs.existsSync(inDocker(project)) ? running() : []).map((name) => ({
+        const names = fs.existsSync(inDocker(project)) ? containers() : [];
+        const listed = names.filter((name) => options?.all || running().includes(name));
+        const ofBench = listed.map((name) => ({
           ...container,
           Id: name,
           Status: "Up 1 second",
@@ -960,6 +969,65 @@ describe("the components of a bench", () => {
         await assign({ containerId: "cache", component: "db" }).expect(200);
         await startRoubo();
         expect(running()).toEqual(["cache"]);
+      });
+    });
+
+    describe("whose start fails (#2059)", () => {
+      /** `docker compose up` creates the container, and then its port is in use. */
+      const failToStart = async (cause = "port-in-use", error = portInUse) => {
+        fs.writeFileSync(inDocker(cause), "");
+        const res = await start("db");
+        expect(res.body.error).toContain(error);
+        fs.rmSync(inDocker(cause));
+      };
+      const clear = async () => {
+        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+        await cleared("p1", 1);
+      };
+
+      beforeEach(() => {
+        addWorktree({ db: docker("db"), cache: docker("cache") });
+      });
+
+      it("stop when Roubo starts, and go with a Clear", async () => {
+        await start("cache").expect(200);
+        await failToStart();
+        await benchManager.sweepOrphanedComposeProjects();
+        expect(running()).toEqual([]);
+
+        // As after the restart, only the ledger names them.
+        await benchManager.handleComponentPluginSwapped("runner");
+        await clear();
+        expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
+      });
+
+      it("go with a Clear after a restart of Roubo", async () => {
+        await failToStart();
+        await benchManager.handleComponentPluginSwapped("runner");
+        await clear();
+        expect(containers()).toEqual([]);
+      });
+
+      it("stay in the ledger while another component starts", async () => {
+        fs.writeFileSync(inDocker("pulling-cache"), "");
+        const started = start("cache").then((res) => res);
+        await waitFor(() => isStartingContainers(getComposeProjectName("p1", 1)));
+        await failToStart("no-image", noImage);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
+
+        fs.rmSync(inDocker("pulling-cache"));
+        await started;
+        expect(running()).toEqual(["cache"]);
+      });
+
+      it("need no Docker for a Clear when Docker made none", async () => {
+        await failToStart("no-image", noImage);
+        fs.writeFileSync(inDocker("off"), "");
+        expectConsole("warn", "failed for a bench that started no container");
+        await clear();
       });
     });
 

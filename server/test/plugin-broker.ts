@@ -42,6 +42,8 @@ const succeeds = async () => ({ success: true, stdout: "", stderr: "" });
 /** A Docker that does each thing at once and with success. */
 export function makeDocker() {
   return {
+    hasComposeResources: vi.fn<() => Promise<boolean | undefined>>(async () => false),
+    isStartingContainers: vi.fn(() => false),
     composeUp: vi.fn(succeeds),
     waitForHealthy: vi.fn(async () => true),
     composeRunInit: vi.fn(succeeds),
@@ -88,5 +90,9 @@ export function makeProcessManager() {
 
 /** The ledger of what a component started. */
 export function makeLedger() {
-  return { recordProcess: vi.fn(), recordComposeProject: vi.fn() };
+  return {
+    recordProcess: vi.fn(),
+    recordComposeProject: vi.fn(),
+    removeComposeProject: vi.fn(),
+  };
 }

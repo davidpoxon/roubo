@@ -423,6 +423,25 @@ export async function isComposeProjectRunning(projectName: string): Promise<bool
   }
 }
 
+/**
+ * Whether Docker has a container, a volume or a network of a compose project.
+ * Undefined when Docker does not answer.
+ */
+export async function hasComposeResources(projectName: string): Promise<boolean | undefined> {
+  try {
+    const [containers, volumes, networks] = await Promise.all([
+      docker.listContainers({ all: true }),
+      docker.listVolumes(),
+      docker.listNetworks(),
+    ]);
+    return [...containers, ...(volumes.Volumes ?? []), ...networks].some(
+      (resource) => resource.Labels?.["com.docker.compose.project"] === projectName,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function getComposeProjectName(projectId: string, benchNumber: number): string {
   return `roubo-${projectId}-bench-${benchNumber}`;
 }

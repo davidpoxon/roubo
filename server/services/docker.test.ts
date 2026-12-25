@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockListContainers = vi.hoisted(() => vi.fn());
+const mockListVolumes = vi.hoisted(() => vi.fn());
+const mockListNetworks = vi.hoisted(() => vi.fn());
 const mockInspect = vi.hoisted(() => vi.fn());
 vi.mock("dockerode", () => {
   return {
     default: class MockDockerode {
       listContainers = mockListContainers;
+      listVolumes = mockListVolumes;
+      listNetworks = mockListNetworks;
       getContainer = () => ({ inspect: mockInspect });
     },
   };
@@ -30,6 +34,7 @@ import {
   getComposeProjectName,
   getContainerId,
   getContainerInfoById,
+  hasComposeResources,
 } from "./docker.js";
 import { oneTurn } from "../test/waits.js";
 import { runCommand } from "./exec.js";
@@ -72,6 +77,36 @@ describe("stopRunningContainers", () => {
       ["stop", "a".padEnd(64, "0")],
       process.cwd(),
     );
+  });
+});
+
+describe("hasComposeResources", () => {
+  const of = (project: string) => ({ Labels: { "com.docker.compose.project": project } });
+
+  beforeEach(() => {
+    mockListContainers.mockResolvedValue([of("another"), {}]);
+    mockListVolumes.mockResolvedValue({ Volumes: [of("another"), { Labels: null }] });
+    mockListNetworks.mockResolvedValue([of("another"), {}]);
+  });
+
+  it.each([
+    ["container", () => mockListContainers.mockResolvedValue([of("p")])],
+    ["volume", () => mockListVolumes.mockResolvedValue({ Volumes: [of("p")] })],
+    ["network", () => mockListNetworks.mockResolvedValue([of("p")])],
+  ])("finds a %s of the project", async (_, add) => {
+    expect(await hasComposeResources("p")).toBe(false);
+    add();
+    expect(await hasComposeResources("p")).toBe(true);
+  });
+
+  it("takes the null that Docker gives when it has no volume", async () => {
+    mockListVolumes.mockResolvedValue({ Volumes: null });
+    expect(await hasComposeResources("p")).toBe(false);
+  });
+
+  it("does not know when Docker does not answer", async () => {
+    mockListContainers.mockRejectedValue(new Error("no Docker"));
+    expect(await hasComposeResources("p")).toBeUndefined();
   });
 });
 

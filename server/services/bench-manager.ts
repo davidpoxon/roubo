@@ -2691,7 +2691,7 @@ function ledgerProcessIds(projectId: string, benchId: number): string[] {
 
 /**
  * Whether containers of a bench can run: the ledger lists its compose project as
- * up, or a command starts them now and the ledger gets the project after it (#2043).
+ * up, or a command that is not in the ledger starts them now (#2043).
  */
 function canComposeProjectBeUp(projectId: string, benchId: number): boolean {
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);

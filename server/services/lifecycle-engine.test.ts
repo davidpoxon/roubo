@@ -137,6 +137,46 @@ describe("lifecycle-engine runDescriptor", () => {
       expect(h.pm.runProcess).not.toHaveBeenCalled();
     });
 
+    it("starts nothing and lists nothing when the start is called off while Docker says what it has (#2059)", async () => {
+      const starts = new AbortController();
+      const h = setup({ signal: starts.signal });
+      vi.mocked(h.docker.hasComposeResources).mockImplementation(async () => {
+        starts.abort();
+        return false;
+      });
+
+      const result = await runDescriptor(
+        { schemaVersion: 1, kind: "docker", composeFile: "compose.yml", service: "postgres" },
+        h.ctx,
+        { processManager: h.pm, docker: h.docker, ledger: h.led },
+      );
+
+      expect(result.status).toBe("error");
+      expect(h.docker.composeUp).not.toHaveBeenCalled();
+      expect(h.led.recordComposeProject).not.toHaveBeenCalled();
+    });
+
+    it("lists the project when a start fails and Docker answers only after it (#2059)", async () => {
+      const h = setup();
+      vi.mocked(h.docker.hasComposeResources)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(true);
+      vi.mocked(h.docker.composeUp).mockResolvedValue({ success: false, stdout: "", stderr: "" });
+
+      await runDescriptor(
+        { schemaVersion: 1, kind: "docker", composeFile: "compose.yml", service: "postgres" },
+        h.ctx,
+        { processManager: h.pm, docker: h.docker, ledger: h.led },
+      );
+
+      expect(h.led.recordComposeProject).toHaveBeenCalledExactlyOnceWith(
+        "db-plugin",
+        "proj1",
+        3,
+        "roubo-proj1-bench-3",
+      );
+    });
+
     it("runs no init service and no migration when the start is called off before the container is healthy (#2030)", async () => {
       const starts = new AbortController();
       const h = setup({ signal: starts.signal });
