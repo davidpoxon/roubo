@@ -23,7 +23,25 @@ export const ISSUE_SOURCE_QUERY_KEYS: QueryKey[] = [
 ];
 
 /**
- * Refetch what each project shows from its integration plugin, after a plugin
+ * Mark the queries of these keys as stale, so that each one on screen loads
+ * again now and each other one at its next render.
+ *
+ * The integration of a project is the exception. The page of a project decides
+ * its prompts from the copy in the cache, so a project that is not on screen
+ * gets its new copy now too. At its next render, the old status of the plugin
+ * would show first (#1873, #1881).
+ */
+export function refreshQueries(queryClient: QueryClient, queryKeys: QueryKey[]): void {
+  for (const queryKey of queryKeys) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+  if (queryKeys.includes(PROJECT_INTEGRATION_KEY)) {
+    void queryClient.refetchQueries({ queryKey: PROJECT_INTEGRATION_KEY, type: "inactive" });
+  }
+}
+
+/**
+ * Refresh what each project shows from its integration plugin, after a plugin
  * action: an enable, a disable, a restart, an install or an uninstall. A
  * plugin is the same for each project, so each project is refreshed.
  *
@@ -34,11 +52,5 @@ export const ISSUE_SOURCE_QUERY_KEYS: QueryKey[] = [
  * available" until the user presses Retry or loads the page again (#1869).
  */
 export function invalidateIssueSourceQueries(queryClient: QueryClient): void {
-  for (const queryKey of ISSUE_SOURCE_QUERY_KEYS) {
-    void queryClient.invalidateQueries({ queryKey });
-  }
-  // The page of a project decides its prompts from the integration that is in
-  // the cache. A project that is not on screen gets its new copy now, and not
-  // at its next render, where the old status would show first.
-  void queryClient.refetchQueries({ queryKey: PROJECT_INTEGRATION_KEY, type: "inactive" });
+  refreshQueries(queryClient, ISSUE_SOURCE_QUERY_KEYS);
 }

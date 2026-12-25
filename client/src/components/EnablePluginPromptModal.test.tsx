@@ -154,6 +154,32 @@ describe("EnablePluginPromptModal", () => {
     expect(screen.getByTestId("enable-plugin-confirm")).toBeEnabled();
   });
 
+  // #1889: the new status of the plugin would close the prompt over its error.
+  it("refreshes the integration after a failure only when the user closes it", async () => {
+    const user = userEvent.setup();
+    server.answer("POST /plugins/:pluginId/enable", refusal(409, { error: "does not start" }));
+    const queryClient = makeQueryClient();
+    const integration = ["project-integration", "proj-1"];
+    queryClient.setQueryData(integration, {});
+    const isRefreshed = () => queryClient.getQueryState(integration)?.isInvalidated;
+    renderWithProviders(
+      <EnablePluginPromptModal
+        pluginId="github-com"
+        pluginName="GitHub.com"
+        onCancel={vi.fn()}
+        onEnabled={vi.fn()}
+      />,
+      { queryClient },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Enable and load project" }));
+    await screen.findByText("does not start");
+    expect(isRefreshed()).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(isRefreshed()).toBe(true);
+  });
+
   it("clears any prior error when the user retries", async () => {
     const user = userEvent.setup();
     server.answer(

@@ -33,6 +33,12 @@ function refreshAfterPluginAction(queryClient: QueryClient): void {
   invalidateIssueSourceQueries(queryClient);
 }
 
+/** `refreshAfterPluginAction` for a component that refreshes at a time of its own. */
+export function useRefreshAfterPluginAction(): () => void {
+  const queryClient = useQueryClient();
+  return () => refreshAfterPluginAction(queryClient);
+}
+
 function asErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
@@ -47,7 +53,13 @@ function pluginInUseNotice(err: unknown): string | null {
   return typeof notice === "string" && notice.length > 0 ? notice : null;
 }
 
-export function useEnablePlugin() {
+/**
+ * An enable that fails changes the status of the plugin too: the server leaves
+ * the plugin errored. A caller that shows the failure in a place that the new
+ * status takes away sets `refreshOnFailure` to false, and refreshes when the
+ * user has read it (#1889).
+ */
+export function useEnablePlugin({ refreshOnFailure = true } = {}) {
   const queryClient = useQueryClient();
   const { addToast } = useToast();
   return useMutation({
@@ -56,6 +68,7 @@ export function useEnablePlugin() {
       refreshAfterPluginAction(queryClient);
     },
     onError: (err) => {
+      if (refreshOnFailure) refreshAfterPluginAction(queryClient);
       addToast(asErrorMessage(err, "Failed to enable plugin."));
     },
   });

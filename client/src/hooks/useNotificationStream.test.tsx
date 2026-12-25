@@ -18,6 +18,8 @@ import {
 import { subscribeInputChanged } from "../lib/input-changed";
 import { deliverySnapshot } from "../test/delivery-fixtures";
 import { server } from "../test/fake-server";
+import { integrationWith } from "../test/integration";
+import { useProjectIntegration } from "./useProjectIntegration";
 
 const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
@@ -493,8 +495,6 @@ describe("useNotificationStream", () => {
   });
 
   describe("input-changed events", () => {
-    // invalidateQueries refetches the active queries of its key itself, so a
-    // refetchQueries call is not listed: it is the invalidation's own work.
     const OTHER_METHODS = [
       "clear",
       "resetQueries",
@@ -507,13 +507,18 @@ describe("useNotificationStream", () => {
     function fireAndCollect(event: InputChangedEvent) {
       const queryClient = makeQueryClient();
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+      const refetchSpy = vi.spyOn(queryClient, "refetchQueries");
       const others = OTHER_METHODS.map((m) => vi.spyOn(queryClient, m));
       const seen: InputChangedEvent[] = [];
       const unsubscribe = subscribeInputChanged((e) => seen.push(e));
       renderHookWithProviders(() => useNotificationStream(), { queryClient });
       act(() => mockSource._fire(event));
       unsubscribe();
-      return { invalidateSpy, others, seen };
+      // invalidateQueries refetches the active queries of its key itself.
+      const refetches = refetchSpy.mock.calls.flatMap(([filters]) =>
+        filters?.type === "active" ? [] : [filters],
+      );
+      return { invalidateSpy, refetches, others, seen };
     }
 
     it("HR-TC-035 invalidates only the projects, raw-config and benches keys of a project-config change and hands the event to the notices", () => {
@@ -613,7 +618,7 @@ describe("useNotificationStream", () => {
       const surfaces = new Set(EXPECTED_KEYS.map(([, fields]) => fields.surface));
       expect([...surfaces].sort()).toEqual([...INPUT_SURFACES].sort());
       for (const [input, fields, keys] of EXPECTED_KEYS) {
-        const { invalidateSpy, others } = fireAndCollect({
+        const { invalidateSpy, refetches, others } = fireAndCollect({
           type: "input-changed",
           surface: "settings",
           outcome: "applied",
@@ -627,9 +632,47 @@ describe("useNotificationStream", () => {
           invalidateSpy.mock.calls.map(([arg]) => arg),
           `the keys a change of ${input} refreshes`,
         ).toEqual(keys.map((queryKey) => ({ queryKey })));
+        // The integration of a project loads again with no page on screen (#1881).
+        const integration = ISSUE_SOURCE_KEYS[0];
+        expect(refetches, `what a change of ${input} loads again off screen`).toEqual(
+          keys.includes(integration) ? [{ queryKey: integration, type: "inactive" }] : [],
+        );
         for (const spy of others) expect(spy).not.toHaveBeenCalled();
       }
     });
+
+    // #1881: the page of a project decides its prompts from the copy in the cache.
+    it.each([
+      ["a plugin folder", {}],
+      ["plugins-state.json", { input: "plugins-state.json" }],
+    ])(
+      "a project that is not on screen has the new plugin status after a change of %s",
+      async (_, input) => {
+        server.answer("GET /projects/:projectId/integration", integrationWith("disabled"));
+        const queryClient = makeQueryClient();
+        const page = renderHookWithProviders(() => useProjectIntegration("p1"), { queryClient });
+        await waitFor(() => expect(page.result.current.data?.plugin?.status).toBe("disabled"));
+        page.unmount();
+        renderHookWithProviders(() => useNotificationStream(), { queryClient });
+
+        server.answer("GET /projects/:projectId/integration", integrationWith("enabled"));
+        act(() =>
+          mockSource._fire({
+            type: "input-changed",
+            surface: "plugin",
+            outcome: "applied",
+            summary: "Plugin change applied.",
+            ...input,
+          }),
+        );
+
+        await waitFor(() =>
+          expect(queryClient.getQueryData(["project-integration", "p1"])).toEqual(
+            integrationWith("enabled"),
+          ),
+        );
+      },
+    );
 
     it("refreshes the settings key on a settings save made in the app", () => {
       const { invalidateSpy } = fireAndCollect({
