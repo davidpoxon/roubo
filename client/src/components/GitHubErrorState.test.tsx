@@ -229,10 +229,45 @@ describe("GitHubErrorState", () => {
     expect(screen.getByRole("button", { name: /configure/i })).toBeInTheDocument();
   });
 
-  it("unknown-plugin: shares the integration-not-available copy", () => {
-    render(<GitHubErrorState error={makeApiError("unknown-plugin")} onReconnect={() => {}} />);
-    expect(screen.getByText("Integration not available")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /configure/i })).toBeTruthy();
+  // #1884: none of these plugins is one to enable.
+  it.each([
+    ["is incompatible", { pluginStatus: "incompatible" }, "Plugins"],
+    ["is invalid", { pluginStatus: "invalid" }, "Plugins"],
+    ["is not installed", {}, "Marketplace"],
+  ])("points to the right page for a plugin that %s", (state, params, page) => {
+    const missing = page === "Marketplace";
+    render(
+      <MemoryRouter>
+        <GitHubErrorState
+          error={makeApiError(missing ? "unknown-plugin" : "plugin-not-enabled", state, params)}
+          onReconnect={() => {}}
+          onRetry={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(missing ? /is not installed$/ : /cannot run$/)).toBeInTheDocument();
+    expect(screen.queryByText(/enable/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `Open ${page}` })).toHaveAttribute(
+      "href",
+      `/settings#${page.toLowerCase()}`,
+    );
+    expect(screen.queryByRole("button", { name: /configure/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("offers only Retry while an enabled plugin restarts (#1884)", () => {
+    render(
+      <GitHubErrorState
+        error={makeApiError("plugin-not-enabled", "not running", { pluginStatus: "enabled" })}
+        onReconnect={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Integration plugin is starting")).toBeInTheDocument();
+    expect(screen.queryByText(/enable/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry"]);
   });
 
   it("timeout: shows timed-out title with the underlying message", () => {

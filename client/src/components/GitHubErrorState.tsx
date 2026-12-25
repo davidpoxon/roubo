@@ -14,8 +14,8 @@ interface ErrorCopy {
   code: GitHubErrorCode | PluginErrorCode | "GENERIC";
   title: string;
   description: string;
-  // "plugins" is a link to the Plugins page of the app.
-  primaryKind?: "connect" | "reconnect" | "link" | "plugins";
+  // "page" is a link to `primaryHref` in the app, and "link" opens another site.
+  primaryKind?: "connect" | "reconnect" | "link" | "page";
   primaryLabel?: string;
   primaryHref?: string;
   showSecondaryRetry?: boolean;
@@ -114,21 +114,52 @@ function resolveErrorCopy(error: unknown): ErrorCopy {
         description: error.message || "The integration plugin failed to initialise.",
         showSecondaryRetry: true,
       };
-    case "plugin-not-enabled":
     case "unknown-plugin":
+      return {
+        code,
+        title: "Integration plugin is not installed",
+        description:
+          "Roubo cannot load issues without the plugin. Install it from Marketplace, or from Plugins if it comes from a Git URL or a local directory.",
+        primaryKind: "page",
+        primaryLabel: "Open Marketplace",
+        primaryHref: "/settings#marketplace",
+        showSecondaryRetry: true,
+      };
+    case "plugin-not-enabled":
       // The server gives `plugin-not-enabled` for each plugin that does not
-      // run. A plugin that is enabled and has an error is not one to enable:
-      // its error and its Restart are on the Plugins page (#1874).
-      if (params.pluginStatus === "errored") {
-        return {
-          code,
-          title: "Integration plugin has an error",
-          description:
-            "Roubo cannot load issues until the plugin runs again. Open Plugins to see the error and to restart the plugin.",
-          primaryKind: "plugins",
-          primaryLabel: "Open Plugins",
-          showSecondaryRetry: true,
-        };
+      // run. Only a plugin that the user turned off is one to enable (#1884).
+      // The Plugins page has the error and the Restart of a plugin with an error
+      // (#1874), and says why an incompatible or invalid plugin cannot run.
+      switch (params.pluginStatus) {
+        case "errored":
+          return {
+            code,
+            title: "Integration plugin has an error",
+            description:
+              "Roubo cannot load issues until the plugin runs again. Open Plugins to see the error and to restart the plugin.",
+            primaryKind: "page",
+            primaryLabel: "Open Plugins",
+            primaryHref: "/settings#plugins",
+            showSecondaryRetry: true,
+          };
+        case "incompatible":
+        case "invalid":
+          return {
+            code,
+            title: "Integration plugin cannot run",
+            description: "Roubo cannot load issues with this plugin. Open Plugins to see why.",
+            primaryKind: "page",
+            primaryLabel: "Open Plugins",
+            primaryHref: "/settings#plugins",
+            showSecondaryRetry: true,
+          };
+        case "enabled":
+          return {
+            code,
+            title: "Integration plugin is starting",
+            description: "Roubo can load issues when the plugin runs. Try again in a few seconds.",
+            showSecondaryRetry: true,
+          };
       }
       return {
         code,
@@ -191,8 +222,8 @@ export default function GitHubErrorState({
       >
         {copy.primaryLabel}
       </Link>
-    ) : copy.primaryKind === "plugins" ? (
-      <RouterLink to="/settings#plugins" className={primaryActionClass}>
+    ) : copy.primaryKind === "page" && copy.primaryHref ? (
+      <RouterLink to={copy.primaryHref} className={primaryActionClass}>
         {copy.primaryLabel}
       </RouterLink>
     ) : null;

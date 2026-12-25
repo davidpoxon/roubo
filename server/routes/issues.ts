@@ -12,7 +12,7 @@ import { resolveSources } from "../services/plugin-activation.js";
 import * as issueAssignment from "../services/issue-assignment.js";
 import { assertGateOpen, fetchIssueForStart } from "../services/start-gate.js";
 import { getSnapshot, recordSnapshot } from "../services/issue-snapshot-cache.js";
-import { cutListQueryService } from "../services/cut-list-query-service.js";
+import { cutListQueryService, type ResolvedSort } from "../services/cut-list-query-service.js";
 import { getPluginSortFields } from "../services/plugin-sort-fields.js";
 import { parseIntParam } from "./helpers.js";
 import { getActivePluginOrRespond, fetchPluginComments } from "./plugin-route-helpers.js";
@@ -69,17 +69,19 @@ router.get("/:projectId/issues", async (req, res) => {
   const isFirstPage = cursor === null;
   const queryInput = { cursor, pageSize, filters, sortBy, sortDir, refresh };
 
-  // Resolve the plugin-validated persisted sort once for the in-memory
-  // fallback's `buildListParams` cache-key derivations below, so they match the
-  // params the query service builds for the live RPC. Only the fallback path
-  // (no live `sortBy`) consults it; when the request carries a sort the picker's
-  // live selection wins and the persisted value is irrelevant to the key.
-  const persistedSort =
-    sortBy === undefined
-      ? await cutListQueryService.resolvePersistedSort(req.params.projectId, active.pluginId)
-      : undefined;
+  // The plugin-validated persisted sort, for the params of the live RPC. Only a
+  // request with no sort of its own uses it. The key of the in-memory page has no
+  // sort, so a plugin that does not run, and cannot validate the sort, still has
+  // its last good page (#1884).
+  let persistedSort: ResolvedSort | undefined;
 
   try {
+    if (sortBy === undefined) {
+      persistedSort = await cutListQueryService.resolvePersistedSort(
+        req.params.projectId,
+        active.pluginId,
+      );
+    }
     await awaitPendingIntegrationSetup(req.params.projectId);
     const result = await cutListQueryService.queryFirstOrPage(
       req.params.projectId,

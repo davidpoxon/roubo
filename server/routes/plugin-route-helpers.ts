@@ -10,8 +10,8 @@ import { sendPluginRpcError } from "./plugin-rpc-error.js";
  * Resolves the project's active integration plugin and ensures it is activated,
  * writing the appropriate error response and returning null when it cannot.
  * Shared by the issue and bench routes so both surface identical 503/502 shapes:
- * 503 with no plugin, 503 `plugin-not-enabled` for a plugin that does not run,
- * and 502 for an activation that failed.
+ * 503 with no plugin, 503 with the plugin code for a plugin that does not run or
+ * is not installed, and 502 for an activation that failed.
  */
 export async function getActivePluginOrRespond(
   projectId: string,
@@ -28,11 +28,12 @@ export async function getActivePluginOrRespond(
   try {
     await ensurePluginActivated(projectId, active.pluginId);
   } catch (err) {
-    // The plugin does not run, so the activation did not get as far as the
-    // config. Answer as each later call to the plugin would, with the code and
-    // the status of the plugin: the client has the right advice for each
-    // status (#1874).
-    if ((err as { code?: unknown }).code === "plugin-not-enabled") {
+    // The plugin does not run or is not installed, so the activation did not get
+    // as far as the config. Answer as each later call to the plugin would, with
+    // the code and the status of the plugin: the client has the right advice for
+    // each of them (#1874, #1884).
+    const { code } = err as { code?: unknown };
+    if (code === "plugin-not-enabled" || code === "unknown-plugin") {
       sendPluginRpcError(res, err);
       return null;
     }
