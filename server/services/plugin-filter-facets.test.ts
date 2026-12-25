@@ -9,6 +9,7 @@ import {
 } from "./plugin-filter-facets.js";
 import * as pluginManager from "./plugin-manager.js";
 import { methodNotFound } from "../../shared/test/plugins.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const PLUGIN_ID = "github-com";
 
@@ -65,7 +66,7 @@ describe("getPluginFilterFacets", () => {
   });
 
   it("drops a malformed descriptor host-side while valid siblings pass through (IP-TC-190)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Dropped malformed filterFacets descriptor");
     const valid = { id: "milestone", label: "Milestone", type: "enum-async" as const };
     // Missing the required `label` and `type`: malformed, must be dropped.
     vi.mocked(pluginManager.invoke).mockResolvedValueOnce([{ id: "x" }, valid] as never);
@@ -73,26 +74,23 @@ describe("getPluginFilterFacets", () => {
     const result = await getPluginFilterFacets(PLUGIN_ID);
 
     expect(result).toEqual([valid]);
-    warn.mockRestore();
   });
 
   it("logs the drop with the plugin id and the offending entry (IP-TC-190 S002-O03)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "Dropped malformed filterFacets descriptor");
     const offending = { id: "x" };
     vi.mocked(pluginManager.invoke).mockResolvedValueOnce([offending] as never);
 
     const result = await getPluginFilterFacets(PLUGIN_ID);
 
     expect(result).toEqual([]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    const message = warn.mock.calls[0][0] as string;
-    expect(message).toContain(PLUGIN_ID);
-    expect(message).toContain(JSON.stringify(offending));
-    warn.mockRestore();
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain(PLUGIN_ID);
+    expect(warn[0]).toContain(JSON.stringify(offending));
   });
 
   it("also drops descriptors with a wrong-shaped type or empty required strings", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "Dropped malformed filterFacets descriptor");
     const valid = { id: "status", label: "Status", type: "enum" as const };
     vi.mocked(pluginManager.invoke).mockResolvedValueOnce([
       { id: "bad-type", label: "Bad", type: "not-a-facet-type" },
@@ -103,12 +101,10 @@ describe("getPluginFilterFacets", () => {
     const result = await getPluginFilterFacets(PLUGIN_ID);
 
     expect(result).toEqual([valid]);
-    expect(warn).toHaveBeenCalledTimes(2);
-    warn.mockRestore();
+    expect(warn).toHaveLength(2);
   });
 
   it("returns an all-valid array unchanged and logs nothing", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const descriptors = [
       { id: "status", label: "Status", type: "enum" as const },
       {
@@ -123,21 +119,19 @@ describe("getPluginFilterFacets", () => {
     const result = await getPluginFilterFacets(PLUGIN_ID);
 
     expect(result).toEqual(descriptors);
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("drops a non-array response wholesale without throwing (untrusted container shape)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "Ignored non-array filterFacets response");
     // The plugin is untrusted: a non-array response must not crash `.filter`.
     vi.mocked(pluginManager.invoke).mockResolvedValueOnce(null as never);
 
     const result = await getPluginFilterFacets(PLUGIN_ID);
 
     expect(result).toEqual([]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain(PLUGIN_ID);
-    warn.mockRestore();
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain(PLUGIN_ID);
   });
 });
 

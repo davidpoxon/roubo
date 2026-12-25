@@ -21,7 +21,7 @@ import { useScriptedAgent } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { initRepository, useRepository } from "../test/repository.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -32,13 +32,13 @@ useLiveTerminal();
 
 const repo = { kind: "repo", externalId: "org/a" };
 const integration = { plugin: "github-com", sources: { Repository: ["org/a"] } };
-let lines: string[];
+let routine: string[];
 
 beforeEach(() => {
   fs.rmSync(path.join(state.getRouboDir(), "issue-snapshots"), { recursive: true, force: true });
   issueSnapshotCache.clearAll();
   // Each read of the cut list says in the log which cache answered it.
-  lines = consoleLines();
+  routine = allowConsole("info", "[cut-list-cache] cache ");
 });
 
 /** A project whose issues come from the tracker, with this in its `roubo.yaml` too. */
@@ -274,8 +274,10 @@ describe("GET /:projectId/issues", () => {
       addProject();
       list(["1", "2"]);
       const { body: good } = await read("issues?pageSize=1").expect(200);
+      const discarded = allowConsole("info", "[cut-list-cache] discard plugin-evicted");
       await tracker.stop(pluginStatus);
-      lines.length = 0;
+      routine.length = 0;
+      const served = expectConsole("warn", "[cut-list-cache] stale-serve");
 
       const first = await read("issues?pageSize=1");
       const second = await read(`issues?pageSize=1&cursor=${good.nextCursor}&refresh=true`);
@@ -287,9 +289,12 @@ describe("GET /:projectId/issues", () => {
         stale: true,
         snapshotCapturedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       });
+      // The stop drops the saved page of a disabled plugin, and the reads drop nothing.
+      expect(discarded).toHaveLength(pluginStatus === "disabled" ? 1 : 0);
       // NFR-009: the log names the plugin, the project, the status and the age,
       // and nothing of an issue.
-      expect(lines).toEqual([
+      expect(routine).toEqual([]);
+      expect(served).toEqual([
         `[cut-list-cache] stale-serve plugin=github-com project=p1 status=${pluginStatus} capturedAt=${first.body.snapshotCapturedAt}`,
       ]);
       const notRunning = {
@@ -364,6 +369,7 @@ describe("GET /:projectId/issues/sort-fields (CLI-FR-009, CLI-FR-011)", () => {
   });
 
   it("answers with no field for a plugin that has none", async () => {
+    const lines = expectConsole("info", "[cut-list-sort]");
     addProject();
 
     const res = await read("issues/sort-fields");

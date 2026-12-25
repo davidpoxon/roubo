@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { keychain } from "../test/live-keychain.js";
 import { freshly } from "../test/modules.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const freshImport = () => freshly(() => import("./marketplace-sources-state.js"));
 const statePath = () => path.join(sandboxRoot, ".roubo", "marketplace-sources.json");
@@ -43,9 +44,8 @@ describe("loadSourcesState", () => {
   it("backs up an invalid-JSON file and recovers to last-known", async () => {
     await mod.addSource({ url: URL_A });
     fs.writeFileSync(statePath(), "{ not json", "utf-8");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "marketplace-sources.json corrupt");
     const loaded = mod.loadSourcesState();
-    warn.mockRestore();
     expect(loaded?.sources[0].url).toBe(URL_A);
     const broken = fs
       .readdirSync(path.dirname(statePath()))
@@ -254,11 +254,9 @@ describe("removeSource", () => {
     // removed before cleanup, so a keyring delete failure is logged, not propagated:
     // the removal must not be reported as failed after it already completed.
     keychain.refuse("keyring unavailable");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "failed to delete keyring credential");
     const result = await mod.removeSource(added.source.id);
     expect(result).toBe("removed");
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
     expect(mod.listSources()).toHaveLength(0);
   });
 
@@ -314,12 +312,9 @@ describe("removeSource", () => {
     const stamp = vi.spyOn(provenance, "markOrphanedBySource").mockImplementation(() => {
       throw new Error("disk full");
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "failed to stamp orphaned provenance");
 
     expect(await mod.removeSource(added.source.id)).toBe("removed");
-    expect(warn).toHaveBeenCalled();
-
-    warn.mockRestore();
     stamp.mockRestore();
     expect(mod.listSources()).toHaveLength(0);
   });
@@ -343,13 +338,10 @@ describe("removeSource", () => {
     const rm = vi.spyOn(fs, "rmSync").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied");
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "failed to remove cache dir");
 
     expect(await mod.removeSource(id)).toBe("removed");
     expect(provenance.getProvenance("database")?.orphaned).toBe(true);
-    expect(warn).toHaveBeenCalled();
-
-    warn.mockRestore();
     rm.mockRestore();
   });
 
@@ -359,10 +351,9 @@ describe("removeSource", () => {
     if (added.outcome !== "created") return;
     // A request that the keychain refuses writes a warning.
     keychain.refuse("keyring unavailable");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await mod.removeSource(added.source.id);
     expect(result).toBe("removed");
-    expect(warn).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 });
 

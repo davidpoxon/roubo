@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginManifest } from "@roubo/shared";
 import { filterAdvancedAgainstManifest, stripTopLevelKeyShadows } from "./plugin-config-filter.js";
+import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 function manifest(configSchema: Record<string, unknown> | undefined): PluginManifest {
   return {
@@ -29,12 +30,11 @@ describe("filterAdvancedAgainstManifest", () => {
         allowSelfSignedTls: { type: "boolean" },
       },
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const out = filterAdvancedAgainstManifest("ghe", { allowSelfSignedTls: true }, m, "activation");
 
     expect(out).toEqual({ allowSelfSignedTls: true });
-    expect(warn).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("drops keys that shadow top-level IntegrationConfig fields, even if the manifest lists them (#231 `advanced.sources`)", () => {
@@ -48,22 +48,19 @@ describe("filterAdvancedAgainstManifest", () => {
         sources: { type: "array" },
       },
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "github-com: dropping stale advanced keys not in manifest");
 
     const out = filterAdvancedAgainstManifest("github-com", { sources: "" }, m, "activation");
 
     expect(out).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("github-com: dropping stale advanced keys not in manifest"),
-    );
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("advanced.sources"));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("source=activation"));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain("advanced.sources");
+    expect(warn[0]).toContain("source=activation");
   });
 
   it("drops every advanced key when the manifest has no configSchema", () => {
     const m = manifest(undefined);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "advanced.foo");
 
     const out = filterAdvancedAgainstManifest(
       "no-schema-plugin",
@@ -73,38 +70,36 @@ describe("filterAdvancedAgainstManifest", () => {
     );
 
     expect(out).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("advanced.foo"));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("advanced.bar"));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("source=persist-global"));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain("advanced.bar");
+    expect(warn[0]).toContain("source=persist-global");
   });
 
   it("drops every advanced key when configSchema is present but has no properties block", () => {
     const m = manifest({ type: "object" });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "headless-schema: dropping stale advanced keys");
 
     const out = filterAdvancedAgainstManifest("headless-schema", { foo: 1 }, m, "persist-project");
 
     expect(out).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveLength(1);
   });
 
   it("drops every advanced key when no manifest is available at all", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "unknown: dropping stale advanced keys");
 
     const out = filterAdvancedAgainstManifest("unknown", { foo: 1 }, null, "activation");
 
     expect(out).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveLength(1);
   });
 
   it("returns undefined and does not warn for empty/undefined advanced", () => {
     const m = manifest({ type: "object", properties: { allowSelfSignedTls: {} } });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     expect(filterAdvancedAgainstManifest("ghe", undefined, m, "activation")).toBeUndefined();
     expect(filterAdvancedAgainstManifest("ghe", {}, m, "activation")).toBeUndefined();
-    expect(warn).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 
   it("emits a single warn per call carrying every dropped key", () => {
@@ -112,7 +107,7 @@ describe("filterAdvancedAgainstManifest", () => {
       type: "object",
       properties: { allowSelfSignedTls: { type: "boolean" }, sources: { type: "array" } },
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = expectConsole("warn", "ghe: dropping stale advanced keys");
 
     const out = filterAdvancedAgainstManifest(
       "ghe",
@@ -122,15 +117,13 @@ describe("filterAdvancedAgainstManifest", () => {
     );
 
     expect(out).toEqual({ allowSelfSignedTls: true });
-    expect(warn).toHaveBeenCalledTimes(1);
-    const msg = vi.mocked(warn).mock.calls[0]?.[0] as string;
-    expect(msg).toContain("advanced.sources");
-    expect(msg).toContain("advanced.legacyToggle");
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain("advanced.sources");
+    expect(warn[0]).toContain("advanced.legacyToggle");
   });
 
   it("treats values that are not objects (defence in depth) as nothing to filter", () => {
     const m = manifest({ type: "object", properties: { foo: {} } });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     // The schema enforces `advanced` is an object, but the helper is called
     // with values that have already passed Zod parsing; defend anyway.
@@ -142,7 +135,7 @@ describe("filterAdvancedAgainstManifest", () => {
         "activation",
       ),
     ).toBeUndefined();
-    expect(warn).not.toHaveBeenCalled();
+    expect(unexpectedConsole()).toEqual([]);
   });
 });
 

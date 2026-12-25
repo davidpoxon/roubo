@@ -22,7 +22,7 @@ import type {
   PersistedState,
   PluginEnableState,
 } from "@roubo/shared";
-import { consoleLines } from "../test/output.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 const hoisted = vi.hoisted(() => ({
   events: [] as Omit<InputChangedEvent, "type">[],
@@ -180,7 +180,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   hoisted.events = [];
   hoisted.live = new Set([2]);
-  lines = consoleLines();
+  // The log line of each apply.
+  lines = allowConsole("info", "[input-watcher] surface=");
   writeJson("state.json", { benches: [bench(2, "bench-2", 3000), bench(3, "bench-3", 3100)] });
   writeJson("settings.json", { theme: "dark" });
   writeJson("plugins-state.json", {

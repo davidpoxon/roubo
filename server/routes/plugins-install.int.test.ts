@@ -28,9 +28,9 @@ import {
 } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { buildArtifact, releaseEntry, whileStagingFails } from "../test/marketplace-install.js";
-import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../../shared/test/plugins.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -103,6 +103,9 @@ const install = (source: string, value: unknown) =>
   request(app).post("/install").send({ source, value });
 const confirm = (token: string) => request(app).post(`/install/${token}/confirm`);
 const cancel = (token: string) => request(app).post(`/install/${token}/cancel`);
+/** The log line of a plugin folder that was applied with this action. */
+const applied = (action: string) =>
+  new RegExp(`^\\[input-watcher\\] surface=plugin .*outcome=applied .*action=${action}$`);
 const NO_TOKEN = "11111111-1111-4111-8111-111111111111";
 
 describe("POST /install", () => {
@@ -184,7 +187,7 @@ describe("POST /install/:token/confirm", () => {
     expect(resolveBinding("p1", "cache")).toEqual({ reason: "not-installed", pluginId: "redis" });
     const sourceId = await addCatalog([await release("acme.example")]);
     const { stagingToken } = await marketplace.install("redis", sourceId);
-    const lines = consoleLines();
+    const lines = expectConsole("info", applied("register"));
 
     const { body } = await confirm(stagingToken).expect(201);
 
@@ -199,18 +202,14 @@ describe("POST /install/:token/confirm", () => {
     expect(getConsent("redis")?.acknowledgedCategories).toEqual(["network", "processes"]);
     expect(isNotBound(resolveBinding("p1", "cache"))).toBe(false);
     expect(notices()).toEqual(["Plugin redis installed."]);
-    expect(lines).toEqual([
-      expect.stringMatching(
-        /^\[input-watcher\] surface=plugin .*outcome=applied .*action=register$/,
-      ),
-    ]);
+    expect(lines).toHaveLength(1);
   });
 
   it("saves no consent for a plugin that nobody can read", async () => {
     const { body: preview } = await install("local", folderOf("redis")).expect(200);
     const staged = path.join(pluginInstaller.__test.stagingRoot(), preview.stagingToken);
     fs.writeFileSync(path.join(staged, "roubo-plugin.yaml"), "id: 1\n");
-    consoleLines();
+    expectConsole("info", applied("register"));
     const { body } = await confirm(preview.stagingToken).expect(201);
     expect(body.plugin).toMatchObject({ id: "redis", status: "invalid", manifest: null });
     expect(getConsent("redis")).toBeNull();
@@ -222,7 +221,7 @@ describe("POST /install/:token/confirm", () => {
     ledger.recordComposeProject("redis", "p1", 2, "roubo-p1-bench-2");
     await publish([await release("releases.example")]);
     const { stagingToken } = await marketplace.update("redis");
-    consoleLines();
+    expectConsole("info", applied("swap"));
 
     const { body } = await confirm(stagingToken).expect(201);
 
@@ -279,13 +278,13 @@ describe("DELETE /:id", () => {
   // HR-TC-018 (`plugin-dir-watch.int.test.ts` has its test)
   it("removes the plugin and its folder, with one notice", async () => {
     const { pluginDir } = await installed("redis");
-    const lines = consoleLines();
+    const lines = expectConsole("info", applied("unregister"));
     const { body } = await remove("redis").expect(200);
     expect(body).toEqual({ id: "redis", removed: true });
     expect(pluginManager.getRecord("redis")).toBeUndefined();
     expect(fs.existsSync(pluginDir)).toBe(false);
     expect(notices()).toEqual(["Plugin redis removed."]);
-    expect(lines).toEqual([expect.stringMatching(/outcome=applied .*action=unregister$/)]);
+    expect(lines).toHaveLength(1);
   });
 
   // HR-TC-017 (`plugin-swap.int.test.ts` has its test)
@@ -323,7 +322,7 @@ describe("DELETE /:id", () => {
 // #758: Docker can isolate a plugin only from a folder that it can share.
 describe("POST /:id/reinstall-shared", () => {
   it("copies a plugin that ships with the app to the folder of the user, and starts it there", async () => {
-    consoleLines();
+    expectConsole("info", applied("register"));
     const { body } = await request(app).post("/copied/reinstall-shared").expect(200);
     expect(body).toMatchObject({
       id: "copied",

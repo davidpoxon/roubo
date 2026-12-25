@@ -1,33 +1,36 @@
-import { format } from "node:util";
 import { afterAll, afterEach } from "vitest";
+import { CONSOLE_LEVELS, endConsole, takeConsoleCall } from "../../../shared/test/console.js";
 
 // A test must write nothing to the console (docs/development.md, #1844). A
 // warning that nothing reads hides the next one, and a React `act()` warning is
 // a sign of a test that asserts before the state settles.
 //
-// So a call of `console` that the test did not replace fails the test, and the
+// So a call of `console` that the test does not expect fails the test, and the
 // failure quotes the call. A test of code that writes to the console on purpose
-// replaces the method (`vi.spyOn(console, "error").mockImplementation(...)`)
-// and asserts the call.
-const LEVELS = ["error", "warn", "log", "info", "debug"] as const;
+// says so with `expectConsole` (`shared/test/console.ts`).
 const MAX_LENGTH = 400;
-const unexpected: string[] = [];
 
-for (const level of LEVELS) {
-  console[level] = (...args: unknown[]) => {
-    const text = format(...args);
-    unexpected.push(
-      `console.${level}: ${text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}...` : text}`,
-    );
-  };
+for (const level of CONSOLE_LEVELS) {
+  console[level] = (...args: unknown[]) => takeConsoleCall(level, args);
 }
 
-const ADVICE = "Correct the cause, or replace the console method in the test and assert the call";
+const listOf = (lines: string[]) =>
+  lines
+    .map((line) => (line.length > MAX_LENGTH ? `${line.slice(0, MAX_LENGTH)}...` : line))
+    .join("\n  ");
 
 function failOnOutput(when: string) {
-  const calls = unexpected.splice(0);
-  if (calls.length === 0) return;
-  throw new Error(`${when} wrote to the console. ${ADVICE}:\n  ${calls.join("\n  ")}`);
+  const { unexpected, missing } = endConsole();
+  if (unexpected.length > 0) {
+    throw new Error(
+      `${when} wrote to the console. Correct the cause, or expect the line with \`expectConsole\`:\n  ${listOf(unexpected)}`,
+    );
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `${when} expected a line on the console that did not come:\n  ${listOf(missing)}`,
+    );
+  }
 }
 
 afterEach(() => failOnOutput("This test"));

@@ -50,6 +50,7 @@ import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from "vites
 import type { Response } from "express";
 import type { RegisteredProject, RouboConfig, PersistedState } from "@roubo/shared";
 import { stepsOf, trackedSteps } from "../shared/test/journey.js";
+import { expectConsole } from "../shared/test/console.js";
 
 // The slices this journey integrates, from #682's blocked-by / covers set.
 // Reported when a step diverges so a failure is attributable (FR-020).
@@ -463,16 +464,14 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
           setupComplete: true,
         });
 
-        const info = vi.spyOn(console, "info").mockImplementation(() => {});
+        // The cleanup is in the server log.
+        expectConsole(
+          "info",
+          `[bench-manager] pre-restart cleanup: composeDown(${COMPOSE_PROJECT}) succeeded for plugin '${DB_PLUGIN_ID}'`,
+        );
         await benchManager.handleComponentPluginPreRestart(DB_PLUGIN_ID);
 
         expect(dockerService.composeDownByProject).toHaveBeenCalledWith(COMPOSE_PROJECT);
-        // The cleanup is in the server log.
-        expect(info).toHaveBeenCalledWith(
-          expect.stringContaining(
-            `[bench-manager] pre-restart cleanup: composeDown(${COMPOSE_PROJECT}) succeeded for plugin '${DB_PLUGIN_ID}'`,
-          ),
-        );
       },
     );
 

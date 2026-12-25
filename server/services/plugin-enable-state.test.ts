@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { freshly } from "../test/modules.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const freshImport = () => freshly(() => import("./plugin-enable-state.js"));
 const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-state.json");
@@ -54,9 +55,8 @@ describe("loadEnableState", () => {
       plugins: { "github-com": "enabled" },
     });
     fs.writeFileSync(statePath(), "{not json", "utf-8");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "plugins-state.json corrupt (invalid JSON");
     const loaded = mod.loadEnableState();
-    warn.mockRestore();
 
     expect(loaded?.plugins["github-com"]).toBe("enabled");
     const dir = path.dirname(statePath());
@@ -69,9 +69,8 @@ describe("loadEnableState", () => {
   it("backs up a schema-rejected file and returns null when no in-process cache exists", () => {
     fs.mkdirSync(path.dirname(statePath()), { recursive: true });
     fs.writeFileSync(statePath(), JSON.stringify({ schemaVersion: 99 }), "utf-8");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "plugins-state.json corrupt (schema rejected");
     const loaded = mod.loadEnableState();
-    warn.mockRestore();
 
     expect(loaded).toBeNull();
     const backup = fs

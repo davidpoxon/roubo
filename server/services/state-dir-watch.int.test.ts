@@ -98,7 +98,7 @@ import {
   stopStateDirWatch,
 } from "./state-dir-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
-import { consoleLines } from "../test/output.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 let base: string;
 let dir: string;
@@ -161,7 +161,8 @@ beforeEach(async () => {
   vi.mocked(benchManager.applyStateFileEdit)
     .mockReset()
     .mockImplementation(() => ({ ...NO_EDIT }));
-  lines = consoleLines();
+  // The log line of each apply.
+  lines = allowConsole("info", "[input-watcher] surface=");
   fs.writeFileSync(path.join(dir, "state.json"), benchFile("bench-3"));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ theme: "light" }));
   fs.writeFileSync(
@@ -1223,11 +1224,11 @@ describe("state dir watch of .env", () => {
     vi.mocked(broadcastInputChanged).mockImplementationOnce(() => {
       throw new Error("no client stream");
     });
+    expectConsole("warn", ".env could not be loaded or its notice sent: no client stream");
 
     await startStateDirWatch({ dir, ...WATCH });
 
     expect(process.env.KEY_A).toBe("1");
-    expect(lines.join("\n")).toContain("no client stream");
     // The watch is armed: the next save applies with its notice.
     fs.writeFileSync(path.join(dir, ".env"), "KEY_A=1\nKEY_B=b\n");
     await waitFor(() => envEvents().length === 1);

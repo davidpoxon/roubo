@@ -24,6 +24,7 @@ import {
 import * as projectRegistry from "./project-registry.js";
 import * as pluginManager from "./plugin-manager.js";
 import { resolveActivePlugin } from "./active-plugin.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 describe("buildPersistedIssueContext", () => {
   it("re-hydrates the issue key + title + URL with no number and no network fields", () => {
@@ -256,7 +257,10 @@ describe("assigned issue context (#1461)", () => {
 
   it("uses persisted data when getIssue fails", async () => {
     vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("offline"));
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole(
+      "warn",
+      "[issue-context] Failed to fetch org/sub#12 for jig context, using persisted data: offline",
+    );
     const ctx = await resolveAssignedIssueContext("demo", {
       number: 12,
       integrationId: "github-com",
@@ -267,9 +271,6 @@ describe("assigned issue context (#1461)", () => {
     expect(ctx.issueNumber).toBe(12);
     expect(ctx.issueTitle).toBe("P");
     expect(ctx.issueBody).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledWith(
-      "[issue-context] Failed to fetch org/sub#12 for jig context, using persisted data: offline",
-    );
   });
 
   it("re-hydrates an alert from its persisted raw without any RPC", async () => {
@@ -313,7 +314,7 @@ describe("assigned issue context (#1461)", () => {
       if (method === "getComments") throw new Error("rate limited");
       return issue((params as { externalId: string }).externalId) as never;
     });
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "[issue-context] Failed to fetch comments for org/sub#12: rate limited");
     const ctx = await resolveAssignedIssueContext("demo", {
       number: 12,
       integrationId: "github-com",
@@ -323,9 +324,6 @@ describe("assigned issue context (#1461)", () => {
 
     expect(ctx.issueBody).toBe("body of org/sub#12");
     expect(ctx.comments).toBe("");
-    expect(warnSpy).toHaveBeenCalledWith(
-      "[issue-context] Failed to fetch comments for org/sub#12: rate limited",
-    );
   });
 });
 

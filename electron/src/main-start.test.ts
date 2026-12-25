@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 // The start of the desktop app, and what its page gets from it. `main.ts` and
 // `preload.cts` run together on one fake Electron, whose two sides are joined as
@@ -135,7 +136,7 @@ beforeEach(() => {
   vi.doMock("./bootstrap.js", () => ({ resolveBootstrap }));
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  allowConsole("log", /^\[roubo\] (loading http|shutting down server)/);
 });
 
 afterEach(() => {
@@ -167,13 +168,12 @@ describe("the start of the desktop app", () => {
   });
 
   it("quits, and opens no window, when the server cannot start", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expectConsole("error", "[roubo] bootstrap failed: Error: no port");
     resolveBootstrap.mockRejectedValue(new Error("no port"));
     await launch();
     electron.setReady();
     await vi.waitFor(() => expect(electron.app.quit).toHaveBeenCalled());
     expect(electron.windows).toEqual([]);
-    expect(error).toHaveBeenCalledWith("[roubo] bootstrap failed:", new Error("no port"));
   });
 
   it("stops the server before it quits, once the last window is closed", async () => {

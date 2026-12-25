@@ -15,8 +15,8 @@ import { appWith } from "../test/app.js";
 import { useLivePlugins } from "../test/live-plugins.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { useLiveTracker } from "../test/live-tracker.js";
-import { consoleLines } from "../test/output.js";
 import { makePermissions } from "../../shared/test/plugins.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 
@@ -538,7 +538,7 @@ describe("PUT /:projectId/integration/config", () => {
   // the team.
   it("saves for a plugin that the team named, and does not copy its id", async () => {
     given({ plugin: "github-com", instance: hostA });
-    consoleLines();
+    expectConsole("info", "discard integration-reconfigured plugin=unknown project=demo");
 
     const res = await requests.configure({ instance: hostB });
 
@@ -548,7 +548,7 @@ describe("PUT /:projectId/integration/config", () => {
   });
 
   it("changes the fields of the body and keeps the others (TC-038)", async () => {
-    consoleLines();
+    expectConsole("info", "discard integration-reconfigured plugin=unknown project=demo");
     given({ plugin: "github-com" }, { plugin: "github-com", sources: { repos: ["org/a"] } });
     const change = {
       instance: hostA,
@@ -573,14 +573,12 @@ describe("PUT /:projectId/integration/config", () => {
     "drops from the advanced block %j what the manifest does not have",
     async (sent, kept, key) => {
       given({ plugin: "github-com" }, { advanced: { allowSelfSignedTls: true } });
-      const lines = consoleLines();
+      const lines = expectConsole("warn", `(advanced.${key}); source=persist-project`);
 
       await requests.configure({ advanced: sent }).expect(200);
 
       expect(saved()?.advanced).toEqual(kept);
-      expect(lines).toEqual([
-        expect.stringMatching(`\\(advanced\\.${key}\\); source=persist-project$`),
-      ]);
+      expect(lines).toHaveLength(1);
     },
   );
 
@@ -618,7 +616,7 @@ describe("PUT /:projectId/integration/config", () => {
 
     it("go when the instance changes", async () => {
       given({ plugin: "github-com" }, { instance: hostA });
-      const lines = consoleLines();
+      const lines = expectConsole("info", "[cut-list-cache] discard");
 
       await requests.configure({ instance: hostB }).expect(200);
 

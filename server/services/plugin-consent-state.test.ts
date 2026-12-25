@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { freshly } from "../test/modules.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const freshImport = () => freshly(() => import("./plugin-consent-state.js"));
 const statePath = () => path.join(sandboxRoot, ".roubo", "plugins-consent.json");
@@ -63,9 +64,8 @@ describe("loadConsentState", () => {
       },
     });
     fs.writeFileSync(statePath(), "{ not json", "utf-8");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "plugins-consent.json corrupt (invalid JSON");
     const loaded = mod.loadConsentState();
-    warn.mockRestore();
     // Recovers to the in-memory last-known snapshot.
     expect(loaded?.plugins["db-plugin"].acknowledgedCategories).toEqual(["docker"]);
     // The corrupt file was renamed aside.

@@ -1,19 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { installAppLogging, __test } from "./app-log.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 let dir: string;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-app-log-"));
   process.env.ROUBO_APP_LOG_DIR = dir;
-  // Silence the console underneath before installAppLogging captures it: these
-  // tests assert on the log file, and the rotation test's 6MB line, printed as
-  // CI captures it, stalled the GitHub Actions log stream and hung the job.
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -28,6 +24,8 @@ function currentLog(): string {
 
 describe("installAppLogging", () => {
   it("tees console.warn and console.error to current.log under the Roubo directory", () => {
+    expectConsole("warn", "worktree provisioning is slow");
+    expectConsole("error", "agent session could not be spawned");
     installAppLogging();
 
     console.warn("worktree provisioning is slow");
@@ -41,16 +39,16 @@ describe("installAppLogging", () => {
   });
 
   it("still calls through to the real console method underneath", () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const visible = expectConsole("warn", "still visible in the terminal");
     installAppLogging();
 
     console.warn("still visible in the terminal");
-
-    expect(warnSpy).toHaveBeenCalledWith("still visible in the terminal");
+    expect(visible).toEqual(["still visible in the terminal"]);
     expect(currentLog()).toContain("still visible in the terminal");
   });
 
   it("joins multiple arguments and serializes an Error's stack", () => {
+    expectConsole("warn", "bench 3 failed: Error: boom");
     installAppLogging();
 
     console.warn("bench", 3, "failed:", new Error("boom"));
@@ -61,6 +59,7 @@ describe("installAppLogging", () => {
   });
 
   it("redacts secrets before writing to disk (NFR-004)", () => {
+    expectConsole("warn", "Authorization: Bearer");
     installAppLogging();
 
     console.warn("Authorization: Bearer ghp_1234567890abcdef1234567890abcdef1234");
@@ -71,6 +70,7 @@ describe("installAppLogging", () => {
   });
 
   it("is idempotent: a second install does not double-write a line", () => {
+    expectConsole("warn", "one line");
     installAppLogging();
     installAppLogging();
 
@@ -81,6 +81,8 @@ describe("installAppLogging", () => {
   });
 
   it("rotates current.log to previous.log once it crosses the rotation threshold", () => {
+    expectConsole("warn", /^x+$/);
+    expectConsole("warn", "fresh line after rotation");
     installAppLogging();
 
     // One line comfortably past LOG_ROTATION_BYTES (5MB) forces an immediate
@@ -102,6 +104,7 @@ describe("installAppLogging", () => {
     // A previous launch left the log just under the threshold; a fresh process
     // must rotate on its first write past it rather than start counting at zero.
     fs.writeFileSync(path.join(dir, "current.log"), "x".repeat(5 * 1024 * 1024 - 10));
+    expectConsole("warn", "first line of a new run");
     installAppLogging();
 
     console.warn("first line of a new run");
@@ -129,6 +132,7 @@ describe("installAppLogging", () => {
   });
 
   it("a write failure (e.g. an unwritable directory) never throws out of console.warn", () => {
+    expectConsole("warn", "still must not throw");
     installAppLogging();
     fs.rmSync(dir, { recursive: true, force: true });
     fs.writeFileSync(dir, ""); // a file where the log directory used to be: mkdirSync must fail

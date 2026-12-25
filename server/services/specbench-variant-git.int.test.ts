@@ -99,6 +99,7 @@ import { unregisterVariantHost } from "./variant-host-registry.js";
 import { whenDeliveryBound } from "./delivery-session-launcher.js";
 import { git } from "../../shared/test/git.js";
 import { cleared } from "../test/benches.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const DELIVERY_FIELDS = [
   "deliveryBindMode",
@@ -177,26 +178,20 @@ async function provisioned(bench: Bench): Promise<Bench> {
 
 // A launch-mode Spec Bench launches its session when its workspace is ready.
 // No agent plugin is installed here, so the session does not start, and the
-// server says so in its log. Call `watchLaunchLog` before the create request.
-function watchLaunchLog() {
-  return vi.spyOn(console, "warn").mockImplementation(() => {});
-}
-
-async function sessionDidNotStart(
-  bench: Bench,
-  warnSpy: ReturnType<typeof watchLaunchLog>,
-): Promise<void> {
-  await whenDeliveryBound(bench.projectId, bench.id);
-  expect(warnSpy).toHaveBeenCalledWith(
-    `[delivery] the delivery session of bench ${bench.id} did not start:`,
-    expect.objectContaining({
-      message: expect.stringContaining("No AI coding agent is available to run the delivery"),
-    }),
+// server says so in its log. Call `expectNoSession` before the create request.
+const expectNoSession = () =>
+  expectConsole(
+    "warn",
+    /the delivery session of bench \d+ did not start: .*No AI coding agent is available to run the delivery/,
   );
+
+async function sessionDidNotStart(bench: Bench, logged: string[]): Promise<void> {
+  await whenDeliveryBound(bench.projectId, bench.id);
+  expect(logged[0]).toContain(`the delivery session of bench ${bench.id} did not start`);
 }
 
 async function createSpecBench(): Promise<Bench> {
-  const warnSpy = watchLaunchLog();
+  const logged = expectNoSession();
   const res = await request(app)
     .post("/demo/benches")
     .send({
@@ -206,7 +201,7 @@ async function createSpecBench(): Promise<Bench> {
     });
   expect(res.status).toBe(201);
   const bench = await provisioned(res.body as Bench);
-  await sessionDidNotStart(bench, warnSpy);
+  await sessionDidNotStart(bench, logged);
   return bench;
 }
 
@@ -216,7 +211,7 @@ describe("Spec Bench set-up through the normal path", () => {
     expect(plainRes.status).toBe(201);
     await provisioned(plainRes.body as Bench);
 
-    const warnSpy = watchLaunchLog();
+    const logged = expectNoSession();
     const res = await request(app)
       .post("/demo/benches")
       .send({
@@ -234,7 +229,7 @@ describe("Spec Bench set-up through the normal path", () => {
     expect(res.body.deliveryBindMode).toBe("launch");
 
     const bench = await provisioned(res.body as Bench);
-    await sessionDidNotStart(bench, warnSpy);
+    await sessionDidNotStart(bench, logged);
     expect(bench.status).toBe("idle");
     expect(fs.existsSync(bench.workspacePath)).toBe(true);
     expect(git(repo, "worktree", "list", "--porcelain")).toContain(bench.workspacePath);

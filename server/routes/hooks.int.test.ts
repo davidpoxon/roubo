@@ -14,8 +14,8 @@ import {
   useScriptedAgent,
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
-import { consoleLines } from "../test/output.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -89,10 +89,10 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
   });
 
   it("AP-TC-069 returns 404 and logs a session that is not there", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "[hooks] rejected notification for unknown");
     const res = await post(unknown).expect(404);
     expect(res.body.error).toMatch(/not found/);
-    expect(lines).toEqual([expect.stringMatching(/\[hooks\] rejected notification for unknown/)]);
+    expect(lines).toHaveLength(1);
   });
 
   // An exited session is still addressable by id (its scrollback survives), so
@@ -100,11 +100,11 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
   it("AP-TC-084 returns 400 and logs when the session has ended", async () => {
     const { session, pty } = await launch();
     pty._emit("exit", { exitCode: 0 });
-    const lines = consoleLines();
+    const lines = expectConsole("warn", refusal);
     const res = await post(bodyOf(session.id)).expect(400);
     // The refusal names the mechanism, never an agent.
     expect(res.body.error).toMatch(/live (hook|notifier)-wired agent session$/);
-    expect(lines).toEqual([expect.stringContaining(refusal)]);
+    expect(lines).toHaveLength(1);
     expect(bench.notifications).not.toContainEqual(
       expect.objectContaining({ type: "agent-waiting" }),
     );
@@ -129,13 +129,13 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
 
 describe("POST /claude-notification", () => {
   it("AP-TC-069 returns 400 and logs for a session with no hook", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "not a live hook-wired agent session");
     const terminal = openSession(bench);
     const { session } = await openAgentSession(bench, agent.id);
     for (const { id } of [terminal, session]) {
       await request(app).post("/claude-notification").send({ session_id: id }).expect(400);
     }
-    expect(lines.filter((line) => line.includes("hook-wired"))).toHaveLength(2);
+    expect(lines).toHaveLength(2);
     expect(bench.notifications).toEqual([]);
   });
 });

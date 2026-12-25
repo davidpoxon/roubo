@@ -42,6 +42,7 @@ import { consoleLines } from "../test/output.js";
 import { isAlive } from "../test/process.js";
 import { waitFor } from "../test/waits.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 const app = appWith("/", router);
 const live = useLiveProjects();
@@ -724,14 +725,14 @@ describe("the components of a bench", () => {
   });
 
   it("do not start in a bench with no workspace", async () => {
-    const lines = consoleLines();
+    const lines = expectConsole("warn", "unsafe persisted workspace path");
     addProject();
     addBench({ workspacePath: "" });
 
     const res = await request(app).post(`${url}/start`).expect(400);
 
     expect(res.body.code).toBe("INVALID_STATE");
-    expect(lines).toEqual([expect.stringContaining("unsafe persisted workspace path")]);
+    expect(lines).toHaveLength(1);
   });
 
   it.each(["start", "stop"])("answer 400 to %s for a name that is not theirs", async (action) => {

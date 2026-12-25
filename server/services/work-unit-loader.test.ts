@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +15,7 @@ import {
   type Unit,
   type WorkUnitsFile,
 } from "@roubo/shared/work-units-contract";
+import { expectConsole } from "../../shared/test/console.js";
 
 // ── Builders ──
 
@@ -165,24 +166,16 @@ describe("loadVerifyUnits", () => {
   // single spec's work-units.json is malformed. The bad spec is warned-about and
   // skipped; the valid specs still load. The single-slug path stays fail-closed.
   it("skips a malformed spec on the all-specs path and loads the valid ones", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      // A bare top-level array (the legacy shape) is not the envelope object the
-      // contract requires, so this spec fails validation.
-      writeWorkUnits("legacy", JSON.stringify([{ id: "WU-001" }]));
-      writeWorkUnits(
-        "alpha",
-        JSON.stringify(envelope("alpha", [verifyUnit("WU-100", ["TC-001"])])),
-      );
-      writeWorkUnits("beta", JSON.stringify(envelope("beta", [verifyUnit("WU-200", ["TC-009"])])));
+    const warn = expectConsole("warn", 'Skipping spec "legacy"');
+    // A bare top-level array (the legacy shape) is not the envelope object the
+    // contract requires, so this spec fails validation.
+    writeWorkUnits("legacy", JSON.stringify([{ id: "WU-001" }]));
+    writeWorkUnits("alpha", JSON.stringify(envelope("alpha", [verifyUnit("WU-100", ["TC-001"])])));
+    writeWorkUnits("beta", JSON.stringify(envelope("beta", [verifyUnit("WU-200", ["TC-009"])])));
 
-      const loaded = loadVerifyUnits(repoPath);
-      expect(loaded.map((l) => `${l.slug}:${l.unit.id}`)).toEqual(["alpha:WU-100", "beta:WU-200"]);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0][0]).toContain("legacy");
-    } finally {
-      warn.mockRestore();
-    }
+    const loaded = loadVerifyUnits(repoPath);
+    expect(loaded.map((l) => `${l.slug}:${l.unit.id}`)).toEqual(["alpha:WU-100", "beta:WU-200"]);
+    expect(warn).toHaveLength(1);
   });
 
   it("still throws on the single-slug path for that same malformed spec (VG-NFR-007)", () => {
@@ -263,26 +256,19 @@ describe("loadVerifyUnits", () => {
 // still loading the valid specs' gates (the #803 resilience is preserved).
 describe("loadVerifyUnitsWithDiagnostics", () => {
   it("collects invalidSpecs for a skipped spec while still loading the valid ones", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      // A bare top-level array is not the envelope object the contract requires,
-      // so this spec fails validation and is skipped.
-      writeWorkUnits("legacy", JSON.stringify([{ id: "WU-001" }]));
-      writeWorkUnits(
-        "alpha",
-        JSON.stringify(envelope("alpha", [verifyUnit("WU-100", ["TC-001"])])),
-      );
+    // The log names the spec too, beside the collected report.
+    const warn = expectConsole("warn", 'Skipping spec "legacy"');
+    // A bare top-level array is not the envelope object the contract requires,
+    // so this spec fails validation and is skipped.
+    writeWorkUnits("legacy", JSON.stringify([{ id: "WU-001" }]));
+    writeWorkUnits("alpha", JSON.stringify(envelope("alpha", [verifyUnit("WU-100", ["TC-001"])])));
 
-      const { loaded, invalidSpecs } = loadVerifyUnitsWithDiagnostics(repoPath);
-      expect(loaded.map((l) => `${l.slug}:${l.unit.id}`)).toEqual(["alpha:WU-100"]);
-      expect(invalidSpecs).toHaveLength(1);
-      expect(invalidSpecs[0].slug).toBe("legacy");
-      expect(invalidSpecs[0].errors.length).toBeGreaterThan(0);
-      // The console.warn side-channel is preserved alongside the collected report.
-      expect(warn).toHaveBeenCalledTimes(1);
-    } finally {
-      warn.mockRestore();
-    }
+    const { loaded, invalidSpecs } = loadVerifyUnitsWithDiagnostics(repoPath);
+    expect(loaded.map((l) => `${l.slug}:${l.unit.id}`)).toEqual(["alpha:WU-100"]);
+    expect(invalidSpecs).toHaveLength(1);
+    expect(invalidSpecs[0].slug).toBe("legacy");
+    expect(invalidSpecs[0].errors.length).toBeGreaterThan(0);
+    expect(warn).toHaveLength(1);
   });
 
   it("reports empty invalidSpecs when every spec is valid", () => {
@@ -297,15 +283,12 @@ describe("loadVerifyUnitsWithDiagnostics", () => {
   });
 
   it("sorts invalidSpecs by slug for deterministic ordering", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      writeWorkUnits("zeta", JSON.stringify([{ id: "WU-001" }]));
-      writeWorkUnits("delta", "{ not json");
-      const { invalidSpecs } = loadVerifyUnitsWithDiagnostics(repoPath);
-      expect(invalidSpecs.map((s) => s.slug)).toEqual(["delta", "zeta"]);
-    } finally {
-      warn.mockRestore();
-    }
+    expectConsole("warn", 'Skipping spec "delta"');
+    expectConsole("warn", 'Skipping spec "zeta"');
+    writeWorkUnits("zeta", JSON.stringify([{ id: "WU-001" }]));
+    writeWorkUnits("delta", "{ not json");
+    const { invalidSpecs } = loadVerifyUnitsWithDiagnostics(repoPath);
+    expect(invalidSpecs.map((s) => s.slug)).toEqual(["delta", "zeta"]);
   });
 
   it("leaves invalidSpecs empty on the single-slug path (it throws instead)", () => {

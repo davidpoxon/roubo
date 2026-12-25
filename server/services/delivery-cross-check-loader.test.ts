@@ -57,6 +57,7 @@ import {
 } from "../test/delivery-crosscheck-fixture.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { deliveryEvent } from "../../shared/test/delivery.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 // ── Fixture ──
 //
@@ -872,21 +873,15 @@ describe("SB-TC-073: the cost of a refresh", () => {
   });
 
   it("SB-TC-073 logs a stacks 404 once per bench and compares no stack order, with no source error", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    try {
-      stacksAnswer = () => respond(404, { message: "Not Found" });
-      const read = await readDeliveryCrossCheck(bench);
-      await refreshOnEvent(8);
-      expect(read).toMatchObject({ disagreements: [], sourceError: null });
-      const logged = warn.mock.calls.filter((call) => String(call[0]).includes("stacks request"));
-      expect(logged).toHaveLength(1);
-      expect(String(logged[0]?.[0])).toMatch(/example\/fixture with 404/);
-      // The 404 drops the ETag, so the next request sends none.
-      const stacks = requests.filter((r) => r.path.endsWith("/stacks"));
-      expect(stacks.map((r) => r.headers.get("if-none-match"))).toEqual([null, null]);
-    } finally {
-      warn.mockRestore();
-    }
+    const logged = expectConsole("warn", "the stacks request for example/fixture with 404");
+    stacksAnswer = () => respond(404, { message: "Not Found" });
+    const read = await readDeliveryCrossCheck(bench);
+    await refreshOnEvent(8);
+    expect(read).toMatchObject({ disagreements: [], sourceError: null });
+    expect(logged).toHaveLength(1);
+    // The 404 drops the ETag, so the next request sends none.
+    const stacks = requests.filter((r) => r.path.endsWith("/stacks"));
+    expect(stacks.map((r) => r.headers.get("if-none-match"))).toEqual([null, null]);
   });
 
   it("SB-TC-073 leaves a unit unobserved, not absent, when the full pull-request page does not hold its branch", async () => {
