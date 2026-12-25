@@ -43,8 +43,8 @@ const conditionalAssertion = [
   })),
 ];
 
-// The no-assertion rules take each call of a method of `expect` for an
-// assertion. A matcher such as `expect.any(String)` or
+// The plugin rules for a test with no assertion take each call of a method of
+// `expect` for one. A matcher such as `expect.any(String)` or
 // `expect.not.objectContaining({})` asserts nothing, so it is not a statement
 // of its own in a test file.
 const matcherAsStatement = [
@@ -191,9 +191,12 @@ export default tseslint.config(
   // assertion, no assertion is conditional, and no test is focused.
   {
     files: ["**/*.test.ts", "**/*.test.tsx"],
-    plugins: { vitest },
+    plugins: { vitest, "test-case": testCase },
     rules: {
-      // A helper that asserts is named `expect...` or `assert...`.
+      // A helper that asserts is named `expect...` or `assert...`. The plugin rule
+      // also sees a test whose function has a name, and the local one takes only a
+      // real assertion (#1906).
+      "test-case/asserts": "error",
       "vitest/expect-expect": [
         "error",
         { assertFunctionNames: ["expect", "assert", "expect*", "assert*"] },

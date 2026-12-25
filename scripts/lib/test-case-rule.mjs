@@ -1,4 +1,8 @@
-// Two lint rules on a test as a whole (docs/testing.md, #1935).
+// Three lint rules on a test as a whole (docs/testing.md, #1935).
+//
+// `asserts`: a test has an assertion: a call of `expect` or `assert`, or of a helper
+// that asserts (`expectRow`). The rule of the Vitest plugin reads a name by its first
+// letters, so `expected.map(...)` and an assigned `expect.any(String)` pass it (#1906).
 //
 // `not-class-alone`: a class name says how an element is painted, not what a user
 // gets, and it stays right when the element is empty or in the wrong place. A test
@@ -17,7 +21,9 @@
 
 const TEST = /^(it|test)$/;
 const SUITE = /^(it|test|describe|suite)$/;
-const PART_OF_TEST = /^(step|describe|(before|after)(Each|All))$/;
+// What can stand between `it` and the title. Each other method of `it` or `test`, such
+// as `describe`, `extend`, `step` or `beforeEach`, makes no test.
+const MODIFIER = /^(only|skip|todo|fails?|fixme|slow|concurrent|sequential|each|for|skipIf|runIf)$/;
 const HELPER = /^(expect|assert|observe)([A-Z0-9]\w*)?$/;
 // A method of `expect` that asserts. Each other one is a matcher or a setting.
 const ASSERTS = /^(soft|poll|element|unreachable|assert|fail)$/;
@@ -38,6 +44,68 @@ function namesOf(callee) {
 
 const isFunction = ({ type }) => /Function/.test(type);
 
+/**
+ * Whether a call asserts: `expect(row)`, `expect(row).not.toBe(1)`, `expect.poll(run)`,
+ * `assert.equal(1, 1)` or `expectRow(1)`. `expect.any(String)` does not, and neither
+ * does a method of a variable that has the name of a helper (`expectRows.map(run)`).
+ */
+function isAssertion({ callee }) {
+  if (callee.type === "Identifier") return HELPER.test(callee.name);
+  if (callee.type !== "MemberExpression") return false;
+  if (callee.object.type === "Identifier") {
+    const method = callee.property.name ?? "";
+    return (
+      callee.object.name === "assert" || (callee.object.name === "expect" && ASSERTS.test(method))
+    );
+  }
+  let { object } = callee;
+  while (object.type === "MemberExpression") ({ object } = object);
+  return object.type === "CallExpression" && isAssertion(object);
+}
+
+const holds = (outer, inner) =>
+  outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
+
+/**
+ * Read each test with its assertions, one entry for each, `true` when the assertion
+ * names a class. `onTest` gets the call of the test and the entries. An assertion
+ * outside the function of the test, such as one in the rows of `each`, is not of it.
+ */
+function readTests(context, onTest) {
+  const tests = [];
+  return {
+    CallExpression(node) {
+      const [root, ...modifiers] = namesOf(node.callee);
+      const run = node.arguments.find(isFunction);
+      if (run && TEST.test(root) && modifiers.every((name) => MODIFIER.test(name))) {
+        tests.push({ node, run, checks: [] });
+      }
+      const test = tests.at(-1);
+      if (!test || node.parent.type === "MemberExpression" || !isAssertion(node)) return;
+      if (holds(test.run, node)) {
+        test.checks.push(CLASS_NAME.test(context.sourceCode.getText(node)));
+      }
+    },
+    "CallExpression:exit"(node) {
+      if (tests.at(-1)?.node === node) onTest(node, tests.pop().checks);
+    },
+  };
+}
+
+const asserts = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      none: "This test has no assertion. Call `expect`, `assert`, or a helper named `expect...` or `assert...` with no lower-case letter after the prefix (docs/development.md, Testing).",
+    },
+  },
+  create: (context) =>
+    readTests(context, (node, checks) => {
+      if (checks.length === 0) context.report({ node: node.callee, messageId: "none" });
+    }),
+};
+
 const notClassAlone = {
   meta: {
     type: "problem",
@@ -47,31 +115,10 @@ const notClassAlone = {
         "This test checks class names only. Also check what a user gets: the text, the role, an attribute, or a call (docs/testing.md).",
     },
   },
-  create(context) {
-    const tests = [];
-    return {
-      CallExpression(node) {
-        const [root, method = ""] = namesOf(node.callee);
-        const hasBody = node.arguments.some(isFunction);
-        if (hasBody && TEST.test(root) && !PART_OF_TEST.test(method)) {
-          tests.push({ node, checks: [] });
-        }
-        const isMatcher =
-          node.callee.type === "MemberExpression" &&
-          /^expect(\.not)?$/.test(context.sourceCode.getText(node.callee.object)) &&
-          !ASSERTS.test(method);
-        if (node.parent.type !== "MemberExpression" && HELPER.test(root) && !isMatcher) {
-          tests.at(-1)?.checks.push(CLASS_NAME.test(context.sourceCode.getText(node)));
-        }
-      },
-      "CallExpression:exit"(node) {
-        if (tests.at(-1)?.node !== node) return;
-        const { checks } = tests.pop();
-        if (checks.length === 0 || !checks.every(Boolean)) return;
-        context.report({ node, messageId: "alone" });
-      },
-    };
-  },
+  create: (context) =>
+    readTests(context, (node, checks) => {
+      if (checks.length > 0 && checks.every(Boolean)) context.report({ node, messageId: "alone" });
+    }),
 };
 
 const notDisabled = {
@@ -103,4 +150,6 @@ const notDisabled = {
   },
 };
 
-export default { rules: { "not-class-alone": notClassAlone, "not-disabled": notDisabled } };
+export default {
+  rules: { asserts, "not-class-alone": notClassAlone, "not-disabled": notDisabled },
+};
