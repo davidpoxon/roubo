@@ -656,10 +656,17 @@ function findNextBenchNumber(projectId: string, maxBenches: number): number | nu
       usedIds.add(bench.id);
     }
   }
-  for (let i = 1; i <= maxBenches; i++) {
-    if (!usedIds.has(i)) return i;
-  }
-  return null;
+  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter((n) => !usedIds.has(n));
+  // The containers of a bench that was removed by force can wait for the startup
+  // sweep. A new bench of the same number would get their data, so take another
+  // number when there is one (#2065). By name: a row written before #1499 names no
+  // project.
+  const inLedger = ledger
+    .getAllEntries()
+    .flatMap((row) => [...row.composeProjects, ...(row.stoppedComposeProjects ?? [])]);
+  const isClean = (n: number) =>
+    !inLedger.includes(dockerService.getComposeProjectName(projectId, n));
+  return free.find(isClean) ?? free[0] ?? null;
 }
 
 /**
@@ -2597,8 +2604,8 @@ function clearBenchRuntimeState(
   // Drop this bench's cached ProvisionDescriptors (#888, CP-TC-002). Now
   // that provisionComponent trusts the descriptor cache on start rather than
   // re-translating, a leftover entry keyed on this (projectId, benchId, component)
-  // would be served to a DIFFERENT bench that reuses this id (findNextBenchNumber
-  // returns the lowest free id), launching it with a stale descriptor from the
+  // would be served to a DIFFERENT bench that reuses this id (see
+  // findNextBenchNumber), launching it with a stale descriptor from the
   // cleared bench's config. This is the same id-reuse leak the audit-log and
   // broker-context clears above prevent. Runs after the docker-down step that
   // reads these descriptors to tear compose projects down.
@@ -2632,16 +2639,44 @@ function ledgerRowBench(entry: ResourceOwnershipEntry): string {
 }
 
 /**
- * Drops a ledger row, but for the compose projects that a failed `down` left and
- * those that a Stop stopped (#2052).
+ * Drops a ledger row, but for the compose projects that Docker did not stop or take
+ * down, and those that the ledger lists as stopped (#2052).
  */
 function releaseLedgerRow(entry: ResourceOwnershipEntry, stillUp: string[]): void {
   const { pluginId, projectId, benchId } = entry;
-  if (stillUp.length === 0 && !entry.stoppedComposeProjects?.length) {
+  const stopped = ledger.getEntry(pluginId, projectId, benchId)?.stoppedComposeProjects;
+  if (stillUp.length === 0 && !stopped?.length) {
     ledger.clearEntry(pluginId, projectId, benchId);
   } else {
     ledger.keepComposeProjects(pluginId, projectId, benchId, stillUp);
   }
+}
+
+/**
+ * Stops the containers of a compose project that the ledger lists as up. As after a
+ * Stop, the next start of the bench finds their data, and a Clear takes them down
+ * (#2065). One that the user assigned to a component of the bench runs on. When the
+ * bench is gone, nothing needs them, and they go with their data. Returns what it
+ * did, for the log.
+ */
+async function reapComposeProject(composeProject: string): Promise<string> {
+  const bench = [...benches.values()].find(
+    ({ projectId, id }) => dockerService.getComposeProjectName(projectId, id) === composeProject,
+  );
+  if (!bench) {
+    await dockerService.composeDownByProject(composeProject);
+    ledger.removeComposeProject(composeProject);
+    return `took down ${composeProject} with its volumes`;
+  }
+  const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
+  await dockerService.stopRunningContainers(composeProject, assigned);
+  const rows = ledger.getAllEntries().filter((row) => row.composeProjects.includes(composeProject));
+  for (const { pluginId } of rows) {
+    // A row written before #1499 names no project, and the caller drops it.
+    ledger.recordComposeProject(pluginId, bench.projectId, bench.id, composeProject);
+    ledger.stopComposeProject(pluginId, bench.projectId, bench.id, composeProject);
+  }
+  return `stopped the containers of ${composeProject}`;
 }
 
 /** The ledger rows of a bench, one for each plugin that started something in it. */
@@ -2703,8 +2738,8 @@ function clearLedgerForBench(projectId: string, benchId: number): void {
  * the instant the supervisor sees a `component` plugin exit unexpectedly,
  * before it restarts the plugin (or errors out on an exhausted budget). Reads
  * the ledger for the crashed plugin and stops every process and compose project
- * it owned, then clears those ledger entries so nothing is orphaned and the
- * restart cannot bring up a duplicate container.
+ * it owned, so that nothing of it runs on. The containers keep their data, and
+ * the restart starts the same ones again (#2065).
  *
  * Scoped strictly to the crashed plugin's own entries: sibling components,
  * supervised by other plugins, are never touched (graceful degradation). Every
@@ -2772,25 +2807,21 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
     }
     const stillUp: string[] = [];
     for (const composeProject of entry.composeProjects) {
-      await dockerService
-        .composeDownByProject(composeProject)
-        .then(() => {
-          ledger.removeComposeProject(composeProject);
-          // Log the successful teardown at a normal level (#894): a silent
-          // success left the pre-restart cleanup's composeDown unobservable. The
-          // existing warn-on-failure below is kept.
-          console.info(
-            `[bench-manager] pre-restart cleanup: composeDown(${composeProject}) succeeded for ` +
-              `plugin '${pluginId}' ${ledgerRowBench(entry)}`,
-          );
-        })
-        .catch((err) => {
-          stillUp.push(composeProject);
-          console.warn(
-            `[bench-manager] pre-restart cleanup: composeDown(${composeProject}) failed for ` +
-              `plugin '${pluginId}' ${ledgerRowBench(entry)}: ${err}`,
-          );
-        });
+      try {
+        const done = await reapComposeProject(composeProject);
+        // Log the success at a normal level (#894): a silent one left the cleanup
+        // unobservable.
+        console.info(
+          `[bench-manager] pre-restart cleanup: ${done} for plugin '${pluginId}' ` +
+            ledgerRowBench(entry),
+        );
+      } catch (err) {
+        stillUp.push(composeProject);
+        console.warn(
+          `[bench-manager] pre-restart cleanup of ${composeProject} failed for ` +
+            `plugin '${pluginId}' ${ledgerRowBench(entry)}: ${err}`,
+        );
+      }
     }
     releaseLedgerRow(entry, stillUp);
   }
@@ -2806,8 +2837,8 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
  * down during the crash window) is skipped.
  */
 export async function handleComponentPluginRestarted(pluginId: string): Promise<void> {
-  // The pre-restart hook clears the ledger, so re-provision is driven from the
-  // live bench model. Auto-recovery (AC4) is scoped per component: re-launch only
+  // The pre-restart hook leaves nothing of the plugin in the ledger as up, so
+  // re-provision is driven from the live bench model. Auto-recovery (AC4) is scoped per component: re-launch only
   // a component bound to this plugin whose last observed status was `running` or
   // `starting`, so components the user had stopped (or never started) are left
   // untouched. The scope is deliberately per-component, not per-bench: in a
@@ -3060,33 +3091,32 @@ export async function handleComponentPluginSwapped(pluginId: string): Promise<vo
 /**
  * Startup orphan sweep (#657, FR-015 / NFR-003).
  *
- * Run once at boot, before reconcile. Replays the ledger and tears down every
- * compose project it still records: after a hard host kill the host's treeKill
- * never reaped daemonised containers, so the ledger is the authoritative list
- * of what escaped. Each project name matches the `roubo-<projectId>-bench-<N>`
+ * Run once at boot, before reconcile. Replays the ledger and stops the containers
+ * of every compose project that it lists as up: a quit of Roubo stops no container,
+ * and a hard kill cannot, so the ledger is the authoritative list of what runs on.
+ * The data of a bench stays (#2065). Each project name matches the `roubo-<projectId>-bench-<N>`
  * convention, so this leaves any non-Roubo compose project on the machine
  * untouched. Ledger-recorded processes are not swept here: their pids died with
  * the host, and process-manager rebuilds its map from a clean slate on restart.
- * After downing a project its ledger entry is cleared so a second boot is a
- * no-op. A project whose `down` failed stays in the ledger for the next boot:
- * Docker can start after Roubo (#2052).
+ * The ledger then lists the project as stopped, so a second boot is a no-op. A
+ * project that Docker did not stop stays as up for the next boot: Docker can start
+ * after Roubo (#2052).
  */
 export async function sweepOrphanedComposeProjects(): Promise<void> {
   const ROUBO_PROJECT_PREFIX = "roubo-";
   for (const entry of ledger.getAllEntries()) {
     const stillUp: string[] = [];
     for (const composeProject of entry.composeProjects) {
-      // Defence in depth: only ever down a project that matches our own naming
+      // Defence in depth: only ever touch a project that matches our own naming
       // convention, so a corrupt or hand-edited ledger entry can never reap an
       // unrelated compose project.
       if (!composeProject.startsWith(ROUBO_PROJECT_PREFIX)) continue;
       try {
-        await dockerService.composeDownByProject(composeProject);
-        ledger.removeComposeProject(composeProject);
+        await reapComposeProject(composeProject);
       } catch (err) {
         stillUp.push(composeProject);
         console.warn(
-          `[bench-manager] startup sweep: composeDown(${composeProject}) failed for ` +
+          `[bench-manager] startup sweep of ${composeProject} failed for ` +
             `plugin '${entry.pluginId}' ${ledgerRowBench(entry)}: ${err}`,
         );
       }

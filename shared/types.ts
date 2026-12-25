@@ -2591,9 +2591,10 @@ export interface ResourceOwnershipEntry {
   /** Compose project names (the `roubo-<projectId>-bench-<N>` convention) the host brought up. */
   composeProjects: string[];
   /**
-   * Compose projects that a Stop stopped. Their containers, networks and volumes
-   * still exist, so Clear takes them down (#2052). The startup sweep leaves them:
-   * the bench can start them again. Absent until a Stop stopped a project.
+   * Compose projects that are stopped: by a Stop, by a crash of their plugin or by
+   * the startup sweep (#2065). Their containers, networks and volumes still exist, so
+   * Clear takes them down (#2052). The startup sweep leaves them: the bench can start
+   * them again. Absent until a project was stopped.
    */
   stoppedComposeProjects?: string[];
 }

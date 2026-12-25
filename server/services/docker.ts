@@ -17,7 +17,8 @@ interface StartingCommand {
   ended: Promise<RunCommandResult>;
 }
 
-const TAKEN_DOWN = "The start was stopped, because the containers of the bench were taken down.";
+const TAKEN_DOWN =
+  "The start was ended, because the containers of the bench were stopped or taken down.";
 
 /** The commands that start containers now, by compose project. */
 const startingCommands = new Map<string, Set<StartingCommand>>();
@@ -117,6 +118,20 @@ export async function composeStop(
     result = await runCommand("docker", byName, process.cwd());
   }
   assertDone(result);
+}
+
+/**
+ * Stops each container of a compose project that runs, but for the ones of `keep`,
+ * and ends a command that starts one. It runs no `pre_stop` hook. Throws when Docker
+ * did not do it.
+ */
+export async function stopRunningContainers(projectName: string, keep: string[]): Promise<void> {
+  await endStartingCommands(projectName);
+  const ids = (await docker.listContainers())
+    .filter((c) => c.Labels?.["com.docker.compose.project"] === projectName)
+    .filter((c) => !keep.some((id) => c.Id.startsWith(id)))
+    .map((c) => c.Id);
+  if (ids.length > 0) assertDone(await runCommand("docker", ["stop", ...ids], process.cwd()));
 }
 
 /**

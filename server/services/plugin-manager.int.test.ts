@@ -1168,8 +1168,8 @@ describe("component-plugin crash hooks (#657)", () => {
 
   it("awaits a slow onComponentPluginPreRestart before firing onComponentPluginRestarted (#885)", async () => {
     // Regression guard for the auto-recovery race: the pre-restart teardown's
-    // `docker compose down -v` (~10-15s) must fully settle before the post-restart
-    // re-provision runs, or the late `down` destroys the freshly recovered
+    // `docker stop` (~10-15s) must fully settle before the post-restart
+    // re-provision runs, or the late `docker stop` stops the freshly recovered
     // container and the component settles `stopped`. The supervisor fires
     // pre-restart at exit (t=0) and schedules the respawn after the backoff delay,
     // so a pre-restart hook slower than the respawn would, without sequencing,
@@ -1228,11 +1228,11 @@ describe("component-plugin crash hooks (#657)", () => {
 
   it("re-provisions once after all teardowns settle across overlapping crashes within budget (#890)", async () => {
     // Overlapping-crash race (follow-up to #885): within the restart budget two
-    // SIGKILL crashes leave two pre-restart teardowns (each a `docker compose
-    // down -v` on the same deterministic compose project) in flight at once.
+    // SIGKILL crashes leave two pre-restart teardowns (each a `docker stop` of
+    // the containers of the same deterministic compose project) in flight at once.
     // Re-provision must be sequenced against ALL of them, not just the latest, or
-    // an earlier crash's `down -v` can still be running when the later one has
-    // settled and destroy the freshly recovered container. We drive the two
+    // an earlier crash's `docker stop` can still be running when the later one has
+    // settled and stop the freshly recovered container. We drive the two
     // crashes deterministically with manually-settled (deferred) pre-restart
     // promises and pid / call-count polling (no fixed-duration sleeps), and settle
     // the teardowns OUT OF ORDER (the later crash's teardown first, while the
@@ -1268,7 +1268,7 @@ describe("component-plugin crash hooks (#657)", () => {
       await d.promise;
     });
     // Record how many teardowns were still unsettled each time re-provision fired.
-    // It must always be zero: an `up` may never overlap an in-flight `down -v`.
+    // It must always be zero: an `up` may never overlap an in-flight teardown.
     const unsettledWhenRestarted: number[] = [];
     const restarted = vi.fn(async () => {
       unsettledWhenRestarted.push(teardowns.filter((d) => !d.settled).length);
@@ -1312,8 +1312,8 @@ describe("component-plugin crash hooks (#657)", () => {
 
     // Settle the LATER crash's teardown first, while the earlier one is still in
     // flight (the out-of-order case). A design that awaited only the latest
-    // teardown would re-provision now, overlapping teardown 0's still in-flight
-    // `down -v`. Re-provision must still not fire: the last crash cycle awaits
+    // teardown would re-provision now, overlapping teardown 0, which is still in
+    // flight. Re-provision must still not fire: the last crash cycle awaits
     // every in-flight teardown, not just its own.
     teardowns[1].settle();
     await drainEventLoop();
@@ -1321,7 +1321,7 @@ describe("component-plugin crash hooks (#657)", () => {
 
     // Settle the remaining (earlier) teardown: now that every teardown has
     // settled, the final crash cycle re-provisions, exactly once, and only after
-    // all `down -v`s are done.
+    // all teardowns are done.
     teardowns[0].settle();
     await waitFor(() => restarted.mock.calls.length > 0, 10_000);
     await drainEventLoop();
@@ -1336,7 +1336,7 @@ describe("component-plugin crash hooks (#657)", () => {
     // ended by the SIGKILL after the shutdown grace. Its exit must count as the
     // intentional stop restart() asked for, not as a crash of the process
     // restart() spawns next: a crash runs the pre-restart teardown
-    // (`compose down -v`) and spawns a third process.
+    // and spawns a third process.
     const preRestart = vi.fn();
     const restarted = vi.fn();
     sandbox = await makeSandbox({ bundled: ["component-sigterm-immune"] });

@@ -190,14 +190,14 @@ interface PluginEntry {
   // #885). The supervisor fires `onComponentPluginPreRestart` at the moment of an
   // unexpected exit and captures its promise here (not fire-and-forget) so the
   // post-restart re-provision can await it before bringing a new container up.
-  // Without this, the slow teardown's `docker compose down -v` lands after
-  // re-provision and destroys the freshly recovered container. `null` when no
+  // Without this, the slow cleanup's `docker stop` lands after re-provision and
+  // stops the freshly recovered container. `null` when no
   // cleanup is in flight. This holds ALL the pre-restart teardowns for this plugin
   // that are currently in flight, not just the latest: within the restart budget
-  // overlapping crashes leave several teardowns (each a `docker compose down -v` on
-  // the same deterministic compose project) running at once, and the post-restart
+  // overlapping crashes leave several teardowns (each a `docker stop` of the
+  // containers of the same deterministic compose project) running at once, and the post-restart
   // re-provision must await every one of them before bringing a new container up
-  // (#890), or a late `down -v` destroys the freshly recovered container.
+  // (#890), or a late `docker stop` stops the freshly recovered container.
   // Each teardown adds itself here when it starts and removes itself when it
   // settles. Empty when no cleanup is in flight.
   preRestartCleanups: Set<Promise<void>>;
@@ -1687,15 +1687,15 @@ function handleChildExit(entry: PluginEntry, exitCode: number | null): void {
   // bookkeeping below (still fired now, not awaited here), but its promise is
   // captured on the entry so the post-restart re-provision can await it (issue
   // #885): re-provision must not bring a new container up while the teardown's
-  // slow `docker compose down -v` is still in flight, or the late `down`
-  // destroys the freshly recovered container.
+  // slow `docker stop` is still in flight, or it stops the freshly recovered
+  // container.
   if (isComponentPlugin(entry) && componentPluginHooks.onComponentPluginPreRestart) {
     // Bump the epoch on each crash so an overlapping crash's restart callback can
     // tell it has been superseded (#890).
     entry.preRestartEpoch += 1;
     // Track this teardown alongside any still in flight from an overlapping crash,
     // and remove it once it settles. The restart-timer callback awaits the whole
-    // set (not just the latest) before re-provisioning, so a late `down -v` can
+    // set (not just the latest) before re-provisioning, so a late `docker stop` can
     // never land on a freshly recovered container (#890).
     const cleanup = invokeComponentHook(
       entry,
@@ -1772,17 +1772,17 @@ function handleChildExit(entry: PluginEntry, exitCode: number | null): void {
         componentPluginHooks.onComponentPluginRestarted
       ) {
         // Sequence re-provision after the pre-restart teardown (#885). The
-        // cleanup clears its ledger entries and completes its `docker compose
-        // down -v` before we bring any new container up, so the late `down` can
-        // no longer target the freshly recovered container.
+        // cleanup updates its ledger entries and completes its `docker stop` before
+        // we bring any new container up, so a late one can no longer target the
+        // freshly recovered container.
         //
         // Within the restart budget, overlapping crashes leave SEVERAL teardowns
-        // in flight at once (#890), each running the same `docker compose
-        // down -v` on the same deterministic compose project. They can settle in
+        // in flight at once (#890), each stopping the containers of the same
+        // deterministic compose project. They can settle in
         // any order, so awaiting only the latest is not enough: an earlier crash's
-        // `down -v` could still be running when a later one has settled, and
-        // re-provisioning then would let that earlier `down -v` destroy the freshly
-        // recovered container. Two mechanisms cooperate so up and down never
+        // `docker stop` could still be running when a later one has settled, and
+        // re-provisioning then would let that earlier one stop the freshly
+        // recovered container. Two mechanisms cooperate so start and stop never
         // overlap on the shared project name, even across overlapping crashes:
         //
         //   1. Drain ALL in-flight teardowns: await every teardown in
@@ -1803,7 +1803,7 @@ function handleChildExit(entry: PluginEntry, exitCode: number | null): void {
         // earlier cycle, whose teardown was superseded within the budget, bumped
         // the epoch when its successor crashed, so it stops here. The last cycle
         // (its epoch still current after every teardown has settled) re-provisions
-        // exactly once, after all in-flight `down -v`s have completed. This avoids
+        // exactly once, after all in-flight teardowns have completed. This avoids
         // both the overlap and a double re-provision across the overlapping
         // callbacks.
         if (entry.preRestartEpoch !== epochAtStart) return;

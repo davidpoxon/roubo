@@ -25,9 +25,9 @@
 //   - the ResourceOwnershipLedger    -> the REAL ledger persisting into the
 //     isolated ~/.roubo/state.json (recordComposeProject / getEntry / clearEntry,
 //     #647).
-//   - the orphan-teardown invariant  -> the REAL pre-restart cleanup calling the
-//     fake dockerService.composeDownByProject, which removes the brought-up
-//     compose project from a live set (the zero-orphan invariant, NFR-003).
+//   - the zero-orphan invariant      -> the REAL pre-restart cleanup calling the
+//     fake dockerService.stopRunningContainers, which removes the brought-up
+//     compose project from a live set (NFR-003).
 //   - status + SSE                   -> the REAL buildReportStatus sink feeding
 //     the REAL sse.broadcastBenchStatus, captured via a fake SSE client (the
 //     system emits `bench-status`, not a `component-status-change` type; TC-061
@@ -108,7 +108,7 @@ vi.mock("./services/project-registry.js", () => ({
 
 // A live, shared set of "running" compose projects, mutated by the fake docker
 // seam so the zero-orphan invariant (S004) is proved by production code calling
-// composeDownByProject, not by the test asserting a hand-set value.
+// stopRunningContainers, not by the test asserting a hand-set value.
 const liveComposeProjects = new Set<string>();
 
 vi.mock("./services/docker.js", () => ({
@@ -119,7 +119,8 @@ vi.mock("./services/docker.js", () => ({
   composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
   composeStop: vi.fn(),
   composeDown: vi.fn(),
-  composeDownByProject: vi.fn(async (projectName: string) => {
+  composeDownByProject: vi.fn(),
+  stopRunningContainers: vi.fn(async (projectName: string) => {
     liveComposeProjects.delete(projectName);
   }),
   waitForHealthy: vi.fn(async () => true),
@@ -393,7 +394,7 @@ beforeEach(async () => {
       return { success: true, stdout: "", stderr: "" };
     },
   );
-  vi.mocked(dockerService.composeDownByProject).mockImplementation(async (projectName: string) => {
+  vi.mocked(dockerService.stopRunningContainers).mockImplementation(async (projectName: string) => {
     liveComposeProjects.delete(projectName);
   });
   vi.mocked(dockerService.waitForHealthy).mockResolvedValue(true);
@@ -442,12 +443,12 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
     );
 
     // S002-S005: the db plugin crashes -> the REAL pre-restart hook fires. It
-    // stops the db's owned compose project (via the fake composeDownByProject) and
-    // clears the db's ledger entry. The bench model is left for the hook + our
+    // stops the db's owned compose project (via the fake stopRunningContainers), and
+    // the ledger lists it as stopped (#2065). The bench model is left for the hook + our
     // crash-status push to drive; we then assert the cleanup effects.
     await track(
       TC061_STEPS.preRestartCleanup,
-      "handleComponentPluginPreRestart(dbPluginId) stops the db's owned compose project and clears its ledger entry",
+      "handleComponentPluginPreRestart(dbPluginId) stops the db's owned compose project and keeps its data",
       async () => {
         // The crash drives the component to error: plugin-manager would push this
         // via the status sink the instant it saw the exit. Model that here, since
@@ -467,11 +468,12 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
         // The cleanup is in the server log.
         expectConsole(
           "info",
-          `[bench-manager] pre-restart cleanup: composeDown(${COMPOSE_PROJECT}) succeeded for plugin '${DB_PLUGIN_ID}'`,
+          `[bench-manager] pre-restart cleanup: stopped the containers of ${COMPOSE_PROJECT} for plugin '${DB_PLUGIN_ID}'`,
         );
         await benchManager.handleComponentPluginPreRestart(DB_PLUGIN_ID);
 
-        expect(dockerService.composeDownByProject).toHaveBeenCalledWith(COMPOSE_PROJECT);
+        expect(dockerService.stopRunningContainers).toHaveBeenCalledWith(COMPOSE_PROJECT, []);
+        expect(dockerService.composeDownByProject).not.toHaveBeenCalled();
       },
     );
 
@@ -486,8 +488,8 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
       },
     );
 
-    // S004: no roubo-* compose project for bench-1 remains (the real cleanup hook
-    // downed it via the fake docker, removing it from the live set).
+    // S004: no roubo-* compose project for bench-1 runs (the real cleanup hook
+    // stopped it via the fake docker, removing it from the live set).
     await track(
       TC061_STEPS.orphanReaped,
       "no compose project matching roubo-<projectId>-bench-1 remains in the live set after cleanup",
@@ -497,7 +499,7 @@ describe("Component-plugin crash-recovery E2E (CP-TC-061): crash, sibling surviv
       },
     );
 
-    // S005: the ledger composeProjects for (db plugin, bench-1) is cleared/absent
+    // S005: the ledger does not list the project of (db plugin, bench-1) as up
     // (the real ledger, re-read from the isolated state.json).
     await track(
       TC061_STEPS.ledgerReconciled,
