@@ -119,7 +119,7 @@ export function clearComponentLogs(
 /**
  * Drop every component's log history for a bench (#886). Called on bench teardown
  * alongside the other per-bench in-memory clears (clearLedgerForBench /
- * clearAuditLog / unregisterBrokerContextsForBench / clearComponentStatusForBench),
+ * clearAuditLog / unregisterBrokerContextsOfBench / clearComponentStatusForBench),
  * so a bench id that is later reused does not inherit the prior generation's
  * forwarded compose/init/migration logs at GET .../components/:name/logs. This is
  * the "workspace removal" arm of the store's clearing contract; a Stop -> Start

@@ -2441,7 +2441,7 @@ function clearBenchRuntimeState(
   // drop the per-bench BrokerContext(s) the plugin connection resolved against
   // (#686) for the same reason.
   clearAuditLog(projectId, benchId);
-  unregisterBrokerContextsForBench(projectId, benchId);
+  pluginManager.unregisterBrokerContextsOfBench(projectId, benchId);
   // Drop this bench's per-component SSE status records (#886) for the same
   // reason: bench ids are reused, and a stale last-status entry would make the
   // reused bench's first component-status-change look like a consecutive
@@ -3435,7 +3435,7 @@ async function provisionComponent(
   // host.component.reportStatus from the first instant, and a declarative
   // plugin's translate may reach the broker too. The context carries this
   // component's name so a reportStatus notification (which stamps no name) routes
-  // here. Dropped on bench teardown via unregisterBrokerContextsForBench.
+  // here. Dropped on bench teardown via unregisterBrokerContextsOfBench.
   registerBrokerContextForBench(projectId, benchId, binding.pluginId, tplCtx.ports, componentName);
 
   // Imperative (escape-hatch) plugins implement start/stop/health/cleanup; the
@@ -4490,7 +4490,7 @@ const BROKER_TO_CONSENT_CATEGORY: Record<BrokerPermissionCategory, PermissionCat
  * the plugin manifest's declared broker categories. Registered through
  * plugin-manager so the broker handlers (registered once on the plugin's shared
  * connection) resolve against it. Dropped on bench teardown via
- * unregisterBrokerContextsForBench.
+ * unregisterBrokerContextsOfBench.
  */
 function registerBrokerContextForBench(
   projectId: string,
@@ -4533,27 +4533,6 @@ function registerBrokerContextForBench(
     // routing is not in scope for the audit wiring (#686).
   };
   pluginManager.registerBrokerContext(pluginId, ctx);
-}
-
-/**
- * Drop every per-bench BrokerContext this bench registered (#686), one per
- * distinct plugin backing one of the bench's components. Called on bench teardown
- * alongside clearAuditLog so a torn-down bench's broker context does not leak into
- * a later bench that reuses the same id.
- */
-function unregisterBrokerContextsForBench(projectId: string, benchId: number): void {
-  const config = configOfBench(getBench(projectId, benchId));
-  const liveConfig = projectRegistry.getProject(projectId)?.config;
-  const components = config?.components ?? liveConfig?.components;
-  if (!components) return;
-  const pluginIds = new Set<string>();
-  for (const name of Object.keys(components)) {
-    const binding = resolveBenchBinding(projectId, benchId, name);
-    if (!isNotBound(binding)) pluginIds.add(binding.pluginId);
-  }
-  for (const pluginId of pluginIds) {
-    pluginManager.unregisterBrokerContext(pluginId, projectId, benchId);
-  }
 }
 
 export async function refreshComponentStatuses() {
@@ -4905,13 +4884,9 @@ export class BenchError extends Error {
 // as each bench does at `POST /test/__reset`. Its number goes to the next
 // bench of the project, so the reload calls `clearBenchRuntimeState` for it,
 // as Clear and a forced unregister do. That drops its cached descriptors, its
-// audit log, its component status records, its component logs and its plugin
-// swap marks. With the cached descriptors left in place, the next bench with
+// audit log, its broker contexts, its component status records, its component
+// logs and its plugin swap marks. With the cached descriptors left in place, the next bench with
 // that number started the command of the bench before it (#1864).
-//
-// The broker contexts of such a bench stay after a reset (#1886): they are
-// found through the config of the project, and the reset has removed the
-// project by then.
 export const __test = {
   reloadFromState(): void {
     const before = Array.from(benches.values());

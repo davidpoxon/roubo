@@ -1051,7 +1051,7 @@ describe("per-bench BrokerContext registry (#686)", () => {
     const b = makeCtx("p", 2);
     pluginManager.registerBrokerContext("p", a);
     pluginManager.registerBrokerContext("p", b);
-    pluginManager.unregisterBrokerContext("p", "demo", 2);
+    pluginManager.unregisterBrokerContextsOfBench("demo", 2);
     // Bench 2 is gone; a call naming bench 2 resolves null rather than falling
     // back to bench 1.
     expect(pluginManager.__test.resolveBrokerContext("p", 2, "demo")).toBeNull();
@@ -1060,8 +1060,19 @@ describe("per-bench BrokerContext registry (#686)", () => {
 
   it("resolves null once the bench for the plugin is unregistered", () => {
     pluginManager.registerBrokerContext("p", makeCtx("p", 1));
-    pluginManager.unregisterBrokerContext("p", "demo", 1);
+    pluginManager.unregisterBrokerContextsOfBench("demo", 1);
     expect(pluginManager.__test.resolveBrokerContext("p", 1, "demo")).toBeNull();
+  });
+
+  it("drops the contexts of every plugin of a bench (#1886)", () => {
+    const kept = makeCtx("b", 2);
+    pluginManager.registerBrokerContext("a", makeCtx("a", 1));
+    pluginManager.registerBrokerContext("b", makeCtx("b", 1));
+    pluginManager.registerBrokerContext("b", kept);
+    pluginManager.unregisterBrokerContextsOfBench("demo", 1);
+    expect(pluginManager.__test.resolveBrokerContext("a", 1, "demo")).toBeNull();
+    expect(pluginManager.__test.resolveBrokerContext("b", 1, "demo")).toBeNull();
+    expect(pluginManager.__test.resolveBrokerContext("b", 2, "demo")).toBe(kept);
   });
 
   it("keeps each plugin's contexts isolated", () => {
@@ -1082,7 +1093,7 @@ describe("per-bench BrokerContext registry (#686)", () => {
     pluginManager.registerBrokerContext("p", b);
     expect(pluginManager.__test.resolveBrokerContext("p", 1, "demo-a")).toBe(a);
     expect(pluginManager.__test.resolveBrokerContext("p", 1, "demo-b")).toBe(b);
-    pluginManager.unregisterBrokerContext("p", "demo-a", 1);
+    pluginManager.unregisterBrokerContextsOfBench("demo-a", 1);
     expect(pluginManager.__test.resolveBrokerContext("p", 1, "demo-a")).toBeNull();
     expect(pluginManager.__test.resolveBrokerContext("p", 1, "demo-b")).toBe(b);
   });

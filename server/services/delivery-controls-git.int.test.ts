@@ -68,6 +68,7 @@ vi.mock("./port-allocator.js", () => ({
 vi.mock("./plugin-manager.js", () => ({
   getRecord: vi.fn(() => undefined),
   invoke: vi.fn(),
+  unregisterBrokerContextsOfBench: vi.fn(),
   getComponentManifests: vi.fn(() => []),
 }));
 

@@ -172,7 +172,7 @@ export function broadcastComponentStatusChange(
 /**
  * Drop every per-component status record for a bench (#886). Called on bench
  * teardown alongside the other per-bench in-memory clears (clearAuditLog /
- * unregisterBrokerContextsForBench), so a bench id that is later reused does not
+ * unregisterBrokerContextsOfBench), so a bench id that is later reused does not
  * inherit the prior generation's last component status and wrongly suppress the
  * new bench's first component-status-change as a consecutive duplicate.
  */

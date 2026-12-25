@@ -1100,11 +1100,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       expect(ledgerService.clearEntry).toHaveBeenCalledWith("database", "test-project", 1);
       expect(ledgerService.clearEntry).toHaveBeenCalledWith("process", "test-project", 1);
       expect(ledgerService.clearEntry).not.toHaveBeenCalledWith("database", "other", 1);
-      expect(pluginManager.unregisterBrokerContext).toHaveBeenCalledWith(
-        "process",
-        "test-project",
-        1,
-      );
+      expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
       expect(sseService.clearComponentStatusForBench).toHaveBeenCalledWith("test-project", 1);
       expect(benchManager.queryAuditLog("test-project", 1)).toEqual([]);
       expect(componentLogStore.hasComponentLogs("test-project", 1, "db")).toBe(false);
@@ -1217,11 +1213,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       }
       // The failures on bench 1 stop neither bench 1's other steps nor bench 7.
       expect(dockerService.composeDown).toHaveBeenCalled();
-      expect(pluginManager.unregisterBrokerContext).toHaveBeenCalledWith(
-        "process",
-        "test-project",
-        1,
-      );
+      expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
       // The compose project bench 1 could not take down stays in the ledger, so
       // the startup sweep still takes it down.
       expect(ledgerService.removeComposeProject).not.toHaveBeenCalledWith(
@@ -1873,10 +1865,22 @@ describe("per-bench BrokerContext wiring on provision/teardown (#686)", () => {
     benchManager.teardownBench("test-project", 1);
     await oneTurn();
 
-    expect(pluginManager.unregisterBrokerContext).toHaveBeenCalledWith(
-      "process",
-      "test-project",
-      1,
-    );
+    expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
+  });
+
+  it("drops the BrokerContexts of a bench whose project has no readable config (#1886)", async () => {
+    const project = setupExistingBench();
+    setupProcessMocks();
+    await benchManager.startComponent("test-project", 1, "backend");
+    vi.mocked(projectRegistry.getProject).mockReturnValue({
+      ...project,
+      config: undefined,
+      configValid: false,
+    });
+
+    benchManager.teardownBench("test-project", 1);
+    await oneTurn();
+
+    expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith("test-project", 1);
   });
 });
