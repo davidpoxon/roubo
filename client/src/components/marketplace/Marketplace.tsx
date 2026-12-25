@@ -73,7 +73,8 @@ const STRINGS = {
   loadFailedPrefix: "Failed to load catalog: ",
   catalogUnverified:
     "The plugin catalog could not be verified and was rejected. No plugins are shown to protect you from an unverified source.",
-  empty: "No plugins match that search.",
+  empty: "No plugins to show.",
+  noMatch: "No plugins match that search.",
   installFailed: "Install failed.",
   stagingInstallTitle: (name: string) => `Installing ${name}`,
   stagingUpdateTitle: (name: string) => `Updating ${name}`,
@@ -198,12 +199,13 @@ export default function Marketplace() {
   const [consentError, setConsentError] = useState<string | null>(null);
   const [staging, setStaging] = useState<ActiveStaging | null>(null);
 
-  const queryKind = kind === "all" ? undefined : kind;
-  const { data, isLoading, error } = useMarketplaceCatalog({
+  const query = {
     q: search.trim() || undefined,
-    kind: queryKind,
+    kind: kind === "all" ? undefined : kind,
     sourceId: sourceId === ALL_SOURCES ? undefined : sourceId,
-  });
+  };
+  const { data, isLoading, error } = useMarketplaceCatalog(query);
+  const isFiltered = Object.values(query).some((value) => value !== undefined);
 
   const installPreview = useMarketplaceInstallPreview();
   const updatePreview = useMarketplaceUpdatePreview();
@@ -501,7 +503,7 @@ export default function Marketplace() {
             data-testid="marketplace-empty"
             className="py-16 text-center text-13 text-text-secondary"
           >
-            {STRINGS.empty}
+            {isFiltered ? STRINGS.noMatch : STRINGS.empty}
           </p>
         )}
 

@@ -246,10 +246,23 @@ describe("Marketplace catalog", () => {
     });
   });
 
-  it("renders an empty state when the catalog has no matches", () => {
+  // #2015: a first launch with no network gives an empty list and no search.
+  it("blames the search for an empty list only when a search or a filter is active", async () => {
     setCatalog([]);
+    const user = userEvent.setup();
     render(<Marketplace />);
-    expect(screen.getByTestId("marketplace-empty")).toBeInTheDocument();
+    const noMatch = "No plugins match that search.";
+    expect(screen.getByText("No plugins to show.")).toBeInTheDocument();
+    expect(screen.queryByText(noMatch)).not.toBeInTheDocument();
+
+    const search = screen.getByPlaceholderText("Search plugins");
+    await user.type(search, "zzz");
+    expect(screen.getByText(noMatch)).toBeInTheDocument();
+    await user.clear(search);
+    expect(screen.queryByText(noMatch)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Agent" }));
+    expect(screen.getByText(noMatch)).toBeInTheDocument();
   });
 
   // CP-TC-118 / AC-3: an unverified catalog renders a dedicated error and zero
@@ -653,17 +666,16 @@ describe("Marketplace catalog", () => {
       expect(screen.getAllByTestId("marketplace-card")).toHaveLength(3);
     });
 
-    it("renders the cache banner without a fetch timestamp (fetchedAt is null)", () => {
-      setCatalog(CATALOG, "cache", null);
+    // #2015: a first launch with no network has no catalog to show.
+    it("says that no copy of the catalog is saved when nothing was fetched before", () => {
+      setCatalog([], "cache", null);
       render(<Marketplace />);
       const banner = screen.getByTestId("marketplace-offline-banner");
-      expect(banner).toHaveTextContent(/marketplace is unreachable/i);
-      expect(banner).toHaveTextContent(/last verified catalog/i);
-      // A timestampless cache has no fetch, so no "fetched ... ago" clause.
-      expect(banner).not.toHaveTextContent(/fetched/i);
+      expect(banner).toHaveTextContent(
+        "The marketplace is unreachable, and there is no saved copy of its catalog.",
+      );
+      expect(banner).not.toHaveTextContent(/last verified catalog/i);
       expect(banner).toHaveTextContent(/new installs are paused/i);
-      // Cached entries still render.
-      expect(screen.getByTestId("marketplace-grid")).toBeInTheDocument();
     });
   });
 
