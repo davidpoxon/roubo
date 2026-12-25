@@ -33,6 +33,13 @@ export async function openScreen(page: Page, screen: string): Promise<void> {
   ).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
 }
 
+/** The answer to the next control that the page sends for the kernel. Ask for it before the press. */
+export function postedControl(page: Page) {
+  return page.waitForResponse(
+    (res) => res.request().method() === "POST" && res.url().endsWith("/delivery/v3/controls"),
+  );
+}
+
 const ofUnit = (page: Page, testId: string, unit: string): Locator =>
   page.locator(`[data-testid="${testId}"][data-unit="${unit}"]`);
 

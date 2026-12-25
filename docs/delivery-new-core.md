@@ -460,7 +460,7 @@ The digest and the timeline come from the events that the server holds in memory
 
 **Adjustments** in the header lists each change of the delivery that did not come from the plan: each bug, finding, changed unit, changed case and proposed plan. The link shows the count of the open ones. **Back to the board** returns to the board.
 
-Each line shows the kind, the effect, the author, the time and the first line of the title, the newest first. An adjustment with no author shows **no author**. Press a line to open it: it shows the whole title and each other fact that the record has, such as its unit, its place, its text and its reason. The screen is read-only.
+Each line shows the kind, the effect, the author, the time and the first line of the title, the newest first. An adjustment with no author shows **no author**. Press a line to open it: it shows the whole title and each other fact that the record has, such as its unit, its place, its text and its reason.
 
 The filter **State** starts on **Open**, and each of its choices shows its count:
 
@@ -472,6 +472,13 @@ The filter **State** starts on **Open**, and each of its choices shows its count
 | **All**     | each adjustment                                                                                                          |
 
 The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, also after you then close it, until you change a filter.
+
+The screen has two controls for the kernel. It offers neither one in the phases wound down and complete.
+
+- **Add a bug** shows while the delivery has a verify gate. It opens a form with the **Verify gate**, the **Issue**, the **Title** and the **Text**. Fill in each field: the title and the text have at most 4,000 characters each. **Send the bug** sends one `fix.add`, and the form stays open with what you wrote.
+- **Promote** shows in an opened finding that is a notice. It sends one `finding.promote`, which asks the kernel to take up the finding.
+
+The form and the finding each show the control as sent, then as applied, or as refused with the reason of the kernel, such as `bug_open` or `finding_decided`.
 
 ## A first delivery, step by step
 

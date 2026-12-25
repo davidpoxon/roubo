@@ -336,8 +336,9 @@ export default function V3DeliveryTab({
         )}
         {opened?.name === "adjustments" && (
           <AdjustmentsView
-            record={view.record}
-            now={view.now}
+            view={view}
+            projectId={projectId}
+            benchId={benchId}
             backLabel={confirming ? "Back to the plan" : "Back to the board"}
             onBack={back}
           />
