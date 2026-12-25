@@ -61,8 +61,12 @@ import V3Summary from "./V3Summary";
 //
 // The link "Dependencies" of the header opens the dependency map (DCB-WU-020,
 // the `map` screen) the same way: the map takes the place of the strip, the
-// board and the rail, or of the plan before its confirmation. Once the map
-// closes, the focus goes back to the link.
+// board and the rail, or of the plan before its confirmation.
+//
+// Once a screen closes, the focus goes back to the control of the tab that
+// opened it: the link of the header, or the button of the layer or of the
+// decision (see focusOpener). A screen that opens another one keeps the first
+// control, so the unit view of the digest gives the focus to the digest link.
 //
 // The link "Adjustments" of the header opens the adjustments (DCB-WU-036) the
 // same way as the map, also before the confirmation of the plan. A record of
@@ -122,6 +126,37 @@ export type V3TabView =
   // The unit that the map opens on, or null.
   | { name: "map"; unit: string | null };
 
+// The control of the board, the strip or the rail that opens a screen, as its
+// `data-opens` names it. That control leaves the tab while the screen is open,
+// so the tab finds the new one by this name.
+function openerOf(view: V3TabView | null): string | null {
+  if (view?.name === "unit" || view?.name === "merge") return `layer:${view.unit}`;
+  if (view?.name === "decisions") return `rail:${view.decision ?? "all"}`;
+  return null;
+}
+
+// Gives the focus to the control that opened the closed screen: the link of the
+// header, or the control that `opener` names. That control can be gone, such as
+// after a merge or an answer. Then the focus goes to the board for a layer, else
+// to the rail, or to the first link of the header while the tab shows the plan.
+function focusOpener(tab: HTMLElement, opener: HTMLElement | string | null): void {
+  const find = (selector: string) => tab.querySelector<HTMLElement>(selector);
+  let target: HTMLElement | null | undefined;
+  if (typeof opener === "string") {
+    target =
+      [...tab.querySelectorAll<HTMLElement>("[data-opens]")].find(
+        (element) => element.dataset.opens === opener,
+      ) ??
+      (opener.startsWith("layer:")
+        ? find('[data-region="stack-board"] [tabindex="0"]')
+        : undefined);
+  } else if (opener?.isConnected) {
+    target = opener;
+  }
+  target ??= find('[data-region="rail"]') ?? find('[data-region="header"] button');
+  target?.focus();
+}
+
 export default function V3DeliveryTab({
   view,
   projectId,
@@ -166,22 +201,33 @@ export default function V3DeliveryTab({
   // not open the dialog by itself.
   if (planOpened && proposal === null) setPlanOpened(false);
   const back = () => setOpened(null);
-  // The link of the header that opens the map takes the focus back once the
-  // map closes.
-  const mapLink = useRef<HTMLButtonElement>(null);
-  const mapClosed = useRef(false);
-  const closeMap = () => {
-    mapClosed.current = true;
-    setOpened(null);
-  };
+  const tab = useRef<HTMLDivElement>(null);
+  const [opener, setOpener] = useState(() => openerOf(initialView));
+  // The link of the header that opened the screen, or null. The header stays
+  // while a screen is open, and marks the link of that screen.
+  const openerLink = useRef<HTMLElement | null>(null);
+  const screenShown = useRef(false);
   useEffect(() => {
-    if (opened !== null || !mapClosed.current) return;
-    mapClosed.current = false;
-    mapLink.current?.focus();
-  }, [opened]);
+    if (tab.current === null) return;
+    if (opened !== null) {
+      screenShown.current = true;
+      openerLink.current =
+        tab.current.querySelector<HTMLElement>('[data-region="header"] [aria-current="page"]') ??
+        openerLink.current;
+    } else if (screenShown.current) {
+      screenShown.current = false;
+      focusOpener(tab.current, openerLink.current ?? opener);
+      openerLink.current = null;
+    }
+  }, [opened, opener]);
+  // Opens a screen from a control of the board, the strip or the rail.
+  const openFrom = (next: V3TabView, from = openerOf(next)) => {
+    setOpener(from);
+    setOpened(next);
+  };
   // A layer opens the merge view when it can merge, else the unit view.
   const openLayer = (unit: string) =>
-    setOpened(
+    openFrom(
       selectUnitFacts(view.record, unit, view.now, view.forgeOrigin).merge !== null
         ? { name: "merge", unit }
         : { name: "unit", unit },
@@ -202,7 +248,7 @@ export default function V3DeliveryTab({
   const relaunchError = relaunch.dialog === null ? relaunch.error : null;
   return (
     <V3SentControlsProvider key={view.record.delivery_id}>
-      <div data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
+      <div ref={tab} data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
         <V3Header
           record={view.record}
           now={view.now}
@@ -223,7 +269,6 @@ export default function V3DeliveryTab({
           onOpenSteer={
             steerScreenOffers(view.record) ? () => setOpened({ name: "steer" }) : undefined
           }
-          mapLinkRef={mapLink}
         />
         <SessionLine
           view={view}
@@ -287,7 +332,9 @@ export default function V3DeliveryTab({
                 countOn={countOn}
                 projectId={projectId}
                 benchId={benchId}
-                onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+                onOpenDecision={(decision) =>
+                  openFrom({ name: "decisions", decision }, `strip:${decision}`)
+                }
                 onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
                 onOpenPlan={() => setPlanOpened(true)}
                 onOpenTerminal={onOpenTerminal}
@@ -307,13 +354,14 @@ export default function V3DeliveryTab({
                   now={view.now}
                   forgeOrigin={view.forgeOrigin}
                   countOn={countOn}
+                  shownUnit={opener?.startsWith("layer:") ? opener.slice("layer:".length) : null}
                   onSelect={openLayer}
                 />
               )}
               <V3Rail
                 record={view.record}
                 now={view.now}
-                onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
+                onOpenDecision={(decision) => openFrom({ name: "decisions", decision })}
                 bench={{ controls: view.controls, projectId, benchId }}
                 atEnd={summary}
               />
@@ -354,7 +402,7 @@ export default function V3DeliveryTab({
             forgeOrigin={view.forgeOrigin}
             initialUnit={opened.unit}
             backLabel={confirming ? "Back to the plan" : "Back to the board"}
-            onBack={closeMap}
+            onBack={back}
           />
         )}
         {opened?.name === "adjustments" && (
