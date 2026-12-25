@@ -956,7 +956,7 @@ type FilterFacetOption = {
 Pick a `type` based on how big and stable the option set is:
 
 - `enum`: small, stable set; ship `options` inline. Recommended only when you expect the option set to stay under roughly 100 items.
-- `enum-async`: set is large or remote; omit `options` and implement `getFacetOptions` (below). The host renders the dropdown empty with a loading affordance until the user opens it.
+- `enum-async`: set is large or remote; omit `options` and implement `getFacetOptions` (below). The host asks for the options when the cut list loads, so that the filter can show them at once, and again when the user opens the filter with options older than 5 minutes.
 - `multi-enum`: multi-select variant of `enum`.
 
 ```js
@@ -971,7 +971,7 @@ If you omit this method, the host falls back to a fixed common-facet set (Status
 
 ### `getFacetOptions({ facetId, sources, search? }): Promise<FilterFacetOption[]>` (host-API 1.1.0+)
 
-Optional. The lazy counterpart to `filterFacets` for any facet you declared with `type: "enum-async"`. The host calls this when the user opens the dropdown for that facet; `search` is the optional user-typed prefix/substring (apply it server-side if your upstream supports it, otherwise filter the full set yourself).
+Optional. Gives the options of each facet you declared with `type: "enum-async"`. The host does not wait for the user to open the filter: it calls this for each such facet as soon as it has the descriptors from `filterFacets`, which is when the cut list loads. It keeps the answer for 5 minutes, and calls this again when the user opens the filter after that. So keep the call cheap. `search` is the optional user-typed prefix/substring (apply it server-side if your upstream supports it, otherwise filter the full set yourself).
 
 `sources` is the same `ConfiguredSource[]` shape the rest of the source-bound RPCs receive, so the plugin stays stateless across projects.
 

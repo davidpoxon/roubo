@@ -3051,7 +3051,7 @@ export const WALK_TRUNCATED_CATEGORY = "cut-list-walk-truncated";
 /**
  * Descriptor returned by the active integration plugin's `filterFacets` RPC
  * (host-API 1.1.0+). The cut-list filter row renders one section per facet;
- * `enum-async` sections load their options lazily via `getFacetOptions`.
+ * the options of an `enum-async` section come from `getFacetOptions`.
  * Mirrors `FilterFacet` in `@roubo/plugin-sdk` so the web client can consume
  * the server's `/integration/filter-facets` response without depending on
  * the plugin SDK.
@@ -3065,7 +3065,7 @@ export interface FilterFacet {
 
 /**
  * One option for a `FilterFacet`. Used both inline (eager `enum`/`multi-enum`)
- * and as the response shape of `getFacetOptions` (lazy `enum-async`). Mirrors
+ * and as the response shape of `getFacetOptions` (`enum-async`). Mirrors
  * `FilterFacetOption` in `@roubo/plugin-sdk`.
  */
 export interface FilterFacetOption {
