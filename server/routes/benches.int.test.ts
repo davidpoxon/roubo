@@ -660,8 +660,14 @@ describe("the components of a bench", () => {
         "#!/bin/sh",
         `cd "${inDocker("")}"`,
         `if [ -e off ]; then echo "${noDocker}" >&2; exit 1; fi`,
-        `if [ "$1" = stop ]; then shift; cd "${getComposeProjectName("p1", 1)}"`,
-        '  for id; do printf stopped > "$id"; done; exit; fi',
+        'if [ "$1" = stop ]; then',
+        `  if [ -e no-stop ]; then echo "${noDocker}" >&2; exit 1; fi`,
+        "  if [ -e slow-stop ]; then touch stopping; fi",
+        "  while [ -e slow-stop ]; do sleep 0.02; done",
+        "  shift",
+        `  for id; do printf stopped > "${getComposeProjectName("p1", 1)}/$id"; done`,
+        "  exit",
+        "fi",
         'if [ "$1" != compose ]; then rm -f other/*; exit; fi',
         "file=",
         'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
@@ -748,6 +754,94 @@ describe("the components of a bench", () => {
       expect(hooks().sort()).toEqual(["cache", "db"]);
     });
 
+    describe("when the user assigned another one to a component (#2061)", () => {
+      const stop = () => request(app).post(`${url}/stop`);
+
+      beforeEach(async () => {
+        addWorktree({ db: docker("db"), cache: docker("cache") });
+        await start("db").expect(200);
+        await start("cache").expect(200);
+      });
+
+      it("stop with their bench", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
+
+      it("stop with their bench after each component was stopped", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        for (const name of ["db", "cache"]) {
+          await request(app).post(`${url}/components/${name}/stop`).expect(200);
+        }
+        expect(running()).toEqual(["db"]);
+
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
+
+      it("need no Docker for a second Stop", async () => {
+        await stop().expect(200);
+        fs.writeFileSync(inDocker("off"), "");
+        const res = await stop();
+        expect(res.status).toBe(200);
+      });
+
+      it("leave the assigned one when it is of the same compose project", async () => {
+        fs.writeFileSync(inDocker(`${getComposeProjectName("p1", 1)}/of-the-user`), "up");
+        await assign({ containerId: "of-the-user", component: "db" }).expect(200);
+        await stop().expect(200);
+        expect(running()).toEqual(["of-the-user"]);
+      });
+
+      it("stay in the ledger when they start again before the Stop ends", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        fs.writeFileSync(inDocker("slow-stop"), "");
+        const stopped = stop().then((res) => res);
+        await waitFor(() => fs.existsSync(inDocker("stopping")));
+        await start("cache").expect(200);
+        fs.rmSync(inDocker("slow-stop"));
+
+        expect((await stopped).status).toBe(200);
+        expect(running()).toEqual(["cache"]);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
+      });
+
+      it("do not start after a Stop, when it comes during their start", async () => {
+        await stop().expect(200);
+        fs.writeFileSync(inDocker("pulling-db"), "");
+        const started = start("db").then((res) => res);
+        await waitFor(() => isStartingContainers(getComposeProjectName("p1", 1)));
+        await stop().expect(200);
+
+        fs.rmSync(inDocker("pulling-db"));
+        expect((await started).body.error).toContain("The start was ended");
+        expect(running()).toEqual([]);
+      });
+
+      it.each([
+        ["", []],
+        [", after each component was stopped", ["cache", "db"]],
+      ])("say why they do not stop, and stop with the next Stop%s", async (_, stopped) => {
+        await assign({ containerId: "0123456789ab", component: "cache" }).expect(200);
+        for (const name of stopped) {
+          await request(app).post(`${url}/components/${name}/stop`).expect(200);
+        }
+        fs.writeFileSync(inDocker("no-stop"), "");
+        const res = await stop().expect(500);
+        expect(res.body.error).toBe(noDocker);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
+
+        fs.rmSync(inDocker("no-stop"));
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
+    });
+
     describe("while Docker does not run (#2052)", () => {
       const composeProjects = () => ledger.getAllEntries().flatMap((row) => row.composeProjects);
       const stopDocker = () => fs.writeFileSync(inDocker("off"), "");
@@ -783,6 +877,15 @@ describe("the components of a bench", () => {
         await request(app).post(`${url}/stop`).expect(200);
         expect(running()).toEqual([]);
         expect(composeProjects()).toEqual([]);
+      });
+
+      it("make the bench say so, also when the user assigned another one", async () => {
+        startDocker();
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        stopDocker();
+        const res = await request(app).post(`${url}/stop`).expect(500);
+        expect(res.body.error).toBe(noDocker);
+        expect(composeProjects()).toEqual([getComposeProjectName("p1", 1)]);
       });
 
       it("keep the bench when it is cleared, until Docker runs", async () => {
@@ -944,6 +1047,9 @@ describe("the components of a bench", () => {
         await happens();
         expect(running()).toEqual([]);
         expect(containers()).toEqual(["db"]);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { projectId: "p1", composeProjects: [], stoppedComposeProjects: [project] },
+        ]);
 
         // As after a start of Roubo, only the ledger names them.
         await benchManager.handleComponentPluginSwapped("runner");
@@ -958,6 +1064,18 @@ describe("the components of a bench", () => {
         await benchManager.handleComponentPluginPreRestart("runner");
         const stopped = { composeProjects: [], stoppedComposeProjects: [project] };
         expect(ledger.getAllEntries()).toMatchObject([stopped, stopped]);
+      });
+
+      it("stay in the ledger when one starts before Roubo stopped the others", async () => {
+        fs.writeFileSync(inDocker("slow-stop"), "");
+        const swept = startRoubo();
+        await waitFor(() => fs.existsSync(inDocker("stopping")));
+        await start("cache").expect(200);
+        fs.rmSync(inDocker("slow-stop"));
+        await swept;
+
+        expect(running()).toEqual(["cache"]);
+        expect(ledger.getAllEntries()).toMatchObject([{ composeProjects: [project] }]);
       });
 
       it("run on when the user assigned them to a component", async () => {
