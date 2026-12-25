@@ -166,4 +166,15 @@ test("DCB-TC-173 dcb_tc_173 open 500 adjustments in at most 1 second", async ({
       expect(time, `${ADJUSTMENTS_PERF}: run ${run + 1}`).toBeLessThanOrEqual(LIMIT_MS);
     }
   });
+
+  await test.step("2. the list scrolls in its own panel: the filters stay in view at its end", async () => {
+    await page
+      .getByTestId("v3-header")
+      .getByRole("button", { name: /^Adjustments/ })
+      .click();
+    await page.getByRole("radiogroup", { name: "State" }).getByText(/^All/).click();
+    await page.getByTestId("v3-adjustment").last().scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("v3-adjustment").last()).toBeInViewport();
+    await expect(page.getByRole("radiogroup", { name: "State" })).toBeInViewport();
+  });
 });

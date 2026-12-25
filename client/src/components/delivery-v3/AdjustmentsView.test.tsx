@@ -146,6 +146,7 @@ describe("the screen Adjustments", () => {
     expect(within(screen.getByTestId("v3-adjustment-facts")).queryByRole("button")).toBeNull();
 
     await chooseState(/^All/);
+    expect(toggleOf("open-2")).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(kindFilter().getByRole("radio", { name: "finding" }));
     expect(lines()).toHaveLength(127);
   });
@@ -175,7 +176,12 @@ describe("the screen Adjustments", () => {
     expect(stateFilter().getByRole("radio", { name: "Notices 126" })).toBeInTheDocument();
     expect(stateFilter().getByRole("radio", { name: "Open 4" })).toBeInTheDocument();
 
-    // A change of the filter closes the entry that the filter does not hold.
+    // Closed by the operator, its line stays and keeps the focus.
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+
+    // A change of the filter drops the entry that the filter does not hold.
     await chooseState(/^Notices/);
     expect(lines().map((line) => line.dataset.adjustment)).not.toContain("open-1");
   });

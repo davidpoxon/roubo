@@ -8,7 +8,7 @@
 //   open      a plan `proposed` or `refused`, an entry `asked`, a bug
 //             `fix_unit`, and a finding `issue` with no `ref`
 //   notices   an entry `notice`
-//   closed    each other entry, also one of a later minor version
+//   closed    each other entry, also one with an effect of a later minor version
 //
 // The kinds and the effects are open names (see contract.ts), so each one
 // shows by its name.

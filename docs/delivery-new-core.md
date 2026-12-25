@@ -466,10 +466,10 @@ The filter **State** starts on **Open**, and each of its choices shows its count
 | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
 | **Open**    | a plan `proposed` or `refused`, an adjustment `asked`, a bug `fix_unit`, and a finding `issue` while it has no reference |
 | **Notices** | each adjustment `notice`                                                                                                 |
-| **Closed**  | each other adjustment, also one of a kind or an effect that a later version of the contract adds                         |
+| **Closed**  | each other adjustment, also one with an effect that a later version of the contract adds                                 |
 | **All**     | each adjustment                                                                                                          |
 
-The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, until you change a filter.
+The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, until you change a filter, also after you close it.
 
 ## A first delivery, step by step
 

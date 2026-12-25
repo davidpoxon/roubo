@@ -27,7 +27,8 @@ import { RAIL_PANEL } from "./panel-classes";
 // so markup in it makes no element.
 //
 // An opened entry stays in the list when a new record takes it out of the
-// filter, so it stays open and keeps the focus. A change of a filter closes
+// filter, so it stays open and keeps the focus. Its line stays when the
+// operator closes it too, until a change of a filter, which closes and drops
 // each entry that the new filters do not hold.
 
 export default function AdjustmentsView({
@@ -46,28 +47,30 @@ export default function AdjustmentsView({
   const [filter, setFilter] = useState<AdjustmentFilter>("open");
   const [kind, setKind] = useState(EACH_KIND);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  // Each entry that the operator opened since the last change of a filter.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const { entries, counts, kinds } = useMemo(() => selectAdjustments(record), [record]);
   const shown = entries.filter(
-    (entry) => inAdjustmentFilters(entry, filter, kind) || opened.has(entry.id),
+    (entry) => inAdjustmentFilters(entry, filter, kind) || kept.has(entry.id),
   );
 
   function select(nextFilter: AdjustmentFilter, nextKind: string) {
     setFilter(nextFilter);
     setKind(nextKind);
-    setOpened(
-      new Set(
-        entries
-          .filter((entry) => opened.has(entry.id))
-          .filter((entry) => inAdjustmentFilters(entry, nextFilter, nextKind))
-          .map((entry) => entry.id),
-      ),
+    const held = new Set(
+      entries
+        .filter((entry) => inAdjustmentFilters(entry, nextFilter, nextKind))
+        .map((entry) => entry.id),
     );
+    setOpened(new Set([...opened].filter((id) => held.has(id))));
+    setKept(new Set([...kept].filter((id) => held.has(id))));
   }
 
   function toggle(id: string) {
     const next = new Set(opened);
     if (!next.delete(id)) next.add(id);
     setOpened(next);
+    setKept(new Set(kept).add(id));
   }
 
   return (
