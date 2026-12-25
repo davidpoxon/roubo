@@ -9,10 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench, BenchNotification, PersistedBench, RouboConfig } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
 
-const listContainers = vi.hoisted(() => vi.fn());
+const { listContainers, inspectContainer } = vi.hoisted(() => ({
+  listContainers: vi.fn(),
+  inspectContainer: vi.fn(),
+}));
 vi.mock("dockerode", () => ({
   default: class {
     listContainers = listContainers;
+    getContainer = (id: string) => ({ inspect: () => inspectContainer(id) });
   },
 }));
 
@@ -20,6 +24,7 @@ import router from "./benches.js";
 import { takeComponentSnapshot } from "../lib/bench-config.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
 import * as benchManager from "../services/bench-manager.js";
+import { getComposeProjectName } from "../services/docker.js";
 import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
 import * as pluginManager from "../services/plugin-manager.js";
 import { getProcessPid, stopAllProcesses } from "../services/process-manager.js";
@@ -797,16 +802,163 @@ describe("the container of a component", () => {
     expect(live.persisted("p1", 1)?.ports).toEqual({ backend: 5000 });
   });
 
-  // #2030: with no plugin there is no descriptor, and no process of its own.
-  it("runs on when the plugin of the component is disabled", async () => {
-    await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
-    await pluginManager.disable("runner");
-    try {
+  describe("that the user assigned", () => {
+    const assignIt = () => assign({ containerId: "0123456789ab", component: "backend" });
+    const component = () => benchManager.getBench("p1", 1)?.components.backend;
+    const refreshed = async () => {
       await benchManager.refreshComponentStatuses();
-      expect(benchManager.getBench("p1", 1)?.components.backend.status).toBe("running");
-    } finally {
-      await pluginManager.enable("runner");
-    }
+      return component();
+    };
+    /** Docker answers this for the container, and for no other. */
+    const containerIs = (state: object) =>
+      inspectContainer.mockImplementation(async (id: string) => {
+        if (id !== "0123456789ab") throw new Error(`no such container: ${id}`);
+        return { State: state };
+      });
+
+    beforeEach(async () => {
+      live.saveConfig("p1", {
+        components: {
+          backend: {
+            plugin: { id: "runner" },
+            config: { kind: "docker", composeFile: "docker-compose.yml", service: "db" },
+          },
+        },
+      });
+      containerIs({ Running: true });
+      await assignIt().expect(200);
+    });
+
+    it("keeps the component running, with its id (#2041)", async () => {
+      expect(await refreshed()).toMatchObject({ status: "running", containerId: "0123456789ab" });
+    });
+
+    it("stops the component when it stops, and runs it when it runs again (#2041)", async () => {
+      await refreshed();
+
+      containerIs({ Running: false });
+      expect(await refreshed()).toMatchObject({ status: "stopped", containerId: undefined });
+
+      containerIs({ Running: true });
+      expect(await refreshed()).toMatchObject({ status: "running" });
+    });
+
+    it("shows a failed health check until the container is healthy (#2041)", async () => {
+      containerIs({ Running: true, Health: { Status: "unhealthy" } });
+      expect(await refreshed()).toMatchObject({
+        status: "stopped",
+        error: "Container health check failed",
+      });
+
+      containerIs({ Running: true, Health: { Status: "healthy" } });
+      expect(await refreshed()).toMatchObject({ status: "running", error: undefined });
+    });
+
+    it("stops the component when it stops before its health check ends (#2041)", async () => {
+      containerIs({ Running: true, Health: { Status: "starting" } });
+      expect(await refreshed()).toMatchObject({ status: "starting" });
+
+      containerIs({ Running: false });
+      expect(await refreshed()).toMatchObject({ status: "stopped" });
+    });
+
+    it.each([
+      ["a status refresh", () => benchManager.refreshComponentStatuses()],
+      ["the start of Roubo", () => benchManager.reconcile()],
+    ])(
+      "does not stop a component that gets another container during %s (#2041)",
+      async (_, read) => {
+        let answer: (container: object) => void = () => {};
+        const asked = new Promise<void>((resolve) => {
+          inspectContainer.mockImplementation(() => {
+            resolve();
+            return new Promise((answered) => {
+              answer = answered;
+            });
+          });
+        });
+        const reading = read();
+        await asked;
+        listContainers.mockResolvedValue([{ ...container, Id: "fedcba9876543210" }]);
+        await assign({ containerId: "fedcba987654", component: "backend" }).expect(200);
+
+        answer({ State: { Running: false } });
+        await reading;
+
+        expect(component()).toMatchObject({ status: "running" });
+      },
+    );
+
+    it("runs the component after a restart of Roubo (#2041)", async () => {
+      live.reload("p1", 1);
+      expect(component()?.status).toBe("stopped");
+
+      await benchManager.reconcile();
+
+      expect(component()).toMatchObject({ status: "running", containerId: "0123456789ab" });
+    });
+
+    it("runs on when the component is stopped, which then stays stopped until its start (#2041)", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+      expect(await refreshed()).toMatchObject({ status: "stopped", containerId: undefined });
+
+      await request(app).post(`${url}/components/backend/start`).expect(200);
+      expect(await refreshed()).toMatchObject({ status: "running" });
+      containerIs({ Running: false });
+      expect(await refreshed()).toMatchObject({ status: "stopped" });
+    });
+
+    it("runs a stopped component when the user assigns it again (#2041)", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+
+      await assignIt().expect(200);
+
+      expect(await refreshed()).toMatchObject({ status: "running" });
+      containerIs({ Running: false });
+      expect(await refreshed()).toMatchObject({ status: "stopped" });
+    });
+
+    it("runs a stopped component when the state file names another container (#2041)", async () => {
+      inspectContainer.mockResolvedValue({ State: { Running: true } });
+      const editState = (branch: string, containerId: string) => {
+        const edited = structuredClone(state.loadState());
+        edited.benches[0].branch = branch;
+        const assigned = { containerId, containerName: "db-1", port: 15432 };
+        edited.benches[0].assignedContainers = { backend: assigned };
+        benchManager.applyStateFileEdit(edited);
+      };
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+
+      editState("another-branch", "0123456789ab");
+      expect(await refreshed()).toMatchObject({ status: "stopped" });
+
+      editState("another-branch", "fedcba987654");
+      expect(await refreshed()).toMatchObject({ status: "running", containerId: "fedcba987654" });
+    });
+
+    it("gives the component back to the container of the bench when it is taken away (#2041)", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+      const Labels = {
+        "com.docker.compose.project": getComposeProjectName("p1", 1),
+        "com.docker.compose.service": "db",
+      };
+      const own = { ...container, Id: "fedcba", Labels, Status: "Up 2 minutes" };
+      listContainers.mockResolvedValue([container, own]);
+
+      await request(app).delete(`${url}/assign-container/backend`).expect(200);
+
+      expect(await refreshed()).toMatchObject({ status: "running", containerId: "fedcba" });
+    });
+
+    // #2030: with no plugin there is no descriptor, and no process of its own.
+    it("runs on when the plugin of the component is disabled", async () => {
+      await pluginManager.disable("runner");
+      try {
+        expect(await refreshed()).toMatchObject({ status: "running" });
+      } finally {
+        await pluginManager.enable("runner");
+      }
+    });
   });
 
   it("is not taken away twice", async () => {
