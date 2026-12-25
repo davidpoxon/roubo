@@ -1,13 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentLogLine } from "@roubo/shared";
 import LogStream from "./LogStream";
+import { refusal, server } from "../test/fake-server";
 
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+const FETCH_COMPONENT_LOGS = "GET /projects/:projectId/benches/:benchId/components/:component/logs";
 
 let tsCounter = 0;
 function line(text: string, source: "stdout" | "stderr" = "stdout"): ComponentLogLine {
@@ -15,7 +13,6 @@ function line(text: string, source: "stdout" | "stderr" = "stdout"): ComponentLo
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     writable: true,
@@ -25,14 +22,14 @@ beforeEach(() => {
 
 describe("LogStream", () => {
   it("shows waiting message when logs are empty", async () => {
-    mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [] } as never);
+    server.answer(FETCH_COMPONENT_LOGS, { logs: [] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
-    await waitFor(() => expect(mockedApi.fetchComponentLogs).toHaveBeenCalled());
+    await waitFor(() => expect(server.requests(FETCH_COMPONENT_LOGS)).toHaveLength(1));
     expect(screen.getByText(/waiting for output/i)).toBeInTheDocument();
   });
 
   it("renders log lines when fetched", async () => {
-    mockedApi.fetchComponentLogs.mockResolvedValue({
+    server.answer(FETCH_COMPONENT_LOGS, {
       logs: [line("line one"), line("line two", "stderr")],
     });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
@@ -41,7 +38,7 @@ describe("LogStream", () => {
   });
 
   it("renders the copy and clear buttons", async () => {
-    mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("log")] });
+    server.answer(FETCH_COMPONENT_LOGS, { logs: [line("log")] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("log")).toBeInTheDocument());
     const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
@@ -49,7 +46,7 @@ describe("LogStream", () => {
   });
 
   it("clears logs when the clear button is pressed", async () => {
-    mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("some log")] });
+    server.answer(FETCH_COMPONENT_LOGS, { logs: [line("some log")] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("some log")).toBeInTheDocument());
 
@@ -58,15 +55,15 @@ describe("LogStream", () => {
   });
 
   it("does not throw when fetchComponentLogs rejects", async () => {
-    mockedApi.fetchComponentLogs.mockRejectedValue(new Error("network") as never);
+    server.answer(FETCH_COMPONENT_LOGS, refusal(500, { error: "network" }));
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
-    await waitFor(() => expect(mockedApi.fetchComponentLogs).toHaveBeenCalled());
+    await waitFor(() => expect(server.requests(FETCH_COMPONENT_LOGS)).toHaveLength(1));
     // No error thrown: "waiting for output" is still shown
     expect(screen.getByText(/waiting for output/i)).toBeInTheDocument();
   });
 
   it("calls clipboard.writeText when copy button is pressed", async () => {
-    mockedApi.fetchComponentLogs.mockResolvedValue({ logs: [line("a"), line("b")] });
+    server.answer(FETCH_COMPONENT_LOGS, { logs: [line("a"), line("b")] });
     render(<LogStream projectId="p1" benchId={1} component="backend" />);
     await waitFor(() => expect(screen.getByText("a")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Copy backend logs" }));

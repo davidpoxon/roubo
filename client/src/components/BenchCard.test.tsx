@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -13,27 +13,22 @@ import type {
 } from "../hooks/useBenches";
 import type { useTeardownTracker } from "../hooks/useClearingTracker";
 import { ApiError } from "../lib/api";
-import * as api from "../lib/api";
 import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord } from "../test/delivery-fixtures";
+import { deliveryReadError, fourUnitRecord, NO_DELIVERY_RECORD } from "../test/delivery-fixtures";
+import { refusal, server } from "../test/fake-server";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return { ...actual, useNavigate: () => mockNavigate };
 });
-// A Spec Bench card reads its delivery (#1624). The read stays pending unless a
-// test answers it.
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(() => new Promise(() => undefined)),
-    // Not looked at here. The view says the record is of the old contract, as
-    // the record of each test here is (#1840).
-    fetchDeliveryView: vi.fn(async () => ({ contract: "old" as const })),
-  };
+
+beforeEach(() => {
+  server.hold(FETCH_DELIVERY);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", {
+    contract: "old" as const,
+  });
 });
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useClearingTracker");
@@ -51,6 +46,8 @@ import { useTeardownTracker as _useTeardownTracker } from "../hooks/useClearingT
 import { useToast as _useToast } from "../hooks/useToast";
 import BenchCard from "./BenchCard";
 import { makeBench } from "../test/projects";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
 const mockedUseStartBench = vi.mocked(_useStartBench);
 const mockedUseStopBench = vi.mocked(_useStopBench);
@@ -1040,7 +1037,7 @@ describe("BenchCard", () => {
       const snapshot = foldDelivery({ record, events: [] });
       // Three of ten cases met, so the count and the meter have figures to show.
       snapshot.progress = { ...snapshot.progress, cases: { met: 3, total: 10 } };
-      vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot);
+      server.answer(FETCH_DELIVERY, snapshot);
     }
 
     afterEach(() => {
@@ -1119,12 +1116,9 @@ describe("BenchCard", () => {
     it("shows a nonconformant record's error and offers Open bench only", async () => {
       makeDefaultMutations();
       mockNavigate.mockClear();
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new ApiError("missing decisions", 409, "DELIVERY_NONCONFORMANT", {
-          error: "missing decisions",
-          code: "DELIVERY_NONCONFORMANT",
-          section: "decisions",
-        }),
+      server.answer(
+        FETCH_DELIVERY,
+        refusal(409, deliveryReadError({ ...fourUnitRecord(), decisions: undefined })),
       );
       renderCard(specBench());
       const error = await screen.findByTestId("specbench-card-error");
@@ -1143,15 +1137,10 @@ describe("BenchCard", () => {
 
     it("says a missing record is not there yet, without danger-text, and offers Open bench", async () => {
       makeDefaultMutations();
-      vi.mocked(api.fetchDelivery).mockRejectedValue(
-        new ApiError("no record", 409, "DELIVERY_RECORD_MISSING", {
-          error: "no record",
-          code: "DELIVERY_RECORD_MISSING",
-        }),
-      );
+      server.answer(FETCH_DELIVERY, refusal(409, NO_DELIVERY_RECORD));
       renderCard(specBench());
       const error = await screen.findByTestId("specbench-card-error");
-      expect(error).toHaveTextContent("No delivery record yet");
+      expect(error).toHaveTextContent(/^No delivery record yet$/);
       expect(error.className).not.toContain("text-danger-text");
       expect(screen.queryByText("No controls until the record conforms")).toBeNull();
       expect(screen.getByRole("button", { name: "Open bench" })).toBeInTheDocument();
@@ -1160,7 +1149,7 @@ describe("BenchCard", () => {
 
     it("does not blame the record when the read fails for another reason", async () => {
       makeDefaultMutations();
-      vi.mocked(api.fetchDelivery).mockRejectedValue(new Error("Network down"));
+      server.answer(FETCH_DELIVERY, refusal(404, { error: "Bench not found", code: "NOT_FOUND" }));
       renderCard(specBench());
       expect(await screen.findByTestId("specbench-card-error")).toHaveTextContent(
         "The delivery could not be read",

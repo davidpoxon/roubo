@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Button, DialogTrigger } from "react-aria-components";
@@ -28,6 +28,9 @@ import { axe } from "vitest-axe";
 import { CategoryRow } from "./PluginConfigureDialog";
 import { expectNoAxeFindings } from "../test/axe";
 import { inputIn } from "../test/fields";
+import { refusal, server } from "../test/fake-server";
+
+const POLL_GITHUB_DEVICE_FLOW = "POST /plugins/github-com/oauth/device/poll";
 
 vi.mock("../hooks/useProjectIntegration", () => ({
   useTestIntegrationConnection: vi.fn(),
@@ -80,28 +83,10 @@ vi.mock("../hooks/usePlugins", async () => {
   };
 });
 
-const {
-  mockStartGithubDeviceFlow,
-  mockPollGithubDeviceFlow,
-  mockDisconnectGithubPluginOauth,
-  mockWriteClipboard,
-  mockInvalidateGithubConnectionQueries,
-} = vi.hoisted(() => ({
-  mockStartGithubDeviceFlow: vi.fn(),
-  mockPollGithubDeviceFlow: vi.fn(),
-  mockDisconnectGithubPluginOauth: vi.fn(),
+const { mockWriteClipboard, mockInvalidateGithubConnectionQueries } = vi.hoisted(() => ({
   mockWriteClipboard: vi.fn(),
   mockInvalidateGithubConnectionQueries: vi.fn(),
 }));
-vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
-  return {
-    ...actual,
-    startGithubDeviceFlow: mockStartGithubDeviceFlow,
-    pollGithubDeviceFlow: mockPollGithubDeviceFlow,
-    disconnectGithubPluginOauth: mockDisconnectGithubPluginOauth,
-  };
-});
 vi.mock("../lib/clipboard", () => ({ writeClipboard: mockWriteClipboard }));
 vi.mock("../lib/github-connection", () => ({
   invalidateGithubConnectionQueries: mockInvalidateGithubConnectionQueries,
@@ -1336,8 +1321,7 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     function startDisconnected() {
       installMocks({ test: vi.fn(), save: vi.fn(), connectionState: "auth-problem" });
-      mockStartGithubDeviceFlow.mockReset().mockResolvedValue(DEVICE_FLOW);
-      mockPollGithubDeviceFlow.mockReset();
+      server.answer("POST /plugins/github-com/oauth/device", DEVICE_FLOW);
       mockWriteClipboard.mockReset().mockResolvedValue(true);
       mockInvalidateGithubConnectionQueries.mockReset();
       return renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
@@ -1345,7 +1329,7 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("shows the device code after Connect is clicked", async () => {
       startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status: "pending", interval: 60 });
+      server.answer(POLL_GITHUB_DEVICE_FLOW, { status: "pending", interval: 60 });
 
       await userEvent.click(screen.getByTestId("github-connect"));
 
@@ -1356,7 +1340,7 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("copies the code and opens the verification URL in the browser", async () => {
       startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status: "pending", interval: 60 });
+      server.answer(POLL_GITHUB_DEVICE_FLOW, { status: "pending", interval: 60 });
       const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
 
       await userEvent.click(screen.getByTestId("github-connect"));
@@ -1374,15 +1358,20 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("polls until approval, then shows the account and refreshes the GitHub queries", async () => {
       startDisconnected();
-      mockPollGithubDeviceFlow
-        .mockResolvedValueOnce({ status: "pending", interval: 0 })
-        .mockResolvedValueOnce({ status: "complete", username: "octocat" });
+      server.answer(
+        POLL_GITHUB_DEVICE_FLOW,
+        { status: "pending", interval: 0 },
+        { status: "complete", username: "octocat" },
+      );
 
       await userEvent.click(screen.getByTestId("github-connect"));
 
       await waitFor(() => expect(mockInvalidateGithubConnectionQueries).toHaveBeenCalledTimes(1));
-      expect(mockPollGithubDeviceFlow).toHaveBeenCalledTimes(2);
-      expect(mockPollGithubDeviceFlow).toHaveBeenCalledWith("flow-1");
+      expect(server.requests(POLL_GITHUB_DEVICE_FLOW)).toHaveLength(2);
+      expect(server.requests(POLL_GITHUB_DEVICE_FLOW)).toEqual([
+        { path: "/plugins/github-com/oauth/device/poll", body: { flowId: "flow-1" } },
+        { path: "/plugins/github-com/oauth/device/poll", body: { flowId: "flow-1" } },
+      ]);
       const section = screen.getByTestId("github-oauth-section");
       expect(within(section).getByText("octocat")).toBeInTheDocument();
       expect(screen.getByTestId("github-disconnect")).toBeInTheDocument();
@@ -1391,7 +1380,7 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("hands the account label to the live status once it reports connected", async () => {
       const view = startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status: "complete", username: "octocat" });
+      server.answer(POLL_GITHUB_DEVICE_FLOW, { status: "complete", username: "octocat" });
 
       await userEvent.click(screen.getByTestId("github-connect"));
       await waitFor(() => expect(mockInvalidateGithubConnectionQueries).toHaveBeenCalled());
@@ -1414,8 +1403,8 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("returns to Connect GitHub when a just-completed sign-in is disconnected", async () => {
       startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status: "complete", username: "octocat" });
-      mockDisconnectGithubPluginOauth.mockResolvedValue({ ok: true });
+      server.answer(POLL_GITHUB_DEVICE_FLOW, { status: "complete", username: "octocat" });
+      server.answer("POST /plugins/github-com/oauth/disconnect", { ok: true });
 
       await userEvent.click(screen.getByTestId("github-connect"));
       await userEvent.click(await screen.findByTestId("github-disconnect"));
@@ -1429,7 +1418,7 @@ describe("PluginConfigureDialog (global scope)", () => {
       ["denied", /Access was denied/],
     ] as const)("returns to Connect with a message when the flow is %s", async (status, text) => {
       startDisconnected();
-      mockPollGithubDeviceFlow.mockResolvedValue({ status });
+      server.answer(POLL_GITHUB_DEVICE_FLOW, { status });
 
       await userEvent.click(screen.getByTestId("github-connect"));
 
@@ -1440,7 +1429,7 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("surfaces a poll failure and returns to Connect", async () => {
       startDisconnected();
-      mockPollGithubDeviceFlow.mockRejectedValue(new Error("GitHub request failed: 404"));
+      server.answer(POLL_GITHUB_DEVICE_FLOW, refusal(500, { error: "GitHub request failed: 404" }));
 
       await userEvent.click(screen.getByTestId("github-connect"));
 
@@ -1454,16 +1443,16 @@ describe("PluginConfigureDialog (global scope)", () => {
         const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
         const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
         startDisconnected();
-        mockPollGithubDeviceFlow.mockResolvedValue({ status: "pending", interval: 5 });
+        server.answer(POLL_GITHUB_DEVICE_FLOW, { status: "pending", interval: 5 });
 
         await user.click(screen.getByTestId("github-connect"));
         await pass(20_000);
-        const callsAtCancel = mockPollGithubDeviceFlow.mock.calls.length;
+        const callsAtCancel = server.requests(POLL_GITHUB_DEVICE_FLOW).length;
         expect(callsAtCancel).toBeGreaterThan(1);
         await user.click(screen.getByTestId("github-device-cancel"));
         await pass(60_000);
 
-        expect(mockPollGithubDeviceFlow.mock.calls.length).toBe(callsAtCancel);
+        expect(server.requests(POLL_GITHUB_DEVICE_FLOW).length).toBe(callsAtCancel);
         expect(screen.getByTestId("github-connect")).toBeInTheDocument();
         expect(screen.queryByTestId("github-device-code")).not.toBeInTheDocument();
       } finally {
@@ -1473,17 +1462,22 @@ describe("PluginConfigureDialog (global scope)", () => {
 
     it("calls the disconnect endpoint when the Disconnect link is clicked", async () => {
       installMocks({ test: vi.fn(), save: vi.fn() });
-      mockDisconnectGithubPluginOauth.mockResolvedValue({ ok: true });
+      server.answer("POST /plugins/github-com/oauth/disconnect", { ok: true });
 
       renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
       await userEvent.click(screen.getByTestId("github-disconnect"));
 
-      await waitFor(() => expect(mockDisconnectGithubPluginOauth).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(server.requests("POST /plugins/github-com/oauth/disconnect")).toHaveLength(1),
+      );
     });
 
     it("surfaces an error message if starting the sign-in fails", async () => {
       installMocks({ test: vi.fn(), save: vi.fn(), connectionState: "auth-problem" });
-      mockStartGithubDeviceFlow.mockReset().mockRejectedValue(new Error("server down"));
+      server.answer(
+        "POST /plugins/github-com/oauth/device",
+        refusal(500, { error: "server down" }),
+      );
 
       renderDialog({ plugin: githubPlugin(), effective: { plugin: "github-com" } });
       await userEvent.click(screen.getByTestId("github-connect"));

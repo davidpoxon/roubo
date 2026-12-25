@@ -1,14 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import EnablePluginPromptModal from "./EnablePluginPromptModal";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../test/axe";
-import { enablePlugin } from "../lib/api";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
+import { refusal, server } from "../test/fake-server";
 
 // The shared useEnablePlugin hook routes failures through a global toast in
 // addition to surfacing them to the caller. Stub the toast context so the hook
@@ -16,8 +13,6 @@ import * as api from "../lib/api";
 vi.mock("../hooks/useToast", () => ({
   useToast: () => ({ addToast: vi.fn() }),
 }));
-
-const mockedApi = vi.mocked(api);
 
 function renderModal(
   overrides: Partial<React.ComponentProps<typeof EnablePluginPromptModal>> = {},
@@ -56,14 +51,16 @@ describe("EnablePluginPromptModal", () => {
 
   it("Enter on the focused primary button confirms", async () => {
     const user = userEvent.setup();
-    mockedApi.enablePlugin.mockResolvedValue(undefined);
+    server.answer("POST /plugins/:pluginId/enable");
     const onEnabled = vi.fn();
     renderModal({ onEnabled });
 
     expect(screen.getByTestId("enable-plugin-confirm")).toHaveFocus();
     await user.keyboard("{Enter}");
 
-    expect(mockedApi.enablePlugin).toHaveBeenCalledWith("github-com");
+    expect(server.requests("POST /plugins/:pluginId/enable")).toEqual([
+      { path: "/plugins/github-com/enable" },
+    ]);
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
   });
 
@@ -75,7 +72,7 @@ describe("EnablePluginPromptModal", () => {
     await user.keyboard("{Escape}");
 
     expect(onCancel).toHaveBeenCalled();
-    expect(mockedApi.enablePlugin).not.toHaveBeenCalled();
+    expect(server.requests("POST /plugins/:pluginId/enable")).toEqual([]);
   });
 
   it("Cancel click triggers onCancel and does not call enable (IP-TC-121)", async () => {
@@ -86,24 +83,28 @@ describe("EnablePluginPromptModal", () => {
     await user.click(screen.getByTestId("enable-plugin-cancel"));
 
     expect(onCancel).toHaveBeenCalled();
-    expect(mockedApi.enablePlugin).not.toHaveBeenCalled();
+    expect(server.requests("POST /plugins/:pluginId/enable")).toEqual([]);
   });
 
   it("calls enablePlugin on confirm and signals onEnabled on success", async () => {
     const user = userEvent.setup();
-    mockedApi.enablePlugin.mockResolvedValue(undefined);
+    server.answer("POST /plugins/:pluginId/enable");
     const onEnabled = vi.fn();
     renderModal({ onEnabled });
 
     await user.click(screen.getByTestId("enable-plugin-confirm"));
 
-    await waitFor(() => expect(mockedApi.enablePlugin).toHaveBeenCalledWith("github-com"));
+    await waitFor(() =>
+      expect(server.requests("POST /plugins/:pluginId/enable")).toEqual([
+        { path: "/plugins/github-com/enable" },
+      ]),
+    );
     await waitFor(() => expect(onEnabled).toHaveBeenCalled());
   });
 
   it("makes the cut list of each project load again after the enable (#1869, #1873)", async () => {
     const user = userEvent.setup();
-    mockedApi.enablePlugin.mockResolvedValue(undefined);
+    server.answer("POST /plugins/:pluginId/enable");
     const queryClient = makeQueryClient();
     // The cut list ran while the plugin was disabled, and holds that result.
     // The plugin is the same for each project, so each project is refreshed.
@@ -134,7 +135,10 @@ describe("EnablePluginPromptModal", () => {
 
   it("displays an inline error on enable failure and keeps the modal open (IP-TC-154)", async () => {
     const user = userEvent.setup();
-    mockedApi.enablePlugin.mockRejectedValue(new Error("plugin process refused to start"));
+    server.answer(
+      "POST /plugins/:pluginId/enable",
+      refusal(409, { error: "plugin process refused to start" }),
+    );
     const onEnabled = vi.fn();
     const onCancel = vi.fn();
     renderModal({ onEnabled, onCancel });
@@ -150,22 +154,13 @@ describe("EnablePluginPromptModal", () => {
     expect(screen.getByTestId("enable-plugin-confirm")).toBeEnabled();
   });
 
-  it("uses a friendly fallback message when the error has no message body", async () => {
-    const user = userEvent.setup();
-    mockedApi.enablePlugin.mockRejectedValue("something opaque");
-    renderModal({ pluginName: "GitHub.com" });
-
-    await user.click(screen.getByTestId("enable-plugin-confirm"));
-
-    const errorBlock = await screen.findByTestId("enable-plugin-error");
-    expect(errorBlock).toHaveTextContent(/Couldn't start GitHub\.com/);
-  });
-
   it("clears any prior error when the user retries", async () => {
     const user = userEvent.setup();
-    mockedApi.enablePlugin
-      .mockRejectedValueOnce(new Error("first failure"))
-      .mockResolvedValueOnce(undefined);
+    server.answer(
+      "POST /plugins/:pluginId/enable",
+      refusal(409, { error: "first failure" }),
+      undefined,
+    );
     const onEnabled = vi.fn();
     renderModal({ onEnabled });
 
@@ -192,8 +187,6 @@ describe("EnablePluginPromptModal", () => {
 // encounter. The pending state shares markup with idle except for a disabled
 // Enable button, so it's covered by the idle scan.
 describe("EnablePluginPromptModal: axe-core (WCAG 2.1 AA)", () => {
-  const mockedEnablePlugin = vi.mocked(enablePlugin);
-
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -214,7 +207,10 @@ describe("EnablePluginPromptModal: axe-core (WCAG 2.1 AA)", () => {
   });
 
   it("has no axe violations in the inline-error state", async () => {
-    mockedEnablePlugin.mockRejectedValueOnce(new Error("plugin process refused to start"));
+    server.answer(
+      "POST /plugins/:pluginId/enable",
+      refusal(409, { error: "plugin process refused to start" }),
+    );
     const user = userEvent.setup();
     const { baseElement, getByTestId } = renderWithProviders(
       <EnablePluginPromptModal

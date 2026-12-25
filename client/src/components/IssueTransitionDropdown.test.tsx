@@ -1,25 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import IssueTransitionDropdown from "./IssueTransitionDropdown";
-import { ApiError } from "../lib/api";
-import * as api from "../lib/api";
 import { renderWithProviders } from "../test/renderWithProviders";
+import { refusal, server } from "../test/fake-server";
 
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return {
-    ...actual,
-    applyTransition: vi.fn(),
-  };
-});
-
-const mockedApplyTransition = vi.mocked(api.applyTransition);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const APPLY_TRANSITION = "POST /projects/:projectId/issues/:externalId/transitions";
 
 describe("IssueTransitionDropdown", () => {
   it("IP-TC-039: lists exactly the issue's allowedTransitions and nothing else", async () => {
@@ -64,13 +51,7 @@ describe("IssueTransitionDropdown", () => {
   it("IP-TC-054: selecting a transition optimistically flips the pill and calls applyTransition", async () => {
     const user = userEvent.setup();
     // Keep the mutation pending so we can observe the optimistic state before resolve.
-    let resolvePromise: (value: Awaited<ReturnType<typeof api.applyTransition>>) => void = () => {};
-    mockedApplyTransition.mockImplementation(
-      () =>
-        new Promise<Awaited<ReturnType<typeof api.applyTransition>>>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const transition = server.hold(APPLY_TRANSITION);
 
     renderWithProviders(
       <IssueTransitionDropdown
@@ -87,9 +68,11 @@ describe("IssueTransitionDropdown", () => {
 
     // Optimistic flip happens before the mutation resolves.
     expect(screen.getByTestId("transition-trigger").textContent).toContain("In Review");
-    expect(mockedApplyTransition).toHaveBeenCalledWith("p1", "ROUBO-42", "In Review");
+    expect(server.requests(APPLY_TRANSITION)).toEqual([
+      { path: "/projects/p1/issues/ROUBO-42/transitions", body: { transitionName: "In Review" } },
+    ]);
 
-    resolvePromise({
+    transition.release({
       integrationId: "github-com",
       externalId: "ROUBO-42",
       externalUrl: "https://example/issues/ROUBO-42",
@@ -110,8 +93,9 @@ describe("IssueTransitionDropdown", () => {
   it("IP-TC-063: on plugin error, reverts the optimistic update and surfaces the verbatim error in an inline banner", async () => {
     const user = userEvent.setup();
     const verbatim = "Your token lacks permission to transition this workflow.";
-    mockedApplyTransition.mockRejectedValue(
-      new ApiError("rpc-error", 502, undefined, { error: "rpc-error", message: verbatim }),
+    server.answer(
+      APPLY_TRANSITION,
+      refusal(502, { error: verbatim, code: "rpc-error", params: {} }),
     );
 
     renderWithProviders(
@@ -162,7 +146,7 @@ describe("IssueTransitionDropdown", () => {
       </QueryClientProvider>,
     );
 
-    expect(mockedApplyTransition).not.toHaveBeenCalled();
+    expect(server.requests(APPLY_TRANSITION)).toEqual([]);
   });
 
   it("re-syncs the pill to the source when currentState prop changes (refresh reconciliation)", () => {

@@ -1,19 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DirtyReason } from "@roubo/shared";
 import BenchDetail from "./BenchDetail";
-import { ApiError, startComponent as apiStartComponent } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { refusal, server } from "../test/fake-server";
 
 vi.mock("../hooks/useBenches");
-// Only the component start request is replaced, so a test can run the real
-// useStartComponent against React Query and settle the request itself (#1657).
-vi.mock("../lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/api")>()),
-  startComponent: vi.fn(),
-}));
 vi.mock("../hooks/useProjects");
 vi.mock("../hooks/useProjectIntegration", () => ({
   useProjectIntegration: vi.fn(() => ({ data: undefined })),
@@ -133,6 +128,8 @@ import { useTeardownTracker } from "../hooks/useClearingTracker";
 import { useUnassignContainer } from "../hooks/useContainers";
 import { usePlugins } from "../hooks/usePlugins";
 import { useToast } from "../hooks/useToast";
+
+const START_COMPONENT = "POST /projects/:projectId/benches/:benchId/components/:component/start";
 
 const mockUseBenchDetail = vi.mocked(useBenchDetail);
 const mockUseProjects = vi.mocked(useProjects);
@@ -1771,14 +1768,20 @@ describe("BenchDetail", () => {
         server: { status: "stopped", startedAt: null, phases: [], setupComplete: true },
       },
     };
+    const resolution = {
+      pluginId: "google-clasp",
+      state: "single-source",
+      source: { sourceId: "acme-1a2b", label: "ACME workplace", registered: true },
+    };
+    const notInstalled =
+      "Component plugin 'google-clasp' for component 'server' is not installed; it is available from ACME workplace (registered). Install it from that source to start 'server'.";
     const missingPluginError = () =>
-      new ApiError("not installed", 400, "COMPONENT_NOT_BOUND", {
-        resolution: {
-          pluginId: "google-clasp",
-          state: "single-source",
-          source: { sourceId: "acme-1a2b", label: "ACME workplace", registered: true },
-        },
-      });
+      new ApiError(notInstalled, 400, "COMPONENT_NOT_BOUND", { resolution });
+    const missingPlugin = refusal(400, {
+      error: notInstalled,
+      code: "COMPONENT_NOT_BOUND",
+      resolution,
+    });
     const consentError = () =>
       new ApiError("has not been consented", 400, "COMPONENT_NOT_BOUND", {
         code: "COMPONENT_NOT_BOUND",
@@ -1860,11 +1863,9 @@ describe("BenchDetail", () => {
       const actual =
         await vi.importActual<typeof import("../hooks/useBenches")>("../hooks/useBenches");
       vi.mocked(useStartComponent).mockImplementation(actual.useStartComponent);
-      const rejects: ((err: unknown) => void)[] = [];
-      vi.mocked(apiStartComponent).mockImplementation(
-        () => new Promise((_resolve, reject) => void rejects.push(reject)),
-      );
-      return rejects;
+      const answers: ((answer: typeof missingPlugin) => void)[] = [];
+      server.answer(START_COMPONENT, () => new Promise((resolve) => void answers.push(resolve)));
+      return answers;
     }
 
     it("opens the missing-plugin prompt on a loading bench and resumes on the failed bench", async () => {
@@ -1962,38 +1963,45 @@ describe("BenchDetail", () => {
     // The mocked mutations above cannot show the cause: React Query does not run
     // a mutate call's own callbacks once the component that made it unmounts.
     it("opens the prompt with the real start mutation after a move to a loading bench", async () => {
-      const rejects = await realStartMutation();
+      const answers = await realStartMutation();
       mockBenches("loading");
       renderHarness();
 
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
-      expect(apiStartComponent).toHaveBeenCalledWith("proj-1", 1, "server");
+      expect(server.requests(START_COMPONENT)).toEqual([
+        { path: "/projects/proj-1/benches/1/components/server/start" },
+      ]);
       switchTo(9);
-      await act(async () => rejects[0](missingPluginError()));
+      await act(async () => answers[0](missingPlugin));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");
       await userEvent.click(screen.getByTestId("missing-plugin-dialog-installed"));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 1, "server");
+      const path = "/projects/proj-1/benches/1/components/server/start";
+      expect(server.requests(START_COMPONENT)).toEqual([{ path }, { path }]);
     });
 
     // React Query runs a mutate call's own callbacks only for the latest call,
     // so a second start must not swallow the first start's failure.
     it("keeps the first start's prompt when another start follows before it fails", async () => {
-      const rejects = await realStartMutation();
+      const answers = await realStartMutation();
       mockBenches("loading");
       renderHarness();
 
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
       switchTo(2);
       await userEvent.click(screen.getByRole("button", { name: /^Start$/ }));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 2, "server");
-      await act(async () => rejects[0](missingPluginError()));
+      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
+        path: "/projects/proj-1/benches/2/components/server/start",
+      });
+      await act(async () => answers[0](missingPlugin));
 
       expect(await screen.findByTestId("missing-plugin-dialog")).toBeInTheDocument();
       expect(screen.getByTestId("missing-plugin-dialog-bench")).toHaveTextContent("Bench 1");
       await userEvent.click(screen.getByTestId("missing-plugin-dialog-installed"));
-      expect(apiStartComponent).toHaveBeenLastCalledWith("proj-1", 1, "server");
+      expect(server.requests(START_COMPONENT).at(-1)).toEqual({
+        path: "/projects/proj-1/benches/1/components/server/start",
+      });
     });
   });
 

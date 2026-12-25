@@ -1,15 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import MigrationBanner from "./MigrationBanner";
-
-vi.mock("../lib/api");
-import * as api from "../lib/api";
-import { ApiError } from "../lib/api";
-
-const mockedApi = vi.mocked(api);
+import { refusal, server } from "../test/fake-server";
 
 const AT = "2026-05-01T00:00:00.000Z";
 
@@ -21,13 +16,9 @@ function renderBanner() {
   );
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
 describe("MigrationBanner (IP-FR-027)", () => {
   it("shows nothing when the server has no banner", async () => {
-    mockedApi.fetchMigrationStatus.mockResolvedValue({ banner: null });
+    server.answer("GET /migration/status", { banner: null });
     const queryClient = makeQueryClient();
     const { container } = renderWithProviders(
       <MemoryRouter>
@@ -44,7 +35,7 @@ describe("MigrationBanner (IP-FR-027)", () => {
   });
 
   it("explains the change after a successful migration, with a link to the docs", async () => {
-    mockedApi.fetchMigrationStatus.mockResolvedValue({ banner: { status: "success", at: AT } });
+    server.answer("GET /migration/status", { banner: { status: "success", at: AT } });
     renderBanner();
 
     const banner = await screen.findByRole("status", {
@@ -63,7 +54,7 @@ describe("MigrationBanner (IP-FR-027)", () => {
   });
 
   it("says that nothing changed after a migration that rolled back, with a link to the Plugins page", async () => {
-    mockedApi.fetchMigrationStatus.mockResolvedValue({
+    server.answer("GET /migration/status", {
       banner: { status: "rolled-back", at: AT },
     });
     renderBanner();
@@ -82,24 +73,29 @@ describe("MigrationBanner (IP-FR-027)", () => {
 
   it("goes away when the user dismisses it, and tells the server which banner", async () => {
     const user = userEvent.setup();
-    mockedApi.fetchMigrationStatus.mockResolvedValue({ banner: { status: "success", at: AT } });
-    mockedApi.dismissMigrationBanner.mockResolvedValue(undefined);
+    server.answer("GET /migration/status", { banner: { status: "success", at: AT } });
+    server.answer("POST /migration/banner/dismiss");
     renderBanner();
 
     await user.click(await screen.findByRole("button", { name: "Dismiss" }));
 
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
-    expect(mockedApi.dismissMigrationBanner).toHaveBeenCalledExactlyOnceWith(AT);
+    expect(server.requests("POST /migration/banner/dismiss")).toEqual([
+      { path: "/migration/banner/dismiss", body: { at: "2026-05-01T00:00:00.000Z" } },
+    ]);
   });
 
   it("shows the banner of a later migration when the server refuses the dismissal", async () => {
     const user = userEvent.setup();
     const later = "2026-06-01T00:00:00.000Z";
-    mockedApi.fetchMigrationStatus
-      .mockResolvedValueOnce({ banner: { status: "rolled-back", at: AT } })
-      .mockResolvedValue({ banner: { status: "success", at: later } });
-    mockedApi.dismissMigrationBanner.mockRejectedValue(
-      new ApiError("No migration banner with that key", 409, "stale-banner"),
+    server.answer(
+      "GET /migration/status",
+      { banner: { status: "rolled-back", at: AT } },
+      { banner: { status: "success", at: later } },
+    );
+    server.answer(
+      "POST /migration/banner/dismiss",
+      refusal(409, { error: "No migration banner with that key", code: "stale-banner" }),
     );
     renderBanner();
 

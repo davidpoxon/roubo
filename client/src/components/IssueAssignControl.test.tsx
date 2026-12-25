@@ -1,47 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { CapturedUserId } from "@roubo/shared";
 import IssueAssignControl from "./IssueAssignControl";
-import { ApiError } from "../lib/api";
-import * as api from "../lib/api";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../test/axe";
 import { renderWithProviders } from "../test/renderWithProviders";
+import { refusal, server } from "../test/fake-server";
 
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return {
-    ...actual,
-    assignIssueToUser: vi.fn(),
-    unassignIssueFromUser: vi.fn(),
-  };
-});
-
-const mockedAssign = vi.mocked(api.assignIssueToUser);
-const mockedUnassign = vi.mocked(api.unassignIssueFromUser);
+const ASSIGN_ISSUE_TO_USER = "POST /projects/:projectId/issues/:externalId/assign";
+const UNASSIGN_ISSUE_FROM_USER = "DELETE /projects/:projectId/issues/:externalId/assign";
 
 const jane: CapturedUserId = {
   externalId: "jane.doe@acme.com",
   displayName: "Jane Doe",
 };
 
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
 describe("IssueAssignControl", () => {
   it("TC-040: clicking 'Assign to me' calls assignIssueToUser with the captured identity and optimistically flips the label", async () => {
     const user = userEvent.setup();
     // Hold the mutation pending so we can observe the optimistic flip.
-    let resolvePromise: () => void = () => {};
-    mockedAssign.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(ASSIGN_ISSUE_TO_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -57,22 +37,21 @@ describe("IssueAssignControl", () => {
 
     await user.click(button);
 
-    expect(mockedAssign).toHaveBeenCalledWith("p1", "ROUBO-42", "jane.doe@acme.com");
+    expect(server.requests(ASSIGN_ISSUE_TO_USER)).toEqual([
+      {
+        path: "/projects/p1/issues/ROUBO-42/assign",
+        body: { assigneeExternalId: "jane.doe@acme.com" },
+      },
+    ]);
     // Optimistic flip happens before the mutation resolves.
     expect(button.textContent).toBe("Unassign me");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("clicking 'Unassign me' when already assigned calls unassignIssueFromUser with the captured identity", async () => {
     const user = userEvent.setup();
-    let resolvePromise: () => void = () => {};
-    mockedUnassign.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(UNASSIGN_ISSUE_FROM_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -88,17 +67,23 @@ describe("IssueAssignControl", () => {
 
     await user.click(button);
 
-    expect(mockedUnassign).toHaveBeenCalledWith("p1", "ROUBO-42", "jane.doe@acme.com");
+    expect(server.requests(UNASSIGN_ISSUE_FROM_USER)).toEqual([
+      {
+        path: "/projects/p1/issues/ROUBO-42/assign",
+        body: { assigneeExternalId: "jane.doe@acme.com" },
+      },
+    ]);
     expect(button.textContent).toBe("Assign to me");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("on plugin error, reverts the optimistic update and surfaces the verbatim error in an inline banner", async () => {
     const user = userEvent.setup();
     const verbatim = "Your token lacks permission to assign issues in this project.";
-    mockedAssign.mockRejectedValue(
-      new ApiError("rpc-error", 502, undefined, { error: "rpc-error", message: verbatim }),
+    server.answer(
+      ASSIGN_ISSUE_TO_USER,
+      refusal(502, { error: verbatim, code: "rpc-error", params: {} }),
     );
 
     renderWithProviders(
@@ -156,19 +141,13 @@ describe("IssueAssignControl", () => {
       </QueryClientProvider>,
     );
 
-    expect(mockedAssign).not.toHaveBeenCalled();
-    expect(mockedUnassign).not.toHaveBeenCalled();
+    expect(server.requests(ASSIGN_ISSUE_TO_USER)).toEqual([]);
+    expect(server.requests(UNASSIGN_ISSUE_FROM_USER)).toEqual([]);
   });
 
   it("WU-027: exposes aria-pressed reflecting the toggle state", async () => {
     const user = userEvent.setup();
-    let resolvePromise: () => void = () => {};
-    mockedAssign.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePromise = resolve;
-        }),
-    );
+    const request = server.hold(ASSIGN_ISSUE_TO_USER);
 
     renderWithProviders(
       <IssueAssignControl
@@ -189,7 +168,7 @@ describe("IssueAssignControl", () => {
     // Optimistic flip carries the aria-pressed state too.
     expect(button).toHaveAttribute("aria-pressed", "true");
 
-    resolvePromise();
+    request.release(undefined);
   });
 
   it("re-syncs the label to the source when the assignees prop changes (refresh reconciliation)", () => {
@@ -235,8 +214,8 @@ describe("IssueAssignControl", () => {
       const button = screen.getByTestId("assign-control");
       expect(button).toBeDisabled();
       await user.click(button);
-      expect(mockedAssign).not.toHaveBeenCalled();
-      expect(mockedUnassign).not.toHaveBeenCalled();
+      expect(server.requests(ASSIGN_ISSUE_TO_USER)).toEqual([]);
+      expect(server.requests(UNASSIGN_ISSUE_FROM_USER)).toEqual([]);
       expect(button.textContent).toBe("Assign to me");
     });
 
@@ -284,10 +263,6 @@ describe("IssueAssignControl", () => {
 // enabled, disabled-with-tooltip, and disabled-bare states. The disabled
 // variant is the WU-033 "alert-backed bench" affordance.
 describe("IssueAssignControl: axe-core (IP-WU-036)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("has no axe violations in the enabled state", async () => {
     const { container } = renderWithProviders(
       <IssueAssignControl
