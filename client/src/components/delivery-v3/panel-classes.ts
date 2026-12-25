@@ -14,6 +14,7 @@ export const RAIL_COLUMN =
 
 // A button whose control is sent and not yet handled. It says so with
 // `aria-disabled`, so it keeps the focus, and it takes the disabled look of
-// DESIGN.md. React Aria's `isPending` is not used: its announcement leaves an
-// element with no name behind when the button leaves the page.
-export const SENT_BUTTON_CLASS = "aria-disabled:opacity-40 aria-disabled:cursor-default";
+// DESIGN.md, with no ground for a hover or a press. React Aria's `isPending` is
+// not used: its announcement leaves an element with no name behind when the
+// button leaves the page.
+export const SENT_BUTTON_CLASS = "aria-disabled:opacity-40 aria-disabled:pointer-events-none";

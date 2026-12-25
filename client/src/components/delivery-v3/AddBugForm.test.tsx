@@ -149,6 +149,27 @@ describe("the form Add a bug", () => {
     expect(field("Title")).toHaveValue("No count");
   });
 
+  it("dcb_wu_037_empties_the_form_only_for_the_bug_that_the_kernel_applied", async () => {
+    const applied = (seq: number) =>
+      recordOf({ controls: { handled_seq: seq, refused: [] } as DeliveryV3Record["controls"] });
+    const close = () => userEvent.click(within(dialog()).getByRole("button", { name: "Close" }));
+    const { rerender } = await openScreen();
+    await userEvent.click(addButton());
+    await fillIn();
+    await userEvent.click(send());
+    await within(dialog()).findByTestId("add-bug-state");
+    rerender(v3Tab(v3View(applied(8))));
+    await close();
+    await userEvent.click(addButton());
+    expect(field("Title")).toHaveValue("");
+
+    // The next bug stays, though the last bug that was sent is applied.
+    await userEvent.type(field("Title"), "Another");
+    await close();
+    await userEvent.click(addButton());
+    expect(field("Title")).toHaveValue("Another");
+  });
+
   it("dcb_tc_177_gives_no_button_with_no_gate", async () => {
     const { rerender } = await openScreen();
     await userEvent.click(addButton());

@@ -75,6 +75,9 @@ export default function AdjustmentsView({
   const canPromote = controlAvailability(record.phase, "finding.promote").available;
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState(() => emptyBug(record));
+  // The number of the control that the draft of now was sent as, or null once
+  // the operator changes the draft.
+  const [sentAs, setSentAs] = useState<number | null>(null);
   const [filter, setFilter] = useState<AdjustmentFilter>("open");
   const [kind, setKind] = useState(EACH_KIND);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -105,10 +108,16 @@ export default function AdjustmentsView({
     setOpened(next);
   }
 
-  // The form keeps what the operator wrote until the kernel applied it.
+  // The form keeps what the operator wrote until the kernel applied it. An
+  // empty form starts on a gate that the record has.
   function openForm() {
-    if (lastBug?.status === "applied" || draft.ref + draft.title + draft.text === "") {
+    const applied = controls.some(
+      (control) => control.seq === sentAs && control.status === "applied",
+    );
+    const gateGone = !record.gates.some((gate) => gate.unit === draft.gate);
+    if (applied || (gateGone && draft.ref + draft.title + draft.text === "")) {
       setDraft(emptyBug(record));
+      setSentAs(null);
     }
     setAdding(true);
   }
@@ -138,8 +147,11 @@ export default function AdjustmentsView({
         <AddBugForm
           record={record}
           draft={draft}
-          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-          onSend={(request) => void bug.send(request)}
+          onChange={(patch) => {
+            setDraft((current) => ({ ...current, ...patch }));
+            setSentAs(null);
+          }}
+          onSend={(request) => void bug.send(request).then(setSentAs)}
           onClose={() => setAdding(false)}
           blocked={bugBlocked}
           sending={bug.sending}
