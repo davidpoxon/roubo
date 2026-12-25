@@ -660,8 +660,12 @@ describe("the components of a bench", () => {
         "#!/bin/sh",
         `cd "${inDocker("")}"`,
         `if [ -e off ]; then echo "${noDocker}" >&2; exit 1; fi`,
-        `if [ "$1" = stop ]; then shift; cd "${getComposeProjectName("p1", 1)}"`,
-        '  for id; do printf stopped > "$id"; done; exit; fi',
+        'if [ "$1" = stop ]; then',
+        `  if [ -e no-stop ]; then echo "${noDocker}" >&2; exit 1; fi`,
+        "  shift",
+        `  for id; do printf stopped > "${getComposeProjectName("p1", 1)}/$id"; done`,
+        "  exit",
+        "fi",
         'if [ "$1" != compose ]; then rm -f other/*; exit; fi',
         "file=",
         'if [ "$2" = -f ]; then file=${3%.yml}; shift 2; fi',
@@ -746,6 +750,40 @@ describe("the components of a bench", () => {
 
       await takeDown(bench);
       expect(hooks().sort()).toEqual(["cache", "db"]);
+    });
+
+    describe("when the user assigned another one to a component (#2061)", () => {
+      const stop = () => request(app).post(`${url}/stop`);
+
+      beforeEach(async () => {
+        addWorktree({ db: docker("db"), cache: docker("cache") });
+        await start("db").expect(200);
+        await start("cache").expect(200);
+      });
+
+      it("stop with their bench", async () => {
+        await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
+
+      it("leave the assigned one when it is of the same compose project", async () => {
+        fs.writeFileSync(inDocker(`${getComposeProjectName("p1", 1)}/of-the-user`), "up");
+        await assign({ containerId: "of-the-user", component: "db" }).expect(200);
+        await stop().expect(200);
+        expect(running()).toEqual(["of-the-user"]);
+      });
+
+      it("say why they do not stop, and stop with the next Stop", async () => {
+        await assign({ containerId: "0123456789ab", component: "cache" }).expect(200);
+        fs.writeFileSync(inDocker("no-stop"), "");
+        const res = await stop().expect(500);
+        expect(res.body.error).toBe(noDocker);
+
+        fs.rmSync(inDocker("no-stop"));
+        await stop().expect(200);
+        expect(running()).toEqual([]);
+      });
     });
 
     describe("while Docker does not run (#2052)", () => {

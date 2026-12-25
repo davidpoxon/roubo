@@ -4374,6 +4374,11 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
     ordered = Object.keys(bench.components);
   }
 
+  const composeProject = dockerService.getComposeProjectName(projectId, benchId);
+  const composeOwners = ledgerRowsOf(projectId, benchId)
+    .filter((entry) => entry.composeProjects.includes(composeProject))
+    .map((entry) => entry.pluginId);
+
   // One that does not stop, as when Docker does not run, holds up no other (#2052).
   const failures: unknown[] = [];
   for (const name of ordered) {
@@ -4384,13 +4389,21 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   for (const id of ledgerProcessIds(projectId, benchId)) {
     await processManager.stopProcess(id);
   }
+  // A component that the user gave another container does not stop its first one (#2061).
+  if (composeOwners.length > 0) {
+    const assigned = Object.values(bench.assignedContainers ?? {}).map((c) => c.containerId);
+    await dockerService.stopRunningContainers(composeProject, assigned).catch((err: unknown) => {
+      for (const pluginId of composeOwners) {
+        ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+      }
+      failures.push(err);
+    });
+  }
   // The ledger keeps what can run on.
   if (failures.length > 0) throw failures[0];
 
   // A full bench stop stops every component, so clear any residual ledger rows of
-  // the bench. Its containers stay on record as stopped, for a Clear (#2052). One
-  // can still run: the container of a component that the user gave another one
-  // (#2061).
+  // the bench. Its containers stay on record as stopped, for a Clear (#2052).
   for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
     for (const name of composeProjects) {
       ledger.stopComposeProject(pluginId, projectId, benchId, name);
