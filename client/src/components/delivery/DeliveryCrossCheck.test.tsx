@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within, act, waitFor } from "@testing-library/react";
 import type {
   DeliveryCrossCheckDisagreement,
@@ -10,26 +10,15 @@ import DeliveryRail from "./DeliveryHealth";
 import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import * as api from "../../lib/api";
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { openCostView, returnToMap } from "../../test/delivery-views";
+import { refusal, server } from "../../test/fake-server";
+import { noDeliveryDigest, noDeliveryTime } from "../../test/delivery-fixtures";
 
-// For the tests of the whole tab below. The rail on its own reads no route.
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    fetchDeliveryCrossCheck: vi.fn(),
-    approveDelivery: vi.fn(),
-    fetchTerminals: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
-    markDeliveryDigestSeen: vi.fn(async () => undefined),
-  };
+beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
 });
 
 afterEach(() => {
@@ -242,7 +231,7 @@ describe("The cross-check rail by keyboard and screen reader", () => {
   ];
 
   function withDisagreements(disagreements: DeliveryCrossCheckDisagreement[]): void {
-    vi.mocked(api.fetchDeliveryCrossCheck).mockResolvedValue({
+    server.answer("GET /projects/:projectId/benches/:benchId/delivery/crosscheck", {
       disagreements,
       refreshedAt: "2026-10-16T10:00:05Z",
       sourceError: null,
@@ -250,14 +239,11 @@ describe("The cross-check rail by keyboard and screen reader", () => {
   }
 
   beforeEach(() => {
-    vi.mocked(api.fetchDelivery).mockReset();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/delivery",
       createDeliveryReducer().fold({ record: secondUnitRecord(), events: [] }),
     );
-    vi.mocked(api.fetchDeliveryCrossCheck).mockReset();
-    vi.mocked(api.approveDelivery).mockReset();
-    vi.mocked(api.fetchTerminals).mockReset();
-    vi.mocked(api.fetchTerminals).mockResolvedValue([]);
+    server.answer("GET /projects/:projectId/benches/:benchId/terminals", []);
   });
 
   async function rail(): Promise<HTMLElement> {
@@ -353,13 +339,14 @@ describe("The cross-check rail by keyboard and screen reader", () => {
 
   it("shows the route's CROSSCHECK_BLOCKED in place of a generic error when the view had not read the class yet", async () => {
     withDisagreements([]);
-    vi.mocked(api.approveDelivery).mockRejectedValue(
-      new api.ApiError(
-        "The cross-check finds head-commit-differs, a blocking disagreement, which blocks the approval: reconcile the delivery record with its source of truth first",
-        409,
-        "CROSSCHECK_BLOCKED",
-        { code: "CROSSCHECK_BLOCKED", classes: ["head-commit-differs"] },
-      ),
+    server.answer(
+      "POST /projects/:projectId/benches/:benchId/delivery/approve",
+      refusal(409, {
+        error:
+          "The cross-check finds head-commit-differs, a blocking disagreement, which blocks the approval: reconcile the delivery record with its source of truth first",
+        code: "CROSSCHECK_BLOCKED",
+        classes: ["head-commit-differs"],
+      }),
     );
     const user = userEvent.setup();
     renderWithProviders(<DeliveryTabPanel bench={bench} />);

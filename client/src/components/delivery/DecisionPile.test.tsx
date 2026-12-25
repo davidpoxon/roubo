@@ -1,31 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DeliveryOutboxControl } from "@roubo/shared";
-import {
-  DELIVERY_CONTROL_SCHEMA_ID,
-  DELIVERY_CONTROL_SCHEMA_VERSION,
-  type DeliveryControl,
-} from "@roubo/shared/delivery-control-contract";
+import type { DeliveryControl } from "@roubo/shared/delivery-control-contract";
 import type { DeliveryEvent } from "@roubo/shared/delivery-observation-contract";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord, unitEvent, secondUnitEvent } from "../../test/delivery-fixtures";
+import {
+  deliveryControl,
+  fourUnitRecord,
+  unitEvent,
+  secondUnitEvent,
+} from "../../test/delivery-fixtures";
 import { renderWithProviders, makeQueryClient } from "../../test/renderWithProviders";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { QueryClientProvider } from "@tanstack/react-query";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    answerDeliveryDecision: vi.fn(),
-    overturnDeliveryDecision: vi.fn(),
-    fetchDelivery: vi.fn(),
-  };
-});
-import * as api from "../../lib/api";
 import DecisionPile, { DECISION_DROP_AWAY_MS } from "./DecisionPile";
+import { refusal, server } from "../../test/fake-server";
+
+const ANSWER_DELIVERY_DECISION =
+  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/answer";
 
 const OPTIONS = ["one file per unit", "one file per stack"];
 
@@ -44,26 +37,6 @@ function raised(seq: number, id: string, ts: string, unitId = "B"): DeliveryEven
   );
 }
 
-function control(
-  kind: "decision-answer" | "overturn",
-  targetId: string,
-  option: string,
-  status = "pending",
-): DeliveryControl {
-  return {
-    $schema: DELIVERY_CONTROL_SCHEMA_ID,
-    schemaVersion: DELIVERY_CONTROL_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    control_seq: 1,
-    kind,
-    target_id: targetId,
-    body: { option },
-    durability: "durable",
-    issued_at: "2026-10-16T10:20:00Z",
-    status,
-  } as DeliveryControl;
-}
-
 function snapshotOf(events: DeliveryEvent[], controls: DeliveryControl[] = []) {
   return foldDelivery({ record: fourUnitRecord(), events, controls });
 }
@@ -77,19 +50,14 @@ function renderPile(events: DeliveryEvent[], controls: DeliveryControl[] = []) {
   );
 }
 
-function issued(kind: "decision-answer" | "overturn", id: string, option: string) {
-  return {
-    ...control(kind, id, option),
-    author: { name: "Ada", email: "ada@example.test" },
-  } as DeliveryOutboxControl;
-}
-
 beforeEach(() => {
-  vi.mocked(api.answerDeliveryDecision).mockImplementation(async (_p, _b, id, option) =>
-    issued("decision-answer", id, option),
+  server.answer(ANSWER_DELIVERY_DECISION, ({ params, body }) =>
+    deliveryControl("decision-answer", params.decisionId, body as { option: string }),
   );
-  vi.mocked(api.overturnDeliveryDecision).mockImplementation(async (_p, _b, id, option) =>
-    issued("overturn", id, option),
+  server.answer(
+    "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/overturn",
+    ({ params, body }) =>
+      deliveryControl("overturn", params.decisionId, body as { option: string }),
   );
 });
 
@@ -207,12 +175,12 @@ describe("DecisionPile", () => {
 
     // Enter answers with the focused option.
     await user.keyboard("{ArrowRight}{Enter}");
-    expect(api.answerDeliveryDecision).toHaveBeenCalledWith(
-      "demo",
-      3,
-      "decision-a",
-      "one file per stack",
-    );
+    expect(server.requests(ANSWER_DELIVERY_DECISION)).toEqual([
+      {
+        path: "/projects/demo/benches/3/delivery/decisions/decision-a/answer",
+        body: { option: "one file per stack" },
+      },
+    ]);
     const announcer = screen.getByTestId("decision-announcer");
     expect(announcer).toHaveAttribute("role", "status");
     expect(announcer).toHaveAttribute("aria-live", "polite");
@@ -227,7 +195,10 @@ describe("DecisionPile", () => {
       <DecisionPile
         projectId="demo"
         benchId={3}
-        snapshot={snapshotOf([FIRST], [control("decision-answer", "decision-a", OPTIONS[1])])}
+        snapshot={snapshotOf(
+          [FIRST],
+          [deliveryControl("decision-answer", "decision-a", { option: OPTIONS[1] })],
+        )}
       />,
     );
     expect(screen.getByTestId("decision-badge")).toHaveTextContent("Answer pending");
@@ -247,7 +218,7 @@ describe("DecisionPile", () => {
               answer: OPTIONS[1],
             }),
           ],
-          [control("decision-answer", "decision-a", OPTIONS[1], "applied")],
+          [deliveryControl("decision-answer", "decision-a", { option: OPTIONS[1] }, "applied")],
         )}
       />,
     );
@@ -286,12 +257,16 @@ describe("DecisionPile", () => {
     ).getAllByRole("button");
     expect(overturns.map((button) => button.textContent)).toEqual(["Overturn: one file per stack"]);
     await user.click(screen.getByRole("button", { name: "Overturn: one file per stack" }));
-    expect(api.overturnDeliveryDecision).toHaveBeenCalledWith(
-      "demo",
-      3,
-      "decision-a",
-      "one file per stack",
-    );
+    expect(
+      server.requests(
+        "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/overturn",
+      ),
+    ).toEqual([
+      {
+        path: "/projects/demo/benches/3/delivery/decisions/decision-a/overturn",
+        body: { option: "one file per stack" },
+      },
+    ]);
     await waitFor(() =>
       expect(announcer).toHaveTextContent(
         "Overturned decision-a to one file per stack, pending until the session reads it back.",
@@ -302,7 +277,9 @@ describe("DecisionPile", () => {
       <DecisionPile
         projectId="demo"
         benchId={3}
-        snapshot={snapshotOf(defaulted, [control("overturn", "decision-a", OPTIONS[1])])}
+        snapshot={snapshotOf(defaulted, [
+          deliveryControl("overturn", "decision-a", { option: OPTIONS[1] }),
+        ])}
       />,
     );
     expect(screen.getByTestId("decision-badge")).toHaveTextContent("Overturn pending");
@@ -324,7 +301,7 @@ describe("DecisionPile", () => {
               option: OPTIONS[1],
             }),
           ],
-          [control("overturn", "decision-a", OPTIONS[1], "applied")],
+          [deliveryControl("overturn", "decision-a", { option: OPTIONS[1] }, "applied")],
         )}
       />,
     );
@@ -408,8 +385,13 @@ describe("DecisionPile", () => {
 
   it("shows the error when a decision control is refused", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.answerDeliveryDecision).mockRejectedValueOnce(
-      new api.ApiError("option must be one of the options of decision-a", 400, "INVALID_BODY"),
+    server.answer(
+      ANSWER_DELIVERY_DECISION,
+      refusal(400, {
+        error: "option must be one of the options of decision-a",
+        code: "INVALID_BODY",
+        field: "option",
+      }),
     );
     renderPile([FIRST]);
     await user.click(screen.getByRole("button", { name: "one file per unit (default)" }));

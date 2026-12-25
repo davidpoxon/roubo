@@ -4,35 +4,26 @@ import userEvent from "@testing-library/user-event";
 import type { Bench } from "@roubo/shared";
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-import { cycleRecord, fourUnitRecord, unitChanged } from "../../test/delivery-fixtures";
+import {
+  cycleRecord,
+  fourUnitRecord,
+  noDeliveryCrossCheck,
+  noDeliveryDigest,
+  noDeliveryTime,
+  noDeliveryUnitDiff,
+  unitChanged,
+} from "../../test/delivery-fixtures";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import DeliveryMap from "./DeliveryMap";
+import { server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    fetchDelivery: vi.fn(),
-    resumeDelivery: vi.fn(),
-    launchDelivery: vi.fn(),
-    fetchTerminals: vi.fn(),
-    fetchDeliveryEvents: vi.fn(),
-    fetchDeliveryUnitDiff: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-    fetchDeliveryCrossCheck: vi.fn(async () => quiet.noDeliveryCrossCheck()),
-    fetchDeliveryDigest: vi.fn(async () => quiet.noDeliveryDigest()),
-    markDeliveryDigestSeen: vi.fn(async () => undefined),
-  };
-});
-import * as api from "../../lib/api";
 import DeliveryTabPanel from "./DeliveryTabPanel";
 import { openCostView, returnToMap } from "../../test/delivery-views";
 import { stubDeliveryStream } from "../../test/event-source";
 import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
+
+const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
 
 const bench = {
   id: 3,
@@ -54,21 +45,25 @@ function rowIds(): string[] {
 }
 
 beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/crosscheck",
+    noDeliveryCrossCheck(),
+  );
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
+  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
   localStorage.clear();
   postFrame = stubDeliveryStream();
-  vi.mocked(api.fetchDelivery).mockReset();
-  vi.mocked(api.resumeDelivery).mockReset();
-  vi.mocked(api.fetchTerminals).mockReset();
-  vi.mocked(api.fetchTerminals).mockResolvedValue([]);
+  server.answer("GET /projects/:projectId/benches/:benchId/terminals", []);
   // A unit's drill-in reads its events and its diff.
-  vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [], acceptedSeq: 7 });
-  vi.mocked(api.fetchDeliveryUnitDiff).mockImplementation(async (_p, _b, unit) => ({
-    unit,
-    base: null,
-    head: null,
-    diff: "",
-    truncated: false,
-  }));
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/events", {
+    events: [],
+    acceptedSeq: 7,
+  });
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff",
+    ({ params }) => noDeliveryUnitDiff(params.unitId),
+  );
 });
 
 afterEach(() => {
@@ -79,7 +74,7 @@ afterEach(() => {
 describe("Delivery map", () => {
   it("SB-TC-020 shows units, edges, stack layers, gate state and unit status, and moves A to done within 2 seconds of the event", async () => {
     const record = fourUnitRecord();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [] }));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events: [] }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: the Delivery tab in graph view.
@@ -140,9 +135,7 @@ describe("Delivery map", () => {
 
     // Step 2: the tooling posts the unit's done event; the server folds it and
     // sends a frame at the new seq.
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record, events: [unitChanged(8, "A", "done")] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events: [unitChanged(8, "A", "done")] }));
     const posted = performance.now();
     act(() => postFrame(8));
     await waitFor(
@@ -154,9 +147,7 @@ describe("Delivery map", () => {
   });
 
   it("SB-TC-021 shows the same units in the list, toggles back to the graph with the selection kept, and restores the last view on reload", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     const first = renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await screen.findByTestId("delivery-graph");
     // A press opens B's drill-in as a view of its own; the map keeps B selected
@@ -208,10 +199,10 @@ describe("Delivery map", () => {
   });
 
   it("SB-TC-028 names the dependency cycle on the map while the rest of the bench stays interactive", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: cycleRecord(), events: [] }),
-    );
-    vi.mocked(api.resumeDelivery).mockResolvedValue({ resume: "demo-delivery-1" });
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: cycleRecord(), events: [] }));
+    server.answer("POST /projects/:projectId/benches/:benchId/delivery/resume", {
+      resume: "demo-delivery-1",
+    });
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
 
     const error = await screen.findByTestId("delivery-map-cycle");
@@ -225,29 +216,27 @@ describe("Delivery map", () => {
     expect(screen.getByTestId("delivery-lifecycle")).toHaveTextContent("running");
     await openCostView();
     await userEvent.click(screen.getByRole("button", { name: "Resume" }));
-    await waitFor(() => expect(api.resumeDelivery).toHaveBeenCalledWith("demo", 3));
+    await waitFor(() =>
+      expect(server.requests("POST /projects/:projectId/benches/:benchId/delivery/resume")).toEqual(
+        [{ path: "/projects/demo/benches/3/delivery/resume", body: {} }],
+      ),
+    );
   });
 
   it("draws the map again once the cycle is fixed", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: cycleRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: cycleRecord(), events: [] }));
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabPanel bench={bench} />, { queryClient });
     await screen.findByTestId("delivery-map-cycle");
 
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     await act(() => queryClient.invalidateQueries());
     await waitFor(() => expect(screen.getByTestId("delivery-graph")).toBeInTheDocument());
     expect(screen.queryByTestId("delivery-map-cycle")).not.toBeInTheDocument();
   });
 
   it("opens the drill-in of a gate and closes it", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await userEvent.click(await screen.findByTestId("gate-marker-gate-after-c"));
 
@@ -263,7 +252,7 @@ describe("Delivery map", () => {
   });
 
   it("SB-TC-058 names the gate's sitting in the gate's drill-in, and no sitting in another gate's", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue({
+    server.answer(FETCH_DELIVERY, {
       ...foldDelivery({ record: fourUnitRecord(), events: [] }),
       sitting: {
         gateId: "gate-after-b",
@@ -292,9 +281,7 @@ describe("Delivery map", () => {
   });
 
   it("shows a gate's state and the count of the cases it gates under the pointer", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     const marker = await screen.findByTestId("gate-marker-gate-after-c");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -311,9 +298,7 @@ describe("Delivery map", () => {
       "roubo-bench-view-state",
       JSON.stringify({ "demo:3": { deliveryMapView: "list" } }),
     );
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     renderWithProviders(<DeliveryTabPanel bench={bench} />);
     await userEvent.click(await screen.findByTestId("unit-row-C"));
 
@@ -333,7 +318,7 @@ describe("Delivery map", () => {
   it("SB-TC-047 marks a jammed unit on the map and on the health chip, and clears both when the unit resumes", async () => {
     const record = fourUnitRecord();
     const jam = unitChanged(8, "B", "held");
-    vi.mocked(api.fetchDelivery).mockResolvedValue(foldDelivery({ record, events: [jam] }));
+    server.answer(FETCH_DELIVERY, foldDelivery({ record, events: [jam] }));
     renderWithProviders(<StreamedDeliveryTab bench={bench} />);
 
     // Step 1: the unit.changed that jams B.
@@ -347,7 +332,8 @@ describe("Delivery map", () => {
     expect(chip).toHaveTextContent("blocked · B jammed");
 
     // Step 2: the unit.changed that resumes B.
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY,
       foldDelivery({ record, events: [jam, unitChanged(9, "B", "running")] }),
     );
     act(() => postFrame(9));
@@ -362,9 +348,7 @@ describe("Delivery map", () => {
   });
 
   it("keeps a dragged node where it was dropped for the bench, and forgets it on Reset layout", async () => {
-    vi.mocked(api.fetchDelivery).mockResolvedValue(
-      foldDelivery({ record: fourUnitRecord(), events: [] }),
-    );
+    server.answer(FETCH_DELIVERY, foldDelivery({ record: fourUnitRecord(), events: [] }));
     const first = renderWithProviders(<StreamedDeliveryTab bench={bench} />);
     const node = await screen.findByTestId("unit-node-B");
     const left = parseFloat(node.style.left);
@@ -427,15 +411,7 @@ describe("Delivery map accessibility", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    vi.mocked(api.fetchDelivery).mockResolvedValue(snapshot());
-    vi.mocked(api.fetchDeliveryEvents).mockResolvedValue({ events: [], acceptedSeq: 7 });
-    vi.mocked(api.fetchDeliveryUnitDiff).mockImplementation(async (_p, _b, unit) => ({
-      unit,
-      base: null,
-      head: null,
-      diff: "",
-      truncated: false,
-    }));
+    server.answer(FETCH_DELIVERY, snapshot());
   });
 
   afterEach(() => {

@@ -1,28 +1,27 @@
-import { afterEach, describe, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { Bench } from "@roubo/shared";
 import { expectNoAxeFindings } from "../../test/axe";
 import { makeQueryClient } from "../../test/renderWithProviders";
+import { server } from "../../test/fake-server";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return {
-    ...actual,
-    fetchTerminals: vi.fn().mockResolvedValue([
-      {
-        id: "s-1",
-        benchKey: "demo:3",
-        label: "agent",
-        createdAt: "2026-10-16T09:01:00Z",
-        status: "live",
-      },
-    ]),
-    fetchDeliverySpecSummary: vi
-      .fn()
-      .mockResolvedValue({ slug: "fixture-spec", units: 4, gates: 1 }),
-  };
+beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/terminals", [
+    {
+      id: "s-1",
+      benchKey: "demo:3",
+      label: "agent",
+      createdAt: "2026-10-16T09:01:00Z",
+      status: "live",
+    },
+  ]);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/spec-summary", {
+    slug: "fixture-spec",
+    units: 4,
+    gates: 1,
+  });
 });
 import DeliveryStartup from "./DeliveryStartup";
 

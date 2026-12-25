@@ -3,7 +3,7 @@
 // title row, the role matrix and the wind-down dialog are reachable and named, the
 // dialog traps the focus and returns it to Wind down on close, and axe finds
 // no WCAG 2.1 AA violation.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
@@ -13,23 +13,12 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { expectNoAxeFindings } from "../../test/axe";
 import { fourUnitRecord } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
+import { server } from "../../test/fake-server";
+import { noDeliveryTime } from "../../test/delivery-fixtures";
 
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  const quiet = await import("../../test/delivery-fixtures");
-  return {
-    ...actual,
-    changeDeliveryRole: vi.fn(),
-    pauseDelivery: vi.fn(),
-    windDownDelivery: vi.fn(),
-    resumeDelivery: vi.fn(),
-    approveDelivery: vi.fn(),
-    // Not looked at here: each read answers as for a delivery where it has
-    // nothing to show (#1840).
-    fetchDeliveryTime: vi.fn(async () => quiet.noDeliveryTime()),
-  };
+beforeEach(() => {
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
 });
-import * as api from "../../lib/api";
 import DeliveryCostView from "./DeliveryCostView";
 
 const bench = {
@@ -146,7 +135,9 @@ describe("Controls view accessibility", () => {
     await user.click(within(again).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(windDown).toHaveFocus());
-    expect(api.windDownDelivery).not.toHaveBeenCalled();
+    expect(
+      server.requests("POST /projects/:projectId/benches/:benchId/delivery/wind-down"),
+    ).toEqual([]);
   });
 
   it("SB-TC-055 has no axe findings", async () => {

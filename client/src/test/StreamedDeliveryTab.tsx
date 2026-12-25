@@ -1,5 +1,5 @@
 // The Delivery tab with the notification stream of the server, for a test that
-// replaces the module `lib/api` with a mock.
+// gives the answers of the server (`fake-server.ts`).
 import type { Bench } from "@roubo/shared";
 import DeliveryTabPanel from "../components/delivery/DeliveryTabPanel";
 import { useNotificationStream } from "../hooks/useNotificationStream";

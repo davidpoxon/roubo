@@ -1,41 +1,23 @@
 // The Role matrix row's two menus (SB-FR-021, #1615): the model and the effort,
 // saved together as one role change, with the pending badge naming both until
 // the read-back.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DeliveryControl } from "@roubo/shared/delivery-control-contract";
-import {
-  DELIVERY_CONTROL_SCHEMA_ID,
-  DELIVERY_CONTROL_SCHEMA_VERSION,
-} from "@roubo/shared/delivery-control-contract";
+import type { DeliveryOutboxControl } from "@roubo/shared";
+
 import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { fourUnitRecord } from "../../test/delivery-fixtures";
+import { deliveryControl, fourUnitRecord } from "../../test/delivery-fixtures";
 import { renderWithProviders } from "../../test/renderWithProviders";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return { ...actual, changeDeliveryRole: vi.fn() };
-});
-import * as api from "../../lib/api";
 import RoleMatrix from "./RoleMatrix";
+import { server } from "../../test/fake-server";
 
-function roleChange(body: Record<string, unknown>): DeliveryControl {
-  return {
-    $schema: DELIVERY_CONTROL_SCHEMA_ID,
-    schemaVersion: DELIVERY_CONTROL_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    control_seq: 1,
-    kind: "role-change",
-    target_id: "unit-coder",
-    body,
-    durability: "durable",
-    issued_at: "2026-10-16T10:00:00Z",
-    status: "pending",
-  } as unknown as DeliveryControl;
-}
+const CHANGE_DELIVERY_ROLE = "PUT /projects/:projectId/benches/:benchId/delivery/roles";
 
-function renderMatrix(controls: DeliveryControl[] = []) {
+const roleChange = (body: { tier: string; effort?: string }) =>
+  deliveryControl("role-change", "unit-coder", body);
+
+function renderMatrix(controls: DeliveryOutboxControl[] = []) {
   const record = fourUnitRecord();
   record.roles = {
     main: { tier: "balanced", effort: "medium" },
@@ -52,7 +34,6 @@ function renderMatrix(controls: DeliveryControl[] = []) {
 
 afterEach(() => {
   cleanup();
-  vi.mocked(api.changeDeliveryRole).mockReset();
 });
 
 describe("RoleMatrix", () => {
@@ -72,14 +53,19 @@ describe("RoleMatrix", () => {
   });
 
   it("saves a changed effort alone with the tier in effect, and a model change without an effort the record lacks", async () => {
-    vi.mocked(api.changeDeliveryRole).mockResolvedValue(roleChange({}) as never);
+    server.answer(CHANGE_DELIVERY_ROLE, roleChange({ tier: "balanced" }));
     const user = userEvent.setup();
     renderMatrix();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Effort of main" }), "max");
     await user.click(screen.getByRole("button", { name: "Save the model and effort of main" }));
     await waitFor(() =>
-      expect(api.changeDeliveryRole).toHaveBeenCalledWith("demo", 3, "main", "balanced", "max"),
+      expect(server.requests(CHANGE_DELIVERY_ROLE)).toEqual([
+        {
+          path: "/projects/demo/benches/3/delivery/roles",
+          body: { role: "main", tier: "balanced", effort: "max" },
+        },
+      ]),
     );
 
     await user.selectOptions(
@@ -90,13 +76,10 @@ describe("RoleMatrix", () => {
       screen.getByRole("button", { name: "Save the model and effort of unit-coder" }),
     );
     await waitFor(() =>
-      expect(api.changeDeliveryRole).toHaveBeenLastCalledWith(
-        "demo",
-        3,
-        "unit-coder",
-        "large",
-        undefined,
-      ),
+      expect(server.requests(CHANGE_DELIVERY_ROLE).at(-1)).toEqual({
+        path: "/projects/demo/benches/3/delivery/roles",
+        body: { role: "unit-coder", tier: "large" },
+      }),
     );
   });
 

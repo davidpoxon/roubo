@@ -6,9 +6,23 @@ import {
   type DeliveryEvent,
   type DeliveryRecord,
 } from "@roubo/shared/delivery-observation-contract";
+import {
+  DELIVERY_CONTROL_SCHEMA_ID,
+  DELIVERY_CONTROL_SCHEMA_VERSION,
+  type DeliveryControl,
+  type DeliveryControlKind,
+  type DeliveryControlStatus,
+} from "@roubo/shared/delivery-control-contract";
+import type { DeliveryOutboxControl } from "@roubo/shared";
+import {
+  checkDeliveryRecord,
+  DELIVERY_RECORD_FILE,
+  type DeliveryReadError,
+} from "@roubo/shared/delivery-bench";
 import type {
   DeliveryCrossCheckResponse,
   DeliveryEventsResponse,
+  DeliveryUnitDiffResponse,
   DeliverySnapshotResponse,
   DeliveryTimeResponse,
 } from "@roubo/shared/delivery-bench";
@@ -41,6 +55,22 @@ function baseRecord(units: Units, stacks: Record<string, string[]>, gates: Gates
     last_event_seq: 7,
     updated_at: "2026-10-16T09:30:00Z",
   };
+}
+
+/** The refusal of each delivery read while the workspace holds no record. */
+export const NO_DELIVERY_RECORD = {
+  code: "DELIVERY_RECORD_MISSING",
+  error: `No delivery record yet: ${DELIVERY_RECORD_FILE} is not in the spec folder of the bench workspace`,
+} satisfies DeliveryReadError;
+
+/**
+ * The refusal of each delivery read when the record file holds `document`. The
+ * check that the server runs writes it.
+ */
+export function deliveryReadError(document: object) {
+  const read = checkDeliveryRecord(JSON.parse(JSON.stringify(document)));
+  if (read.ok) throw new Error("The bench can read this record");
+  return { ...read.error };
 }
 
 /** Four units A, B, C and D; a stack of A, B and C; gates after B and after C. */
@@ -187,12 +217,35 @@ export function decidedPayload(id: string, second: number, over: Record<string, 
 export const decided = (...[seq, ...decision]: [number, ...Parameters<typeof decidedPayload>]) =>
   secondUnitEvent(seq, "decision.decided", decidedPayload(...decision));
 
+type ControlOf<K extends DeliveryControlKind> = Extract<DeliveryControl, { kind: K }>;
+
+/** The first control of the operator in the outbox of the bench, of `kind` with its `body`. */
+export function deliveryControl<K extends DeliveryControlKind>(
+  kind: K,
+  targetId: string,
+  body: ControlOf<K>["body"],
+  status: DeliveryControlStatus = "pending",
+): ControlOf<K> & Pick<DeliveryOutboxControl, "author"> {
+  const envelope = {
+    $schema: DELIVERY_CONTROL_SCHEMA_ID,
+    schemaVersion: DELIVERY_CONTROL_SCHEMA_VERSION,
+    delivery_id: "demo-delivery-1",
+    control_seq: 1,
+    target_id: targetId,
+    durability: "durable",
+    issued_at: "2026-10-16T10:20:00Z",
+    status,
+    author: { name: "Ada", email: "ada@example.test" },
+  } satisfies Omit<DeliveryOutboxControl, "kind" | "body">;
+  // The compiler cannot pair an open `kind` with its `body`; the parameters do.
+  return { ...envelope, kind, body } as ControlOf<K> & Pick<DeliveryOutboxControl, "author">;
+}
+
 // ── Reads that a suite does not look at (#1840) ──
 //
-// A suite that renders the Delivery tab mocks each read of the tab, so that no
-// test reaches the network. For a read that the suite does not look at, the
-// mock gives the answer of the server for a delivery where that read has
-// nothing to show.
+// A suite that renders the Delivery tab answers each read of the tab with
+// `server.answer()`. For a read that the suite does not look at, these are the
+// answers of the server for a delivery where that read has nothing to show.
 
 /** What `GET /delivery` answers for the four units, at `seq`. */
 export function deliverySnapshot(
@@ -230,4 +283,9 @@ export function noDeliveryCrossCheck(): DeliveryCrossCheckResponse {
 /** No event above the record. */
 export function noDeliveryEvents(): DeliveryEventsResponse {
   return { events: [], acceptedSeq: 7 };
+}
+
+/** The diff of `unit`, which changed nothing. */
+export function noDeliveryUnitDiff(unit: string): DeliveryUnitDiffResponse {
+  return { unit, base: null, head: null, diff: "", truncated: false };
 }

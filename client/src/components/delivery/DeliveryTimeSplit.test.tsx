@@ -9,14 +9,12 @@ import { axe } from "vitest-axe";
 import type { DeliveryTimeSplit as DeliveryTimeSplitData } from "@roubo/shared/delivery-time-split";
 import { DELIVERY_TIME_REFETCH_MS } from "../../hooks/useDelivery";
 import { expectNoAxeFindings } from "../../test/axe";
+import { NO_DELIVERY_RECORD } from "../../test/delivery-fixtures";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
-
-vi.mock("../../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/api")>();
-  return { ...actual, fetchDeliveryTime: vi.fn() };
-});
-import * as api from "../../lib/api";
 import DeliveryTimeSplit from "./DeliveryTimeSplit";
+import { refusal, server } from "../../test/fake-server";
+
+const FETCH_DELIVERY_TIME = "GET /projects/:projectId/benches/:benchId/delivery/time";
 
 const MIN = 60_000;
 
@@ -43,8 +41,7 @@ function split(overrides: Partial<DeliveryTimeSplitData> = {}): DeliveryTimeSpli
 }
 
 beforeEach(() => {
-  vi.mocked(api.fetchDeliveryTime).mockReset();
-  vi.mocked(api.fetchDeliveryTime).mockResolvedValue(split());
+  server.answer(FETCH_DELIVERY_TIME, split());
 });
 
 afterEach(() => {
@@ -78,11 +75,14 @@ describe("DeliveryTimeSplit", () => {
     expect(parseFloat(agentWidth)).toBeCloseTo((65 / 120) * 100, 3);
     // The record dates its sessions and nothing else is inferred: no notes.
     expect(within(panel).queryByTestId("delivery-time-notes")).not.toBeInTheDocument();
-    expect(api.fetchDeliveryTime).toHaveBeenCalledWith("demo", 3);
+    expect(server.requests(FETCH_DELIVERY_TIME)).toEqual([
+      { path: "/projects/demo/benches/3/delivery/time" },
+    ]);
   });
 
   it("names the range of an ended delivery and the parts the record cannot date", async () => {
-    vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY_TIME,
       split({
         open: false,
         notes: { historyTruncated: true, reviewCloseInferred: true, sessionTimesUnknown: true },
@@ -99,7 +99,8 @@ describe("DeliveryTimeSplit", () => {
   });
 
   it("names a session's end as undated only when the record carries no session times (#1684)", async () => {
-    vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY_TIME,
       split({
         notes: { historyTruncated: false, reviewCloseInferred: false, sessionTimesUnknown: true },
       }),
@@ -128,13 +129,14 @@ describe("DeliveryTimeSplit", () => {
     const c = screen.getByRole("region", { name: "Time of unit C" });
     expect(within(c).getByText("Unit C has not started.")).toBeInTheDocument();
     // The delivery and its units share one read.
-    expect(api.fetchDeliveryTime).toHaveBeenCalledTimes(1);
+    expect(server.requests(FETCH_DELIVERY_TIME)).toHaveLength(1);
   });
 
   it("does not call a unit unstarted when the history is cut short", async () => {
     const zero = { agent: 0, operator: 0, gate: 0, no_session: 0 };
     const at = "2026-10-16T09:00:00.000Z";
-    vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY_TIME,
       split({
         notes: { historyTruncated: true, reviewCloseInferred: false, sessionTimesUnknown: false },
         units: [{ unitId: "C", from: at, to: at, totalMs: 0, parts: zero }],
@@ -157,25 +159,23 @@ describe("DeliveryTimeSplit", () => {
       );
       await screen.findByTestId("delivery-time-agent");
       await vi.advanceTimersByTimeAsync(DELIVERY_TIME_REFETCH_MS + 1_000);
-      expect(api.fetchDeliveryTime).toHaveBeenCalledTimes(2);
+      expect(server.requests(FETCH_DELIVERY_TIME)).toHaveLength(2);
       unmount();
-
-      vi.mocked(api.fetchDeliveryTime).mockClear();
-      vi.mocked(api.fetchDeliveryTime).mockResolvedValue(split({ open: false }));
+      server.answer(FETCH_DELIVERY_TIME, split({ open: false }));
       renderWithProviders(<DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />);
       await screen.findByTestId("delivery-time-agent");
       await vi.advanceTimersByTimeAsync(3 * DELIVERY_TIME_REFETCH_MS);
-      expect(api.fetchDeliveryTime).toHaveBeenCalledTimes(1);
+      expect(server.requests(FETCH_DELIVERY_TIME)).toHaveLength(3);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it("says why when the split cannot be read", async () => {
-    vi.mocked(api.fetchDeliveryTime).mockRejectedValue(new Error("record missing"));
+    server.answer(FETCH_DELIVERY_TIME, refusal(409, NO_DELIVERY_RECORD));
     renderWithProviders(<DeliveryTimeSplit projectId="demo" benchId={3} seq={9} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The time split could not be read: record missing",
+      "The time split could not be read: No delivery record yet: delivery-observation.json is not in the spec folder of the bench workspace",
     );
   });
 
@@ -196,7 +196,8 @@ describe("DeliveryTimeSplit", () => {
   });
 
   it("has no axe findings", async () => {
-    vi.mocked(api.fetchDeliveryTime).mockResolvedValue(
+    server.answer(
+      FETCH_DELIVERY_TIME,
       split({
         notes: { historyTruncated: true, reviewCloseInferred: true, sessionTimesUnknown: true },
       }),
