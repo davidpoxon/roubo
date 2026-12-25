@@ -189,6 +189,17 @@ describe("the screen Adjustments", () => {
     expect(stateFilter().getByRole("radio", { name: "All 182" })).toBeInTheDocument();
   });
 
+  it("dcb_wu_036_puts_the_text_and_the_later_lines_of_a_title_in_the_page_on_opening", async () => {
+    await openAdjustments([
+      deliveryAdjustment({ effect: "asked", title: "First line\nSecond line", text: "The text." }),
+    ]);
+    expect(lineOf("adj-1")).not.toHaveTextContent("Second line");
+    expect(screen.queryByText("The text.")).toBeNull();
+    await userEvent.click(toggleOf("adj-1"));
+    expect(lineOf("adj-1")).toHaveTextContent("Second line");
+    expect(screen.getByText("The text.")).toBeInTheDocument();
+  });
+
   it("dcb_wu_036_says_that_no_adjustment_matches_the_filters", async () => {
     await openAdjustments(ONE_OF_EACH);
     await chooseState(/^Notices/);

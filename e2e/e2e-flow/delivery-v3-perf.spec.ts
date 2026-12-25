@@ -128,7 +128,7 @@ function adjustmentsOf(count: number): DeliveryV3Adjustment[] {
     text: `Finding ${index + 1}. `.padEnd(1_000, "The parser keeps a stale name. "),
     severity: "low",
     anchor: `src/parser.ts:${index + 1}`,
-    effect: index % 5 === 0 ? "proposed" : "notice",
+    effect: index % 5 === 0 ? "issue" : "notice",
     decision: null,
     reason: null,
     at: new Date(Date.parse(NOW) - index * 60_000).toISOString(),

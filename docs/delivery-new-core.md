@@ -458,16 +458,16 @@ The digest and the timeline come from the events that the server holds in memory
 
 **Adjustments** in the header lists each change of the delivery that did not come from the plan: each bug, finding, changed unit, changed case and proposed plan. The link shows the count of the open ones. **Back to the board** returns to the board.
 
-Each line shows the kind, the effect, the author, the time and the title, the newest first. An adjustment with no author shows **no author**, and one with no title shows its text. Press a line to open it: it shows each other fact that the record has, such as its unit, its place, its text and its reason. The screen is read-only.
+Each line shows the kind, the effect, the author, the time and the first line of the title, the newest first. An adjustment with no author shows **no author**. Press a line to open it: it shows the whole title and each other fact that the record has, such as its unit, its place, its text and its reason. The screen is read-only.
 
 The filter **State** starts on **Open**, and each of its choices shows its count:
 
-| Filter      | Holds the adjustments with the effect                                             |
-| ----------- | --------------------------------------------------------------------------------- |
-| **Open**    | `proposed`, `refused`, `asked`, `fix_unit`, and `issue` while it has no reference |
-| **Notices** | `notice`                                                                          |
-| **Closed**  | each other effect, also one that a later version of the contract adds             |
-| **All**     | each effect                                                                       |
+| Filter      | Holds                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Open**    | a plan `proposed` or `refused`, an adjustment `asked`, a bug `fix_unit`, and a finding `issue` while it has no reference |
+| **Notices** | each adjustment `notice`                                                                                                 |
+| **Closed**  | each other adjustment, also one of a kind or an effect that a later version of the contract adds                         |
+| **All**     | each adjustment                                                                                                          |
 
 The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, until you change a filter.
 

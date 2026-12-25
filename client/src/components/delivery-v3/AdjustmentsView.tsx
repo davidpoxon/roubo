@@ -21,8 +21,9 @@ import { RAIL_PANEL } from "./panel-classes";
 // the count of each, and a second one selects the kind. The list scrolls in
 // its own panel, one line for each adjustment, the newest first.
 //
-// A line is a button that opens its entry under it: each other fact that the
-// record has. The entry is read-only. Each text of the record shows as text,
+// A line holds the first line of the title. It is a button that opens its entry
+// under it: the whole title and each other fact that the record has. The text
+// goes into the page only then. The entry is read-only. Each text of the record shows as text,
 // so markup in it makes no element.
 //
 // An opened entry stays in the list when a new record takes it out of the
@@ -199,11 +200,13 @@ function Entry({
         <time dateTime={entry.at} className="shrink-0 font-mono text-12 text-text-secondary">
           {localDayClockText(entry.at, now)}
         </time>{" "}
-        <span
-          className={`min-w-0 flex-1 basis-60 text-13 text-text-primary ${isOpen ? "whitespace-pre-wrap break-words" : "truncate"}`}
-        >
-          {entry.heading}
-        </span>
+        {entry.title !== null && (
+          <span
+            className={`min-w-0 flex-1 basis-60 text-13 text-text-primary ${isOpen ? "whitespace-pre-wrap break-words" : "truncate"}`}
+          >
+            {isOpen ? entry.title : entry.titleLine}
+          </span>
+        )}
       </button>
       {isOpen && (
         <dl
