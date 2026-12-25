@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ToastProvider from "../../ToastProvider";
 
@@ -36,6 +36,7 @@ import {
   useConnectionStatus as _useConnectionStatus,
   useConsentStatus as _useConsentStatus,
 } from "../../../hooks/usePlugins";
+import type { PluginRecord } from "@roubo/shared";
 import PluginsTab from "./PluginsTab";
 import { makeGithubRecord as record } from "../../../../../shared/test/plugins";
 
@@ -100,7 +101,7 @@ beforeEach(() => {
 });
 
 describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
-  it("renders bundled and third-party sections with the Install plugin CTA", () => {
+  it("lists each installed plugin together, with the Install plugin CTA", () => {
     mockedUsePlugins.mockReturnValue({
       data: {
         hostApiVersion: "1.0.0",
@@ -119,8 +120,9 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     const installBtn = screen.getByTestId("install-plugin");
     expect(installBtn).toBeEnabled();
 
-    const cards = screen.getAllByTestId("plugin-card");
-    expect(cards).toHaveLength(2);
+    const list = screen.getByRole("region", { name: "Installed plugins" });
+    expect(within(list).getByRole("heading", { name: "GitHub.com" })).toBeInTheDocument();
+    expect(within(list).getByRole("heading", { name: "my-tool" })).toBeInTheDocument();
   });
 
   it("IP-WU-051 / IP-TC-114: card containers use CSS Grid auto-fit minmax(360px, 1fr)", () => {
@@ -150,15 +152,38 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     }
   });
 
-  it("shows the empty-state message when there are no third-party plugins", () => {
+  it("shows each plugin of one id once, also when another plugin goes", () => {
+    const other = record({ id: "my-tool", manifest: null, source: "user" });
+    const sameId = [
+      record({ pluginDir: "/bundled/github-com" }),
+      record({ pluginDir: "/user/github-com", source: "user" }),
+      record({ pluginDir: "/user/github-com-copy", source: "user" }),
+    ];
+    const show = (plugins: PluginRecord[]) =>
+      mockedUsePlugins.mockReturnValue({
+        data: { hostApiVersion: "1.0.0", plugins },
+        isLoading: false,
+        error: null,
+      } as unknown as ReturnType<typeof _usePlugins>);
+
+    show([other, ...sameId]);
+    const { rerender } = render(<PluginsTab />);
+    show(sameId);
+    rerender(<PluginsTab />);
+
+    const names = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(["Plugins", "GitHub.com", "GitHub.com", "GitHub.com"]);
+  });
+
+  it("says so when no plugin is installed", () => {
     mockedUsePlugins.mockReturnValue({
-      data: { hostApiVersion: "1.0.0", plugins: [record()] },
+      data: { hostApiVersion: "1.0.0", plugins: [] },
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof _usePlugins>);
 
     render(<PluginsTab />);
-    expect(screen.getByText(/No third-party plugins installed yet/i)).toBeTruthy();
+    expect(screen.getByText("No plugins installed yet.")).toBeInTheDocument();
   });
 
   it("shows a loader while loading", () => {

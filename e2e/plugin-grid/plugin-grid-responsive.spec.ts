@@ -6,13 +6,10 @@ import { loadAppShell, resetWithScenario } from "../e2e-flow/_support/scenario.j
 // width with no JS-driven breakpoints, and the Settings page wrapper fills
 // the available container at every viewport width.
 //
-// The third-party plugins grid drives this spec because it carries five
-// deterministic cards under the `plugin-grid-responsive` scenario: the
-// canonical e2e-stub plus four sibling fixtures (e2e-stub-2..e2e-stub-5)
-// discovered alongside it under `ROUBO_USER_PLUGINS_DIR`. Bundled plugins
-// always render in their own grid, but their count is fixed by the repo's
-// shipped plugins and not tunable per spec, so the responsive assertions
-// here target the third-party grid only.
+// The grid has five deterministic cards under the `plugin-grid-responsive`
+// scenario: the canonical e2e-stub plus four sibling fixtures
+// (e2e-stub-2..e2e-stub-5) discovered alongside it under
+// `ROUBO_USER_PLUGINS_DIR`.
 
 const SCENARIO = "plugin-grid-responsive";
 const NOW = "2026-05-21T12:00:00.000Z";
@@ -41,7 +38,7 @@ const VIEWPORT_CASES = [
   { width: 1900, expectedCols: 4 },
 ] as const;
 
-test("third-party plugins grid wraps through 1/2/3/4 columns and Settings wrapper stays unconstrained", async ({
+test("the plugins grid wraps through 1/2/3/4 columns and Settings wrapper stays unconstrained", async ({
   page,
 }) => {
   await loadAppShell(page);
@@ -53,7 +50,7 @@ test("third-party plugins grid wraps through 1/2/3/4 columns and Settings wrappe
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
 
-  const grid = page.locator('section[aria-label="Third-party plugins"] > div.grid').first();
+  const grid = page.locator('section[aria-label="Installed plugins"] > div.grid').first();
   await expect(grid).toBeVisible();
   // Anchor on the rendered card count so we only assert layout once the five
   // stub cards have hydrated; otherwise an empty grid at 600px would still
