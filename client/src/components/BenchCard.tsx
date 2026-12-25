@@ -91,6 +91,7 @@ export default function BenchCard({
   // the action of the card shows it in its tooltip (#1854).
   const staleReason = bench.staleFromSwap === true ? SWAP_STALE_BENCH_REASON : STALE_BENCH_REASON;
   const canTeardown = bench.status !== "clearing";
+  const cannotRestart = isBusy || restartWithConfig.isPending;
   const isPrimaryStartCTA =
     !isRunning &&
     bench.status === "idle" &&
@@ -134,7 +135,10 @@ export default function BenchCard({
         tabIndex={0}
         onClick={() => navigate(`/projects/${bench.projectId}/benches/${bench.id}`)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") navigate(`/projects/${bench.projectId}/benches/${bench.id}`);
+          // A key on a control of the card is for that control. A pending button
+          // does nothing with it and lets it go up.
+          if (e.key === "Enter" && e.target === e.currentTarget)
+            navigate(`/projects/${bench.projectId}/benches/${bench.id}`);
         }}
       >
         <div
@@ -249,11 +253,16 @@ export default function BenchCard({
             {bench.error && (
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 {/* A stale bench with an error has no "Restart with new config",
-                    so its one action carries the reason for the stale marker. */}
+                    so its one action carries the reason for the stale marker.
+                    Both actions are pending and not disabled while they cannot
+                    be pressed, because no tooltip opens on a disabled button. A
+                    key that went down before that still presses a pending button
+                    when it goes up, so each `onPress` checks too. */}
                 <TooltipTrigger delay={500} isDisabled={bench.stale !== true}>
                   <Button
-                    isDisabled={cleanupAndRetry.isPending}
+                    isPending={cleanupAndRetry.isPending}
                     onPress={() => {
+                      if (cleanupAndRetry.isPending) return;
                       if (warnsOfRecordLoss) setRetryConfirmOpen(true);
                       else runCleanupAndRetry();
                     }}
@@ -274,8 +283,9 @@ export default function BenchCard({
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 <TooltipTrigger delay={500}>
                   <Button
-                    isDisabled={isBusy || restartWithConfig.isPending}
-                    onPress={() =>
+                    isPending={cannotRestart}
+                    onPress={() => {
+                      if (cannotRestart) return;
                       restartWithConfig.mutate(
                         { projectId: bench.projectId, benchId: bench.id },
                         {
@@ -285,8 +295,8 @@ export default function BenchCard({
                               { duration: 8000 },
                             ),
                         },
-                      )
-                    }
+                      );
+                    }}
                     className="w-full outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <RefreshCw

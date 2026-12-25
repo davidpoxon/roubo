@@ -12,5 +12,10 @@ export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-f
 /** The same ring at a 2px offset over the surface ground (buttons, cards). */
 export const focusRingOffset = `${focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-bg-surface`;
 
-/** The one disabled treatment: the whole control at `opacity.disabled`. */
-export const disabledControl = "disabled:opacity-40 disabled:cursor-default";
+/**
+ * The one disabled treatment: the whole control at `opacity.disabled`. A React
+ * Aria button with `isPending` ignores a press too, but it keeps the focus and
+ * the hover, so its tooltip still opens.
+ */
+export const disabledControl =
+  "disabled:opacity-40 disabled:cursor-default data-[pending]:opacity-40 data-[pending]:cursor-default";
