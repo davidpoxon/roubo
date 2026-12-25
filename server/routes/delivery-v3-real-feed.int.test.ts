@@ -127,6 +127,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     const view = res.body as DeliveryView;
     expect(view.contract).toBe("v3");
     if (view.contract !== "v3") return;
-    expect(view.record).toEqual(feedRecord());
+    // The feed is of contract 3.0.0, so the reader adds the empty adjustments.
+    expect(view.record).toEqual({ ...(feedRecord() as object), adjustments: [] });
   });
 });

@@ -8,6 +8,7 @@ import {
   type DeliveryV3Layer,
   type DeliveryV3Record,
 } from "@roubo/shared/delivery-v3/contract";
+import { takesAdjustments } from "@roubo/shared/delivery-v3/selectors/controls";
 import { DELIVERY_RECORD_FILE, type DeliveryLaunchDescriptor } from "@roubo/shared/delivery-bench";
 import { v3Layer } from "../../../shared/test/delivery-v3.js";
 import { registerFixtureProject } from "./scenario.js";
@@ -207,7 +208,11 @@ export class ScriptedKernel {
     return { status: res.status(), body: (await res.json()) as unknown };
   }
 
-  /** The record of the next `seq` with these stacks, from the record fixture. */
+  /**
+   * The record of the next `seq` with these stacks, from the record fixture. It
+   * is of contract 3.0.0, and with `contract: "3.1.0"` in `patch` of 3.1.0, with
+   * the adjustments of `patch` or none.
+   */
   recordOf(
     stacks: ScriptedStack[],
     patch: Partial<DeliveryV3Record> = {},
@@ -278,6 +283,7 @@ export class ScriptedKernel {
       })),
       decisions: [],
       gates: [],
+      ...(takesAdjustments({ contract: patch.contract ?? base.contract }) && { adjustments: [] }),
       ...patch,
     };
   }

@@ -222,6 +222,7 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
             text: "WU-003 lays out the stacks of the board in one row.",
             units: ["WU-003"],
             at: new Date().toISOString(),
+            withdrawn_at: null,
           },
         ],
       });

@@ -1,5 +1,6 @@
 // The controls of a delivery of contract 3 (DCB-WU-009): which kind each phase
-// permits, and what became of a control that the bench sent.
+// permits, which kind each version of the contract has, and what became of a
+// control that the bench sent.
 //
 // The phase table. A control that the phase of the record does not permit is
 // not available on the bench, and POST .../delivery/v3/controls answers 409
@@ -10,13 +11,19 @@
 //   review.accept                      running, paused, winding_down,
 //                                      verifying, awaiting_approval
 //   thread.message, steering.note,
-//   mode.switch, ledger.accept         each phase but wound_down and complete
+//   mode.switch, ledger.accept,
+//   fix.add, finding.promote,
+//   steering.withdraw                  each phase but wound_down and complete
 //   settings.set                       awaiting_confirmation, running, paused
 //   pause                              running, verifying
 //   resume                             paused, wound_down
 //   wind_down                          awaiting_confirmation, running, paused,
 //                                      verifying
 //   approval                           awaiting_approval
+//
+// The contract. fix.add, finding.promote and steering.withdraw came with
+// contract 3.1.0. A kernel of 3.0.0 does not know them, so for a record of
+// 3.0.0 the route answers 409 and the control store writes nothing.
 //
 // The status of a control. The kernel handles the controls in the order of
 // their numbers and writes the number of the last one it handled as
@@ -26,6 +33,8 @@
 
 import {
   V3_CONTROL_KINDS,
+  V3_CONTROL_KINDS_3_0,
+  controlContractOf,
   type DeliveryV3ControlKind,
   type DeliveryV3Phase,
   type DeliveryV3Record,
@@ -74,9 +83,12 @@ export const V3_CONTROL_PHASES: Readonly<
   resume: ["paused", "wound_down"],
   wind_down: ["awaiting_confirmation", "running", "paused", "verifying"],
   approval: ["awaiting_approval"],
+  "fix.add": LIVE_PHASES,
+  "finding.promote": LIVE_PHASES,
+  "steering.withdraw": LIVE_PHASES,
 };
 
-/** Whether `kind` is a kind of control of contract 3.0.0. */
+/** Whether `kind` is a kind of control of the newest contract that Roubo knows. */
 export function isV3ControlKind(kind: unknown): kind is DeliveryV3ControlKind {
   return typeof kind === "string" && (V3_CONTROL_KINDS as readonly string[]).includes(kind);
 }
@@ -104,6 +116,30 @@ export function controlAvailability(
   return {
     available: false,
     reason: `The phase ${phaseLabel(phase)} does not permit ${kind}. It is open in the phase${phases.length === 1 ? "" : "s"} ${phasesText(phases)}.`,
+  };
+}
+
+/**
+ * Whether the delivery of the record has adjustments and takes the controls of
+ * them: from contract 3.1.0 on.
+ */
+export function takesAdjustments(record: Pick<DeliveryV3Record, "contract">): boolean {
+  return controlContractOf(record.contract) !== "3.0.0";
+}
+
+/**
+ * Whether the contract of the record has the control `kind`, and when it does
+ * not, why.
+ */
+export function contractAvailability(
+  record: Pick<DeliveryV3Record, "contract">,
+  kind: DeliveryV3ControlKind,
+): V3ControlAvailability {
+  const since30 = (V3_CONTROL_KINDS_3_0 as readonly string[]).includes(kind);
+  if (since30 || takesAdjustments(record)) return { available: true };
+  return {
+    available: false,
+    reason: `A delivery of contract ${record.contract} does not take ${kind}. It is open from contract 3.1.0.`,
   };
 }
 

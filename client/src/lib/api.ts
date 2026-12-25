@@ -640,7 +640,8 @@ export function markDeliveryV3DigestSeen(
 
 // A control of a v3 delivery for the kernel (DCB-WU-009): 201 {control_seq},
 // 400 for a wrong shape or kind, 409 PHASE_REFUSES in a phase that does not
-// permit the kind.
+// permit the kind, 409 CONTRACT_REFUSES for a kind that the contract of the
+// record does not have.
 export function sendDeliveryV3Control(
   projectId: string,
   benchId: number,

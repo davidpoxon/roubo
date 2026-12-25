@@ -1,9 +1,10 @@
 // One control of each kind, as the routes of the bench write them. The
 // contract test gives each one to the validator of Roubo. The schema agreement
 // guard (scripts/schema-agreement-guard.ts) gives each one to the copied
-// control schema of contract 3.0.0.
+// control schema of each contract that has its kind.
 import {
   DELIVERY_V3_CONTRACT,
+  type DeliveryV3Contract,
   type DeliveryV3Control,
   type DeliveryV3ControlKind,
 } from "../contract";
@@ -36,11 +37,20 @@ export const WRITTEN_CONTROL_DATA: Record<
   resume: { target: null, data: {} },
   wind_down: { target: null, data: {} },
   approval: { target: null, data: { reason: "The gate passed" } },
+  "fix.add": {
+    target: null,
+    data: { gate: "WU-007", ref: "TC-012", title: "The strip shows no count", text: "" },
+  },
+  "finding.promote": { target: null, data: { adjustment: "adj-1" } },
+  "steering.withdraw": { target: null, data: { directive: "dir-1" } },
 };
 
-export function writtenControl(kind: DeliveryV3ControlKind): DeliveryV3Control {
+export function writtenControl(
+  kind: DeliveryV3ControlKind,
+  contract: DeliveryV3Contract = DELIVERY_V3_CONTRACT,
+): DeliveryV3Control {
   return {
-    contract: DELIVERY_V3_CONTRACT,
+    contract,
     control_seq: 1,
     at: WRITTEN_AT,
     kind,

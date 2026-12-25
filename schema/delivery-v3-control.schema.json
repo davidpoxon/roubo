@@ -6,7 +6,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -78,7 +78,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -151,7 +151,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -214,7 +214,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -281,7 +281,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -323,7 +323,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -374,7 +374,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -424,7 +424,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -466,7 +466,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -508,7 +508,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -555,7 +555,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.0.0"
+          "enum": ["3.0.0", "3.1.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -590,9 +590,148 @@
       },
       "required": ["contract", "control_seq", "at", "author", "kind", "target", "data"],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "3.1.0"
+        },
+        "control_seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "author": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "fix.add"
+        },
+        "target": {
+          "type": "null"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "gate": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "required": ["gate", "ref", "title", "text"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["contract", "control_seq", "at", "author", "kind", "target", "data"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "3.1.0"
+        },
+        "control_seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "author": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "finding.promote"
+        },
+        "target": {
+          "type": "null"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "adjustment": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["adjustment"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["contract", "control_seq", "at", "author", "kind", "target", "data"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "3.1.0"
+        },
+        "control_seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "author": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "steering.withdraw"
+        },
+        "target": {
+          "type": "null"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "directive": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["directive"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["contract", "control_seq", "at", "author", "kind", "target", "data"],
+      "additionalProperties": false
     }
   ],
-  "$id": "https://roubo.dev/schema/delivery-v3-control/v3.0.0.json",
-  "title": "A control of the operator, contract 3.0.0",
-  "description": "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind."
+  "$id": "https://roubo.dev/schema/delivery-v3-control/v3.1.0.json",
+  "title": "A control of the operator, contract 3.1.0",
+  "description": "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 only."
 }

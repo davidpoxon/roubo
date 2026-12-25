@@ -4,24 +4,25 @@
 // Base: /api/projects/:projectId/benches/:id/delivery
 //
 //   POST /v3/controls
-//     body {kind, target, data}: a control of contract 3.0.0 for the kernel.
+//     body {kind, target, data}: a control of contract 3 for the kernel.
 //            `target` is the id of a decision for decision.answer,
 //            decision.overturn and review.accept, the id of a decision or
 //            null for thread.message, and null for each other kind
 //     -> 201 {control_seq}: the v3 control store wrote the control for the
 //            delivery of the record, with the next number of that delivery,
 //            and woke a held read of the kernel (see
-//            services/delivery-v3/control-store.ts)
+//            services/delivery-v3/control-store.ts). The control has the
+//            contract of the record, 3.0.0 or 3.1.0
 //        400 INVALID_BODY + field: the body is not an object of exactly the
 //            keys kind, target and data, `kind` is not a string, `target` is
 //            not an id or null, or `data` is not an object
 //        400 OWN_ROUTE + kind: plan.confirm goes through POST
 //            .../v3/plan-confirm, and ledger.accept through POST
 //            .../v3/ledger-accept
-//        400 UNKNOWN_KIND + kind: contract 3.0.0 has no such kind, such as
+//        400 UNKNOWN_KIND + kind: contract 3.1.0 has no such kind, such as
 //            merge.request, merge.cancel or policy.accept
 //        400 INVALID_CONTROL + errors: the control fails the control type of
-//            contract 3.0.0, the zod mirror of the copied control schema. The
+//            the contract, the zod mirror of the copied control schema. The
 //            store writes nothing
 //        400 INVALID_CONTROL + errors for a settings.set (DCB-WU-031,
 //            DCB-TC-135): the data names a setting other than open_cap and
@@ -31,6 +32,10 @@
 //            or more" (see @roubo/shared/delivery-v3/selectors/settings). The
 //            store writes nothing
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
+//        409 CONTRACT_REFUSES + contract, kind: the record is of contract
+//            3.0.0, and the kind is one of those that contract 3.1.0 adds:
+//            fix.add, finding.promote or steering.withdraw (DCB-TC-167). The
+//            store writes nothing
 //        409 PHASE_REFUSES + phase, kind: the phase of the record does not
 //            permit the kind (see @roubo/shared/delivery-v3/selectors/controls).
 //            The store writes nothing
@@ -57,8 +62,17 @@
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
-import type { DeliveryV3ControlKind, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { controlAvailability, isV3ControlKind } from "@roubo/shared/delivery-v3/selectors/controls";
+import {
+  DELIVERY_V3_CONTRACT,
+  controlContractOf,
+  type DeliveryV3ControlKind,
+  type DeliveryV3Record,
+} from "@roubo/shared/delivery-v3/contract";
+import {
+  contractAvailability,
+  controlAvailability,
+  isV3ControlKind,
+} from "@roubo/shared/delivery-v3/selectors/controls";
 import { settingsSetErrors } from "@roubo/shared/delivery-v3/selectors/settings";
 import {
   issueV3Control,
@@ -105,6 +119,23 @@ export function v3RecordOrRefuse(bench: Bench, res: Response): DeliveryV3Record 
   return undefined;
 }
 
+/** Whether the contract of the record has the kind; once it does not, the 409 is sent. */
+function contractPermits(
+  record: DeliveryV3Record,
+  kind: DeliveryV3ControlKind,
+  res: Response,
+): boolean {
+  const availability = contractAvailability(record, kind);
+  if (availability.available) return true;
+  res.status(409).json({
+    error: availability.reason,
+    code: "CONTRACT_REFUSES",
+    contract: record.contract,
+    kind,
+  });
+  return false;
+}
+
 /** Whether the phase permits the kind; once it does not, the 409 is sent. */
 export function phasePermits(
   record: DeliveryV3Record,
@@ -136,15 +167,15 @@ export function issueAndAnswer(
 ): void {
   const issued = issueV3Control(bench, record, input, author);
   if (!issued.ok) {
-    invalidControl(res, issued.errors);
+    invalidControl(res, record, issued.errors);
     return;
   }
   res.status(201).json({ control_seq: issued.control.control_seq, ...extra });
 }
 
-function invalidControl(res: Response, errors: string[]): void {
+function invalidControl(res: Response, record: DeliveryV3Record, errors: string[]): void {
   res.status(400).json({
-    error: `The control fails the control type of contract 3.0.0: ${errors.join("; ")}`,
+    error: `The control fails the control type of contract ${controlContractOf(record.contract)}: ${errors.join("; ")}`,
     code: "INVALID_CONTROL",
     errors,
   });
@@ -197,7 +228,7 @@ router.post(
     const { kind } = input;
     if (!isV3ControlKind(kind)) {
       res.status(400).json({
-        error: `Contract 3.0.0 has no control of the kind ${kind}`,
+        error: `Contract ${DELIVERY_V3_CONTRACT} has no control of the kind ${kind}`,
         code: "UNKNOWN_KIND",
         kind,
       });
@@ -217,6 +248,7 @@ router.post(
     const author = await v3AuthorOf(bench);
     const record = v3RecordOrRefuse(bench, res);
     if (record === undefined) return;
+    if (!contractPermits(record, kind, res)) return;
     if (!phasePermits(record, kind, res)) return;
     if (kind === "resume" && record.phase === "wound_down") {
       await resumeWoundDown(bench, record, input, author, res);
@@ -225,7 +257,7 @@ router.post(
     if (kind === "settings.set" && isPlainObject(input.data)) {
       const errors = settingsSetErrors(input.data);
       if (errors.length > 0) {
-        invalidControl(res, errors);
+        invalidControl(res, record, errors);
         return;
       }
     }
@@ -248,9 +280,9 @@ async function resumeWoundDown(
   author: string,
   res: Response,
 ): Promise<void> {
-  const errors = v3ControlErrors(input, author);
+  const errors = v3ControlErrors(record, input, author);
   if (errors.length > 0) {
-    invalidControl(res, errors);
+    invalidControl(res, record, errors);
     return;
   }
   const started = await startV3Host(res, bench, record);

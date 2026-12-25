@@ -2,10 +2,15 @@
 //
 // Each control of the operator for the kernel goes through `issueV3Control`:
 // the store gives it the next `control_seq` of the delivery of the record,
-// checks it against the control type of contract 3.0.0 (the zod mirror of the
+// checks it against the control type of the contract (the zod mirror of the
 // copied control schema, which `npm run lint:schema-agreement` holds to one
 // verdict with it), and refuses a control that fails it. A refused control
 // takes no number.
+//
+// The contract. A control has the contract of the record: 3.0.0 for a record of
+// 3.0.0, and 3.1.0 for a record of 3.1.0 or of a later minor. The store refuses
+// fix.add, finding.promote and steering.withdraw for a record of 3.0.0, whose
+// kernel does not know them (DCB-TC-167).
 //
 // The numbers. The number starts at 1 for each `delivery_id` and goes up by
 // one. The store keeps the last number of each delivery apart from the
@@ -29,18 +34,19 @@
 // one per bench, ended by a write here, by a new token, or at shutdown.
 import type { Bench, DeliveryV3ControlStore } from "@roubo/shared";
 import {
-  DELIVERY_V3_CONTRACT,
+  controlContractOf,
   validateDeliveryV3Control,
   type DeliveryV3Control,
   type DeliveryV3ControlReadResponse,
   type DeliveryV3Record,
+  type V3Validation,
 } from "@roubo/shared/delivery-v3/contract";
 import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
 import { releaseDeliveryControlWaiter } from "../delivery-control-outbox.js";
 import * as stateService from "../state.js";
 
-/** What the store reads of a record: its delivery and the controls it handled. */
-export type V3StoreRecord = Pick<DeliveryV3Record, "delivery_id" | "controls">;
+/** What the store reads of a record: its contract, its delivery and the controls it handled. */
+export type V3StoreRecord = Pick<DeliveryV3Record, "contract" | "delivery_id" | "controls">;
 
 function storeOf(bench: Pick<Bench, "deliveryV3Controls">): DeliveryV3ControlStore {
   return bench.deliveryV3Controls ?? { seqs: {}, controls: [] };
@@ -126,28 +132,44 @@ export interface V3ControlInput {
 export type IssueV3ControlResult =
   { ok: true; control: DeliveryV3Control } | { ok: false; errors: string[] };
 
-/**
- * The errors of the control against the control type of contract 3.0.0, with a
- * provisional number, or an empty list. A route checks a control with it
- * before work that must not happen for a control the store then refuses.
- */
-export function v3ControlErrors(input: V3ControlInput, author: string): string[] {
-  const checked = validateDeliveryV3Control({
-    contract: DELIVERY_V3_CONTRACT,
-    control_seq: 1,
-    at: new Date().toISOString(),
+// The control of the input in the contract of the record, checked against the
+// control type, which has the kinds of each contract.
+function checkedControl(
+  record: Pick<DeliveryV3Record, "contract">,
+  input: V3ControlInput,
+  author: string,
+  controlSeq: number,
+  at: string,
+): V3Validation<DeliveryV3Control> {
+  return validateDeliveryV3Control({
+    contract: controlContractOf(record.contract),
+    control_seq: controlSeq,
+    at,
     kind: input.kind,
     target: input.target,
     data: input.data,
     author,
   });
+}
+
+/**
+ * The errors of the control against the contract of the record, with a
+ * provisional number, or an empty list. A route checks a control with it
+ * before work that must not happen for a control the store then refuses.
+ */
+export function v3ControlErrors(
+  record: Pick<DeliveryV3Record, "contract">,
+  input: V3ControlInput,
+  author: string,
+): string[] {
+  const checked = checkedControl(record, input, author, 1, new Date().toISOString());
   return checked.ok ? [] : checked.errors;
 }
 
 /**
  * Writes a control for the delivery of the record with the next control_seq,
- * then wakes a held read. A control that fails the control type of contract
- * 3.0.0 takes no number and is kept nowhere.
+ * then wakes a held read. A control that fails the contract of the
+ * record takes no number and is kept nowhere.
  */
 export function issueV3Control(
   bench: Bench,
@@ -158,15 +180,7 @@ export function issueV3Control(
 ): IssueV3ControlResult {
   pruneV3Controls(bench, record);
   const controlSeq = v3ControlLatestSeq(bench, record) + 1;
-  const checked = validateDeliveryV3Control({
-    contract: DELIVERY_V3_CONTRACT,
-    control_seq: controlSeq,
-    at,
-    kind: input.kind,
-    target: input.target,
-    data: input.data,
-    author,
-  });
+  const checked = checkedControl(record, input, author, controlSeq, at);
   if (!checked.ok) return { ok: false, errors: checked.errors };
   const store = storeOf(bench);
   bench.deliveryV3Controls = {

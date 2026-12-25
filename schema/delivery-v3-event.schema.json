@@ -1,5 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roubo.dev/schema/delivery-v3-event/v3.1.0.json",
+  "title": "An event of a delivery, contract 3.1.0, as Roubo reads it",
+  "description": "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact. A directive of an event of 3.0.0 has no withdrawn_at: the reader adds it as null.",
   "oneOf": [
     {
       "type": "object",
@@ -1022,9 +1025,21 @@
               "type": "string",
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "withdrawn_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["id", "source", "seq", "text", "units", "at"],
+          "required": ["id", "source", "seq", "text", "units", "at", "withdrawn_at"],
           "additionalProperties": false
         }
       },
@@ -1826,8 +1841,5 @@
       "required": ["contract", "delivery_id", "seq", "at", "kind", "subject", "data"],
       "additionalProperties": false
     }
-  ],
-  "$id": "https://roubo.dev/schema/delivery-v3-event/v3.0.0.json",
-  "title": "An event of a delivery, contract 3.0.0, as Roubo reads it",
-  "description": "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact."
+  ]
 }

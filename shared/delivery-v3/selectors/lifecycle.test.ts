@@ -114,6 +114,15 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
     expect(controlSummary("settings.set", null, { open_cap: 6 })).toBe(
       "settings.set to open cap 6",
     );
+    expect(controlSummary("fix.add", null, { gate: "WU-007", title: "No count" })).toBe(
+      "fix.add to WU-007",
+    );
+    expect(controlSummary("finding.promote", null, { adjustment: "adj-1" })).toBe(
+      "finding.promote of adj-1",
+    );
+    expect(controlSummary("steering.withdraw", null, { directive: "dir-1" })).toBe(
+      "steering.withdraw of dir-1",
+    );
   });
 
   it("gives each control a title in words for the list of the controls", () => {
@@ -136,6 +145,9 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
         ["resume", null, {}],
         ["wind_down", null, {}],
         ["approval", null, {}],
+        ["fix.add", null, { gate: "WU-007", ref: "TC-012", title: "No count", text: "" }],
+        ["finding.promote", null, { adjustment: "adj-1" }],
+        ["steering.withdraw", null, { directive: "dir-1" }],
         ["a.new.kind", null, {}],
       ] as const
     ).map(([kind, target, data]) => controlTitle(kind, target, data));
@@ -157,6 +169,9 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
       "Resume",
       "Wind-down",
       "Final approval",
+      "Fix for WU-007: No count",
+      "Finding adj-1 promoted",
+      "Directive dir-1 withdrawn",
       "a.new.kind",
     ]);
   });

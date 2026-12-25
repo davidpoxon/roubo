@@ -1,6 +1,6 @@
 # The Delivery tab of the new delivery core
 
-A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3.0.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
+A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0 and 3.1.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
@@ -392,7 +392,7 @@ Each control that the bench sends shows its state in text, so it reads the same 
 | **applied** | The kernel handled it and wrote the result to the record        |
 | **refused** | The kernel handled it and refused it, with its reason beside it |
 
-The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
+The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The same holds for a kind that the contract of the delivery does not have, such as `fix.add` for a delivery of contract 3.0.0. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
 
 The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The panel **Controls that you sent** of the steer screen lists each control that the bench sent, the newest first: its number, what it asks in words, such as `Steering note to WU-007` or `Settings: open cap 6`, and its state at the right. A refused control shows the reason of the kernel under its title. The head of the panel names the number of the last control that the kernel handled.
 

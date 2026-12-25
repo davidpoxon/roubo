@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-control-read-response/v3.0.0.json",
-  "title": "The response of a control read, contract 3.0.0",
+  "$id": "https://roubo.dev/schema/delivery-control-read-response/v3.1.0.json",
+  "title": "The response of a control read, contract 3.1.0",
   "description": "The answer to GET <controlsUrl>?after=<control_seq>&wait=<ms>: each control above the cursor, in the order of its control_seq, and the highest control_seq of the bench. Each control is checked on its own against delivery-control.schema.json, so one control of a wrong shape reaches the kernel as a refusal with its number and does not refuse the others.",
   "type": "object",
   "properties": {

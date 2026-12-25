@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-record/v3.0.0.json",
-  "title": "The record of a delivery, contract 3.0.0",
-  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only.",
+  "$id": "https://roubo.dev/schema/delivery-record/v3.1.0.json",
+  "title": "The record of a delivery, contract 3.1.0",
+  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.0.0"},
+    "contract": {"const": "3.1.0"},
     "delivery_id": {"$ref": "#/$defs/id"},
     "spec_slug": {"$ref": "#/$defs/id"},
     "seq": {"$ref": "#/$defs/count"},
@@ -77,6 +77,7 @@
     "directives": {"type": "array", "items": {"$ref": "#/$defs/directive"}},
     "drift": {"type": "array", "items": {"$ref": "#/$defs/drift"}},
     "thread": {"type": "array", "items": {"$ref": "#/$defs/thread"}},
+    "adjustments": {"type": "array", "items": {"$ref": "#/$defs/adjustment"}},
     "cost": {"$ref": "#/$defs/cost"},
     "ledger": {"$ref": "#/$defs/ledger"},
     "timings": {
@@ -95,7 +96,7 @@
   },
   "required": ["contract", "delivery_id", "spec_slug", "seq", "updated_at", "mode", "phase", "host", "kernel", "plan",
                "settings", "stacks", "open", "units", "gates", "decisions", "controls", "directives", "drift",
-               "thread", "cost", "ledger", "timings"],
+               "thread", "adjustments", "cost", "ledger", "timings"],
   "additionalProperties": false,
   "$defs": {
     "id": {"type": "string", "minLength": 1},
@@ -396,9 +397,39 @@
         "seq": {"$ref": "#/$defs/count"},
         "text": {"type": "string"},
         "units": {"$ref": "#/$defs/ids"},
+        "at": {"$ref": "#/$defs/time"},
+        "withdrawn_at": {"$ref": "#/$defs/time_or_null"}
+      },
+      "required": ["id", "source", "seq", "text", "units", "at", "withdrawn_at"],
+      "additionalProperties": false
+    },
+    "adjustment_kind": {"enum": ["bug", "unit", "case", "plan", "finding"]},
+    "adjustment_source": {"enum": ["spec", "session", "bench", "agent"]},
+    "adjustment_effect": {"enum": ["fix_unit", "met", "accepted", "next_brief", "asked", "rework", "kept", "notice",
+                                   "next_run", "stale", "left", "proposed", "refused", "replaced", "withdrawn",
+                                   "confirmed", "issue", "dismissed"]},
+    "adjustment": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/adjustment_kind"},
+        "source": {"$ref": "#/$defs/adjustment_source"},
+        "author": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/author"}]},
+        "unit": {"$ref": "#/$defs/id_or_null"},
+        "gate": {"$ref": "#/$defs/id_or_null"},
+        "case": {"$ref": "#/$defs/id_or_null"},
+        "ref": {"$ref": "#/$defs/id_or_null"},
+        "title": {"$ref": "#/$defs/text_or_null"},
+        "text": {"$ref": "#/$defs/text_or_null"},
+        "severity": {"$ref": "#/$defs/id_or_null"},
+        "anchor": {"$ref": "#/$defs/id_or_null"},
+        "effect": {"$ref": "#/$defs/adjustment_effect"},
+        "decision": {"$ref": "#/$defs/id_or_null"},
+        "reason": {"$ref": "#/$defs/text_or_null"},
         "at": {"$ref": "#/$defs/time"}
       },
-      "required": ["id", "source", "seq", "text", "units", "at"],
+      "required": ["id", "kind", "source", "author", "unit", "gate", "case", "ref", "title", "text", "severity",
+                   "anchor", "effect", "decision", "reason", "at"],
       "additionalProperties": false
     },
     "drift": {

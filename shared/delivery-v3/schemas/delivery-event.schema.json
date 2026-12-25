@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-event/v3.0.0.json",
-  "title": "An event of a delivery, contract 3.0.0",
-  "description": "An outbox line and the body of a POST to the bench. The record holds each fact, and an entry of the record in data has its value after the change: each such data names its entry in delivery-record.schema.json.",
+  "$id": "https://roubo.dev/schema/delivery-event/v3.1.0.json",
+  "title": "An event of a delivery, contract 3.1.0",
+  "description": "An outbox line and the body of a POST to the bench. The record holds each fact, and an entry of the record in data has its value after the change: each such data names its entry in delivery-record.schema.json. Contract 3.1.0 has the kinds of 3.0.0 and no other: the data of directive.added has withdrawn_at, and an adjustment shows in the record and in drift.added.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.0.0"},
+    "contract": {"const": "3.1.0"},
     "delivery_id": {"$ref": "#/$defs/id"},
     "seq": {"type": "integer", "minimum": 1},
     "at": {"$ref": "#/$defs/time"},
@@ -37,7 +37,7 @@
       "properties": {
         "kind": {"const": "unit.status"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/unit"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/unit"}
       }
     },
     {
@@ -48,7 +48,7 @@
           "type": "object",
           "properties": {
             "stack": {"$ref": "#/$defs/id"},
-            "layer": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/layer"}
+            "layer": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/layer"}
           },
           "required": ["stack", "layer"],
           "additionalProperties": false
@@ -62,7 +62,7 @@
         "data": {
           "type": "object",
           "properties": {
-            "owed": {"anyOf": [{"type": "null"}, {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/owed"}]}
+            "owed": {"anyOf": [{"type": "null"}, {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/owed"}]}
           },
           "required": ["owed"],
           "additionalProperties": false
@@ -73,7 +73,7 @@
       "properties": {
         "kind": {"const": "gate.status"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/gate"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/gate"}
       }
     },
     {
@@ -124,28 +124,28 @@
       "properties": {
         "kind": {"enum": ["decision.raised", "decision.resolved"]},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/decision"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/decision"}
       }
     },
     {
       "properties": {
         "kind": {"const": "directive.added"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/directive"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/directive"}
       }
     },
     {
       "properties": {
         "kind": {"enum": ["cap.reached", "cap.cleared"]},
         "subject": {"type": "null"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/open"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/open"}
       }
     },
     {
       "properties": {
         "kind": {"const": "yield.issued"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/yield"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/yield"}
       }
     },
     {
@@ -157,7 +157,7 @@
           "properties": {
             "unit": {"$ref": "#/$defs/id_or_null"},
             "role": {"$ref": "#/$defs/id_or_null"},
-            "state": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/dispatch_state"}
+            "state": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/dispatch_state"}
           },
           "required": ["unit", "role", "state"],
           "additionalProperties": false
@@ -168,21 +168,21 @@
       "properties": {
         "kind": {"const": "thread.reply"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/thread"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/thread"}
       }
     },
     {
       "properties": {
         "kind": {"const": "drift.added"},
         "subject": {"$ref": "#/$defs/id"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/drift"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/drift"}
       }
     },
     {
       "properties": {
         "kind": {"enum": ["cost.changed", "budget.crossed"]},
         "subject": {"type": "null"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/cost"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/cost"}
       }
     },
     {
@@ -191,7 +191,7 @@
         "subject": {"type": "null"},
         "data": {
           "type": "object",
-          "properties": {"mode": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/mode"}},
+          "properties": {"mode": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/mode"}},
           "required": ["mode"],
           "additionalProperties": false
         }
@@ -203,7 +203,7 @@
         "subject": {"type": "null"},
         "data": {
           "type": "object",
-          "properties": {"phase": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/phase"}},
+          "properties": {"phase": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/phase"}},
           "required": ["phase"],
           "additionalProperties": false
         }
@@ -213,21 +213,21 @@
       "properties": {
         "kind": {"const": "settings.changed"},
         "subject": {"type": "null"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/settings"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/settings"}
       }
     },
     {
       "properties": {
         "kind": {"enum": ["ledger.changed", "ledger.accepted"]},
         "subject": {"type": "null"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/ledger"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/ledger"}
       }
     },
     {
       "properties": {
         "kind": {"const": "control.refused"},
         "subject": {"type": "null"},
-        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.0.0.json#/$defs/refused"}
+        "data": {"$ref": "https://roubo.dev/schema/delivery-record/v3.1.0.json#/$defs/refused"}
       }
     },
     {

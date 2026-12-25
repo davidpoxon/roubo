@@ -57,9 +57,26 @@ const RECORD: Pick<DeliveryV3Record, "plan" | "directives" | "units"> = {
       text: "To two units.",
       units: ["WU-003", "WU-004"],
       at: AT,
+      withdrawn_at: null,
     },
-    { id: "dir-2", source: "bench", seq: 2, text: "To each unit.", units: [], at: AT },
-    { id: "dir-3", source: "session", seq: 1, text: "From the session.", units: [], at: AT },
+    {
+      id: "dir-2",
+      source: "bench",
+      seq: 2,
+      text: "To each unit.",
+      units: [],
+      at: AT,
+      withdrawn_at: null,
+    },
+    {
+      id: "dir-3",
+      source: "session",
+      seq: 1,
+      text: "From the session.",
+      units: [],
+      at: AT,
+      withdrawn_at: null,
+    },
   ],
 };
 
