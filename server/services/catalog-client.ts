@@ -72,8 +72,8 @@ export interface VerifiedCatalog {
   /** ISO timestamp the served envelope was fetched (network/cache); null for an empty listing. */
   fetchedAt: string | null;
   /**
-   * The catalogs that were read and not served, because they could not be verified
-   * (#2083). Absent when there is none.
+   * The catalogs that are there and not served, because they could not be verified
+   * or read (#2083). Absent when there is none.
    */
   refused?: CatalogSource[];
 }

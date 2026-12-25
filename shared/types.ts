@@ -566,8 +566,8 @@ export interface MarketplaceListing extends MarketplaceCatalogEntry {
  * `skippedEntries` is the number of malformed entries in the catalog of the source,
  * which are not listed (#2005). It is absent when there is none.
  *
- * `refused` names the catalogs that Roubo read and did not serve, because it could
- * not verify them (#2083): `network` for the one that the marketplace sent, `cache`
+ * `refused` names the catalogs that are there and not served, because Roubo could
+ * not verify or read them (#2083): `network` for the one that the marketplace sent, `cache`
  * for the saved copy. Only the first-party row has it. It is absent when there is
  * none, so a `cache` listing without `network` here means an unreachable marketplace.
  */

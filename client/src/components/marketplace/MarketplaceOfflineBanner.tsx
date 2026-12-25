@@ -67,7 +67,7 @@ export default function MarketplaceOfflineBanner({
 }: {
   source: MarketplaceCatalogSource;
   fetchedAt: string | null;
-  /** The catalogs that Roubo read and could not verify, if any. */
+  /** The catalogs that Roubo could not verify or read, if any. */
   refused?: MarketplaceCatalogSource[];
 }) {
   // Only a degraded source shows the banner; a live "network" catalog clears it.
