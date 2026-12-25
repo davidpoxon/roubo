@@ -4,7 +4,7 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan, answers the decisions, talks with the agent, steers the delivery, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
 The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
@@ -122,6 +122,17 @@ The confirmation names the hash of the plan that you saw. When the record holds 
 
 Once you confirm, the control shows as [sent or refused](#the-state-of-a-control). The delivery starts when the kernel applies it, and the tab shows the board in its place.
 
+### A new plan during the run
+
+A change of the spec can give a new plan while the delivery runs, in a delivery of contract 3.1.0. The strip then shows the item **A new plan waits for you**, and the board keeps the stacks of the confirmed plan. The confirmed plan runs on, and the units of the change wait until you confirm the new plan. A plan that the kernel refused gives no item.
+
+**Review the new plan** opens a dialog with the text of the plan, its hash and the reason of the kernel, when it gives one. **Confirm plan** with the start of the hash, such as **Confirm plan b81d07c**, confirms exactly that plan. The confirmation changes the plan only: it has no change of a model or an effort, and the soft budget and the mode stay as the record has them. **Not now** closes the dialog and sends nothing, and the item stays in the strip. The dialog closes when the record has no open proposal, such as after the kernel applied your confirmation or withdrew the plan.
+
+- When the plan changes while the dialog is open, the dialog shows the new text under the notice **The plan changed while you read it**. The bench answers 409 `PLAN_CHANGED` to a confirmation of the earlier plan and writes no control.
+- The confirmation is open in the phases running and paused. In another phase the dialog has no **Confirm plan**, and says so.
+- The hash comes from the text that the kernel wrote. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
+- After you switched the mode, the confirmation waits until the kernel has applied the switch, because it would set the old mode back.
+
 ## The header
 
 The header is one line. It shows:
@@ -213,8 +224,9 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 5. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
 6. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
 7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer whose pull request URL fails its check has no button: the item names it and says that the record gives no valid URL. A layer that the item of the open cap names is not counted again
-8. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest decision that needs an answer, or of the oldest one when each waits for your review only
-9. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
+8. **A new plan waits for you**: a change of the spec gives a new plan during the run. **Review the new plan** shows it (see [A new plan during the run](#a-new-plan-during-the-run))
+9. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. Its button opens the card of the oldest decision that needs an answer, or of the oldest one when each waits for your review only
+10. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
 

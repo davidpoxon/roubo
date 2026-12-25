@@ -54,6 +54,9 @@ import OpenCapPrompt from "./OpenCapPrompt";
 //               item, which opens its pull request in the browser
 //               (DCB-WU-029). A URL that fails its check gives no button, and
 //               the text that the record gives no valid URL.
+//   plan        opens the dialog of the plan that is proposed during the run,
+//               where the operator reads and confirms it (DCB-WU-039, see
+//               ProposedPlan)
 //   decision    opens the card of the oldest raised decision, or of the
 //               oldest open one when each waits for the review only
 //               (DCB-WU-010)
@@ -71,6 +74,7 @@ export default function NeedsYouStrip({
   benchId,
   onOpenDecision,
   onOpenLedger,
+  onOpenPlan,
   onOpenTerminal,
   onRelaunch,
   onChangeModel,
@@ -88,6 +92,8 @@ export default function NeedsYouStrip({
   onOpenDecision?: ((decision: string) => void) | undefined;
   // Opens the change view of a changed ledger.
   onOpenLedger?: (() => void) | undefined;
+  // Opens the dialog of the proposed plan.
+  onOpenPlan?: (() => void) | undefined;
   // Opens the terminal of the session of the bench.
   onOpenTerminal?: (() => void) | undefined;
   // Starts a stopped host again, or opens the dialog of the model first.
@@ -187,6 +193,7 @@ export default function NeedsYouStrip({
                   bench={bench}
                   onOpenDecision={onOpenDecision}
                   onOpenLedger={onOpenLedger}
+                  onOpenPlan={onOpenPlan}
                   onOpenTerminal={onOpenTerminal}
                   onRelaunch={onRelaunch}
                   onChangeModel={onChangeModel}
@@ -232,6 +239,7 @@ function ItemAction({
   bench,
   onOpenDecision,
   onOpenLedger,
+  onOpenPlan,
   onOpenTerminal,
   onRelaunch,
   onChangeModel,
@@ -244,6 +252,7 @@ function ItemAction({
   bench: Bench | null;
   onOpenDecision: ((decision: string) => void) | undefined;
   onOpenLedger: (() => void) | undefined;
+  onOpenPlan: (() => void) | undefined;
   onOpenTerminal: (() => void) | undefined;
   onRelaunch: (() => void) | undefined;
   onChangeModel: (() => void) | undefined;
@@ -331,6 +340,12 @@ function ItemAction({
         </div>
       );
     }
+    case "plan":
+      return onOpenPlan === undefined ? null : (
+        <Button variant={variant} size={size} onPress={onOpenPlan}>
+          Review the new plan
+        </Button>
+      );
     case "decision": {
       const decision = item.decision;
       return decision === null || onOpenDecision === undefined ? null : (

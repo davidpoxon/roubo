@@ -6,7 +6,9 @@
 // not available on the bench, and POST .../delivery/v3/controls answers 409
 // for it, so no control goes to the kernel that it would refuse for its phase:
 //
-//   plan.confirm, plan.edit            awaiting_confirmation
+//   plan.confirm, plan.edit            awaiting_confirmation. A plan that is
+//                                      proposed during a run has phases of
+//                                      its own (see ./proposal)
 //   decision.answer, decision.overturn,
 //   review.accept                      running, paused, winding_down,
 //                                      verifying, awaiting_approval

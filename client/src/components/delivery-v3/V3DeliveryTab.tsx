@@ -3,6 +3,7 @@ import type { DeliveryAgentParams } from "@roubo/shared";
 import { takesAdjustments } from "@roubo/shared/delivery-v3/selectors/controls";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import { RESUME_REQUEST, steerScreenOffers } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import { selectProposal } from "@roubo/shared/delivery-v3/selectors/proposal";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
@@ -16,6 +17,7 @@ import LedgerChange from "./LedgerChange";
 import MergeOnForge from "./MergeOnForge";
 import NeedsYouStrip from "./NeedsYouStrip";
 import PlanConfirmation from "./PlanConfirmation";
+import ProposedPlan from "./ProposedPlan";
 import RelaunchDialog from "./RelaunchDialog";
 import SessionLine from "./SessionLine";
 import StackBoard from "./StackBoard";
@@ -102,6 +104,12 @@ import V3Summary from "./V3Summary";
 // change and the dialog closes. The dialog stays with the change it opened
 // on: a record that holds another change closes it, and the operator opens
 // the new change from the strip.
+//
+// The proposed plan (DCB-WU-039): the item of the strip for a plan that a
+// change of the spec proposes during the run opens a dialog over the tab, with
+// its confirmation (see ProposedPlan). The dialog closes once the record has
+// no open proposal. When another plan takes the place of the one that it
+// shows, the dialog stays and shows the new text.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -152,6 +160,11 @@ export default function V3DeliveryTab({
   if (openedLedger !== null && pendingLedger?.digest !== openedLedger) {
     setOpenedLedger(null);
   }
+  const [planOpened, setPlanOpened] = useState(false);
+  const proposal = selectProposal(view.record);
+  // The proposal left the record: forget that it was open, so a later one does
+  // not open the dialog by itself.
+  if (planOpened && proposal === null) setPlanOpened(false);
   const back = () => setOpened(null);
   // The link of the header that opens the map takes the focus back once the
   // map closes.
@@ -243,6 +256,15 @@ export default function V3DeliveryTab({
             onClose={() => setOpenedLedger(null)}
           />
         )}
+        {planOpened && proposal !== null && (
+          <ProposedPlan
+            view={view}
+            proposal={proposal}
+            projectId={projectId}
+            benchId={benchId}
+            onClose={() => setPlanOpened(false)}
+          />
+        )}
         {/* The map, the adjustments and the steer screen hide the plan and keep
             it mounted, so the edits, the plan that the operator saw and the
             sent confirmation stay. */}
@@ -267,6 +289,7 @@ export default function V3DeliveryTab({
                 benchId={benchId}
                 onOpenDecision={(decision) => setOpened({ name: "decisions", decision })}
                 onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
+                onOpenPlan={() => setPlanOpened(true)}
                 onOpenTerminal={onOpenTerminal}
                 onRelaunch={relaunch.relaunch}
                 onChangeModel={relaunch.changeModel}

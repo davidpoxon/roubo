@@ -1,0 +1,170 @@
+// The dialog of a plan that a change of the spec proposes during a run
+// (DCB-WU-039): the strip item opens it, it shows the texts and the hash of the
+// proposal, confirms exactly that plan, and closes with the proposal
+// (DCB-TC-185, DCB-TC-187, DCB-TC-188). The keyboard and axe are in the journey
+// test, as the contrast and the focus need a browser (DCB-TC-192).
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { DeliveryV3Adjustment, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import {
+  planHash,
+  v3Control,
+  v3ControlsOf,
+  v3Proposal,
+  v3RecordOfProposals,
+} from "../../../../shared/test/delivery-v3";
+import { v3Tab, v3View } from "../../test/delivery-v3";
+import { refusal, server } from "../../test/fake-server";
+import { renderWithProviders } from "../../test/renderWithProviders";
+
+const PLAN_CONFIRM = "POST /projects/:projectId/benches/:benchId/delivery/v3/plan-confirm";
+const ITEM = "A new plan waits for you";
+const OPEN = "Review the new plan";
+const H2 = planHash("b");
+const H3 = planHash("c");
+
+type Patch = Partial<DeliveryV3Record>;
+
+const tabOf = (adjustments?: DeliveryV3Adjustment[], patch: Patch = {}, history = v3History()) =>
+  v3Tab(v3View(v3RecordOfProposals(adjustments, { ...v3ControlsOf(), ...patch }), { history }));
+
+function v3History(...controls: ReturnType<typeof v3Control>[]) {
+  return controls;
+}
+
+/** Shows the tab of a record and opens the dialog of its proposed plan. */
+async function openPlan(...args: Parameters<typeof tabOf>) {
+  const user = userEvent.setup();
+  const { rerender } = renderWithProviders(tabOf(...args));
+  await user.click(screen.getByRole("button", { name: OPEN }));
+  return { user, rerender, dialog: await screen.findByRole("dialog", { name: ITEM }) };
+}
+
+const confirmButton = (dialog: HTMLElement) =>
+  within(dialog).queryByRole("button", { name: /^Confirm plan/ });
+
+beforeEach(() => {
+  server.answer(
+    "GET /projects/:projectId/benches/:benchId/testbench/plan",
+    refusal(404, { error: "no plan" }),
+  );
+});
+
+describe("DCB-TC-185: change only the plan with a confirmation during a run", () => {
+  it("test_dcb_tc_185_the_confirmation_has_the_hash_no_override_and_the_budget_and_the_mode_of_the_record", async () => {
+    server.answer(PLAN_CONFIRM, { control_seq: 1 });
+    const { cost } = v3RecordOfProposals();
+    const { user, dialog } = await openPlan(undefined, {
+      mode: "auto",
+      cost: { ...cost, soft_budget_usd: 60 },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    expect(server.requests(PLAN_CONFIRM).map(({ body }) => body)).toEqual([
+      { plan_hash: H2, overrides: [], soft_budget_usd: 60, mode: "auto" },
+    ]);
+    // The confirmation waits for the kernel, so a second press sends nothing.
+    expect(await within(dialog).findByText(/^plan\.confirm sent\./)).toBeVisible();
+    expect(confirmButton(dialog)).toBeDisabled();
+  });
+
+  it("test_dcb_tc_185_the_phase_winding_down_has_no_confirm_plan_and_names_the_phases_that_have_it", async () => {
+    const { dialog } = await openPlan(undefined, { phase: "winding_down" });
+    expect(confirmButton(dialog)).toBeNull();
+    expect(dialog).toHaveTextContent("It is open in the phases running and paused.");
+  });
+
+  it("dcb_wu_039_a_change_of_the_mode_that_the_kernel_has_not_read_holds_the_confirmation", async () => {
+    const history = v3History(v3Control(1, "mode.switch", { mode: "auto" }));
+    const { rerender, dialog } = await openPlan(undefined, {}, history);
+    expect(confirmButton(dialog)).toBeDisabled();
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "The kernel applies your change of the mode first.",
+    );
+    rerender(tabOf(undefined, { mode: "auto", ...v3ControlsOf(1) }, history));
+    expect(confirmButton(dialog)).toBeEnabled();
+  });
+});
+
+describe("DCB-TC-187: read the hash of a proposed plan from its texts", () => {
+  it("test_dcb_tc_187_with_a_null_reason_the_button_has_the_hash_of_the_title", async () => {
+    const { dialog } = await openPlan();
+    expect(confirmButton(dialog)).toHaveAccessibleName("Confirm plan bbbbbbb");
+    expect(dialog).toHaveTextContent("The spec adds WU-009.");
+    expect(dialog).toHaveTextContent(`plan ${H2}`);
+  });
+
+  it("test_dcb_tc_187_with_a_hash_in_the_reason_the_button_has_it_and_the_dialog_shows_the_reason", async () => {
+    const reason = `the hash is now ${H3}, because the confirmed plan changed`;
+    const { dialog } = await openPlan([v3Proposal({ reason })]);
+    expect(confirmButton(dialog)).toHaveAccessibleName("Confirm plan ccccccc");
+    expect(within(dialog).getByText(reason)).toBeVisible();
+  });
+
+  it("test_dcb_tc_187_with_a_hash_of_63_characters_there_is_no_confirm_plan_and_the_dialog_names_plan_confirm", async () => {
+    const title = `The spec adds WU-009. Its hash is ${H2.slice(0, -1)}.`;
+    const { dialog } = await openPlan([v3Proposal({ title })]);
+    expect(within(dialog).getByText(title)).toBeVisible();
+    expect(confirmButton(dialog)).toBeNull();
+    expect(dialog).toHaveTextContent("Confirm the plan in the main session with plan.confirm.");
+  });
+});
+
+describe("DCB-TC-188: a list of units that gives no plan", () => {
+  it("test_dcb_tc_188_a_refused_plan_has_no_item_in_the_strip", () => {
+    renderWithProviders(
+      tabOf([v3Proposal({ id: "ADJ-003", effect: "refused", reason: "WU-004 is merged." })]),
+    );
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
+    expect(screen.queryByText(ITEM)).toBeNull();
+  });
+
+  it("test_dcb_tc_188_a_withdrawn_plan_closes_its_dialog_and_leaves_the_strip", async () => {
+    const { rerender } = await openPlan([v3Proposal({ id: "ADJ-004" })]);
+    rerender(tabOf([v3Proposal({ id: "ADJ-004", effect: "withdrawn" })]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(ITEM)).toBeNull();
+    // A later proposal does not open the dialog by itself.
+    rerender(tabOf([v3Proposal({ id: "ADJ-005" })]));
+    expect(screen.getByRole("button", { name: OPEN })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("a confirmation that the record or the kernel refuses", () => {
+  it("dcb_wu_039_after_plan_changed_the_dialog_shows_the_new_text_and_says_that_it_changed", async () => {
+    const message = "The plan changed after the view showed it.";
+    server.answer(
+      PLAN_CONFIRM,
+      refusal(409, { error: message, code: "PLAN_CHANGED", plan_hash: H3 }),
+    );
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    // The next read of the view brings the new plan.
+    rerender(tabOf([v3Proposal({ title: `The spec drops WU-009. Its hash is ${H3}.` })]));
+    expect(dialog).toHaveTextContent("The spec drops WU-009.");
+    expect(dialog).not.toHaveTextContent("The spec adds WU-009.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "The plan changed while you read it",
+    );
+    expect(confirmButton(dialog)).toHaveAccessibleName("Confirm plan ccccccc");
+  });
+
+  it("dcb_wu_039_shows_the_reason_of_the_kernel_and_offers_the_confirmation_again", async () => {
+    const refused = v3ControlsOf(1, [
+      {
+        source: "bench",
+        seq: 1,
+        kind: "plan.confirm",
+        reason: "the plan is not ready",
+        at: "2026-12-15T09:39:00Z",
+      },
+    ]);
+    const history = v3History(v3Control(1, "plan.confirm", { plan_hash: H2 }));
+    const { dialog } = await openPlan(undefined, refused, history);
+    expect(dialog).toHaveTextContent("The kernel refused");
+    expect(dialog).toHaveTextContent("the plan is not ready");
+    expect(confirmButton(dialog)).toBeEnabled();
+  });
+});

@@ -14,6 +14,8 @@
 // A confirmation names the hash of the plan that the operator saw. When the
 // record holds another plan, the server refuses it with 409 PLAN_CHANGED, and
 // the kernel refuses one that the server let through before the plan changed.
+//
+// A plan that a change of the spec proposes during the run is in ./proposal.
 
 import type {
   DeliveryV3Control,

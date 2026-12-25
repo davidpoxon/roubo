@@ -1,6 +1,7 @@
 // POST .../delivery/v3/plan-confirm and the plan.edit of a role over a bench
 // workspace on disk (DCB-WU-009; DCB-TC-038, DCB-TC-040, DCB-TC-043,
-// DCB-TC-044).
+// DCB-TC-044), and the confirmation of a plan that is proposed during a run
+// (DCB-WU-039; DCB-TC-185, DCB-TC-186).
 //
 // The server runs for real, with its state file. The operator that git names is a
 // stand-in.
@@ -10,6 +11,7 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 import deliveryV3PlanRouter from "./delivery-v3-plan.js";
 import { deliveryV3Record } from "../../shared/test/delivery.js";
+import { planHash, v3Proposal, v3RecordOfProposals } from "../../shared/test/delivery-v3.js";
 
 const v3 = useV3Bench(deliveryV3PlanRouter);
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
@@ -197,5 +199,109 @@ describe("DCB-TC-040: the plan.edit of a role", () => {
     expect(
       next.body.controls.map((c: { data: { plan_hash?: string } }) => c.data.plan_hash),
     ).toEqual(["plan-A2"]);
+  });
+});
+
+describe("the confirmation of a plan that is proposed during a run", () => {
+  const H1 = planHash("a");
+  const H2 = planHash("b");
+  const H3 = planHash("c");
+  const OF_H3 = v3Proposal({ title: `The spec adds WU-009. Its hash is ${H3}.` });
+  const confirmOf = (hash: string, patch: Record<string, unknown> = {}) =>
+    postConfirm({
+      plan_hash: hash,
+      overrides: [],
+      soft_budget_usd: 60,
+      mode: "auto",
+      ...patch,
+    });
+  const proposing = (patch: Partial<DeliveryV3Record> = {}) => {
+    const base = v3RecordOfProposals();
+    return {
+      ...base,
+      mode: "auto" as const,
+      cost: { ...base.cost, soft_budget_usd: 60 },
+      ...patch,
+    };
+  };
+
+  it.each(["running", "paused"] as const)(
+    "test_dcb_tc_185_in_the_phase_%s_the_control_has_the_hash_of_the_proposal_and_changes_the_plan_only",
+    async (phase) => {
+      writeRecord(proposing({ phase }));
+      const res = await confirmOf(H2);
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ control_seq: 1 });
+      const read = await kernelRead(0);
+      expect(read.body.controls).toEqual([
+        expect.objectContaining({
+          contract: "3.1.0",
+          kind: "plan.confirm",
+          target: null,
+          data: { plan_hash: H2, overrides: [], soft_budget_usd: 60, mode: "auto" },
+        }),
+      ]);
+    },
+  );
+
+  it("dcb_wu_039_a_view_behind_the_record_sets_back_neither_the_budget_nor_the_mode", async () => {
+    writeRecord(proposing());
+    const res = await confirmOf(H2, { soft_budget_usd: null, mode: "attended" });
+    expect(res.status).toBe(201);
+    const read = await kernelRead(0);
+    expect(read.body.controls[0].data).toMatchObject({ soft_budget_usd: 60, mode: "auto" });
+  });
+
+  it.each([
+    [
+      "the_hash_of_an_older_proposal",
+      [OF_H3],
+      H2,
+      {},
+      409,
+      { code: "PLAN_CHANGED", plan_hash: H3 },
+    ],
+    [
+      "the_hash_of_the_confirmed_plan",
+      [OF_H3],
+      H1,
+      {},
+      409,
+      { code: "PLAN_CHANGED", plan_hash: H3 },
+    ],
+    [
+      "an_override",
+      [OF_H3],
+      H3,
+      { overrides: [{ unit: "WU-003", model: "model-b", effort: "high" }] },
+      400,
+      { code: "INVALID_BODY", field: "overrides" },
+    ],
+    [
+      "a_proposal_with_no_hash",
+      [v3Proposal({ title: "The spec adds WU-009.", reason: "The spec changed." })],
+      H3,
+      {},
+      409,
+      { code: "PLAN_HASH_UNREAD" },
+    ],
+    ["no_proposal", [], H1, {}, 409, { code: "PHASE_REFUSES", phase: "running" }],
+  ])(
+    "test_dcb_tc_186_refuses_%s_and_writes_no_control",
+    async (_name, adjustments, hash, patch, status, body) => {
+      writeRecord(proposing({ adjustments }));
+      const res = await confirmOf(hash, patch);
+      expect(res.status).toBe(status);
+      expect(res.body).toMatchObject(body);
+      expect(storedCount()).toBe(0);
+    },
+  );
+
+  it("dcb_wu_039_answers_409_for_a_proposal_in_a_phase_that_takes_no_confirmation", async () => {
+    writeRecord(proposing({ phase: "winding_down" }));
+    const res = await confirmOf(H2);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("PHASE_REFUSES");
+    expect(storedCount()).toBe(0);
   });
 });
