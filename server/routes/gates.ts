@@ -290,7 +290,7 @@ const OPEN_BLOCKERS_TIMEOUT_MS = 3000;
 // than 500-ing a read (VG-NFR-005, fail-closed: never report a gate as signed off on
 // uncertain state). It names no blocker then; the sign-off route reads them again,
 // and refuses when it cannot. A gate that is not passed needs the tracker only for
-// that name, so a slow tracker does not keep its page waiting.
+// that name, so its own read ends after 3 seconds.
 async function withSignedOff(
   projectId: string,
   loaded: LoadedVerifyUnit,

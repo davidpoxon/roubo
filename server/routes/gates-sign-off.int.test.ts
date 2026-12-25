@@ -4,7 +4,7 @@
 // each test reads the issue in the tracker. Kept in a separate file from
 // gates.int.test.ts so that this router instance (and its module-level rate
 // limiters) is fresh under Vitest's per-file isolation.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 import "../test/git-identity.js";
@@ -304,6 +304,23 @@ describe("GET /:projectId/gates/:gateId derives signedOff from the tracker issue
     tracker.closed("o/r#451");
     const closed = await request(app).get("/p1/gates/WU-040");
     expect(closed.body).toMatchObject({ status: "failed", signedOff: false, openBlockers: [] });
+  });
+
+  it("answers for a failed gate after 3 seconds when the tracker does not (#2076)", async () => {
+    verified({ "TC-024": "failed" });
+    tracker.hang("getIssue");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+
+    const answer = request(app)
+      .get("/p1/gates/WU-040")
+      .then((res) => res);
+    await vi.waitFor(() => expect(tracker.callsOf("getIssue")).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    const res = await answer;
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: "failed", openBlockers: [] });
   });
 
   it("lists a non-passed gate WITHOUT any plugin RPC (bounds RPCs)", async () => {

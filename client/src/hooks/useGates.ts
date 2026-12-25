@@ -110,15 +110,17 @@ export function useSplitGate(projectId: string) {
 // integration (409), a gate that an open issue blocks (409, #2076), and a plugin
 // lacking the capability (422); the caller surfaces the error. Both queries are
 // read again after a refusal too, so that the page names a blocker it did not know.
-// The mutation is pending until the gate is read again, so the button goes from
-// "Signing off..." to "Reopen" with no enabled "Sign off batch" in between.
+// After a success the mutation is pending until the gate is read again, so the button
+// goes from "Signing off..." to "Reopen" with no enabled "Sign off batch" in between.
+// A refusal does not wait for that read, so its reason shows at once.
 export function useSignOffGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.signOffGate(projectId, gateId),
-    onSettled: (_data, _error, gateId) => {
+    onSettled: (_data, error, gateId) => {
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
-      return queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
+      const read = queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
+      return error ? undefined : read;
     },
   });
 }

@@ -245,11 +245,7 @@ describe("BatchView", () => {
   });
 
   it("names a blocker that the page did not know when the server refuses the sign-off (#2076)", async () => {
-    server.answer(
-      "GET /projects/:projectId/gates/:gateId",
-      makeGate({ status: "passed" }),
-      makeGate({ status: "passed", openBlockers: ["o/r#503"] }),
-    );
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "passed" }));
     server.answer(
       "GET /projects/:projectId/benches/:benchId/testbench/plan",
       planWithCaseStatus("passed"),
@@ -261,10 +257,13 @@ describe("BatchView", () => {
 
     renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
     await screen.findByText(/Nothing outstanding/);
+    const gate = server.hold("GET /projects/:projectId/gates/:gateId");
     await userEvent.click(screen.getByRole("button", { name: "Sign off batch" }));
 
+    // The reason does not wait for the next read of the gate.
+    expect(await screen.findByRole("alert")).toHaveTextContent("o/r#503 blocks it");
+    gate.release(makeGate({ status: "passed", openBlockers: ["o/r#503"] }));
     expect(await screen.findByRole("list", { name: "Open blockers" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("o/r#503 blocks it");
     expect(screen.getByRole("button", { name: "Sign off batch" })).toBeDisabled();
   });
 
