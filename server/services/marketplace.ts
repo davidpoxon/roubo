@@ -40,7 +40,8 @@ import * as sourcesState from "./marketplace-sources-state.js";
 // package before commit. Revoked entries are filtered from listings and rejected
 // at install/update (CP-TC-109). When the catalog is being served from the cache
 // (the marketplace was unreachable), a NEW install/update is paused with a clear
-// `marketplace-unreachable` error (CPHM-TC-045/050/051); already-installed
+// `marketplace-unreachable` error (CPHM-TC-045/050/051), or `catalog-unverified`
+// when the marketplace sent a catalog that Roubo refused (#2083); already-installed
 // plugins are unaffected.
 
 // Multi-source listing (CPHMTP-FR-004 / NFR-006 / NFR-007, #962): listCatalog
@@ -549,7 +550,7 @@ function buildCollisionIndex(results: SourceResult[]): Map<string, string[]> {
 /** Fetch the first-party signed catalog. Never throws: the degrade chain bottoms
  * out at an empty listing (the first-party SEED channel was retired, #688). */
 async function fetchFirstParty(): Promise<SourceResult> {
-  const { entries, source, fetchedAt } = await catalogClient.getVerifiedCatalog();
+  const { entries, source, fetchedAt, refused } = await catalogClient.getVerifiedCatalog();
   return {
     entries,
     status: {
@@ -563,6 +564,7 @@ async function fetchFirstParty(): Promise<SourceResult> {
       // reported unavailable (the offline banner keys off `source`, not this),
       // so the first-party row keeps rendering.
       unavailable: false,
+      ...(refused && { refused }),
     },
   };
 }
@@ -759,6 +761,14 @@ function assertServable(candidate: InstallCandidate, id: string): InstallCandida
       `Plugin "${id}" has been revoked and can no longer be installed or updated.`,
     );
   }
+  if (candidate.status.refused?.includes("network")) {
+    // The marketplace answered, and Roubo refused its catalog (#2083): paused as
+    // below, but not because of the network.
+    throw new pluginInstaller.InstallError(
+      "catalog-unverified",
+      `Can't install "${id}": the marketplace sent a catalog that Roubo could not verify. Already-installed plugins remain available; new installs resume when the marketplace sends a catalog that Roubo can verify.`,
+    );
+  }
   if (candidate.status.source !== "network") {
     // Degraded to cache: the source is unreachable, so a new install/update is
     // paused with a clear message rather than attempting (and failing) a fetch
@@ -842,8 +852,8 @@ async function thirdPartyContextFor(
  * #849). Returns an InstallPreview (staging token + manifest) the client
  * drives through the existing consent + confirm endpoints. Throws when the id is
  * served by no source (`invalid-input`), has been revoked (`revoked`), or the
- * chosen source is unreachable (`marketplace-unreachable`). The entry's expected
- * integrity digest is threaded to the installer so a tampered package is rejected
+ * chosen source is unreachable (`marketplace-unreachable`) or sent a catalog that
+ * Roubo refused (`catalog-unverified`). The entry's expected integrity digest is threaded to the installer so a tampered package is rejected
  * before commit (CP-TC-107/108).
  *
  * `sourceId` names which source to install from (CPHMTP-FR-005, #966).
@@ -882,8 +892,8 @@ export async function install(id: string, sourceId?: string): Promise<InstallPre
  * the new built artifact (`previewUpdateFromRelease`, #849). Either replaces
  * the installed copy at commit time. Returns an InstallPreview. Throws when the id
  * is served by no source (`invalid-input`), has been revoked (`revoked`), or the
- * chosen source is unreachable (`marketplace-unreachable`). The expected integrity
- * digest is threaded so a tampered package is rejected before commit, leaving the
+ * chosen source is unreachable (`marketplace-unreachable`) or sent a catalog that
+ * Roubo refused (`catalog-unverified`). The expected integrity digest is threaded so a tampered package is rejected before commit, leaving the
  * existing version intact (CP-TC-112).
  *
  * Ambiguity is enforced HERE too, not only at the listing (CPHMTP-FR-005 AC3,

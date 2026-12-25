@@ -677,6 +677,48 @@ describe("Marketplace catalog", () => {
       expect(banner).not.toHaveTextContent(/last verified catalog/i);
       expect(banner).toHaveTextContent(/new installs are paused/i);
     });
+
+    // #2083: a catalog that Roubo refused is there, and a marketplace that sent one is online.
+    it.each<[string, MarketplaceCatalogSource[], () => string | null, string, RegExp]>([
+      [
+        "the saved copy is refused",
+        ["cache"],
+        () => null,
+        "The marketplace is unreachable, and the saved copy of its catalog could not be verified or read.",
+        /until you're back online/,
+      ],
+      [
+        "the sent catalog is refused, and a saved copy is shown",
+        ["network"],
+        twoHoursAgo,
+        "The marketplace sent a catalog that Roubo could not verify. Showing the last verified catalog, fetched 2h ago.",
+        /until the marketplace sends a catalog that Roubo can verify/,
+      ],
+      [
+        "the sent catalog is refused, and no copy is saved",
+        ["network"],
+        () => null,
+        "The marketplace sent a catalog that Roubo could not verify, and there is no saved copy of its catalog.",
+        /until the marketplace sends a catalog that Roubo can verify/,
+      ],
+      [
+        "both are refused",
+        ["network", "cache"],
+        () => null,
+        "The marketplace sent a catalog that Roubo could not verify, and the saved copy of its catalog could not be verified or read.",
+        /until the marketplace sends a catalog that Roubo can verify/,
+      ],
+    ])("says why when %s", (_what, refused, fetchedAt, lead, paused) => {
+      setCatalog([], "cache", fetchedAt(), [
+        { ...FIRST_PARTY_STATUS, source: "cache", refused },
+        ACME_STATUS,
+      ]);
+      render(<Marketplace />);
+      expect(screen.getByTestId("marketplace-offline-banner-status").textContent).toBe(lead);
+      expect(screen.getByTestId("marketplace-offline-banner-availability")).toHaveTextContent(
+        paused,
+      );
+    });
   });
 
   it("has no third-party submission affordance anywhere", () => {

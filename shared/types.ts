@@ -269,10 +269,11 @@ export type InstallErrorCode =
   // The catalog entry has been revoked / taken down (CP-FR-021): it cannot be
   // installed or updated.
   | "revoked"
-  // The first-party catalog failed signature verification (CP-FR-021): a tampered,
-  // missing, or unsigned catalog. The marketplace fails closed (zero listings).
+  // The marketplace answered with a first-party catalog that Roubo refused: a
+  // tampered, unsigned, unreadable or oversized one (CP-FR-021, #2083). A new
+  // install/update is paused, as for `marketplace-unreachable`.
   | "catalog-unverified"
-  // The hosted marketplace could not be reached / verified, so the catalog is
+  // The hosted marketplace could not be reached, so the catalog is
   // being served from the on-disk cache (CPHM-FR-009). A new install/update is
   // paused with a clear message until the marketplace is reachable again;
   // already-installed plugins keep working.
@@ -564,6 +565,11 @@ export interface MarketplaceListing extends MarketplaceCatalogEntry {
  *
  * `skippedEntries` is the number of malformed entries in the catalog of the source,
  * which are not listed (#2005). It is absent when there is none.
+ *
+ * `refused` names the catalogs that are there and not served, because Roubo could
+ * not verify or read them (#2083): `network` for the one that the marketplace sent, `cache`
+ * for the saved copy. Only the first-party row has it. It is absent when there is
+ * none, so a `cache` listing without `network` here means an unreachable marketplace.
  */
 export interface MarketplaceSourceStatus {
   id: string;
@@ -573,14 +579,15 @@ export interface MarketplaceSourceStatus {
   fetchedAt: string | null;
   unavailable: boolean;
   skippedEntries?: number;
+  refused?: MarketplaceCatalogSource[];
 }
 
 /**
  * Where the served catalog came from, surfaced so the Plugins view can render an
  * offline / staleness banner (CPHM-FR-009 / CPHM-NFR-003, #851). The
  * catalog-client degrades NETWORK -> CACHE (bottoming out at an empty listing);
- * `cache` means the hosted marketplace was unreachable and the last verified
- * catalog is being shown. The server-side `CatalogSource` (catalog-client.ts)
+ * `cache` means the hosted marketplace was unreachable, or that Roubo refused the
+ * catalog that it sent, and the last verified catalog is being shown. The server-side `CatalogSource` (catalog-client.ts)
  * aliases this single definition so the value behaviour stays identical.
  */
 export type MarketplaceCatalogSource = "network" | "cache";
@@ -591,10 +598,10 @@ export type MarketplaceCatalogSource = "network" | "cache";
  * entries, each stamped with its own `sourceId` (CPHMTP-FR-004, #962).
  *
  * `source` and `fetchedAt` carry the FIRST-PARTY catalog's provenance to the
- * client: when `source !== "network"` the first-party marketplace was unreachable
- * and the Plugins view shows the offline / staleness banner. `fetchedAt` is the ISO
+ * client: when `source !== "network"` the first-party marketplace gave no catalog
+ * that Roubo could verify, and the Plugins view shows the offline / staleness banner. `fetchedAt` is the ISO
  * timestamp the served envelope was fetched (network / cache), or `null` when the
- * chain bottomed out at an empty listing (no fetch happened). They stay
+ * chain bottomed out at an empty listing (nothing fetched or saved was served). They stay
  * first-party-scoped so the existing banner keeps meaning exactly what it always meant.
  *
  * `sources` carries the per-source status of every source in the fan-out (the

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
@@ -225,6 +225,8 @@ describe("getVerifiedCatalog size budget (CPHM-NFR-002, #944)", () => {
     // no cache was warmed, so it bottoms out at an empty listing.
     expect(result.source).toBe("cache");
     expect(result.entries).toEqual([]);
+    // The marketplace answered, so it is not unreachable (#2083).
+    expect(result.refused).toEqual(["network"]);
     // None of the oversized catalog's entries leaked into the served listing.
     expect(result.entries.some((e) => e.id.startsWith("padded-"))).toBe(false);
     // No cache file was written from the rejected payload.
@@ -248,7 +250,27 @@ describe("getVerifiedCatalog size budget (CPHM-NFR-002, #944)", () => {
 
     expect(result.source).toBe("cache");
     expect(result.entries).toEqual([]);
+    expect(result.refused).toEqual(["network"]);
     expect(result.entries.some((e) => e.id.startsWith("padded-"))).toBe(false);
+    await expect(readCache()).rejects.toThrow();
+  });
+
+  // #2083: a fetched catalog can fail before its signature is checked.
+  it.each<[string, () => Response, string[] | undefined]>([
+    ["is not JSON", () => new Response("<html>Sign in</html>"), ["network"]],
+    ["is JSON, and no catalog", () => new Response("null"), ["network"]],
+    ["is an error page", () => new Response("Not found", { status: 404 }), undefined],
+  ])("serves nothing when the answer of the marketplace %s", async (_what, answer, refused) => {
+    const fetchImpl = vi.fn(async () => answer()) as unknown as typeof fetch;
+
+    const result = await clientWith({ fetchImpl }).getVerifiedCatalog({ forceRefresh: true });
+
+    expect(result).toEqual({
+      entries: [],
+      source: "cache",
+      fetchedAt: null,
+      ...(refused && { refused }),
+    });
     await expect(readCache()).rejects.toThrow();
   });
 
@@ -285,6 +307,7 @@ describe("getVerifiedCatalog cache degrade", () => {
     const offline = clientWith({ rootPublicKeyPem, fetchImpl: failingFetch });
     const result = await offline.getVerifiedCatalog({ forceRefresh: true });
     expect(result.source).toBe("cache");
+    expect(result.refused).toBeUndefined();
     expect(result.entries.map((e) => e.id)).toEqual(["ghe"]);
     expect(result.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
@@ -309,6 +332,7 @@ describe("getVerifiedCatalog cache degrade", () => {
     });
     const result = await client.getVerifiedCatalog({ forceRefresh: true });
     expect(result.source).toBe("cache");
+    expect(result.refused).toEqual(["network"]);
     expect(result.entries.map((e) => e.id)).toEqual(["ghe"]);
     // The trusted cache was not overwritten by the rejected payload.
     const cached = await readCache();
@@ -324,15 +348,26 @@ describe("getVerifiedCatalog empty degrade (bottoms out empty, no seed floor, #9
     expect(result.source).toBe("cache");
     expect(result.entries).toEqual([]);
     expect(result.fetchedAt).toBeNull();
+    expect(result.refused).toBeUndefined();
   });
 
-  it("serves an empty listing when the cache is unparseable (TC-048)", async () => {
-    await writeFile(path.join(cacheDir, CACHE_FILENAME), "{ not valid json", "utf8");
+  it.each([
+    ["is unparseable (TC-048)", (file: string) => writeFile(file, "{ not valid json", "utf8")],
+    ["is incomplete", (file: string) => writeFile(file, "{}", "utf8")],
+    ["cannot be read", (file: string) => mkdir(file)],
+  ])("serves an empty listing, and refuses the cache, when it %s", async (_what, put) => {
+    await put(path.join(cacheDir, CACHE_FILENAME));
     const result = await clientWith({ fetchImpl: failingFetch }).getVerifiedCatalog({
       forceRefresh: true,
     });
-    expect(result.source).toBe("cache");
-    expect(result.entries).toEqual([]);
+    expect(result).toEqual({ entries: [], source: "cache", fetchedAt: null, refused: ["cache"] });
+  });
+
+  it("names both catalogs when it refuses the fetched one and the cache (#2083)", async () => {
+    await writeFile(path.join(cacheDir, CACHE_FILENAME), "{}", "utf8");
+    const fetchImpl = vi.fn(async () => new Response("{}")) as unknown as typeof fetch;
+    const result = await clientWith({ fetchImpl }).getVerifiedCatalog({ forceRefresh: true });
+    expect(result.refused).toEqual(["network", "cache"]);
   });
 
   it("rejects a tampered cached envelope and serves an empty listing (TC-046)", async () => {
@@ -358,6 +393,7 @@ describe("getVerifiedCatalog empty degrade (bottoms out empty, no seed floor, #9
     }).getVerifiedCatalog({ forceRefresh: true });
     expect(result.source).toBe("cache");
     expect(result.entries).toEqual([]);
+    expect(result.refused).toEqual(["cache"]);
   });
 });
 

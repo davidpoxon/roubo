@@ -14,20 +14,22 @@ import type { MarketplaceCatalogSource } from "@roubo/shared";
 // its own `marketplace-offline-banner` id so the two never collide.
 //
 // The banner states three things (the CPHM-TC-043 S002 observations):
-//   (a) the marketplace is unreachable and the last verified catalog is shown,
-//   (b) how stale that catalog is ("fetched 2h ago"). Both props
+//   (a) the marketplace is unreachable, or it sent a catalog that Roubo refused
+//       (#2083), and the last verified catalog is shown,
+//   (b) how stale that catalog is ("fetched 2h ago"). The props
 //       are those of the first-party catalog. A null `fetchedAt` means that no copy
-//       of it is saved, as on a first launch with no network, and (a) says that
-//       (#2015). Plugins of a third-party source can still be on the page,
+//       of it is shown: none is saved, as on a first launch with no network, or
+//       Roubo refused the saved one, and (a) says which (#2015, #2083). Plugins of a
+//       third-party source can still be on the page,
 //   (c) installed plugins remain available, new installs are paused until the
-//       marketplace is reachable again.
+//       marketplace sends a catalog that can be verified again.
 // It renders only when `source !== "network"`; on reconnect the source flips back
 // to "network" and the banner clears (CPHM-TC-051 S006).
 
 /**
  * Format an ISO fetch timestamp as a coarse "ago" string ("just now", "5m ago",
  * "2h ago", "3d ago"). Returns null when there is no timestamp that can be read,
- * so the caller says that there is no saved copy.
+ * so the caller says that no saved copy is shown.
  */
 function formatFetchedAgo(fetchedAt: string | null): string | null {
   if (fetchedAt === null) return null;
@@ -44,29 +46,39 @@ function formatFetchedAgo(fetchedAt: string | null): string | null {
 }
 
 const STRINGS = {
-  // (a) unreachable + last verified catalog shown, with its staleness (b).
-  unreachableWithFetch: (ago: string) =>
-    `The marketplace is unreachable. Showing the last verified catalog, fetched ${ago}.`,
-  unreachableNoCatalog:
-    "The marketplace is unreachable, and there is no saved copy of its catalog.",
+  // (a) what is wrong with the marketplace. One of the three endings below follows it.
+  unreachable: "The marketplace is unreachable",
+  refused: "The marketplace sent a catalog that Roubo could not verify",
+  // The last verified catalog is shown, with its staleness (b), or why it is not.
+  savedCopyShown: (ago: string) => `. Showing the last verified catalog, fetched ${ago}.`,
+  noSavedCopy: ", and there is no saved copy of its catalog.",
+  savedCopyRefused: ", and the saved copy of its catalog could not be verified or read.",
   // (c) installed plugins stay available, new installs paused until reconnect.
-  availability:
+  pausedOffline:
     "Installed plugins remain available; new installs are paused until you're back online.",
+  pausedRefused:
+    "Installed plugins remain available; new installs are paused until the marketplace sends a catalog that Roubo can verify.",
 };
 
 export default function MarketplaceOfflineBanner({
   source,
   fetchedAt,
+  refused = [],
 }: {
   source: MarketplaceCatalogSource;
   fetchedAt: string | null;
+  /** The catalogs that Roubo could not verify or read, if any. */
+  refused?: MarketplaceCatalogSource[];
 }) {
-  // Only degraded sources (the marketplace was unreachable) show the banner; a
-  // live "network" catalog clears it.
+  // Only a degraded source shows the banner; a live "network" catalog clears it.
   if (source === "network") return null;
 
   const ago = formatFetchedAgo(fetchedAt);
-  const lead = ago === null ? STRINGS.unreachableNoCatalog : STRINGS.unreachableWithFetch(ago);
+  const answered = refused.includes("network");
+  const noCopy = refused.includes("cache") ? STRINGS.savedCopyRefused : STRINGS.noSavedCopy;
+  const lead =
+    (answered ? STRINGS.refused : STRINGS.unreachable) +
+    (ago === null ? noCopy : STRINGS.savedCopyShown(ago));
 
   return (
     <div
@@ -83,7 +95,7 @@ export default function MarketplaceOfflineBanner({
           data-testid="marketplace-offline-banner-availability"
           className="text-13 text-accent-text"
         >
-          {STRINGS.availability}
+          {answered ? STRINGS.pausedRefused : STRINGS.pausedOffline}
         </p>
       </div>
     </div>

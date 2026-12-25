@@ -71,7 +71,15 @@ export interface VerifiedCatalog {
   source: CatalogSource;
   /** ISO timestamp the served envelope was fetched (network/cache); null for an empty listing. */
   fetchedAt: string | null;
+  /**
+   * The catalogs that are there and not served, because they could not be verified
+   * or read (#2083). Absent when there is none.
+   */
+  refused?: CatalogSource[];
 }
+
+/** The JSON that a fetch gave, or why there is none. */
+type FetchedJson<T> = { json: T } | { failure: "unreachable" | "refused" };
 
 /** On-disk cache shape: the last network-verified envelopes plus when they were fetched. */
 interface CachedCatalog {
@@ -147,8 +155,9 @@ export interface CatalogClient {
  * then bounds the payload to `maxBytes` the same two ways as the release-asset
  * limiter in plugin-installer.ts: reject a declared content-length over the cap
  * up front, and count bytes as they stream and stop the moment the cap is
- * exceeded. Any breach, network error, timeout, non-JSON body, or over-budget
- * stream abort returns null so the caller degrades rather than serving it.
+ * exceeded. A failure is returned, never thrown, so the caller degrades: `refused`
+ * for an answer that is over the cap or is not JSON, and `unreachable` for a network
+ * error, a timeout or an error status.
  *
  * The caller owns what the parsed JSON means: a signed catalog / key-ring
  * envelope on the first-party path (which then runs the verify chain), a plain
@@ -167,8 +176,9 @@ async function fetchGuardedJson<T>(
     credential?: string;
     allowHttp?: boolean;
   },
-): Promise<T | null> {
+): Promise<FetchedJson<T>> {
   const { fetchImpl, maxBytes, log } = opts;
+  let text: string;
   try {
     const res = await guardedFetch(url, {
       sourceOrigin: new URL(url).origin,
@@ -177,7 +187,7 @@ async function fetchGuardedJson<T>(
       fetchImpl,
       timeoutMs: FETCH_TIMEOUT_MS,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { failure: "unreachable" };
     // Reject a declared content-length over the cap up front; a server may lie
     // about or omit it, so also count bytes as they flow below.
     const declared = Number(res.headers.get("content-length"));
@@ -186,9 +196,8 @@ async function fetchGuardedJson<T>(
         `marketplace: fetched payload from ${url} declares ${declared} bytes, over the ` +
           `${maxBytes}-byte size budget; rejecting and degrading`,
       );
-      return null;
+      return { failure: "refused" };
     }
-    let text: string;
     if (res.body) {
       // undici's body is a WHATWG ReadableStream; a Node Readable (a test double)
       // exposes `.pipe`. Normalise to a Node stream either way (mirroring
@@ -209,7 +218,7 @@ async function fetchGuardedJson<T>(
             `marketplace: fetched payload from ${url} exceeds the ` +
               `${maxBytes}-byte size budget; rejecting and degrading`,
           );
-          return null;
+          return { failure: "refused" };
         }
         chunks.push(chunk);
       }
@@ -224,14 +233,19 @@ async function fetchGuardedJson<T>(
           `marketplace: fetched payload from ${url} exceeds the ` +
             `${maxBytes}-byte size budget; rejecting and degrading`,
         );
-        return null;
+        return { failure: "refused" };
       }
     }
-    return JSON.parse(text) as T;
   } catch {
-    // Network error, timeout, non-JSON body, or an over-budget stream abort:
-    // caught, never surfaced as an unhandled exception (CPHM-TC-044).
-    return null;
+    // Network error or timeout: caught, never surfaced as an unhandled exception
+    // (CPHM-TC-044).
+    return { failure: "unreachable" };
+  }
+  try {
+    return { json: JSON.parse(text) as T };
+  } catch {
+    log(`marketplace: fetched payload from ${url} is not JSON; rejecting and degrading`);
+    return { failure: "refused" };
   }
 }
 
@@ -282,12 +296,12 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
     return Array.isArray(entries) ? entries : null;
   }
 
-  async function fetchEnvelope<T>(url: string): Promise<T | null> {
+  async function fetchEnvelope<T>(url: string): Promise<FetchedJson<T>> {
     // Route through the shared guarded transport (#956) and the shared
     // size-capped JSON fetch. The first-party feed origin is the consented source
     // origin; this path attaches no credential and requires https (credential and
     // allowHttp are left unset), so the classic SSRF vector stays closed. doFetch
-    // is the injected transport so the test / e2e seam is unchanged. A null return
+    // is the injected transport so the test / e2e seam is unchanged. A failure
     // flows through tryNetwork -> tryCache -> empty listing, so an oversized or
     // unreachable catalog is never verified or served.
     return fetchGuardedJson<T>(url, { fetchImpl: doFetch, maxBytes: maxCatalogBytes, log });
@@ -302,53 +316,56 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
     }
   }
 
-  async function tryNetwork(): Promise<VerifiedCatalog | null> {
+  async function tryNetwork(): Promise<VerifiedCatalog | "unreachable" | "refused"> {
     const [catalog, keyRing] = await Promise.all([
       fetchEnvelope<SignedMarketplaceCatalog>(catalogUrl),
       fetchEnvelope<SignedKeyRing>(keyRingUrl),
     ]);
-    if (!catalog || !keyRing) {
+    if ("failure" in catalog || "failure" in keyRing) {
       log("marketplace: catalog fetch failed, falling back to the on-disk cache");
-      return null;
+      const failures = [catalog, keyRing].map((f) => "failure" in f && f.failure);
+      return failures.includes("refused") ? "refused" : "unreachable";
     }
-    const entries = verifyEnvelopePair(catalog, keyRing);
+    const entries = verifyEnvelopePair(catalog.json, keyRing.json);
     if (!entries) {
       // A fetched-but-unverifiable payload is discarded and must NOT overwrite
       // the trusted cache (CPHM-TC-049): we only write below, after success.
       log("marketplace: fetched catalog failed verification, falling back to the on-disk cache");
-      return null;
+      return "refused";
     }
     const fetchedAt = new Date().toISOString();
-    await writeCache({ catalog, keyRing, fetchedAt });
+    await writeCache({ catalog: catalog.json, keyRing: keyRing.json, fetchedAt });
     return { entries, source: "network", fetchedAt };
   }
 
-  async function tryCache(): Promise<VerifiedCatalog | null> {
+  async function tryCache(): Promise<VerifiedCatalog | "none" | "refused"> {
     let raw: string;
     try {
       raw = await readFile(cacheFile, "utf8");
-    } catch {
+    } catch (err) {
       // No cache on disk: serve an empty listing without logging (expected on a
       // never-fetched install).
-      return null;
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return "none";
+      log(`marketplace: failed to read catalog cache: ${(err as Error).message}`);
+      return "refused";
     }
     let parsed: CachedCatalog;
     try {
       parsed = JSON.parse(raw) as CachedCatalog;
     } catch {
       log("marketplace: catalog cache is unparseable, serving an empty listing");
-      return null;
+      return "refused";
     }
     if (parsed === null || typeof parsed !== "object" || !parsed.catalog || !parsed.keyRing) {
       log("marketplace: catalog cache is incomplete, serving an empty listing");
-      return null;
+      return "refused";
     }
     const entries = verifyEnvelopePair(parsed.catalog, parsed.keyRing);
     if (!entries) {
       // A tampered cache stays fail-closed: it is rejected, not trusted
       // (CPHM-TC-046).
       log("marketplace: cached catalog failed verification, serving an empty listing");
-      return null;
+      return "refused";
     }
     return {
       entries,
@@ -363,26 +380,28 @@ export function createCatalogClient(options: CatalogClientOptions = {}): Catalog
         return lastVerified;
       }
       const fromNetwork = await tryNetwork();
-      if (fromNetwork) {
+      if (typeof fromNetwork !== "string") {
         lastVerified = fromNetwork;
         lastVerifiedAt = Date.now();
         return fromNetwork;
       }
       const fromCache = await tryCache();
-      if (fromCache) {
-        lastVerified = fromCache;
-        lastVerifiedAt = Date.now();
-        return fromCache;
-      }
       // No network and no usable cache: bottom out at an empty listing. The
       // first-party SEED floor was retired (#993),
       // so there is no bundled catalog to fall back on. This mirrors the
       // third-party client's empty degrade (createThirdPartyCatalogClient below).
-      const empty: VerifiedCatalog = { entries: [], source: "cache", fetchedAt: null };
-      lastVerified = empty;
+      const served: VerifiedCatalog =
+        typeof fromCache === "string"
+          ? { entries: [], source: "cache", fetchedAt: null }
+          : fromCache;
+      const refused: CatalogSource[] = [];
+      if (fromNetwork === "refused") refused.push("network");
+      if (fromCache === "refused") refused.push("cache");
+      lastVerified = refused.length > 0 ? { ...served, refused } : served;
       lastVerifiedAt = Date.now();
-      return empty;
+      return lastVerified;
     },
+
     async prefetch() {
       try {
         await client.getVerifiedCatalog({ forceRefresh: true });
@@ -572,18 +591,18 @@ export function createThirdPartyCatalogClient(
     // Every hop runs through guardedFetch with THIS source's origin and its
     // registration opt-ins: the credential is attached only on the source origin,
     // and a plain-http source is fetchable only when it consented to allowHttp.
-    const payload = await fetchGuardedJson<{ entries?: unknown }>(source.url, {
+    const fetched = await fetchGuardedJson<{ entries?: unknown } | null>(source.url, {
       fetchImpl: doFetch,
       maxBytes: maxCatalogBytes,
       log,
       credential,
       allowHttp: source.allowHttp,
     });
-    if (!payload) {
+    if ("failure" in fetched) {
       log(`marketplace: source ${source.id} fetch failed, falling back to the per-source cache`);
       return null;
     }
-    const entries = payload.entries;
+    const entries = fetched.json?.entries;
     if (!Array.isArray(entries)) {
       // A reachable-but-malformed catalog is discarded and must NOT overwrite the
       // per-source cache: only writeCache below, after a shape-valid fetch.
