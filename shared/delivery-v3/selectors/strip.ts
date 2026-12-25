@@ -13,14 +13,18 @@
 //                  each ready layer, from the lowest layer up, with its merge
 //   7. merge       the layers that can merge and that the prompt at the open
 //                  cap does not name, in record order, as one item
-//   8. decision    the open decisions, the oldest first, as one item: raised,
+//   8. plan        a plan that a change of the spec proposes during a run
+//                  (DCB-WU-039, see ./proposal)
+//   9. decision    the open decisions, the oldest first, as one item: raised,
 //                  or taken by an agent or the judge and waiting for the
 //                  review of the operator (see isOpenDecision in ./decisions)
-//   9. approval    the final approval, in the phase `awaiting_approval`
+//  10. approval    the final approval, in the phase `awaiting_approval`
 //
 // The first five stop the delivery until the operator acts, so they come
 // first. The prompt at the open cap and the layers that can merge come before
-// the decisions: a merge frees a place under the open cap at once. The prompt
+// the decisions: a merge frees a place under the open cap at once. A proposed
+// plan comes between them: the units of its change wait for it, and the
+// confirmed plan runs on. The prompt
 // names the layers it offers to merge, so a layer that it names is not in the
 // merge item, and the strip offers each merge once. The final approval comes
 // last, as it is the last act of a delivery.
@@ -43,6 +47,7 @@ import { isOpenDecision } from "./decisions";
 import { silenceText } from "./host";
 import { visibleText } from "./ledger";
 import { NO_READY_LAYER_TEXT, selectOpenCapPrompt, type OpenCapPrompt } from "./open-cap";
+import { PROPOSAL_TITLE, selectProposal } from "./proposal";
 import { hostStopped } from "./session-line";
 
 export const STRIP_KINDS = [
@@ -53,6 +58,7 @@ export const STRIP_KINDS = [
   "wound_down",
   "cap",
   "merge",
+  "plan",
   "decision",
   "approval",
 ] as const;
@@ -258,6 +264,13 @@ export function selectStrip(
         { units: merges.map((offer) => offer.unit), merges },
       ),
     );
+  }
+
+  const proposal = selectProposal(record);
+  if (proposal !== null) {
+    // The key stays when another plan takes the place of this one, so the
+    // button that opened the dialog takes the focus back once it closes.
+    items.push(item("plan", "plan", PROPOSAL_TITLE, proposal.notes, proposal.since));
   }
 
   const open = record.decisions

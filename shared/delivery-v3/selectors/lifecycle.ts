@@ -175,7 +175,8 @@ export function controlSummary(
   }
 }
 
-function shortId(value: unknown): string {
+/** The first characters of a hash, as the bench names it in a line: `7be1c04`. */
+export function shortId(value: unknown): string {
   return String(value ?? "")
     .replace(/^sha256:/, "")
     .slice(0, 7);

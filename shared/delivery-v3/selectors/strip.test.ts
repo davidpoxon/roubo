@@ -8,7 +8,7 @@ import { MERGE_NOTE } from "./can-merge";
 import { STRIP_KINDS, selectNothingNote, selectStrip } from "./strip";
 import { at as nth } from "../../test/items.js";
 import { deliveryV3Record } from "../../test/delivery.js";
-import { urgentV3Record } from "../../test/delivery-v3.js";
+import { urgentV3Record, v3Proposal } from "../../test/delivery-v3.js";
 
 const NOW = "2026-12-15T10:00:00.000Z";
 const NO_SESSION: DeliveryV3SessionView = { id: null, state: "none", attention: null };
@@ -281,9 +281,34 @@ describe("an open decision of the strip", () => {
   });
 });
 
+describe("DCB-TC-189 the proposed plan has its place in the strip", () => {
+  it("test_dcb_tc_189_the_proposed_plan_comes_after_the_merge_and_before_the_decision", () => {
+    const urgent = urgentV3Record();
+    const record: DeliveryV3Record = {
+      ...urgent,
+      contract: "3.1.0",
+      host: { ...urgent.host, run_seen_at: NOW },
+      adjustments: [v3Proposal()],
+    };
+    const items = selectStrip(record, NO_SESSION, NOW);
+    expect(items.map((item) => item.kind)).toEqual(["ledger", "merge", "plan", "decision"]);
+    expect(nth(items, 2)).toMatchObject({
+      title: "A new plan waits for you",
+      lines: [
+        "The confirmed plan runs on, and the units of the change wait until you confirm the new plan.",
+      ],
+      since: "2026-12-15T09:38:00Z",
+    });
+  });
+});
+
 describe("DCB-TC-021 each item of the strip has a text that names it", () => {
   it("dcb_tc_021_each_item_has_a_title_and_a_line_and_no_two_kinds_share_a_title", () => {
-    const record = { ...urgentV3Record(), phase: "paused" as const };
+    const record = {
+      ...urgentV3Record(),
+      phase: "paused" as const,
+      adjustments: [v3Proposal()],
+    };
     const items = selectStrip(record, ASKS, NOW);
     for (const item of items) {
       expect(STRIP_KINDS).toContain(item.kind);

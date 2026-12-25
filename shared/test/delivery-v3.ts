@@ -211,6 +211,49 @@ export function v3Decision(patch: Partial<DeliveryV3Decision> = {}): DeliveryV3D
   };
 }
 
+/** A hash of a plan in the form of the kernel: `sha256:` and 64 times the hex digit. */
+export function planHash(digit: string): string {
+  return `sha256:${digit.repeat(64)}`;
+}
+
+/** The plan `ADJ-002` that a change of the spec proposes, with the hash of 64 times `b`. */
+export function v3Proposal(patch: Partial<DeliveryV3Adjustment> = {}): DeliveryV3Adjustment {
+  return {
+    id: "ADJ-002",
+    kind: "plan",
+    source: "spec",
+    author: null,
+    unit: null,
+    gate: null,
+    case: null,
+    ref: null,
+    title: `The spec adds WU-009. Its hash is ${planHash("b")}.`,
+    text: null,
+    severity: null,
+    anchor: null,
+    effect: "proposed",
+    decision: null,
+    reason: null,
+    at: "2026-12-15T09:38:00Z",
+    ...patch,
+  };
+}
+
+/** The running record of contract 3.1.0 with these adjustments. */
+export function v3RecordOfProposals(
+  adjustments: DeliveryV3Adjustment[] = [v3Proposal()],
+  patch: Partial<DeliveryV3Record> = {},
+): DeliveryV3Record {
+  const base = deliveryV3Record();
+  return {
+    ...base,
+    contract: "3.1.0",
+    plan: { ...base.plan, hash: planHash("a"), confirmed: true },
+    adjustments,
+    ...patch,
+  };
+}
+
 /** A control that the bench sent for the whole delivery. */
 export function v3Control(
   seq: number,
