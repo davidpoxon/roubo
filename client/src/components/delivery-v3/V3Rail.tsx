@@ -170,6 +170,7 @@ export default function V3Rail({
                           // SC 2.5.3).
                           aria-label={`${decision.status === "taken" ? "Review" : "Answer"} decision ${decision.id}`}
                           data-testid="v3-rail-open-decision"
+                          data-opens={`rail:${decision.id}`}
                         >
                           {decision.status === "taken" ? "Review" : "Answer"}
                         </Button>
@@ -186,6 +187,7 @@ export default function V3Rail({
                 size="sm"
                 onPress={() => onOpenDecision(null)}
                 data-testid="v3-open-decisions"
+                data-opens="rail:all"
               >
                 Open each decision
               </Button>

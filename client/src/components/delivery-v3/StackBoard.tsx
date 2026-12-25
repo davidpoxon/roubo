@@ -20,7 +20,8 @@ import StackLayer from "./StackLayer";
 // stack stays at the top of the panel while it scrolls (DCB-TC-028).
 //
 // Folds. The open folds are kept by stack id, so a new record keeps a fold
-// open (DCB-TC-029).
+// open (DCB-TC-029). A board that comes back after the view of a planned layer
+// opens the fold of that layer, so the layer can take the focus.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const MERGED_SHOWN = 8;
@@ -30,6 +31,7 @@ export default function StackBoard({
   now,
   forgeOrigin,
   countOn = true,
+  shownUnit = null,
   onSelect,
 }: {
   record: DeliveryV3Record;
@@ -38,6 +40,8 @@ export default function StackBoard({
   countOn?: boolean;
   // The forge origin of the project (see DeliveryV3View.forgeOrigin).
   forgeOrigin?: string | undefined;
+  // The unit whose layer the board shows as it mounts, also from a fold.
+  shownUnit?: string | null;
   onSelect: (unit: string) => void;
 }) {
   const board = useMemo(() => selectBoard(record, now, forgeOrigin), [record, now, forgeOrigin]);
@@ -45,7 +49,14 @@ export default function StackBoard({
   // does, so the card says that the operator can merge as soon as the line
   // names the stop. The ages of the board stay at the time of the view.
   const mergeHeld = selectMergeHeld(record, useViewClock(now, countOn));
-  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(
+    () =>
+      new Set(
+        board.stacks
+          .filter((stack) => shownUnit !== null && stack.folded.includes(shownUnit))
+          .map((stack) => stack.id),
+      ),
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
 

@@ -1,4 +1,3 @@
-import type { Ref } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { openAdjustmentCount } from "@roubo/shared/delivery-v3/selectors/adjustments";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
@@ -32,9 +31,10 @@ import StatusIndicator from "../ui/StatusIndicator";
 // V3Digest), "Adjustments", with the count of the open ones, the adjustments
 // (DCB-WU-036, see AdjustmentsView), and "Steer and control" the steering with
 // the controls of the delivery (DCB-WU-012, see SteerView). The tab gives a
-// handler only for a view that the phase and the contract of the record have. `current` marks the link of the view that is open.
-// The tab passes `mapLinkRef`, so the focus goes back to the link once the
-// map closes.
+// handler only for a view that the phase and the contract of the record have.
+// `current` marks the link of the view that is open. The tab finds the marked
+// link by its `aria-current`, and gives the focus back to it once the view
+// closes.
 
 export type V3HeaderLink = "map" | "digest" | "adjustments" | "steer";
 
@@ -47,7 +47,6 @@ export default function V3Header({
   onOpenDigest,
   onOpenAdjustments,
   onOpenSteer,
-  mapLinkRef,
 }: {
   record: DeliveryV3Record;
   // The time of the view, for the stop of the host; with none, the header
@@ -62,7 +61,6 @@ export default function V3Header({
   onOpenDigest?: (() => void) | undefined;
   onOpenAdjustments?: (() => void) | undefined;
   onOpenSteer?: (() => void) | undefined;
-  mapLinkRef?: Ref<HTMLButtonElement> | undefined;
 }) {
   const header = selectV3Header(record);
   const repairs = repairsText(record);
@@ -114,7 +112,6 @@ export default function V3Header({
         >
           {onOpenMap !== undefined && (
             <Button
-              ref={mapLinkRef}
               size="sm"
               onPress={onOpenMap}
               aria-current={current === "map" ? "page" : undefined}

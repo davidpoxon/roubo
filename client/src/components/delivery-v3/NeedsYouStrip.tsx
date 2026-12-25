@@ -355,6 +355,7 @@ function ItemAction({
           // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
           aria-label={`${item.review ? "Review" : "Answer"} decision ${decision}`}
           data-testid="needs-you-open-decision"
+          data-opens={`strip:${decision}`}
           onPress={() => onOpenDecision(decision)}
         >
           {item.review ? "Review" : "Answer"}

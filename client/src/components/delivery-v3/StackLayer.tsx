@@ -84,6 +84,7 @@ export default function StackLayer({
         onClick={() => onSelect(layer.unit)}
         aria-label={`Open ${layer.unit}${layer.title === null ? "" : `: ${layer.title}`}`}
         data-testid="layer-open"
+        data-opens={`layer:${layer.unit}`}
         className={`min-w-0 rounded-sm text-left text-13 font-medium text-text-primary hover:underline ${focusRing}`}
       >
         <span
