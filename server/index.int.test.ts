@@ -1,3 +1,4 @@
+import net from "node:net";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./services/env.js", () => ({
@@ -221,10 +222,35 @@ describe("startServer", { concurrent: false }, () => {
     }
   });
 
-  it("port already in use: rejects with a bind error", async () => {
+  // #2082: Express gives a listen error to the callback of `listen`.
+  it("port already in use: names the port, and stops the plugins that it started", async () => {
+    const pluginManager = await import("./services/plugin-manager.js");
     const handle = await startServer({ port: 0 });
-    await expect(startServer({ port: handle.port })).rejects.toThrow();
+    vi.mocked(pluginManager.shutdown).mockClear();
+
+    await expect(startServer({ port: handle.port })).rejects.toThrow(
+      `Port ${handle.port} is already in use`,
+    );
+    expect(pluginManager.shutdown).toHaveBeenCalledTimes(1);
+
     await handle.shutdown();
+  });
+
+  it("any other listen error keeps its own reason (#2082)", async () => {
+    const denied = Object.assign(new Error("listen EACCES: permission denied 127.0.0.1:80"), {
+      code: "EACCES",
+    });
+    const listen = vi.spyOn(net.Server.prototype, "listen").mockImplementationOnce(function (
+      this: net.Server,
+    ) {
+      queueMicrotask(() => this.emit("error", denied));
+      return this;
+    });
+    try {
+      await expect(startServer({ port: 80 })).rejects.toBe(denied);
+    } finally {
+      listen.mockRestore();
+    }
   });
 
   it("shutdown: is idempotent (double call is a no-op)", async () => {
