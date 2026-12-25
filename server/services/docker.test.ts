@@ -34,7 +34,7 @@ import {
   getComposeProjectName,
   getContainerId,
   getContainerInfoById,
-  hasComposeResources,
+  readComposeProjectState,
 } from "./docker.js";
 import { oneTurn } from "../test/waits.js";
 import { runCommand } from "./exec.js";
@@ -80,8 +80,11 @@ describe("stopRunningContainers", () => {
   });
 });
 
-describe("hasComposeResources", () => {
-  const of = (project: string) => ({ Labels: { "com.docker.compose.project": project } });
+describe("readComposeProjectState", () => {
+  const of = (project: string, State = "running") => ({
+    State,
+    Labels: { "com.docker.compose.project": project },
+  });
 
   beforeEach(() => {
     mockListContainers.mockResolvedValue([of("another"), {}]);
@@ -90,23 +93,33 @@ describe("hasComposeResources", () => {
   });
 
   it.each([
-    ["container", () => mockListContainers.mockResolvedValue([of("p")])],
-    ["volume", () => mockListVolumes.mockResolvedValue({ Volumes: [of("p")] })],
-    ["network", () => mockListNetworks.mockResolvedValue([of("p")])],
-  ])("finds a %s of the project", async (_, add) => {
-    expect(await hasComposeResources("p")).toBe(false);
+    ["up", "container that runs", () => mockListContainers.mockResolvedValue([of("p")])],
+    [
+      "up",
+      "container that restarts",
+      () => mockListContainers.mockResolvedValue([of("p", "exited"), of("p", "restarting")]),
+    ],
+    [
+      "stopped",
+      "container that did not start",
+      () => mockListContainers.mockResolvedValue([of("p", "created")]),
+    ],
+    ["stopped", "volume", () => mockListVolumes.mockResolvedValue({ Volumes: [of("p")] })],
+    ["stopped", "network", () => mockListNetworks.mockResolvedValue([of("p")])],
+  ])("is %s with a %s", async (state, _, add) => {
+    expect(await readComposeProjectState("p")).toBe("none");
     add();
-    expect(await hasComposeResources("p")).toBe(true);
+    expect(await readComposeProjectState("p")).toBe(state);
   });
 
   it("takes the null that Docker gives when it has no volume", async () => {
     mockListVolumes.mockResolvedValue({ Volumes: null });
-    expect(await hasComposeResources("p")).toBe(false);
+    expect(await readComposeProjectState("p")).toBe("none");
   });
 
-  it("does not know when Docker does not answer", async () => {
+  it("is not known when Docker does not answer", async () => {
     mockListContainers.mockRejectedValue(new Error("no Docker"));
-    expect(await hasComposeResources("p")).toBeUndefined();
+    expect(await readComposeProjectState("p")).toBeUndefined();
   });
 });
 

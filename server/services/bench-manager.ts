@@ -3044,9 +3044,8 @@ export function findBenchesUsingPlugin(pluginId: string): pluginSwapState.SwapBe
  * It drops the plugin's cached descriptors, then, for each live bench bound to
  * the plugin that holds ledger rows of it, checks each of its rows (matched to
  * the bench by project and number, see ledgerRowsOfBench; a setup or migration
- * phase id and a completed one-shot are not checked, see isLongRunningHandle)
- * and runs a
- * `translate` round trip on the new connection for each bound component, which
+ * phase id and a completed one-shot are not checked, see isLongRunningHandle, and
+ * containers that start now are up soon) and runs a `translate` round trip on the new connection for each bound component, which
  * caches the new process's descriptors. A bench with a resource that is no
  * longer up, or a component the new process does not translate, is marked
  * stale with the plugin; its resources are left running.
@@ -3069,7 +3068,8 @@ export async function handleComponentPluginSwapped(pluginId: string): Promise<vo
       if (!processManager.getProcessStatus(processId).alive) rebound = false;
     }
     for (const composeProject of rows.composeProjects) {
-      if (!(await dockerService.isComposeProjectRunning(composeProject))) rebound = false;
+      const isUp = await dockerService.isComposeProjectRunning(composeProject);
+      if (!isUp && !dockerService.isStartingContainers(composeProject)) rebound = false;
     }
     for (const name of names) {
       const descriptor = await getOrResolveDescriptor(bench.projectId, bench.id, name);

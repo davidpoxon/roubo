@@ -534,15 +534,14 @@ describe("the components of a bench", () => {
     });
   });
 
+  const clear = async () => {
+    await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+    await cleared("p1", 1);
+  };
+
   /** The ways in which a bench goes, or loses what it started. */
   const takedowns: [string, (bench: Bench) => Promise<void>][] = [
-    [
-      "is cleared",
-      async () => {
-        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
-        await cleared("p1", 1);
-      },
-    ],
+    ["is cleared", clear],
     ["goes with its project, which is removed by force", removeBenchesByForce],
     [
       "is cleaned up and set up again",
@@ -692,6 +691,7 @@ describe("the components of a bench", () => {
         const ofBench = listed.map((name) => ({
           ...container,
           Id: name,
+          State: running().includes(name) ? "running" : "exited",
           Status: "Up 1 second",
           Labels: { "com.docker.compose.project": project, "com.docker.compose.service": name },
         }));
@@ -922,10 +922,6 @@ describe("the components of a bench", () => {
     describe("that run (#2065)", () => {
       const project = getComposeProjectName("p1", 1);
       const startRoubo = () => benchManager.sweepOrphanedComposeProjects();
-      const clear = async () => {
-        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
-        await cleared("p1", 1);
-      };
 
       beforeEach(async () => {
         addWorktree({ db: docker("db"), cache: docker("cache") });
@@ -980,33 +976,33 @@ describe("the components of a bench", () => {
         expect(res.body.error).toContain(error);
         fs.rmSync(inDocker(cause));
       };
-      const clear = async () => {
-        await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
-        await cleared("p1", 1);
-      };
 
       beforeEach(() => {
         addWorktree({ db: docker("db"), cache: docker("cache") });
       });
 
-      it("stop when Roubo starts, and go with a Clear", async () => {
-        await start("cache").expect(200);
+      it("go with a Clear after a restart of Roubo", async () => {
         await failToStart();
+        // After the restart, only the ledger names them.
         await benchManager.sweepOrphanedComposeProjects();
-        expect(running()).toEqual([]);
-
-        // As after the restart, only the ledger names them.
         await benchManager.handleComponentPluginSwapped("runner");
         await clear();
         expect(containers()).toEqual([]);
         expect(ledger.getAllEntries()).toEqual([]);
       });
 
-      it("go with a Clear after a restart of Roubo", async () => {
+      it("leave the ones that run in the ledger as up", async () => {
+        await start("cache").expect(200);
+        await failToStart();
+        await benchManager.sweepOrphanedComposeProjects();
+        expect(running()).toEqual([]);
+      });
+
+      // An update of the plugin swaps it.
+      it("do not make their bench stale when their plugin is swapped", async () => {
         await failToStart();
         await benchManager.handleComponentPluginSwapped("runner");
-        await clear();
-        expect(containers()).toEqual([]);
+        expect((await request(app).get("/p1/benches")).body[0]).toMatchObject({ stale: false });
       });
 
       it("stay in the ledger while another component starts", async () => {
@@ -1017,6 +1013,8 @@ describe("the components of a bench", () => {
         expect(ledger.getAllEntries()).toMatchObject([
           { composeProjects: [getComposeProjectName("p1", 1)] },
         ]);
+        await benchManager.handleComponentPluginSwapped("runner");
+        expect((await request(app).get("/p1/benches")).body[0]).toMatchObject({ stale: false });
 
         fs.rmSync(inDocker("pulling-cache"));
         await started;

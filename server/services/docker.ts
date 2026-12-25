@@ -423,20 +423,25 @@ export async function isComposeProjectRunning(projectName: string): Promise<bool
   }
 }
 
-/**
- * Whether Docker has a container, a volume or a network of a compose project.
- * Undefined when Docker does not answer.
- */
-export async function hasComposeResources(projectName: string): Promise<boolean | undefined> {
+/** What Docker has of a compose project: a container that is up, something else of it, or nothing. */
+export type ComposeProjectState = "up" | "stopped" | "none";
+
+/** Undefined when Docker does not answer. */
+export async function readComposeProjectState(
+  projectName: string,
+): Promise<ComposeProjectState | undefined> {
+  const isOfProject = (resource: { Labels?: Record<string, string> | null }) =>
+    resource.Labels?.["com.docker.compose.project"] === projectName;
   try {
     const [containers, volumes, networks] = await Promise.all([
       docker.listContainers({ all: true }),
       docker.listVolumes(),
       docker.listNetworks(),
     ]);
-    return [...containers, ...(volumes.Volumes ?? []), ...networks].some(
-      (resource) => resource.Labels?.["com.docker.compose.project"] === projectName,
-    );
+    const own = containers.filter(isOfProject);
+    if (own.some((c) => !["created", "exited", "dead"].includes(c.State))) return "up";
+    const others = [...(volumes.Volumes ?? []), ...networks];
+    return own.length > 0 || others.some(isOfProject) ? "stopped" : "none";
   } catch {
     return undefined;
   }

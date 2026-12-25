@@ -45,7 +45,7 @@ vi.mock("../services/state.js", async (importOriginal) => {
 });
 
 vi.mock("../services/docker.js", () => ({
-  hasComposeResources: vi.fn(async () => false),
+  readComposeProjectState: vi.fn(async () => "none"),
   composeUp: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
   composeRunInit: vi.fn(async () => ({ success: true, stdout: "", stderr: "" })),
   composeStop: vi.fn(),

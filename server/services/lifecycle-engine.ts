@@ -49,7 +49,7 @@ export type ProcessManagerLike = Pick<
 /** The subset of the docker facade the engine drives. Mirrors the broker's Pick. */
 export type DockerLike = Pick<
   typeof dockerService,
-  | "hasComposeResources"
+  | "readComposeProjectState"
   | "isStartingContainers"
   | "composeUp"
   | "waitForHealthy"
@@ -62,7 +62,7 @@ export type DockerLike = Pick<
 /** The subset of the ResourceOwnershipLedger the engine writes to (FR-015). */
 export type LedgerLike = Pick<
   typeof ledger,
-  "recordProcess" | "recordComposeProject" | "removeComposeProject"
+  "recordProcess" | "recordComposeProject" | "stopComposeProject" | "removeComposeProject"
 >;
 
 export interface LifecycleEngineDeps {
@@ -260,7 +260,7 @@ async function runDocker(
   // `up` creates the network, the volumes and the container before it starts the
   // container, so the ledger gets the project first (AC5, #2059). Without Docker, `up`
   // creates nothing, and then a Clear must not need Docker (#2052).
-  const isDockerOn = (await docker.hasComposeResources(projectName)) !== undefined;
+  const isDockerOn = (await docker.readComposeProjectState(projectName)) !== undefined;
   assertNotCalledOff(ctx);
   const list = () =>
     led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
@@ -277,13 +277,17 @@ async function runDocker(
   forwardOutput(ctx, up.stdout, up.stderr);
   capturedOutput.push(up.stdout ?? "", up.stderr ?? "");
   if (!up.success) {
-    const exists = await docker.hasComposeResources(projectName);
+    const state = await docker.readComposeProjectState(projectName);
     // A start that is called off leaves the ledger to the Clear.
     assertNotCalledOff(ctx);
-    if (exists) {
-      list();
-    } else if (exists === false && !docker.isStartingContainers(projectName)) {
+    const isStarting = docker.isStartingContainers(projectName);
+    if (state === "none" && !isStarting) {
       led.removeComposeProject(projectName);
+    } else if (state) {
+      list();
+      if (state === "stopped" && !isStarting) {
+        led.stopComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
+      }
     }
     throw new Error(up.error ?? "composeUp failed");
   }
