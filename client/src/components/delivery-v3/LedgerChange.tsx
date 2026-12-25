@@ -218,6 +218,7 @@ export default function LedgerChange({
   const [error, setError] = useState<string | null>(null);
   const change = selectLedgerChange(view.record, view.now);
   const digest = change?.digest ?? null;
+  const since = change?.since ?? null;
 
   // The last accept of the change that the dialog shows, from the view and
   // from the accepts that this dialog sent.
@@ -230,8 +231,8 @@ export default function LedgerChange({
         request: { kind: "ledger.accept", target: null, data: { digest: sent.digest } },
       })),
     }).filter((entry) => entry.kind !== "ledger.accept" || entry.data.digest === digest);
-    return lastControlOf(entries, "ledger.accept");
-  }, [view.record, view.controls, view.history, own, digest]);
+    return lastControlOf(entries, "ledger.accept", since);
+  }, [view.record, view.controls, view.history, own, digest, since]);
 
   if (change === null) return null;
 

@@ -99,6 +99,7 @@ export default function ProposedPlan({
   const state = lastControlOf(
     entries.filter((entry) => entry.data.plan_hash === hash),
     "plan.confirm",
+    proposal.since,
   );
   const modeWaits = lastControlOf(entries, "mode.switch")?.status === "sent";
   const waits = held || sending || modeWaits || state?.status === "sent";
