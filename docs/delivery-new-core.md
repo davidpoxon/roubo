@@ -53,7 +53,7 @@ Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three con
 
 A version selector reads the major version that the record names (`contract` in contract 3, `schemaVersion` or the version in `$schema` in the old contract) and picks the reader. Events are selected the same way: Roubo takes events of major 2 (the old contract) and major 3.
 
-A record of a later minor of major 3 reads, and Roubo ignores a key that it does not know. The closed lists of the contract, such as the phases and the states of a layer, stay closed: a new value there is a read error. The wait reasons are the exception, and a new one shows by its name.
+A record of a later minor of major 3 reads, and Roubo ignores a key that it does not know. The closed lists of the contract, such as the phases and the states of a layer, stay closed: a new value there is a read error. The wait reasons, and the kind, the source and the effect of an adjustment, are the exceptions: a new one shows by its name.
 
 The tab reads the record again as it changes, so a later delivery of another contract changes the tab with no reload. The bench card and the TestBench follow the same choice:
 
@@ -236,7 +236,7 @@ With no item, the strip reads `Nothing needs you`, with what the delivery does, 
 
 When the open layers fill the open cap, the strip shows the item `The open cap is reached: 5 of 5 layers are open`, and the header shows `5 of 5 open · 2 ready`. The item says `No new unit starts until a layer merges.`, and names each unit that waits for a place under the cap. It has one button for each ready layer of the record (`open.ready_units`), from the lowest layer up: the first one reads **Merge WU-002 on GitHub**, and each later one is the id of its unit. A ready layer that does not stand on the trunk has no button, and the item names the layers that must merge first. A ready layer whose pull request URL fails its check has no button either, and the item names it with the text that the record gives no valid pull request URL.
 
-- A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
+- A record that holds `open.prompt`, from a minor after 3.1.0, shows the item when it is true. A record of contract 3.0.0 or 3.1.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
 - After a merge on the forge, the kernel writes the record. With fewer open layers than the cap, the item goes, and the header shows `4 of 5 open`.
 
@@ -357,7 +357,7 @@ The rail holds three panels: the decisions that wait for you, the talk, and **Co
 
 ### Decisions
 
-The head shows the number of decisions that wait for you. Each one shows its mark (`waits for you`, or `taken, waits for your review`), its unit, its question and, where the record has one, its rationale. A raised decision with options has one small button for each option, and a press sends that answer from the rail. For a decision about the round limit, each button names what it does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under the buttons names the units that a skip takes with its unit. The line under the buttons then shows the state of the answer, and the reason of the kernel when it refuses it. A gate case takes no answer from the rail, because its case and its evidence are on the card, and **Not met** needs the reason field of the card. A gate case, a decision with no option, a taken decision, and a decision in a phase that takes no answer have one button, **Answer** or **Review**, that opens the card. The evidence and the affected units are on the card.
+The head shows the number of decisions that wait for you. Each one shows its mark (`waits for you`, or `taken, waits for your review`), its unit, its question and, where the record has one, its rationale. A raised decision with options has one small button for each option, and a press sends that answer from the rail. For a decision about the round limit of a unit, each button names what it does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under the buttons names the units that a skip takes with its unit. A decision about a bug shows its options as the kernel wrote them, with no line about a skip. The line under the buttons then shows the state of the answer, and the reason of the kernel when it refuses it. A gate case takes no answer from the rail, because its case and its evidence are on the card, and **Not met** needs the reason field of the card. A gate case, a decision with no option, a taken decision, and a decision in a phase that takes no answer have one button, **Answer** or **Review**, that opens the card. The evidence and the affected units are on the card.
 
 **Open each decision** opens the decisions screen. With no decision that waits, the rail reads `No decision waits for you.`
 
