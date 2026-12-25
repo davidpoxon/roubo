@@ -2691,7 +2691,7 @@ function ledgerProcessIds(projectId: string, benchId: number): string[] {
 
 /**
  * Whether containers of a bench can run: the ledger lists its compose project as
- * up, or a command starts them now and the ledger gets the project after it (#2043).
+ * up, or a command that is not in the ledger starts them now (#2043).
  */
 function canComposeProjectBeUp(projectId: string, benchId: number): boolean {
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
@@ -3044,10 +3044,10 @@ export function findBenchesUsingPlugin(pluginId: string): pluginSwapState.SwapBe
  * It drops the plugin's cached descriptors, then, for each live bench bound to
  * the plugin that holds ledger rows of it, checks each of its rows (matched to
  * the bench by project and number, see ledgerRowsOfBench; a setup or migration
- * phase id and a completed one-shot are not checked, see isLongRunningHandle)
- * and runs a
- * `translate` round trip on the new connection for each bound component, which
- * caches the new process's descriptors. A bench with a resource that is no
+ * phase id and a completed one-shot are not checked, see isLongRunningHandle, nor
+ * are containers that start now) and runs a `translate` round trip on the new
+ * connection for each bound component, which caches the new process's descriptors.
+ * A bench with a resource that is no
  * longer up, or a component the new process does not translate, is marked
  * stale with the plugin; its resources are left running.
  */
@@ -3069,6 +3069,7 @@ export async function handleComponentPluginSwapped(pluginId: string): Promise<vo
       if (!processManager.getProcessStatus(processId).alive) rebound = false;
     }
     for (const composeProject of rows.composeProjects) {
+      if (dockerService.isStartingContainers(composeProject)) continue;
       if (!(await dockerService.isComposeProjectRunning(composeProject))) rebound = false;
     }
     for (const name of names) {

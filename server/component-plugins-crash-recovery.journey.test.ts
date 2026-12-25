@@ -112,6 +112,10 @@ vi.mock("./services/project-registry.js", () => ({
 const liveComposeProjects = new Set<string>();
 
 vi.mock("./services/docker.js", () => ({
+  isStartingContainers: vi.fn(() => false),
+  readComposeProjectState: vi.fn(async (projectName: string) =>
+    liveComposeProjects.has(projectName) ? "up" : "none",
+  ),
   composeUp: vi.fn(async ({ projectName }: { projectName: string }) => {
     liveComposeProjects.add(projectName);
     return { success: true, stdout: "", stderr: "" };

@@ -1,6 +1,7 @@
 // The two sides of the component broker: the connection to the plugin, and the
 // services of the host that the broker and the lifecycle engine call.
 import { vi } from "vitest";
+import type { ComposeProjectState } from "../services/docker.js";
 import type { JsonRpcConnection } from "../services/plugin-rpc.js";
 
 type Handler = (params: unknown) => unknown;
@@ -42,6 +43,10 @@ const succeeds = async () => ({ success: true, stdout: "", stderr: "" });
 /** A Docker that does each thing at once and with success. */
 export function makeDocker() {
   return {
+    readComposeProjectState: vi.fn<() => Promise<ComposeProjectState | undefined>>(
+      async () => "none",
+    ),
+    isStartingContainers: vi.fn(() => false),
     composeUp: vi.fn(succeeds),
     waitForHealthy: vi.fn(async () => true),
     composeRunInit: vi.fn(succeeds),
@@ -88,5 +93,13 @@ export function makeProcessManager() {
 
 /** The ledger of what a component started. */
 export function makeLedger() {
-  return { recordProcess: vi.fn(), recordComposeProject: vi.fn() };
+  return {
+    recordProcess: vi.fn(),
+    recordComposeProject: vi.fn(),
+    stopComposeProject: vi.fn(),
+    stopComposeProjectForAll: vi.fn(),
+    getEntry: vi.fn(),
+    isComposeProjectUpForAnother: vi.fn(() => false),
+    removeComposeProject: vi.fn(),
+  };
 }

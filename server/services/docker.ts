@@ -423,6 +423,30 @@ export async function isComposeProjectRunning(projectName: string): Promise<bool
   }
 }
 
+/** What Docker has of a compose project: a container that is up, something else of it, or nothing. */
+export type ComposeProjectState = "up" | "stopped" | "none";
+
+/** Undefined when Docker does not answer. */
+export async function readComposeProjectState(
+  projectName: string,
+): Promise<ComposeProjectState | undefined> {
+  const isOfProject = (resource: { Labels?: Record<string, string> | null }) =>
+    resource.Labels?.["com.docker.compose.project"] === projectName;
+  try {
+    const [containers, volumes, networks] = await Promise.all([
+      docker.listContainers({ all: true }),
+      docker.listVolumes(),
+      docker.listNetworks(),
+    ]);
+    const own = containers.filter(isOfProject);
+    if (own.some((c) => !["created", "exited", "dead"].includes(c.State))) return "up";
+    const others = [...(volumes.Volumes ?? []), ...networks];
+    return own.length > 0 || others.some(isOfProject) ? "stopped" : "none";
+  } catch {
+    return undefined;
+  }
+}
+
 export function getComposeProjectName(projectId: string, benchNumber: number): string {
   return `roubo-${projectId}-bench-${benchNumber}`;
 }

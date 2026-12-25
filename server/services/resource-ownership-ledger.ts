@@ -212,8 +212,8 @@ export function removeComposeProject(composeProject: string): void {
 
 /**
  * Notes that a compose project of the (pluginId, projectId, benchId) entry is
- * stopped: its containers still exist, so Clear must take them down, and the startup
- * sweep must not (#2052). A no-op when the entry does not list it.
+ * stopped: its containers, networks or volumes still exist, so Clear must take them
+ * down, and the startup sweep must not (#2052). A no-op when the entry does not list it.
  */
 export function stopComposeProject(
   pluginId: string,
@@ -225,10 +225,30 @@ export function stopComposeProject(
   const entries = data.resourceOwnership ?? [];
   const entry = entries.find((e) => sameKey(e, pluginId, projectId, benchId));
   if (!entry?.composeProjects.includes(composeProject)) return;
+  moveToStopped(entry, composeProject);
+  saveState(data);
+}
+
+function moveToStopped(entry: ResourceOwnershipEntry, composeProject: string): void {
   entry.composeProjects = entry.composeProjects.filter((p) => p !== composeProject);
   entry.stoppedComposeProjects ??= [];
   addUnique(entry.stoppedComposeProjects, composeProject);
+}
+
+/** `stopComposeProject` for each entry that lists the project: none of its containers is up. */
+export function stopComposeProjectForAll(composeProject: string): void {
+  const data = loadState();
+  for (const entry of data.resourceOwnership ?? []) {
+    if (entry.composeProjects.includes(composeProject)) moveToStopped(entry, composeProject);
+  }
   saveState(data);
+}
+
+/** Whether an entry of another plugin lists the compose project as up. */
+export function isComposeProjectUpForAnother(pluginId: string, composeProject: string): boolean {
+  return getAllEntries().some(
+    (entry) => entry.pluginId !== pluginId && entry.composeProjects.includes(composeProject),
+  );
 }
 
 /**

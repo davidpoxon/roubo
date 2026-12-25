@@ -49,6 +49,8 @@ export type ProcessManagerLike = Pick<
 /** The subset of the docker facade the engine drives. Mirrors the broker's Pick. */
 export type DockerLike = Pick<
   typeof dockerService,
+  | "readComposeProjectState"
+  | "isStartingContainers"
   | "composeUp"
   | "waitForHealthy"
   | "composeRunInit"
@@ -58,7 +60,16 @@ export type DockerLike = Pick<
 >;
 
 /** The subset of the ResourceOwnershipLedger the engine writes to (FR-015). */
-export type LedgerLike = Pick<typeof ledger, "recordProcess" | "recordComposeProject">;
+export type LedgerLike = Pick<
+  typeof ledger,
+  | "recordProcess"
+  | "recordComposeProject"
+  | "stopComposeProject"
+  | "stopComposeProjectForAll"
+  | "removeComposeProject"
+  | "getEntry"
+  | "isComposeProjectUpForAnother"
+>;
 
 export interface LifecycleEngineDeps {
   processManager?: ProcessManagerLike;
@@ -252,6 +263,14 @@ async function runDocker(
   const capturedOutput: string[] = [];
 
   startPhase(ctx, phases, "Starting container");
+  // `up` creates the network, the volumes and the container before it starts the
+  // container, so the ledger gets the project first (AC5, #2059). Without Docker, `up`
+  // creates nothing, and then a Clear must not need Docker (#2052).
+  const isDockerOn = (await docker.readComposeProjectState(projectName)) !== undefined;
+  assertNotCalledOff(ctx);
+  const own = [ctx.pluginId, ctx.projectId, ctx.benchId] as const;
+  const wasUp = led.getEntry(...own)?.composeProjects.includes(projectName);
+  if (isDockerOn) led.recordComposeProject(...own, projectName);
   const up = await docker.composeUp({
     composeFile: descriptor.composeFile,
     service: descriptor.service,
@@ -264,11 +283,24 @@ async function runDocker(
   forwardOutput(ctx, up.stdout, up.stderr);
   capturedOutput.push(up.stdout ?? "", up.stderr ?? "");
   if (!up.success) {
+    const wasStarting = docker.isStartingContainers(projectName);
+    const state = await docker.readComposeProjectState(projectName);
+    // A start that is called off leaves the ledger to the Clear.
+    assertNotCalledOff(ctx);
+    if (state && !isDockerOn) led.recordComposeProject(...own, projectName);
+    if (state === "up" || wasStarting || docker.isStartingContainers(projectName)) {
+      // When it is a component of another plugin that is up, this plugin has none.
+      if (!wasUp && led.isComposeProjectUpForAnother(ctx.pluginId, projectName)) {
+        led.stopComposeProject(...own, projectName);
+      }
+    } else if (state === "stopped") {
+      led.stopComposeProjectForAll(projectName);
+    } else if (state === "none") {
+      led.removeComposeProject(projectName);
+    }
     throw new Error(up.error ?? "composeUp failed");
   }
-  // Record the compose project as soon as it is up (AC5), so the orphan sweep
-  // can reap it even if a later phase throws.
-  led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
+  led.recordComposeProject(...own, projectName);
 
   startPhase(ctx, phases, "Waiting for healthy");
   const healthy = await docker.waitForHealthy(projectName, descriptor.service);
@@ -690,9 +722,13 @@ function describeValidationFailure(raw: unknown, error: { message: string }): st
   return `Invalid ProvisionDescriptor: ${error.message}`;
 }
 
+function assertNotCalledOff(ctx: LifecycleContext): void {
+  if (ctx.signal?.aborted) throw new Error("The start was called off");
+}
+
 /** Reports the phase that starts now, or throws when the start is called off. */
 function startPhase(ctx: LifecycleContext, phases: ComponentPhase[], label: string): void {
-  if (ctx.signal?.aborted) throw new Error("The start was called off");
+  assertNotCalledOff(ctx);
   push(ctx, "starting", phases, label);
 }
 
