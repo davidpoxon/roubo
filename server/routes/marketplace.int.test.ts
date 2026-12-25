@@ -6,11 +6,12 @@ import { addCatalog, goOffline, publish, unsignedCatalog } from "../test/live-ca
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { FIRST_PARTY_SOURCE_ID } from "@roubo/shared";
 import type { MarketplaceCatalogEntry } from "@roubo/shared";
 import router from "./marketplace.js";
 import * as pluginInstaller from "../services/plugin-installer.js";
+import { invalidateSourceClient } from "../services/marketplace.js";
 import { getRouboDir } from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { catalogEntry } from "../test/catalog.js";
@@ -165,6 +166,31 @@ describe("GET /plugins", () => {
       ],
     });
     expect(lines).toContainEqual(expect.stringContaining(dead.id));
+  });
+
+  it.each<[string, unknown]>([
+    ["is null", null],
+    ["is no object", "redis"],
+    ["has no field", {}],
+    ["has an id only", { id: "broken" }],
+  ])("skips an entry of another source that %s, and lists the rest (#2005)", async (_, broken) => {
+    await publish([catalogEntry("mysql")]);
+    const acme = await addCatalog([broken as MarketplaceCatalogEntry, catalogEntry("redis")]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const online = await list();
+    expect(idsOf(online)).toEqual(["mysql", "redis"]);
+    expect(online.sources).toEqual([
+      expect.not.objectContaining({ skippedEntries: expect.anything() }),
+      expect.objectContaining({ id: acme, unavailable: false, skippedEntries: 1 }),
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(`${acme}.*entry 1`));
+
+    // The saved copy of the catalog has the same entry.
+    invalidateSourceClient(acme);
+    await goOffline();
+    const offline = await list();
+    expect(idsOf(offline)).toEqual(["mysql", "redis"]);
+    expect(offline.sources[1]).toMatchObject({ source: "cache", skippedEntries: 1 });
   });
 });
 

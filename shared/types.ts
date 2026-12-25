@@ -562,6 +562,9 @@ export interface MarketplaceListing extends MarketplaceCatalogEntry {
  * degrade-chain provenance. `unavailable` is true when the source could serve
  * nothing at all: unreachable with no usable cache (a cold offline source is
  * empty; no channel has a bundled floor).
+ *
+ * `skippedEntries` is the number of malformed entries in the catalog of the source,
+ * which are not listed (#2005). It is absent when there is none.
  */
 export interface MarketplaceSourceStatus {
   id: string;
@@ -570,6 +573,7 @@ export interface MarketplaceSourceStatus {
   source: MarketplaceCatalogSource;
   fetchedAt: string | null;
   unavailable: boolean;
+  skippedEntries?: number;
 }
 
 /**

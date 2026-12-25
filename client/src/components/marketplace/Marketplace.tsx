@@ -11,7 +11,7 @@ import {
   SearchField,
 } from "react-aria-components";
 import { stampAriaModal } from "../../lib/aria-modal";
-import { CloudOff, Loader2, Search, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CloudOff, Loader2, Search, ShieldAlert, ShieldCheck } from "lucide-react";
 import type {
   InstallErrorCode,
   InstallPreview,
@@ -64,6 +64,11 @@ const STRINGS = {
     labels.length === 1
       ? `${labels[0]} is unavailable right now, so its plugins are not listed. Every other source is unaffected.`
       : `${labels.join(", ")} are unavailable right now, so their plugins are not listed. Every other source is unaffected.`,
+  // One malformed entry never hides the rest of its source (#2005).
+  entriesSkipped: (label: string, count: number) =>
+    count === 1
+      ? `One plugin of ${label} is not listed, because Roubo cannot read its entry in the catalog.`
+      : `${count} plugins of ${label} are not listed, because Roubo cannot read their entries in the catalog.`,
   loading: "Loading catalog…",
   loadFailedPrefix: "Failed to load catalog: ",
   catalogUnverified:
@@ -225,6 +230,7 @@ export default function Marketplace() {
   // always has the bundled seed to fall back on. Called out per source, so one
   // dead source never implies the others failed (CPHMTP-NFR-007).
   const unavailable = useMemo(() => sources.filter((s) => s.unavailable), [sources]);
+  const incomplete = sources.filter((s) => s.skippedEntries);
   // One chip per source, plus the unscoped default. Rendered only once there is
   // more than the built-in source to choose between: a single-source install has
   // nothing to filter.
@@ -439,6 +445,20 @@ export default function Marketplace() {
           >
             <CloudOff size={14} className="shrink-0 mt-0.5" aria-hidden />
             <span>{STRINGS.sourcesUnavailable(unavailable.map((s) => s.label))}</span>
+          </div>
+        )}
+
+        {incomplete.length > 0 && (
+          <div
+            role="status"
+            className="mb-5 flex items-start gap-2 rounded-lg border border-accent-border bg-accent-muted px-3 py-2 text-13 text-accent-text"
+          >
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden />
+            <div>
+              {incomplete.map((s) => (
+                <p key={s.id}>{STRINGS.entriesSkipped(s.label, s.skippedEntries ?? 0)}</p>
+              ))}
+            </div>
           </div>
         )}
 

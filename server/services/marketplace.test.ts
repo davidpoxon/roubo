@@ -916,7 +916,13 @@ describe("multi-source listing (#962)", () => {
     entries: MarketplaceCatalogEntry[],
     over: Partial<ThirdPartyCatalogResult> = {},
   ): ThirdPartyCatalogResult {
-    return { entries, source: "network", fetchedAt: "2026-07-02T00:00:00.000Z", ...over };
+    return {
+      entries,
+      skippedEntries: 0,
+      source: "network",
+      fetchedAt: "2026-07-02T00:00:00.000Z",
+      ...over,
+    };
   }
 
   /**
@@ -925,7 +931,7 @@ describe("multi-source listing (#962)", () => {
    * chain bottoms out at an empty result with a null fetchedAt.
    */
   function unreachable(): ThirdPartyCatalogResult {
-    return { entries: [], source: "cache", fetchedAt: null };
+    return { entries: [], skippedEntries: 0, source: "cache", fetchedAt: null };
   }
 
   beforeEach(() => {
@@ -1559,6 +1565,7 @@ describe("cross-source id collisions (#966)", () => {
         async getCatalog() {
           return {
             entries: fake.entries,
+            skippedEntries: 0,
             source: "network",
             fetchedAt: "2026-07-02T00:00:00.000Z",
           };

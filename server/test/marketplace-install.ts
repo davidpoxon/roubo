@@ -93,7 +93,12 @@ export async function listStaging(): Promise<string[]> {
 
 /** A catalog with these entries, as the network gives it. */
 export function catalogOf(...entries: MarketplaceCatalogEntry[]) {
-  return { entries, source: "network" as const, fetchedAt: "2026-07-01T00:00:00.000Z" };
+  return {
+    entries,
+    skippedEntries: 0,
+    source: "network" as const,
+    fetchedAt: "2026-07-01T00:00:00.000Z",
+  };
 }
 
 /** An entry whose plugin is a tarball at `assetUrl`. Give it the digest of the artifact. */
