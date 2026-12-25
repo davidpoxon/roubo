@@ -401,7 +401,7 @@ describe("removeComposeProject", () => {
         },
       ],
     });
-    ledger.removeComposeProject("plugin-a", "demo", 1, "roubo-p-bench-1");
+    ledger.removeComposeProject("roubo-p-bench-1");
     expect(lastWritten().resourceOwnership).toEqual([
       {
         pluginId: "plugin-a",
@@ -426,8 +426,24 @@ describe("removeComposeProject", () => {
         },
       ],
     });
-    ledger.removeComposeProject("plugin-a", "demo", 1, "roubo-p-bench-1");
+    ledger.removeComposeProject("roubo-p-bench-1");
     expect(lastWritten().resourceOwnership).toEqual([]);
+  });
+
+  it("removes the project from the entry of each plugin, up or stopped", () => {
+    const entry = { projectId: "demo", benchId: 1, processIds: [], composeProjects: [] };
+    seedState({
+      benches: [],
+      resourceOwnership: [
+        { ...entry, pluginId: "plugin-a", composeProjects: ["roubo-p-bench-1"] },
+        { ...entry, pluginId: "plugin-b", stoppedComposeProjects: ["roubo-p-bench-1"] },
+        { ...entry, pluginId: "plugin-b", benchId: 2, stoppedComposeProjects: ["roubo-p-bench-2"] },
+      ],
+    });
+    ledger.removeComposeProject("roubo-p-bench-1");
+    expect(lastWritten().resourceOwnership).toEqual([
+      { ...entry, pluginId: "plugin-b", benchId: 2, stoppedComposeProjects: ["roubo-p-bench-2"] },
+    ]);
   });
 
   it("is a no-op when the compose project name is absent from the entry", () => {
@@ -443,7 +459,7 @@ describe("removeComposeProject", () => {
         },
       ],
     });
-    ledger.removeComposeProject("plugin-a", "demo", 1, "roubo-other-bench-9");
+    ledger.removeComposeProject("roubo-other-bench-9");
     expect(lastWritten().resourceOwnership).toEqual([
       {
         pluginId: "plugin-a",

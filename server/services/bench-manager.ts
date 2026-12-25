@@ -2775,6 +2775,7 @@ export async function handleComponentPluginPreRestart(pluginId: string): Promise
       await dockerService
         .composeDownByProject(composeProject)
         .then(() => {
+          ledger.removeComposeProject(composeProject);
           // Log the successful teardown at a normal level (#894): a silent
           // success left the pre-restart cleanup's composeDown unobservable. The
           // existing warn-on-failure below is kept.
@@ -3079,13 +3080,16 @@ export async function sweepOrphanedComposeProjects(): Promise<void> {
       // convention, so a corrupt or hand-edited ledger entry can never reap an
       // unrelated compose project.
       if (!composeProject.startsWith(ROUBO_PROJECT_PREFIX)) continue;
-      await dockerService.composeDownByProject(composeProject).catch((err) => {
+      try {
+        await dockerService.composeDownByProject(composeProject);
+        ledger.removeComposeProject(composeProject);
+      } catch (err) {
         stillUp.push(composeProject);
         console.warn(
           `[bench-manager] startup sweep: composeDown(${composeProject}) failed for ` +
             `plugin '${entry.pluginId}' ${ledgerRowBench(entry)}: ${err}`,
         );
-      });
+      }
     }
     releaseLedgerRow(entry, stillUp);
   }
@@ -3368,9 +3372,7 @@ async function takeContainersDown(
   }
   try {
     await dockerService.composeDownByProject(projectName);
-    for (const { pluginId } of ledgerRowsOf(projectId, benchId)) {
-      ledger.removeComposeProject(pluginId, projectId, benchId, projectName);
-    }
+    ledger.removeComposeProject(projectName);
   } catch (err) {
     if (wereStarting || canHaveContainers(projectId, benchId)) throw err;
     console.warn(
@@ -4136,9 +4138,9 @@ export async function stopComponent(
   markComponentStopped(stopped);
   if (bench.assignedContainers?.[componentName]) stoppedBesideContainer.add(stopped);
 
-  // Drop this component's own resource-ownership rows so a normal stop leaves no
-  // dangling ledger entry for the orphan sweep to re-reap (CP-TC-033 S008-O03,
-  // CP-TC-056 S002). Removal is per-resource, never a whole-entry clear: the
+  // Drop this component's own process rows, and note its compose project as
+  // stopped, so a normal stop leaves nothing for the orphan sweep to re-reap and
+  // Clear still finds the containers (#2052). Per resource, never a whole entry: the
   // ledger keys on (pluginId, projectId, benchId), not per component, so a
   // sibling component bound to the same plugin keeps its rows. The rows of a
   // component are its process, its migration and its setup.
@@ -4147,8 +4149,8 @@ export async function stopComponent(
       const id = componentProcessId(pluginId, bench, componentName, phase);
       ledger.removeProcess(pluginId, projectId, benchId, id);
     }
-    // The compose project name is per bench (one project, many services), so drop
-    // it only when no other still-live component bound to this plugin shares it.
+    // The compose project name is per bench (one project, many services), so it is
+    // stopped only when no other still-live component bound to this plugin shares it.
     if (
       descriptor?.kind === "docker" &&
       !bench.assignedContainers?.[componentName] &&
@@ -4354,11 +4356,10 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   // The ledger keeps what can run on.
   if (failures.length > 0) throw failures[0];
 
-  // A full bench stop stops every component, so nothing of the bench runs: clear
-  // any residual ledger rows (e.g. a shared compose project a per-component stop
-  // intentionally left in place) so a stopped-then-idle bench keeps no stale
-  // ownership rows (CP-TC-033 S008-O03, CP-TC-056 S002). Its stopped containers
-  // stay on record for a Clear (#2052).
+  // A full bench stop stops every component, so clear any residual ledger rows of
+  // the bench. Its containers stay on record as stopped, for a Clear (#2052). One
+  // can still run: the container of a component that the user gave another one
+  // (#2061).
   for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
     for (const name of composeProjects) {
       ledger.stopComposeProject(pluginId, projectId, benchId, name);

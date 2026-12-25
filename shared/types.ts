@@ -2594,7 +2594,7 @@ export interface ResourceOwnershipEntry {
   /**
    * Compose projects that a Stop stopped. Their containers, networks and volumes
    * still exist, so Clear takes them down (#2052). The startup sweep leaves them:
-   * the bench can start them again. Absent on a row written before #2052.
+   * the bench can start them again. Absent until a Stop stopped a project.
    */
   stoppedComposeProjects?: string[];
 }

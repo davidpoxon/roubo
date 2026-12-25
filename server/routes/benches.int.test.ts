@@ -618,6 +618,7 @@ describe("the components of a bench", () => {
       await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
       await waitFor(() => bench.status === "error");
       await started;
+      expect(bench.error).toContain("docker compose ended with code 1");
 
       fs.rmSync(inDocker("off"));
       await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
@@ -833,10 +834,24 @@ describe("the components of a bench", () => {
         await start("db").expect(200);
       });
 
-      it.each(["stop", "components/db/stop"])(
+      const stop = async (path = "stop") => {
+        await request(app).post(`${url}/${path}`).expect(200);
+      };
+
+      it.each([
+        ["a stop of the component", () => stop("components/db/stop")],
+        ["a stop of the bench", () => stop()],
+        [
+          "a stop of the bench with another container for the component",
+          async () => {
+            await assign({ containerId: "0123456789ab", component: "db" }).expect(200);
+            await stop();
+          },
+        ],
+      ])(
         "keep the bench when it is cleared while Docker does not run, after %s",
-        async (stop) => {
-          await request(app).post(`${url}/${stop}`).expect(200);
+        async (_, stopIt) => {
+          await stopIt();
           fs.writeFileSync(inDocker("off"), "");
           await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
           await waitFor(() => bench.status === "error");
@@ -855,7 +870,7 @@ describe("the components of a bench", () => {
       it.each(takedowns)(
         "go when only the ledger names them and the bench %s",
         async (_, takeDown) => {
-          await request(app).post(`${url}/stop`).expect(200);
+          await stop();
           await benchManager.handleComponentPluginSwapped("runner");
           expect(containers()).toEqual(["db"]);
 
@@ -869,18 +884,23 @@ describe("the components of a bench", () => {
         ["their plugin crashes", () => benchManager.handleComponentPluginPreRestart("runner")],
       ])("stay with their bench when %s", async (_, happens) => {
         consoleLines();
-        await request(app).post(`${url}/stop`).expect(200);
+        await stop();
         await happens();
         expect(containers()).toEqual(["db"]);
 
+        // Now one of them runs, and a stopped one is of another plugin.
         await start("db").expect(200);
+        const project = getComposeProjectName("p1", 1);
+        ledger.recordComposeProject("another", "p1", 1, project);
+        ledger.stopComposeProject("another", "p1", 1, project);
         await happens();
         expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
       });
 
       it("go at the next start of Roubo with Docker, after the project is removed by force", async () => {
         consoleLines();
-        await request(app).post(`${url}/stop`).expect(200);
+        await stop();
         fs.writeFileSync(inDocker("off"), "");
         await removeBenchesByForce();
 

@@ -53,6 +53,11 @@ function without(list: string[] | undefined, value: string): string[] | undefine
   return list?.filter((item) => item !== value);
 }
 
+function isEmpty(entry: ResourceOwnershipEntry): boolean {
+  const { processIds, composeProjects, stoppedComposeProjects = [] } = entry;
+  return [processIds, composeProjects, stoppedComposeProjects].every((list) => list.length === 0);
+}
+
 /**
  * Finds the existing entry for (pluginId, projectId, benchId) in `entries`, or
  * creates, appends, and returns a fresh empty one. Mutates `entries` in place.
@@ -157,10 +162,7 @@ function persistAfterRemoval(
   entries: ResourceOwnershipEntry[],
   entry: ResourceOwnershipEntry,
 ): void {
-  const holds = [entry.processIds, entry.composeProjects, entry.stoppedComposeProjects ?? []];
-  data.resourceOwnership = holds.every((list) => list.length === 0)
-    ? entries.filter((e) => e !== entry)
-    : entries;
+  data.resourceOwnership = isEmpty(entry) ? entries.filter((e) => e !== entry) : entries;
   saveState(data);
 }
 
@@ -192,28 +194,19 @@ export function removeProcess(
 }
 
 /**
- * Removes a single compose project name from the (pluginId, projectId, benchId)
- * entry, up or stopped, once a `down` took its containers. Leaves any sibling rows
- * intact, and drops the entry once it is empty. A no-op (still persisted) when the
- * entry or name is absent.
+ * Removes a compose project, up or stopped, from each entry that lists it: a `down`
+ * of the project took the containers of every plugin. An empty entry goes.
  */
-export function removeComposeProject(
-  pluginId: string,
-  projectId: string,
-  benchId: number,
-  composeProject: string,
-): void {
+export function removeComposeProject(composeProject: string): void {
   const data = loadState();
-  const entries = data.resourceOwnership ?? [];
-  const entry = entries.find((e) => sameKey(e, pluginId, projectId, benchId));
-  if (!entry) {
-    data.resourceOwnership = entries;
-    saveState(data);
-    return;
-  }
-  entry.composeProjects = entry.composeProjects.filter((p) => p !== composeProject);
-  entry.stoppedComposeProjects = without(entry.stoppedComposeProjects, composeProject);
-  persistAfterRemoval(data, entries, entry);
+  data.resourceOwnership = (data.resourceOwnership ?? [])
+    .map((e) => ({
+      ...e,
+      composeProjects: e.composeProjects.filter((name) => name !== composeProject),
+      stoppedComposeProjects: without(e.stoppedComposeProjects, composeProject),
+    }))
+    .filter((e) => !isEmpty(e));
+  saveState(data);
 }
 
 /**
