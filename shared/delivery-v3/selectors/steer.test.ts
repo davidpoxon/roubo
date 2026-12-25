@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import { DELIVERY_V3_TEXT_MAX, type DeliveryV3Record } from "../contract";
 import type { V3ControlEntry } from "./lifecycle";
 import { localClockText } from "./run-time";
-import { EMPTY_NOTE_ERROR, NOTE_TOO_LONG_ERROR, selectSteer, steeringNoteRequest } from "./steer";
+import {
+  EMPTY_NOTE_ERROR,
+  NOTE_TOO_LONG_ERROR,
+  selectSteer,
+  steeringNoteRequest,
+  withdrawRequest,
+} from "./steer";
 
 const AT = "2026-12-15T09:40:00Z";
 // The local hour and minute of a time, as the bench shows it, so the case
@@ -25,7 +31,8 @@ function note(seq: number, text: string, units: string[], status: V3ControlEntry
   } satisfies V3ControlEntry;
 }
 
-const RECORD: Pick<DeliveryV3Record, "plan" | "directives" | "units"> = {
+const RECORD: Pick<DeliveryV3Record, "contract" | "plan" | "directives" | "units"> = {
+  contract: "3.1.0",
   units: [],
   plan: {
     hash: "h",
@@ -163,5 +170,70 @@ describe("DCB-TC-086: a steering note to chosen units and to each unit", () => {
       const model = selectSteer({ ...RECORD, units: [status("WU-003", open)] }, []);
       expect(model.units.map((unit) => unit.id)).toEqual(["WU-003", "WU-004"]);
     }
+  });
+});
+
+function withdrawal(seq: number, directive: string, status: V3ControlEntry["status"]) {
+  return {
+    ...note(seq, "", [], status),
+    kind: "steering.withdraw",
+    data: { directive },
+  } satisfies V3ControlEntry;
+}
+
+/** RECORD with the directives `ids` withdrawn, each at its time. */
+function withdrawnRecord(ids: Record<string, string>) {
+  return {
+    ...RECORD,
+    directives: RECORD.directives.map((directive) => ({
+      ...directive,
+      withdrawn_at: ids[directive.id] ?? null,
+    })),
+  };
+}
+
+describe("DCB-TC-180: withdrawn directives apart from the live ones", () => {
+  it("test_dcb_tc_180_a_withdrawn_directive_is_not_live_also_when_it_came_from_a_note", () => {
+    const earlier = "2026-12-15T09:45:00Z";
+    const later = "2026-12-15T09:50:00Z";
+    const model = selectSteer(withdrawnRecord({ "dir-1": earlier, "dir-3": later }), [
+      note(1, "Share the layer", ["WU-003", "WU-004"], "applied"),
+      note(2, "Name the tests", [], "applied"),
+    ]);
+    expect(model.notes.map((entry) => entry.directive?.id)).toEqual(["dir-2"]);
+    expect(model.directives).toEqual([]);
+    // The last withdrawal first. A directive of the session has no note.
+    expect(
+      model.withdrawn.map((directive) => [directive.id, directive.withdrawnAt, directive.note]),
+    ).toEqual([
+      ["dir-3", later, null],
+      ["dir-1", earlier, "Share the layer"],
+    ]);
+    expect(model.withdrawn[1]?.withdrawnText).toBe(localClockText(earlier));
+  });
+
+  it("says whether the contract of the delivery can withdraw", () => {
+    expect(selectSteer(RECORD, []).withdraws).toBe(true);
+    expect(selectSteer({ ...RECORD, contract: "3.0.0" }, []).withdraws).toBe(false);
+  });
+});
+
+describe("DCB-TC-181: withdraw a live directive", () => {
+  it("test_dcb_tc_181_the_control_names_the_directive_and_only_that_directive_carries_it", () => {
+    expect(withdrawRequest("dir-1")).toEqual({
+      kind: "steering.withdraw",
+      target: null,
+      data: { directive: "dir-1" },
+    });
+    const model = selectSteer(RECORD, [
+      withdrawal(4, "dir-3", "refused"),
+      withdrawal(5, "dir-3", "sent"),
+    ]);
+    // The last control about the directive.
+    expect(model.directives.map((directive) => directive.withdrawal?.seq ?? null)).toEqual([
+      5,
+      null,
+      null,
+    ]);
   });
 });

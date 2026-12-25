@@ -1,11 +1,15 @@
 // The `steer` screen of the v3 Delivery tab (DCB-WU-012, DCB-TC-086): a
 // steering note goes to the kernel as a `steering.note` for the chosen units,
 // or for each unit with an empty `units`, and each note shows the directive
-// that the kernel wrote from it.
+// that the kernel wrote from it. It withdraws a live directive with a
+// `steering.withdraw` (DCB-TC-180, DCB-TC-181, DCB-TC-191).
 import { localClockText } from "@roubo/shared/delivery-v3/selectors/run-time";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
+import { axe } from "vitest-axe";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { expectNoAxeFindings } from "../../test/axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, v3Tab, sentV3Controls, unitElement } from "../../test/delivery-v3";
@@ -402,5 +406,228 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     await userEvent.click(screen.getByTestId("v3-steer-back"));
     expect(document.querySelector('[data-region="steer"]')).toBeNull();
     expect(document.querySelector('[data-region="stack-board"]')).not.toBeNull();
+  });
+});
+
+const WITHDRAWN_AT = "2026-12-15T09:45:00Z";
+
+type Directive = DeliveryV3Record["directives"][number];
+
+function directive(id: string, patch: Partial<Directive> = {}): Directive {
+  return {
+    id,
+    source: "session",
+    seq: 9,
+    text: `The words of ${id}.`,
+    units: [],
+    at: AT,
+    withdrawn_at: null,
+    ...patch,
+  };
+}
+
+/** The view of a running delivery of contract 3.1.0 with `directives`. */
+function directivesView(
+  directives: Directive[],
+  patch: Partial<DeliveryV3Record> = {},
+  history: Parameters<typeof v3View>[1] = {},
+) {
+  return v3View(deliveryV3Record({ contract: "3.1.0", directives, ...patch }), history);
+}
+
+async function openSteer() {
+  await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+}
+
+const withdrawButton = (id: string) =>
+  screen.getByRole("button", { name: `Withdraw: The words of ${id}.` });
+
+const liveIds = () =>
+  screen.queryAllByTestId("steer-directive").map((each) => each.getAttribute("data-directive"));
+
+/** The item of the directive `id` among the live ones. */
+function liveItem(id: string): HTMLElement {
+  const found = screen
+    .getAllByTestId("steer-directive")
+    .find((each) => each.getAttribute("data-directive") === id);
+  if (found === undefined) throw new Error(`no live directive ${id}`);
+  return found;
+}
+
+const withdrawnList = () => screen.getByRole("list", { name: "Withdrawn" });
+
+describe("DCB-TC-180: show a withdrawn directive apart from the live ones", () => {
+  it("test_dcb_tc_180_the_withdrawn_list_has_each_withdrawn_directive_with_its_time_and_no_button", async () => {
+    renderWithProviders(
+      v3Tab(
+        directivesView(
+          [
+            directive("N-001", { source: "bench", seq: 1, withdrawn_at: WITHDRAWN_AT }),
+            directive("N-002", { withdrawn_at: WITHDRAWN_AT }),
+            directive("N-003"),
+          ],
+          { controls: { handled_seq: 1, refused: [] } },
+          { history: [v3Control(1, "steering.note", { note: "Keep it small", units: [] })] },
+        ),
+      ),
+    );
+    await openSteer();
+    expect(liveIds()).toEqual(["N-003"]);
+    expect(withdrawButton("N-003")).toBeEnabled();
+    const items = within(withdrawnList()).getAllByTestId("steer-withdrawn");
+    expect(items.map((item) => item.getAttribute("data-directive"))).toEqual(["N-001", "N-002"]);
+    for (const item of items) {
+      expect(item).toHaveTextContent(`Withdrawn at ${localClockText(WITHDRAWN_AT)}`);
+      expect(within(item).queryByRole("button")).toBeNull();
+    }
+    expect(items[0]).toHaveTextContent("Note: Keep it small");
+    // The note is with its directive, and not among the live ones too.
+    expect(screen.queryByTestId("steer-entry")).toBeNull();
+  });
+
+  it("gives a record of contract 3.0.0 no button and no list", async () => {
+    renderWithProviders(v3Tab(directivesView([directive("N-003")], { contract: "3.0.0" })));
+    await openSteer();
+    expect(liveIds()).toEqual(["N-003"]);
+    expect(screen.queryByRole("button", { name: /^Withdraw/ })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Withdrawn" })).toBeNull();
+  });
+});
+
+describe("DCB-TC-181: withdraw a live directive", () => {
+  const both = [directive("N-003"), directive("N-004")];
+
+  it("test_dcb_tc_181_withdraw_sends_one_control_that_only_its_directive_shows_then_applied_or_refused", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 }, { control_seq: 2 });
+    const { rerender } = renderWithProviders(v3Tab(directivesView(both)));
+    await openSteer();
+    await userEvent.click(withdrawButton("N-003"));
+    const sent = await within(liveItem("N-003")).findByTestId("steer-withdraw-control");
+    expect(sent).toHaveAttribute("data-control-status", "sent");
+    expect(sentV3Controls()).toEqual([
+      { kind: "steering.withdraw", target: null, data: { directive: "N-003" } },
+    ]);
+    expect(withdrawButton("N-003")).toBeDisabled();
+    expect(within(liveItem("N-004")).queryByTestId("steer-withdraw-control")).toBeNull();
+    expect(withdrawButton("N-004")).toBeEnabled();
+
+    // The kernel writes N-003 with the time of its withdrawal.
+    const withdrawn = [directive("N-003", { withdrawn_at: WITHDRAWN_AT }), directive("N-004")];
+    const first = v3Control(1, "steering.withdraw", { directive: "N-003" });
+    rerender(
+      v3Tab(
+        directivesView(
+          withdrawn,
+          { controls: { handled_seq: 1, refused: [] } },
+          { history: [first] },
+        ),
+      ),
+    );
+    expect(liveIds()).toEqual(["N-004"]);
+    expect(within(withdrawnList()).getByTestId("steer-withdrawn")).toHaveTextContent(
+      "The words of N-003.",
+    );
+
+    // The kernel refuses the control of N-004.
+    await userEvent.click(withdrawButton("N-004"));
+    await within(liveItem("N-004")).findByTestId("steer-withdraw-control");
+    rerender(
+      v3Tab(
+        directivesView(
+          withdrawn,
+          {
+            controls: {
+              handled_seq: 2,
+              refused: [
+                {
+                  source: "bench",
+                  seq: 2,
+                  kind: "steering.withdraw",
+                  reason: "directive_withdrawn",
+                  at: AT,
+                },
+              ],
+            },
+          },
+          { history: [first, v3Control(2, "steering.withdraw", { directive: "N-004" })] },
+        ),
+      ),
+    );
+    const refused = within(liveItem("N-004")).getByTestId("steer-withdraw-control");
+    expect(refused).toHaveAttribute("data-control-status", "refused");
+    expect(refused).toHaveTextContent("directive_withdrawn");
+  });
+
+  it("shows a refused control on a directive that is withdrawn already", async () => {
+    renderWithProviders(
+      v3Tab(
+        directivesView(
+          [directive("N-004", { withdrawn_at: WITHDRAWN_AT })],
+          {
+            controls: {
+              handled_seq: 1,
+              refused: [
+                {
+                  source: "bench",
+                  seq: 1,
+                  kind: "steering.withdraw",
+                  reason: "directive_withdrawn",
+                  at: AT,
+                },
+              ],
+            },
+          },
+          { history: [v3Control(1, "steering.withdraw", { directive: "N-004" })] },
+        ),
+      ),
+    );
+    await openSteer();
+    expect(within(withdrawnList()).getByTestId("steer-withdraw-control")).toHaveTextContent(
+      "directive_withdrawn",
+    );
+  });
+
+  it("says why the bench did not take the control", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, refusal(409, { error: "The phase changed." }));
+    renderWithProviders(v3Tab(directivesView(both)));
+    await openSteer();
+    await userEvent.click(withdrawButton("N-003"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The phase changed.");
+    expect(withdrawButton("N-003")).toBeEnabled();
+  });
+
+  it("is off in a phase that takes no control, and says why", async () => {
+    renderWithProviders(v3Tab(directivesView(both, { phase: "wound_down" })));
+    await openSteer();
+    expect(withdrawButton("N-003")).toBeDisabled();
+    expect(withdrawButton("N-003")).toHaveAccessibleDescription(
+      /The phase wound down does not permit steering\.withdraw/,
+    );
+  });
+});
+
+describe("DCB-TC-191: withdraw a directive with the keyboard only", () => {
+  it("test_dcb_tc_191_tab_reaches_withdraw_named_with_the_directive_and_enter_sends_one_control", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
+    renderWithProviders(
+      v3Tab(
+        directivesView([directive("N-001", { withdrawn_at: WITHDRAWN_AT }), directive("N-003")]),
+      ),
+    );
+    await openSteer();
+    expectNoAxeFindings(await axe(document.body));
+    const button = withdrawButton("N-003");
+    for (let step = 0; step < 40 && document.activeElement !== button; step += 1) {
+      await userEvent.tab();
+    }
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("data-focus-visible");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(sentV3Controls()).toHaveLength(1));
+    expect(sentV3Controls()[0]).toEqual({
+      kind: "steering.withdraw",
+      target: null,
+      data: { directive: "N-003" },
+    });
   });
 });

@@ -425,7 +425,11 @@ describe("the words of a decision card", () => {
       "No option accepts a failed required check, because the forge holds that merge.",
     );
     const three = selectDecisionCard(
-      v3Decision({ kind: "fix_rounds", affected_units: ["WU-005", "WU-006", "WU-008"] }),
+      v3Decision({
+        kind: "fix_rounds",
+        options: ["more rounds", "skip"],
+        affected_units: ["WU-005", "WU-006", "WU-008"],
+      }),
     );
     expect(fixRoundsNote(three)).toMatch(
       /^A skip also skips WU-006 and WU-008, which need WU-005 and have not merged\. /,
@@ -611,5 +615,49 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     expect(entries).toEqual([
       expect.objectContaining({ state: "refused", reason: "No yield is open", text: "Hello" }),
     ]);
+  });
+});
+
+describe("DCB-TC-182: answer a gate case with a null case", () => {
+  const bug = v3Decision({
+    kind: "gate_case",
+    case: null,
+    unit: "G-001",
+    options: ["Met", "Not met"],
+    default: null,
+    affected_units: [],
+  });
+
+  it("test_dcb_tc_182_the_card_has_no_case_and_not_met_needs_a_reason", () => {
+    const card = selectDecisionCard(bug);
+    expect(card).toMatchObject({ caseId: null, options: ["Met", "Not met"] });
+    expect(decisionSubjectText(card)).toBe("D-7 · G-001");
+    expect(answerRequest(card, { option: "Not met" })).toEqual({
+      ok: false,
+      error: "Not met needs a reason.",
+    });
+  });
+});
+
+describe("DCB-TC-183: answer the fix_rounds decision of a bug", () => {
+  const bug = selectDecisionCard(
+    v3Decision({
+      kind: "fix_rounds",
+      unit: "G-001",
+      options: ["one more round", "accept the bug"],
+      default: null,
+      affected_units: ["G-001"],
+    }),
+  );
+
+  it("test_dcb_tc_183_the_options_show_as_the_record_has_them_with_no_note_of_a_skip", () => {
+    expect(bug.options.map((option) => decisionOptionText(bug, option, 3))).toEqual([
+      "one more round",
+      "accept the bug",
+    ]);
+    expect(fixRoundsNote(bug)).toBeNull();
+    expect(asControl(answerRequest(bug, { option: "accept the bug" })).data).toEqual({
+      option: "accept the bug",
+    });
   });
 });

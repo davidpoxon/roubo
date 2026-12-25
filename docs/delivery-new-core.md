@@ -243,9 +243,9 @@ A card shows the mark of its state (`waits for you`, or `decided by the judge`),
 
 An empty answer sends no control. **Overturn** opens a button **Overturn to: <option>** for each other option, with a field for the reason. **Ask about this decision** points the talk at the decision. It is on a decision with options and on a decision for your review.
 
-A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its title and its steps, each with what it expects. Its answers are **Met** and **Not met**. **Not met** needs a reason, in an answer and in an overturn, and sends no control without one.
+A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its title and its steps, each with what it expects. Its answers are **Met** and **Not met**. **Not met** needs a reason, in an answer and in an overturn, and sends no control without one. A `gate_case` decision can have no case, such as one that asks for the verdict on a bug: its card shows the question and the evidence, with no steps.
 
-A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the failing check as its evidence and the units that the answer affects. Its buttons say what each option does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under them names the units that a skip takes with it. The kinds `choice` and `fault` show their options as the kernel wrote them.
+A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the failing check as its evidence and the units that the answer affects. Its buttons say what each option does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under them names the units that a skip takes with it. A `fix_rounds` decision can also be about a bug of a gate, with the options **one more round** and **accept the bug**: its buttons show the options as the kernel wrote them, with no line about a skip. The kinds `choice` and `fault` show their options as the kernel wrote them.
 
 ### The talk
 
@@ -405,6 +405,8 @@ While a delivery is paused, its layers wait with the reason `paused`. **Wind dow
 **Steer and control** opens the steer screen. **Back to the board** stands above its panels, which are in two columns: **Steering note**, **Delivery control** and **Settings**, then **Controls that you sent**.
 
 In **Steering note**, choose the units that the note is for, write the note, and press **Send the note**. The row **Units** has **Each unit** first, then a box for each unit that a note can reach: a unit that is merged, skipped or retired has none. **Each unit** is on while no unit is chosen, and a press on it drops the chosen units. An empty note sends no control. Each note that you sent shows under the form, the newest first. Once the kernel applies a note, the note shows the directive that the kernel wrote from it, with where it came from, such as `from your note of 09:20, WU-003`. The time is local, and a note of another day shows the day too, such as `16 Dec, 09:20`. Before that it shows its state, and a refused note shows the reason of the kernel. A directive that came from no note of the bench, such as one from the session, shows on its own.
+
+A delivery of contract 3.1.0 or later lets you withdraw a directive. Each live directive has the button **Withdraw**, which sends one `steering.withdraw`, and shows the state of that control. A withdrawn directive moves to the list **Withdrawn** under the others, with the time of its withdrawal, and with its note when it came from one. It has no button. In a phase that takes no control, the button is off and the screen says why.
 
 ### Change the settings of a running delivery
 
