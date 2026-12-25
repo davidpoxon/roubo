@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as pluginManager from "./plugin-manager.js";
 import { allOutput, captureOutput } from "../test/output.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 // TC-153 / NFR-023 assertion harness. Forces a connected → auth-problem
 // transition and asserts the host structured logger emitted exactly the
@@ -49,6 +50,10 @@ afterEach(() => {
 });
 
 describe("TC-153: connection-status transitions logged via host structured logger", () => {
+  beforeEach(() => {
+    expectConsole("info", '"event":"plugin.connection-state.changed"');
+  });
+
   it("forced connected→auth-problem transition emits exactly the contract payload, no PII or tokens", async () => {
     invokerMock
       .mockResolvedValueOnce({ state: "connected", checkedAt: FROZEN_TIME.toISOString() })
@@ -71,25 +76,7 @@ describe("TC-153: connection-status transitions logged via host structured logge
       });
     });
 
-    // Pick out only the structured connection-state log entries. Any other
-    // captured line (e.g. an incidental warning from a different code path)
-    // is fine here; the PII / token assertion below scopes to every channel.
-    const entries: Record<string, unknown>[] = [];
-    for (const line of captured.console) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        (parsed as Record<string, unknown>).event === "plugin.connection-state.changed"
-      ) {
-        entries.push(parsed as Record<string, unknown>);
-      }
-    }
+    const entries = captured.console.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(entries).toHaveLength(2);
 
     // The transition that the issue's acceptance criteria pin.

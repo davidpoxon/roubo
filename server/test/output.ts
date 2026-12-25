@@ -1,5 +1,6 @@
 // What the code under test writes, for a test that a value is in no log.
 import { vi } from "vitest";
+import { CONSOLE_LEVELS } from "../../shared/test/console.js";
 
 export interface CapturedOutput {
   console: string[];
@@ -19,14 +20,19 @@ function textOf(arg: unknown): string {
 
 const lineOf = (args: unknown[]): string => args.map(textOf).join(" ");
 
-/** Run `action`, and give all that it wrote to the console and the two streams. */
+/**
+ * Run `action`, and give all that it wrote to the console and the two streams. A
+ * console call goes on to the guard, so the test still names each line that it expects.
+ */
 export async function captureOutput(action: () => Promise<void> | void): Promise<CapturedOutput> {
   const captured: CapturedOutput = { console: [], stdout: [], stderr: [] };
-  const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+  const spies = CONSOLE_LEVELS.map((method) => {
+    const guard = console[method];
+    return vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       captured.console.push(lineOf(args));
-    }),
-  );
+      guard(...args);
+    });
+  });
   const restores = (["stdout", "stderr"] as const).map((name) => {
     const stream = process[name];
     const write = stream.write.bind(stream) as (...args: unknown[]) => boolean;

@@ -118,6 +118,9 @@ const replacedConsole = [
   "CallExpression[callee.property.name='spyOn'][arguments.0.property.name='console']",
   "CallExpression[callee.property.name='stubGlobal'][arguments.0.value='console']",
   "AssignmentExpression[left.object.name='console']",
+  "AssignmentExpression[left.object.property.name='console']",
+  "AssignmentExpression[left.property.name='console']",
+  "CallExpression[callee.object.name='Object'][arguments.0.name='console']",
 ].map((selector) => ({
   selector,
   message:
@@ -242,8 +245,8 @@ export default tseslint.config(
   },
 
   // A helper of the tests replaces no method of the console either (#1855). There are
-  // two exceptions: the guard itself, and `captureOutput`, which takes all output of
-  // one action for a test that a secret is in none of it.
+  // two exceptions: the guard itself, and `captureOutput`, which passes each call on
+  // to the guard.
   {
     files: ["**/test/**/*.{ts,tsx}"],
     ignores: ["**/*.test.{ts,tsx}", "client/src/test/console-guard.ts", "server/test/output.ts"],

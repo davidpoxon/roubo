@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   ABORTABLE,
   benchManager,
@@ -1151,7 +1151,7 @@ describe("background provisioning", () => {
         allow: ["Bash(*)"],
         deny: [],
       });
-      vi.mocked(claudeSettingsLocal.injectPermissions).mockImplementation(() => {
+      vi.mocked(claudeSettingsLocal.injectPermissions).mockImplementationOnce(() => {
         throw new Error("ENOSPC");
       });
       expectConsole("warn", "Failed to inject permissions for bench 1: Error: ENOSPC");
@@ -1167,7 +1167,6 @@ describe("background provisioning", () => {
 
   describe("provisioning notifications", () => {
     it("does not emit bench-ready when worktree-only create succeeds (deferred to Start)", async () => {
-      expectConsole("warn", "Failed to inject permissions for bench 1: Error: ENOSPC");
       setupCreateBenchMocks();
       setupProcessMocks();
 
@@ -1214,15 +1213,6 @@ describe("background provisioning", () => {
   });
 
   describe("autoStartComponents global setting", () => {
-    beforeEach(() => {
-      // Defensively reset injectPermissions in case the
-      // "continues provisioning and logs a warning when injectPermissions throws"
-      // test (in another describe) leaked a throwing implementation. CI has been
-      // observed to run these tests in an order where the leak surfaces, even
-      // though restoreMocks/clearAllMocks should otherwise prevent it.
-      vi.mocked(claudeSettingsLocal.injectPermissions).mockReset();
-    });
-
     afterEach(() => {
       // Restore the default loadSettings mock so autoStartComponents=true does
       // not leak into later tests. vi.clearAllMocks in the global beforeEach

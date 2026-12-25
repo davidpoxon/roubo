@@ -55,7 +55,7 @@ import {
 import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
-import { allowConsole, expectConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const LINE_RE =
   /^\[input-watcher\] surface=\S+ path=\S+ outcome=(applied|rejected|deduped|self-write|refused) hash8=([0-9a-f]{8}|none) durationMs=\d+$/;
@@ -462,7 +462,7 @@ describe("watchInput lifecycle", () => {
     const rearmed = lines.filter((l) => l.includes("re-armed"));
     expect(rearmed).toEqual([`[input-watcher] re-armed path=${plugins}`]);
     expect(rearmed[0]).not.toContain("outcome=");
-    expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+    expect(unexpectedConsole()).toEqual([]);
     expect(seen.every((c) => c.path !== path.join(plugins, "existing"))).toBe(true);
     await waitFor(() => applyLines().some((l) => l.endsWith(" action=register")));
   });
@@ -510,7 +510,7 @@ describe("watchInput lifecycle", () => {
       expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
         `[input-watcher] re-armed path=${plugins}`,
       ]);
-      expect(lines.filter((l) => l.includes("error"))).toEqual([]);
+      expect(unexpectedConsole()).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
