@@ -571,7 +571,7 @@ describe("the components of a bench", () => {
         `cd "${inDocker("")}"`,
         'case " $* " in',
         '*" up "*) echo $$ > up.tmp; mv up.tmp up; while [ ! -e pulled ]; do sleep 0.02; done; touch container ;;',
-        '*" down "*) rm -f container ;;',
+        '*" down "*) if [ -e off ]; then exit 1; fi; rm -f container ;;',
         "esac",
       ];
       fs.mkdirSync(inDocker(""));
@@ -612,6 +612,17 @@ describe("the components of a bench", () => {
         expect(await containerIsLeft()).toBe(false);
       },
     );
+
+    it("keep the bench when Docker does not take the project down (#2052)", async () => {
+      fs.writeFileSync(inDocker("off"), "");
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await waitFor(() => bench.status === "error");
+      await started;
+
+      fs.rmSync(inDocker("off"));
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+    });
   });
 
   // The stand-in for `docker` selects containers as Compose does: by the services
@@ -622,6 +633,11 @@ describe("the components of a bench", () => {
     const inDocker = (name: string) => path.join(live.dir, "docker", name);
     const containers = (project = getComposeProjectName("p1", 1)) =>
       fs.readdirSync(inDocker(project)).sort();
+    const running = () =>
+      containers().filter(
+        (name) =>
+          fs.readFileSync(inDocker(`${getComposeProjectName("p1", 1)}/${name}`), "utf-8") === "up",
+      );
     const hooks = () => fs.readFileSync(inDocker("hooks"), "utf-8").split("\n").filter(Boolean);
     const docker = (service: string) => ({
       plugin: { id: "runner" },
@@ -645,8 +661,8 @@ describe("the components of a bench", () => {
         'mkdir -p "$3"; cd "$3"; shift 3',
         'hook() { if [ -e "$file" ]; then echo "$file" >> ../hooks; fi; }',
         'case "$1" in',
-        'up) touch "$3" ;;',
-        'stop) hook; rm -f "$2" ;;',
+        'up) printf up > "$3" ;;',
+        'stop) hook; if [ -e "$2" ]; then printf stopped > "$2"; fi ;;',
         'down) hook; if [ -n "$file" ]; then rm -f "$file"; else rm -f ./*; fi ;;',
         "esac",
       ];
@@ -669,10 +685,10 @@ describe("the components of a bench", () => {
       addWorktree({ db: docker("db"), cache: docker("cache") });
       await start("db").expect(200);
       await start("cache").expect(200);
-      expect(containers()).toEqual(["cache", "db"]);
+      expect(running()).toEqual(["cache", "db"]);
 
       await request(app).post(`${url}/components/db/stop`).expect(200);
-      expect(containers()).toEqual(["cache"]);
+      expect(running()).toEqual(["cache"]);
     });
 
     it.each(takedowns)("leave no container when the bench %s (#2049)", async (_, takeDown) => {
@@ -733,7 +749,7 @@ describe("the components of a bench", () => {
 
         startDocker();
         await request(app).post(`${url}/components/db/stop`).expect(200);
-        expect(containers()).toEqual([]);
+        expect(running()).toEqual([]);
       });
 
       it("hold up no other component when the bench stops", async () => {
@@ -746,7 +762,7 @@ describe("the components of a bench", () => {
 
         startDocker();
         await request(app).post(`${url}/stop`).expect(200);
-        expect(containers()).toEqual([]);
+        expect(running()).toEqual([]);
         expect(composeProjects()).toEqual([]);
       });
 
@@ -803,6 +819,72 @@ describe("the components of a bench", () => {
         ]);
 
         startDocker();
+        await benchManager.sweepOrphanedComposeProjects();
+        expect(containers()).toEqual([]);
+        expect(ledger.getAllEntries()).toEqual([]);
+      });
+    });
+
+    describe("that are stopped (#2052)", () => {
+      let bench: Bench;
+
+      beforeEach(async () => {
+        bench = addWorktree({ db: docker("db") });
+        await start("db").expect(200);
+      });
+
+      it.each(["stop", "components/db/stop"])(
+        "keep the bench when it is cleared while Docker does not run, after %s",
+        async (stop) => {
+          await request(app).post(`${url}/${stop}`).expect(200);
+          fs.writeFileSync(inDocker("off"), "");
+          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+          await waitFor(() => bench.status === "error");
+          expect(bench.error).toContain(noDocker);
+
+          fs.rmSync(inDocker("off"));
+          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+          await cleared("p1", 1);
+          expect(containers()).toEqual([]);
+          expect(ledger.getAllEntries()).toEqual([]);
+        },
+      );
+
+      // A new version of the plugin drops what Roubo knows of a stopped component, as
+      // a restart of Roubo does.
+      it.each(takedowns)(
+        "go when only the ledger names them and the bench %s",
+        async (_, takeDown) => {
+          await request(app).post(`${url}/stop`).expect(200);
+          await benchManager.handleComponentPluginSwapped("runner");
+          expect(containers()).toEqual(["db"]);
+
+          await takeDown(bench);
+          expect(containers()).toEqual([]);
+        },
+      );
+
+      it.each([
+        ["Roubo starts", () => benchManager.sweepOrphanedComposeProjects()],
+        ["their plugin crashes", () => benchManager.handleComponentPluginPreRestart("runner")],
+      ])("stay with their bench when %s", async (_, happens) => {
+        consoleLines();
+        await request(app).post(`${url}/stop`).expect(200);
+        await happens();
+        expect(containers()).toEqual(["db"]);
+
+        await start("db").expect(200);
+        await happens();
+        expect(containers()).toEqual([]);
+      });
+
+      it("go at the next start of Roubo with Docker, after the project is removed by force", async () => {
+        consoleLines();
+        await request(app).post(`${url}/stop`).expect(200);
+        fs.writeFileSync(inDocker("off"), "");
+        await removeBenchesByForce();
+
+        fs.rmSync(inDocker("off"));
         await benchManager.sweepOrphanedComposeProjects();
         expect(containers()).toEqual([]);
         expect(ledger.getAllEntries()).toEqual([]);

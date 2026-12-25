@@ -2591,6 +2591,12 @@ export interface ResourceOwnershipEntry {
   processIds: string[];
   /** Compose project names (the `roubo-<projectId>-bench-<N>` convention) the host brought up. */
   composeProjects: string[];
+  /**
+   * Compose projects that a Stop stopped. Their containers, networks and volumes
+   * still exist, so Clear takes them down (#2052). The startup sweep leaves them:
+   * the bench can start them again. Absent on a row written before #2052.
+   */
+  stoppedComposeProjects?: string[];
 }
 
 export interface PersistedState {

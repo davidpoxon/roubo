@@ -262,7 +262,7 @@ POST /api/projects/:projectId/benches/:id/stop
 
 Stops every component (reverse dependency order). Awaits clean shutdown. Returns the updated `Bench`.
 
-- `500` with the text of Docker in `error` when a container does not stop, for example because Docker does not run. The other components stop. The one that did not keeps its status, so you can stop it again.
+- `500` with the text of Docker in `error` when a container does not stop, for example because Docker does not run. The other components stop. While Docker does not answer, the status of that component can read `stopped`. Stop it again, or clear the bench, once Docker runs.
 
 ---
 

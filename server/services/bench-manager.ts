@@ -1427,15 +1427,15 @@ async function stopBenchForUnregister(
 
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
   let composeDownFailed = false;
-  // A compose project can be up without a cached descriptor: assigning a
-  // container drops the descriptor and leaves the project up.
-  let canBeUp = hasDockerComponents;
-  if (!canBeUp) {
+  // A compose project can have containers without a cached descriptor: assigning a
+  // container drops the descriptor, and so does a restart of Roubo.
+  let hasContainers = hasDockerComponents;
+  if (!hasContainers) {
     await attempt("reading the ledger", () => {
-      canBeUp = canComposeProjectBeUp(projectId, benchId);
+      hasContainers = canHaveContainers(projectId, benchId);
     });
   }
-  if (canBeUp) {
+  if (hasContainers) {
     composeDownFailed = !(await attempt(`composeDown(${composeProject})`, () =>
       takeContainersDown(projectId, benchId, componentNames, workspacePath),
     ));
@@ -1451,8 +1451,8 @@ async function stopBenchForUnregister(
       `[bench-manager] Force unregister of '${projectId}': bench ${benchId}'s compose ` +
         `project stays in the ledger, so the startup sweep takes it down`,
     );
-    await attempt("releasing its processes from the ledger", () =>
-      releaseProcessesFromLedger(projectId, benchId),
+    await attempt("leaving its containers to the startup sweep", () =>
+      leaveContainersToSweep(projectId, benchId),
     );
   } else {
     await attempt("clearing its ledger rows", () => clearLedgerForBench(projectId, benchId));
@@ -1464,16 +1464,17 @@ async function stopBenchForUnregister(
 }
 
 /**
- * Removes every process id from the ledger entries of `projectId`'s bench
- * `benchId`, leaving their compose projects in place for the startup sweep. An
- * entry with nothing left is dropped.
+ * Leaves the containers of `projectId`'s bench `benchId`, running or stopped, to
+ * the startup sweep, and takes its processes from the ledger. An entry with nothing
+ * left is dropped.
  */
-function releaseProcessesFromLedger(projectId: string, benchId: number): void {
-  for (const entry of ledger.getAllEntries()) {
-    if (!isLedgerRowOfBench(entry, projectId, benchId)) continue;
-    for (const processId of entry.processIds) {
-      ledger.removeProcess(entry.pluginId, projectId, benchId, processId);
-    }
+function leaveContainersToSweep(projectId: string, benchId: number): void {
+  for (const entry of ledgerRowsOf(projectId, benchId)) {
+    const { pluginId, composeProjects, stoppedComposeProjects = [] } = entry;
+    ledger.keepComposeProjects(pluginId, projectId, benchId, [
+      ...composeProjects,
+      ...stoppedComposeProjects,
+    ]);
   }
 }
 
@@ -2326,10 +2327,10 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // read from the cached descriptors (the plugin's output) rather than a config
   // docker-field (#663, NFR-006). A never-started bench has no descriptors, so
   // its teardown shows no docker-down step, matching prior behaviour for benches
-  // that never brought a container up. Assigning a container drops the
-  // descriptor and leaves the compose project up, so that counts too.
+  // that never brought a container up. Assigning a container drops the descriptor,
+  // and so does a restart of Roubo, so the ledger counts too.
   const hasDockerComponents =
-    canComposeProjectBeUp(projectId, benchId) ||
+    canHaveContainers(projectId, benchId) ||
     componentNames.some((name) => isDockerComponent(projectId, benchId, name));
 
   bench.status = "clearing";
@@ -2630,11 +2631,17 @@ function ledgerRowBench(entry: ResourceOwnershipEntry): string {
     : `project '${entry.projectId}' bench ${entry.benchId}`;
 }
 
-/** Drops a ledger row, but for the compose projects that a failed `down` left (#2052). */
+/**
+ * Drops a ledger row, but for the compose projects that a failed `down` left and
+ * those that a Stop stopped (#2052).
+ */
 function releaseLedgerRow(entry: ResourceOwnershipEntry, stillUp: string[]): void {
   const { pluginId, projectId, benchId } = entry;
-  if (stillUp.length === 0) ledger.clearEntry(pluginId, projectId, benchId);
-  else ledger.keepComposeProjects(pluginId, projectId, benchId, stillUp);
+  if (stillUp.length === 0 && !entry.stoppedComposeProjects?.length) {
+    ledger.clearEntry(pluginId, projectId, benchId);
+  } else {
+    ledger.keepComposeProjects(pluginId, projectId, benchId, stillUp);
+  }
 }
 
 /** The ledger rows of a bench, one for each plugin that started something in it. */
@@ -2648,14 +2655,28 @@ function ledgerProcessIds(projectId: string, benchId: number): string[] {
 }
 
 /**
- * Whether the compose project of a bench can have containers: the ledger lists it,
- * or a command starts them now and the ledger gets the project after it (#2043).
+ * Whether containers of a bench can run: the ledger lists its compose project as
+ * up, or a command starts them now and the ledger gets the project after it (#2043).
  */
 function canComposeProjectBeUp(projectId: string, benchId: number): boolean {
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
   return (
     dockerService.isStartingContainers(composeProject) ||
     ledgerRowsOf(projectId, benchId).some((entry) => entry.composeProjects.includes(composeProject))
+  );
+}
+
+/**
+ * Whether the compose project of a bench can have containers, running or stopped.
+ * A Stop leaves them, with their network and volumes, for a Clear (#2052).
+ */
+function canHaveContainers(projectId: string, benchId: number): boolean {
+  const composeProject = dockerService.getComposeProjectName(projectId, benchId);
+  return (
+    canComposeProjectBeUp(projectId, benchId) ||
+    ledgerRowsOf(projectId, benchId).some((entry) =>
+      entry.stoppedComposeProjects?.includes(composeProject),
+    )
   );
 }
 
@@ -3115,10 +3136,10 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
       await processManager.stopProcess(id).catch(() => {});
     }
 
-    // As in Clear: a project can be up with no descriptor that names it.
+    // As in Clear: a project can have containers with no descriptor that names it.
     const names = Object.keys(priorConfig.components);
     if (
-      canComposeProjectBeUp(projectId, benchId) ||
+      canHaveContainers(projectId, benchId) ||
       names.some((name) => isDockerComponent(projectId, benchId, name))
     ) {
       // The new workspace gets the same compose project, so its next `down` takes
@@ -3347,8 +3368,11 @@ async function takeContainersDown(
   }
   try {
     await dockerService.composeDownByProject(projectName);
+    for (const { pluginId } of ledgerRowsOf(projectId, benchId)) {
+      ledger.removeComposeProject(pluginId, projectId, benchId, projectName);
+    }
   } catch (err) {
-    if (wereStarting || canComposeProjectBeUp(projectId, benchId)) throw err;
+    if (wereStarting || canHaveContainers(projectId, benchId)) throw err;
     console.warn(
       `[bench-manager] composeDown(${projectName}) failed for a bench that started no container: ` +
         (err as Error).message,
@@ -4085,8 +4109,9 @@ export async function stopComponent(
         descriptor.service,
       );
     } catch (err) {
-      // The container can run on, so the component gets its status back and Stop
-      // can be pressed again (#2052). With nothing started there is nothing to stop.
+      // The container can run on, so the component gets its status back (#2052). The
+      // next refresh reads it as stopped while Docker does not answer. With nothing
+      // started there is nothing to stop.
       if (canComposeProjectBeUp(projectId, benchId)) {
         if (componentStatus.status === "stopping") componentStatus.status = before;
         sseService.broadcastComponentStatusChange(
@@ -4129,7 +4154,7 @@ export async function stopComponent(
       !bench.assignedContainers?.[componentName] &&
       !benchHasLiveComponentOnPlugin(bench, projectId, pluginId, componentName)
     ) {
-      ledger.removeComposeProject(
+      ledger.stopComposeProject(
         pluginId,
         projectId,
         benchId,
@@ -4329,12 +4354,17 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
   // The ledger keeps what can run on.
   if (failures.length > 0) throw failures[0];
 
-  // A full bench stop tears down every component, so no bench-scoped resource
-  // remains: clear any residual ledger rows (e.g. a shared compose project a
-  // per-component stop intentionally left in place) so a stopped-then-idle bench
-  // keeps no stale ownership rows (CP-TC-033 S008-O03, CP-TC-056 S002). Mirrors
-  // teardown's clearLedgerForBench.
-  clearLedgerForBench(projectId, benchId);
+  // A full bench stop stops every component, so nothing of the bench runs: clear
+  // any residual ledger rows (e.g. a shared compose project a per-component stop
+  // intentionally left in place) so a stopped-then-idle bench keeps no stale
+  // ownership rows (CP-TC-033 S008-O03, CP-TC-056 S002). Its stopped containers
+  // stay on record for a Clear (#2052).
+  for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
+    for (const name of composeProjects) {
+      ledger.stopComposeProject(pluginId, projectId, benchId, name);
+    }
+  }
+  for (const entry of ledgerRowsOf(projectId, benchId)) releaseLedgerRow(entry, []);
   // No resource of the bench is left for a swap to have unbound (HR-FR-009):
   // a stop, a restart and 'Restart with new config' all pass here, and the
   // next start provisions through the plugin's current process.
