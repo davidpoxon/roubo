@@ -1,6 +1,6 @@
 import path from "node:path";
 import Dockerode from "dockerode";
-import { runCommand } from "./exec.js";
+import { runCommand, type RunCommandResult } from "./exec.js";
 
 const docker = new Dockerode();
 
@@ -12,6 +12,55 @@ export interface DockerStartOptions {
   cwd: string;
 }
 
+interface StartingCommand {
+  abort: AbortController;
+  ended: Promise<RunCommandResult>;
+}
+
+const TAKEN_DOWN = "The start was stopped, because the containers of the bench were taken down.";
+
+/** The commands that start containers now, by compose project. */
+const startingCommands = new Map<string, Set<StartingCommand>>();
+
+/** Runs a compose command that starts containers, so that a `down` can end it. */
+async function runStartingCommand(
+  projectName: string,
+  args: string[],
+  cwd: string,
+  env: Record<string, string>,
+  timeoutMs?: number,
+): Promise<RunCommandResult> {
+  const abort = new AbortController();
+  const ended = runCommand("docker", args, cwd, env, timeoutMs, undefined, {
+    signal: abort.signal,
+  });
+  const command = { abort, ended };
+  const commands = startingCommands.get(projectName) ?? new Set();
+  startingCommands.set(projectName, commands.add(command));
+  try {
+    return await ended;
+  } finally {
+    commands.delete(command);
+    if (commands.size === 0) startingCommands.delete(projectName);
+  }
+}
+
+/** Whether a command that starts containers in the project runs now. */
+export function isStartingContainers(projectName: string): boolean {
+  return startingCommands.has(projectName);
+}
+
+/**
+ * Ends what still starts containers in the project. A `down` does this first: an
+ * `up` that pulls an image would start its container after the `down` (#2043).
+ * `runCommand` kills a command that does not end by itself.
+ */
+async function endStartingCommands(projectName: string): Promise<void> {
+  const commands = [...(startingCommands.get(projectName) ?? [])];
+  for (const { abort } of commands) abort.abort();
+  await Promise.allSettled(commands.map(({ ended }) => ended));
+}
+
 export async function composeUp(
   opts: DockerStartOptions,
 ): Promise<{ success: boolean; error?: string; stdout: string; stderr: string }> {
@@ -20,12 +69,14 @@ export async function composeUp(
 
   const args = ["compose", "-f", composeFileName, "-p", opts.projectName, "up", "-d", opts.service];
 
-  const result = await runCommand("docker", args, composeDir, { ...opts.portOverrides });
+  const result = await runStartingCommand(opts.projectName, args, composeDir, {
+    ...opts.portOverrides,
+  });
 
   if (result.code !== 0) {
     return {
       success: false,
-      error: result.stderr || result.stdout,
+      error: result.aborted ? TAKEN_DOWN : result.stderr || result.stdout,
       stdout: result.stdout,
       stderr: result.stderr,
     };
@@ -60,6 +111,7 @@ export async function composeDown(
   const composeDir = path.dirname(path.resolve(cwd, composeFile));
   const composeFileName = path.basename(composeFile);
 
+  await endStartingCommands(projectName);
   await runCommand(
     "docker",
     ["compose", "-f", composeFileName, "-p", projectName, "down", "-v"],
@@ -78,6 +130,7 @@ export async function composeDown(
  * directory is irrelevant when the project is selected by name.
  */
 export async function composeDownByProject(projectName: string): Promise<void> {
+  await endStartingCommands(projectName);
   await runCommand("docker", ["compose", "-p", projectName, "down", "-v"], process.cwd());
 }
 
@@ -103,8 +156,8 @@ export async function composeRunInit(opts: {
     opts.initService,
   ];
 
-  const result = await runCommand(
-    "docker",
+  const result = await runStartingCommand(
+    opts.projectName,
     args,
     composeDir,
     { ...opts.portOverrides },
@@ -114,7 +167,7 @@ export async function composeRunInit(opts: {
   if (result.code !== 0) {
     return {
       success: false,
-      error: `Init service failed: ${result.stderr || result.stdout}`,
+      error: result.aborted ? TAKEN_DOWN : `Init service failed: ${result.stderr || result.stdout}`,
       stdout: result.stdout,
       stderr: result.stderr,
     };

@@ -79,6 +79,7 @@ vi.mock("./docker.js", () => ({
   getComposeProjectName: vi.fn(() => "roubo-demo-bench-1"),
   composeStop: vi.fn(async () => undefined),
   composeDown: vi.fn(async () => undefined),
+  isStartingContainers: vi.fn(() => false),
   getContainerStatuses: vi.fn(async () => new Map()),
 }));
 

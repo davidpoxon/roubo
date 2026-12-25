@@ -59,6 +59,15 @@ const runs = (id = "runner", lines = 1) => ({
 });
 
 const url = "/p1/benches/1";
+/** A container of the user, which a component can have. */
+const container = {
+  Id: "0123456789abcdef",
+  Names: ["/db-1"],
+  Image: "postgres:16",
+  State: "running",
+  Ports: [{ PrivatePort: 5432, PublicPort: 15432 }],
+};
+const assign = (body: object) => request(app).post(`${url}/assign-container`).send(body);
 let repoPath: string;
 let workspacePath: string;
 
@@ -519,6 +528,89 @@ describe("the components of a bench", () => {
     });
   });
 
+  // The stand-in for `docker` starts its container late, as after a long pull.
+  describe("with a `docker compose up` that runs", () => {
+    const inDocker = (name: string) => path.join(live.dir, "docker", name);
+    let bench: Bench;
+    let started: Promise<unknown>;
+    let upPid: number;
+
+    beforeEach(async () => {
+      const script = [
+        "#!/bin/sh",
+        `cd "${inDocker("")}"`,
+        'case " $* " in',
+        '*" up "*) echo $$ > up.tmp; mv up.tmp up; while [ ! -e pulled ]; do sleep 0.02; done; touch container ;;',
+        '*" down "*) rm -f container ;;',
+        "esac",
+      ];
+      fs.mkdirSync(inDocker(""));
+      fs.writeFileSync(inDocker("docker"), script.join("\n"), { mode: 0o755 });
+      vi.stubEnv("PATH", `${inDocker("")}${path.delimiter}${process.env.PATH}`);
+      listContainers.mockResolvedValue([]);
+      const config = { kind: "docker", composeFile: "docker-compose.yml", service: "db" };
+      bench = addWorktree({ backend: { plugin: { id: "runner" }, config } });
+      started = start().then((res) => res);
+      await waitFor(() => fs.existsSync(inDocker("up")));
+      upPid = Number(fs.readFileSync(inDocker("up"), "utf-8"));
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const stops: [string, () => Promise<void>][] = [
+      [
+        "is cleared",
+        async () => {
+          await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+          await cleared("p1", 1);
+        },
+      ],
+      [
+        "goes with its project, which is removed by force",
+        async () => {
+          consoleLines();
+          await removeBenchesByForce();
+        },
+      ],
+      [
+        "is cleaned up and set up again",
+        async () => {
+          projectRegistry.updateProjectSettings("p1", {
+            worktreeSource: { branchFromDefault: false, pullLatest: false },
+          });
+          bench.error = "Component 'worker' failed to start";
+          await request(app).post(`${url}/cleanup-and-retry`).expect(200);
+          await benchManager.whenWorkspaceProvisioned("p1", 1);
+        },
+      ],
+    ];
+    /** Let the `up` go on, and see what it leaves. */
+    const containerIsLeft = async () => {
+      fs.writeFileSync(inDocker("pulled"), "");
+      await waitFor(() => !isAlive(upPid));
+      await started;
+      return fs.existsSync(inDocker("container"));
+    };
+
+    it.each(stops)("leave no container when the bench %s (#2043)", async (_, stop) => {
+      await stop();
+      expect(await containerIsLeft()).toBe(false);
+    });
+
+    it.each(stops)(
+      "leave no container when the user assigns another one, and the bench %s (#2043)",
+      async (_, stop) => {
+        listContainers.mockResolvedValue([container]);
+        await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
+
+        await stop();
+        expect(await containerIsLeft()).toBe(false);
+      },
+    );
+  });
+
   it("show as stopped when they end while their plugin is disabled", async () => {
     addProject();
     addBench();
@@ -758,15 +850,6 @@ describe("GET /:projectId/agent-presets", () => {
 });
 
 describe("the container of a component", () => {
-  const container = {
-    Id: "0123456789abcdef",
-    Names: ["/db-1"],
-    Image: "postgres:16",
-    State: "running",
-    Ports: [{ PrivatePort: 5432, PublicPort: 15432 }],
-  };
-  const assign = (body: object) => request(app).post(`${url}/assign-container`).send(body);
-
   beforeEach(() => {
     listContainers.mockResolvedValue([container]);
     addProject();
