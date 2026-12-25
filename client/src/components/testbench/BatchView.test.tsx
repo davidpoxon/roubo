@@ -220,6 +220,109 @@ describe("BatchView", () => {
     ]);
   });
 
+  it("holds the sign-off while an open issue blocks the gate, until 'Check again' finds it closed (VG-FR-010, #2076)", async () => {
+    server.answer(
+      "GET /projects/:projectId/gates/:gateId",
+      makeGate({ status: "passed", openBlockers: ["o/r#503"] }),
+      makeGate({ status: "passed" }),
+    );
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("passed"),
+    );
+
+    renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
+    const blockers = await screen.findByRole("list", { name: "Open blockers" });
+    expect(within(blockers).getByText("o/r#503")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign off batch" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Sign off batch" })).toBeEnabled(),
+    );
+    expect(screen.queryByRole("list", { name: "Open blockers" })).toBeNull();
+  });
+
+  it("names a blocker that the page did not know when the server refuses the sign-off (#2076)", async () => {
+    server.answer("GET /projects/:projectId/gates/:gateId", makeGate({ status: "passed" }));
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/testbench/plan",
+      planWithCaseStatus("passed"),
+    );
+    server.answer(
+      "POST /projects/:projectId/gates/:gateId/sign-off",
+      refusal(409, { error: "Gate 'WU-099' cannot be signed off: o/r#503 blocks it." }),
+    );
+
+    renderWithProviders(<BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />);
+    await screen.findByText(/Nothing outstanding/);
+    const gate = server.hold("GET /projects/:projectId/gates/:gateId");
+    await userEvent.click(screen.getByRole("button", { name: "Sign off batch" }));
+
+    // The reason does not wait for the next read of the gate.
+    expect(await screen.findByRole("alert")).toHaveTextContent("o/r#503 blocks it");
+    gate.release(makeGate({ status: "passed", openBlockers: ["o/r#503"] }));
+    expect(await screen.findByRole("list", { name: "Open blockers" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign off batch" })).toBeDisabled();
+  });
+
+  // The button of VG-TC-039, whose owning test is the one of the close.
+  it.each([
+    {
+      name: "a sign-off",
+      signedOff: false,
+      route: "POST /projects/:projectId/gates/:gateId/sign-off",
+      idle: "Sign off batch",
+      working: "Signing off...",
+    },
+    {
+      name: "a reopen",
+      signedOff: true,
+      route: "DELETE /projects/:projectId/gates/:gateId/sign-off",
+      idle: "Reopen",
+      working: "Reopening...",
+    },
+  ] as const)(
+    "$name says that it works, and cannot be pressed again, until the server answers",
+    async ({ signedOff, route, idle, working }) => {
+      const done = makeGate({ status: "passed", signedOff: !signedOff });
+      server.answer(
+        "GET /projects/:projectId/gates/:gateId",
+        makeGate({ status: "passed", signedOff }),
+      );
+      server.answer(
+        "GET /projects/:projectId/benches/:benchId/testbench/plan",
+        planWithCaseStatus("passed"),
+      );
+      const request = server.hold(route);
+
+      renderWithProviders(
+        <BatchView projectId="p1" benchId={3} gateId="WU-099" onBack={() => {}} />,
+      );
+      await screen.findByText(/Nothing outstanding/);
+      await userEvent.click(screen.getByRole("button", { name: idle }));
+
+      expect(await screen.findByRole("button", { name: working })).toBeDisabled();
+
+      // The page reads the gate again after the answer, and still shows the work.
+      const gate = server.hold("GET /projects/:projectId/gates/:gateId");
+      const readsBefore = server.requests("GET /projects/:projectId/gates/:gateId").length;
+      request.release(done);
+      await waitFor(() =>
+        expect(server.requests("GET /projects/:projectId/gates/:gateId").length).toBeGreaterThan(
+          readsBefore,
+        ),
+      );
+      expect(screen.getByRole("button", { name: working })).toBeDisabled();
+
+      gate.release(done);
+      expect(
+        await screen.findByRole("button", { name: signedOff ? "Sign off batch" : "Reopen" }),
+      ).toBeEnabled();
+    },
+  );
+
   it("shows 'Reopen' (server-sourced, persists across navigation) for a signed-off gate and reopens (AC5/AC6)", async () => {
     server.answer(
       "GET /projects/:projectId/gates/:gateId",

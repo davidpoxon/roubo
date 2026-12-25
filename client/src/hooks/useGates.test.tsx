@@ -34,6 +34,7 @@ const gate: GateState = {
   coveringUnitIds: ["WU-010"],
   blockedBy: [],
   signedOff: false,
+  openBlockers: [],
 };
 
 // fetchGates now resolves the GatesResponse shape ({ gates, invalidSpecs }) rather

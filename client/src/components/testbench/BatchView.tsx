@@ -107,7 +107,9 @@ export default function BatchView({
   };
 
   const gate = gateQuery.data;
-  const canSignOff = gate?.status === "passed";
+  // An open issue that blocks the gate holds a passed batch (#2076, VG-FR-010). The
+  // server refuses it too, and the gate-state panel names the issue.
+  const canSignOff = gate?.status === "passed" && gate.openBlockers.length === 0;
   // Server-sourced sign-off signal (#833): derived from the gate's
   // tracker-issue state, not local React state, so it survives navigation.
   const signedOff = gate?.signedOff ?? false;
@@ -154,7 +156,13 @@ export default function BatchView({
           }
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-13 font-medium text-on-accent bg-accent not-disabled:hover:bg-accent-hover not-disabled:active:bg-accent-active disabled:opacity-40 disabled:cursor-not-allowed transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          {signedOff ? "Reopen" : "Sign off batch"}
+          {signedOff
+            ? reopenMutation.isPending
+              ? "Reopening..."
+              : "Reopen"
+            : signOffMutation.isPending
+              ? "Signing off..."
+              : "Sign off batch"}
         </Button>
       )}
     </div>
@@ -222,7 +230,14 @@ export default function BatchView({
 
   return frame(
     <>
-      <GateStatePanel gate={gate} />
+      <GateStatePanel
+        gate={gate}
+        onCheckAgain={() => {
+          setSignOffError(null);
+          void gateQuery.refetch();
+        }}
+        isChecking={gateQuery.isFetching}
+      />
       {signOffError && (
         <p role="alert" className="text-13 text-danger-text">
           {signOffError}

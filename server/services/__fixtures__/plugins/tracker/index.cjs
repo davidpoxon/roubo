@@ -16,7 +16,13 @@ function find(state, externalId) {
 }
 
 const METHODS = {
-  getIssue: (state, { externalId }) => find(state, externalId),
+  // As the GitHub plugin does, an issue names only the open issues that block it.
+  getIssue: (state, { externalId }) => {
+    const issue = find(state, externalId);
+    const isClosed = (id) =>
+      state.issues.some((i) => i.externalId === id && i.currentState === "closed");
+    return { ...issue, blockedBy: issue.blockedBy.filter((id) => !isClosed(id)) };
+  },
   getComments: (state, { externalId }) => state.comments[externalId] ?? [],
   applyTransition(state, { externalId, transition }) {
     const issue = find(state, externalId);

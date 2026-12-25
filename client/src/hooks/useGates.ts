@@ -107,29 +107,35 @@ export function useSplitGate(projectId: string) {
 // issue is closed, so both the open gate's state and the overview list are
 // invalidated to re-read the server's `signedOff` signal. The server rejects a
 // non-passed gate (409, fail-closed) and a gate with no tracker / no active
-// integration (409), and a plugin lacking the capability (422); the caller
-// surfaces the error.
+// integration (409), a gate that an open issue blocks (409, #2076), and a plugin
+// lacking the capability (422); the caller surfaces the error. Both queries are
+// read again after a refusal too, so that the page names a blocker it did not know.
+// After a success the mutation is pending until the gate is read again, so the button
+// goes from "Signing off..." to "Reopen" with no enabled "Sign off batch" in between.
+// A refusal does not wait for that read, so its reason shows at once.
 export function useSignOffGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.signOffGate(projectId, gateId),
-    onSuccess: (_data, gateId) => {
-      queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
+    onSettled: (_data, error, gateId) => {
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
+      const read = queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
+      return error ? undefined : read;
     },
   });
 }
 
 // Reopen a signed-off batch (#833, VG-US-005). On success the gate's tracker issue
 // is reopened; both the gate and the overview list are invalidated so the button
-// re-reads `signedOff: false` from the server.
+// re-reads `signedOff: false` from the server. As for a sign-off, the mutation is
+// pending until the gate is read again.
 export function useReopenGate(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (gateId: string) => api.reopenGate(projectId, gateId),
     onSuccess: (_data, gateId) => {
-      queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
       queryClient.invalidateQueries({ queryKey: gatesQueryKey(projectId) });
+      return queryClient.invalidateQueries({ queryKey: gateQueryKey(projectId, gateId) });
     },
   });
 }

@@ -1083,6 +1083,11 @@ export interface GateState {
   // issue is closed; a non-passed gate (or one with no active integration / no
   // tracker ref) is `false` by definition.
   signedOff: boolean;
+  // The open issues that block the gate's tracker issue, a fix issue most of all
+  // (#2076, VG-FR-010). While there is one, the server refuses the sign-off. In a
+  // list of gates it is empty on a gate that is not `passed`, because the server
+  // reads the tracker only for a passed gate and for the gate that a request names.
+  openBlockers: string[];
 }
 
 // The list endpoint returns one GateState per verify unit; the single endpoint

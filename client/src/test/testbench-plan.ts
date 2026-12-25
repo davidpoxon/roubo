@@ -35,6 +35,7 @@ export function makeGate(overrides: Partial<GateState> = {}): GateState {
     coveringUnitIds: [],
     blockedBy: [],
     signedOff: false,
+    openBlockers: [],
     ...overrides,
   };
 }

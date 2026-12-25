@@ -1,3 +1,4 @@
+import { Button } from "react-aria-components";
 import type { GateEmptyReason, GateState } from "../../lib/api";
 import GateStateIndicator from "./GateStateIndicator";
 
@@ -12,6 +13,11 @@ import GateStateIndicator from "./GateStateIndicator";
 // in. The host (BatchView) re-fetches the gate via React Query after each mark
 // write, so the status and unresolved sets here flip pending/failed/passed/stale
 // as cases are marked, with no local state of its own.
+//
+// Open blockers (#2076, VG-FR-010): the server refuses to sign off a gate while an
+// open issue blocks it, such as the fix issue filed for a failed case. The panel
+// names each one, whatever the status of the gate is. Roubo hears nothing when such
+// an issue is closed in the tracker, so "Check again" reads the gate again.
 //
 // Lifecycle exclusion (#1176, SATCA-FR-008/FR-011): retiring the case that was
 // holding a gate pending releases the gate, and the released gate then looks
@@ -29,13 +35,42 @@ const EMPTY_REASON_COPY: Record<GateEmptyReason, string> = {
   mixed: "Every declared case was excluded by lifecycle or by the level and type policy.",
 };
 
-export default function GateStatePanel({ gate }: { gate: GateState }) {
+function IdGroup({ label, ids }: { label: string; ids: readonly string[] }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-11 uppercase tracking-label text-text-secondary">{label}</p>
+      {ids.length > 0 ? (
+        <ul aria-label={label} className="flex flex-wrap gap-1.5">
+          {ids.map((id) => (
+            <li
+              key={id}
+              className="font-mono text-11 text-text-body rounded-md bg-bg-hover px-1.5 py-0.5"
+            >
+              {id}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-12 text-text-secondary">None.</p>
+      )}
+    </div>
+  );
+}
+
+export default function GateStatePanel({
+  gate,
+  onCheckAgain,
+  isChecking = false,
+}: {
+  gate: GateState;
+  onCheckAgain: () => void;
+  isChecking?: boolean;
+}) {
   const isPassed = gate.status === "passed";
+  const hasOpenBlockers = gate.openBlockers.length > 0;
   // A gate whose (narrowed) gating set is empty is a structural "nothing to gate
   // on" state, distinct from passed: it must never read as a pass (#912).
   const isNoGatingCases = gate.status === "no_gating_cases";
-  const unresolved = gate.unresolvedCaseIds;
-  const covering = gate.coveringUnitIds;
   // Absent on a response from a server predating #1176; read that as none.
   const lifecycleExcluded = gate.lifecycleExcludedCaseIds ?? [];
   const emptyReason = isNoGatingCases && gate.emptyReason ? gate.emptyReason : null;
@@ -60,44 +95,29 @@ export default function GateStatePanel({ gate }: { gate: GateState }) {
           {emptyReason !== null && ` ${EMPTY_REASON_COPY[emptyReason]}`}
         </p>
       ) : isPassed ? (
-        <p className="text-12 text-text-secondary">All gating cases passed. Nothing outstanding.</p>
+        <p className="text-12 text-text-secondary">
+          All gating cases passed.{" "}
+          {hasOpenBlockers
+            ? "The batch can be signed off when each open blocker is closed."
+            : "Nothing outstanding."}
+        </p>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-11 uppercase tracking-label text-text-secondary">Unresolved cases</p>
-            {unresolved.length > 0 ? (
-              <ul className="flex flex-wrap gap-1.5">
-                {unresolved.map((caseId) => (
-                  <li
-                    key={caseId}
-                    className="font-mono text-11 text-text-body rounded-md bg-bg-hover px-1.5 py-0.5"
-                  >
-                    {caseId}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-12 text-text-secondary">None.</p>
-            )}
-          </div>
+          <IdGroup label="Unresolved cases" ids={gate.unresolvedCaseIds} />
+          <IdGroup label="Covering units" ids={gate.coveringUnitIds} />
+        </div>
+      )}
 
-          <div className="flex flex-col gap-1.5">
-            <p className="text-11 uppercase tracking-label text-text-secondary">Covering units</p>
-            {covering.length > 0 ? (
-              <ul className="flex flex-wrap gap-1.5">
-                {covering.map((unitId) => (
-                  <li
-                    key={unitId}
-                    className="font-mono text-11 text-text-body rounded-md bg-bg-hover px-1.5 py-0.5"
-                  >
-                    {unitId}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-12 text-text-secondary">None.</p>
-            )}
-          </div>
+      {hasOpenBlockers && (
+        <div className="flex items-end justify-between gap-3">
+          <IdGroup label="Open blockers" ids={gate.openBlockers} />
+          <Button
+            onPress={onCheckAgain}
+            isDisabled={isChecking}
+            className="shrink-0 rounded-control border border-border-strong bg-bg-surface px-3 py-1.5 text-13 font-medium text-text-body outline-none transition-colors not-disabled:hover:bg-bg-hover not-disabled:active:bg-bg-pressed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg-surface"
+          >
+            {isChecking ? "Checking..." : "Check again"}
+          </Button>
         </div>
       )}
 
