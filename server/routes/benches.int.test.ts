@@ -800,7 +800,7 @@ describe("the components of a bench", () => {
         await stop().expect(200);
 
         fs.rmSync(inDocker("pulling-db"));
-        expect((await started).body.error).toContain("The start was stopped");
+        expect((await started).body.error).toContain("The start was ended");
         expect(running()).toEqual([]);
       });
 
@@ -815,6 +815,9 @@ describe("the components of a bench", () => {
         fs.writeFileSync(inDocker("no-stop"), "");
         const res = await stop().expect(500);
         expect(res.body.error).toBe(noDocker);
+        expect(ledger.getAllEntries()).toMatchObject([
+          { composeProjects: [getComposeProjectName("p1", 1)] },
+        ]);
 
         fs.rmSync(inDocker("no-stop"));
         await stop().expect(200);

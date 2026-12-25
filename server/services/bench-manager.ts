@@ -4405,7 +4405,8 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
       await stopContainersOf(bench);
     } catch (err) {
       // Without Docker nothing runs, so a second Stop needs none.
-      const isDockerOff = (await dockerService.hasComposeResources(composeProject)) === undefined;
+      const isDockerOff =
+        (await dockerService.readComposeProjectState(composeProject)) === undefined;
       if (couldBeUp || !isDockerOff) {
         for (const pluginId of composeOwners) {
           ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
