@@ -136,6 +136,34 @@ describe("lifecycle-engine runDescriptor", () => {
       expect(h.pm.runProcess).not.toHaveBeenCalled();
     });
 
+    it("runs no init service and no migration when the start is called off before the container is healthy (#2030)", async () => {
+      const starts = new AbortController();
+      const h = setup({ signal: starts.signal });
+      vi.mocked(h.docker.waitForHealthy).mockImplementation(async () => {
+        starts.abort();
+        return true;
+      });
+      const descriptor = {
+        schemaVersion: 1,
+        kind: "docker",
+        composeFile: "docker-compose.yml",
+        service: "postgres",
+        initService: "init",
+        migration: { command: "npm run migrate" },
+      };
+
+      const result = await runDescriptor(descriptor, h.ctx, {
+        processManager: h.pm,
+        docker: h.docker,
+        ledger: h.led,
+      });
+
+      expect(result.status).toBe("error");
+      expect(h.docker.composeUp).toHaveBeenCalled();
+      expect(h.docker.composeRunInit).not.toHaveBeenCalled();
+      expect(h.pm.runProcess).not.toHaveBeenCalled();
+    });
+
     it("drives to error when the container does not become healthy", async () => {
       const h = setup();
       (h.docker.waitForHealthy as ReturnType<typeof vi.fn>).mockResolvedValue(false);

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { constants } from "node:os";
 import treeKill from "tree-kill";
 import type { ComponentLogLine } from "@roubo/shared";
 import { cleanEnv } from "./env.js";
@@ -136,10 +137,13 @@ export function runProcess(
       }, timeoutMs);
     }
 
-    proc.on("close", (code) => {
+    proc.on("close", (code, signal) => {
       managed.alive = false;
-      managed.exitCode = code ?? 0;
-      finish(() => resolve({ exitCode: managed.exitCode ?? 0, timedOut: false }));
+      // A command that a signal ended has no exit code and did not complete, so
+      // it gets the code that a shell gives it.
+      const exitCode = code ?? 128 + (signal ? constants.signals[signal] : 0);
+      managed.exitCode ??= exitCode;
+      finish(() => resolve({ exitCode, timedOut: false }));
     });
 
     proc.on("error", (err) => {

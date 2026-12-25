@@ -18,9 +18,12 @@ vi.mock("dockerode", () => ({
 
 import router from "./benches.js";
 import { takeComponentSnapshot } from "../lib/bench-config.js";
+import { pluginProcessId } from "../lib/plugin-process-id.js";
 import * as benchManager from "../services/bench-manager.js";
 import { removeConsent, upsertConsent } from "../services/plugin-consent-state.js";
-import { stopAllProcesses } from "../services/process-manager.js";
+import * as pluginManager from "../services/plugin-manager.js";
+import { getProcessPid, stopAllProcesses } from "../services/process-manager.js";
+import * as projectRegistry from "../services/project-registry.js";
 import * as state from "../services/state.js";
 import { appWith } from "../test/app.js";
 import { cleared } from "../test/benches.js";
@@ -51,6 +54,7 @@ const runs = (id = "runner", lines = 1) => ({
 });
 
 const url = "/p1/benches/1";
+let repoPath: string;
 let workspacePath: string;
 
 /** A project whose component `backend` runs, with this in its `roubo.yaml` too. */
@@ -62,6 +66,25 @@ function addBench(record: Partial<PersistedBench> = {}, runtime: Partial<Bench> 
   return live.addBench({ id: 1, projectId: "p1", workspacePath, ...record }, runtime);
 }
 
+/** A plugin update refuses the config of `p1`, and then its file stops to parse. */
+function loseConfig(): void {
+  const manifest = pluginManager.getRecord("runner")?.manifest;
+  if (!manifest) throw new Error("the plugin has no manifest");
+  manifest.configSchema = { type: "object", required: ["port"] };
+  projectRegistry.revalidateComponentBindings();
+  delete manifest.configSchema;
+  consoleLines();
+  const file = path.join(live.dir, "repo-p1", ".roubo", "roubo.yaml");
+  fs.writeFileSync(file, "components: [");
+  expect(projectRegistry.reloadConfig("p1").config).toBeUndefined();
+}
+
+/** What a forced removal of `p1` does with its benches. */
+async function removeBenchesByForce(): Promise<void> {
+  await benchManager.removeProjectBenchWorkspaces("p1", path.join(live.dir, "repo-p1"), []);
+  benchManager.dropProjectBenches("p1");
+}
+
 const copyRepository = useRepository((repository) => {
   initRepository(repository);
   // What a remote has is not lost with a bench.
@@ -69,6 +92,7 @@ const copyRepository = useRepository((repository) => {
 });
 
 beforeEach(() => {
+  repoPath = path.join(live.dir, "repo");
   workspacePath = path.join(live.dir, "workspace");
   fs.mkdirSync(workspacePath);
 });
@@ -247,19 +271,16 @@ describe("GET /:projectId/benches/:id", () => {
   });
 });
 
+/** A bench in a worktree of the repository of the project. */
+function addWorktree(components: RouboConfig["components"] = { backend: runs() }): Bench {
+  copyRepository(repoPath);
+  fs.rmdirSync(workspacePath);
+  git(repoPath, "worktree", "add", "-q", "-b", "bench-1", workspacePath);
+  live.addProject("p1", { components }, repoPath);
+  return addBench({ branch: "bench-1" });
+}
+
 describe("DELETE /:projectId/benches/:id", () => {
-  let repoPath: string;
-
-  /** A bench in a worktree of the repository of the project. */
-  function addWorktree(): void {
-    repoPath = path.join(live.dir, "repo");
-    copyRepository(repoPath);
-    fs.rmdirSync(workspacePath);
-    git(repoPath, "worktree", "add", "-q", "-b", "bench-1", workspacePath);
-    live.addProject("p1", { components: { backend: runs() } }, repoPath);
-    addBench();
-  }
-
   const makeDirty = () => fs.writeFileSync(path.join(workspacePath, "new.txt"), "work");
   const branches = () => git(repoPath, "branch", "--format=%(refname:short)").split("\n");
 
@@ -368,6 +389,146 @@ describe("the components of a bench", () => {
     expect([first.pid, second.pid].map(isAlive)).toEqual([false, true]);
     expect(await backendOf("p1")).toMatchObject({ status: "stopped" });
     expect(await backendOf("p2")).toEqual({ status: "running", pid: second.pid });
+  });
+
+  // #2030: they run on, and nothing can ask their plugin for them.
+  describe.each([
+    ["the plugin is disabled", () => pluginManager.disable("runner")],
+    ["the project loses its config", loseConfig],
+  ])("that run when %s", (_, change) => {
+    let pids: number[];
+
+    beforeEach(async () => {
+      addProject({ components: { backend: runs(), worker: runs() } });
+      addBench();
+      await start().expect(200);
+      await start("worker").expect(200);
+      const { backend, worker } = benchManager.getBench("p1", 1)?.components ?? {};
+      pids = [Number(backend.pid), Number(worker.pid)];
+      await change();
+    });
+
+    afterEach(() => pluginManager.enable("runner"));
+
+    it("give their logs", async () => {
+      await vi.waitFor(async () => {
+        const res = await request(app).get(`${url}/components/backend/logs`).expect(200);
+        expect(res.body.logs).toMatchObject([{ text: "line 1" }]);
+      });
+    });
+
+    it("stop one at a time", async () => {
+      await request(app).post(`${url}/components/backend/stop`).expect(200);
+      expect(pids.map(isAlive)).toEqual([false, true]);
+    });
+
+    it("stop with the bench", async () => {
+      await request(app).post(`${url}/stop`).expect(200);
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+
+    it("stop when the bench is cleared", async () => {
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+
+    it("stop when the project is removed by force", async () => {
+      consoleLines();
+      await removeBenchesByForce();
+      expect(pids.map(isAlive)).toEqual([false, false]);
+    });
+  });
+
+  describe.each([
+    ["is ended by the signal", "exec tail -f /dev/null"],
+    [
+      "takes the signal and ends as if it was done",
+      "trap 'exit 0' TERM; while :; do sleep 0.05; done",
+    ],
+  ])("with a setup that runs and %s", (_, rest) => {
+    const inWorkspace = (name: string) => path.join(workspacePath, name);
+    const mainId = pluginProcessId({ pluginId: "runner", projectId: "p1", benchId: 1 }, "backend");
+    let bench: Bench;
+    let started: Promise<unknown>;
+    let setupPid: number;
+
+    beforeEach(async () => {
+      const { plugin, config } = runs();
+      const setup = `echo $$ > setup.tmp; mv setup.tmp setup; ${rest}`;
+      bench = addWorktree({ backend: { plugin, config: { ...config, setup } } });
+      bench.components.backend.setupComplete = false;
+      started = start().then((res) => res);
+      await waitFor(() => fs.existsSync(inWorkspace("setup")));
+      setupPid = Number(fs.readFileSync(inWorkspace("setup"), "utf-8"));
+    });
+
+    it("do not start when the bench is cleared", async () => {
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+      await started;
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
+      expect(bench).toMatchObject({
+        status: "clearing",
+        components: { backend: { status: "stopped" } },
+        notifications: [],
+      });
+      expect(live.persisted("p1", 1)).toBeUndefined();
+    });
+
+    it("do not start when the project is removed by force", async () => {
+      consoleLines();
+      await removeBenchesByForce();
+      await started;
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
+    });
+
+    it("do not start when the bench is cleaned up and set up again", async () => {
+      projectRegistry.updateProjectSettings("p1", {
+        worktreeSource: { branchFromDefault: false, pullLatest: false },
+      });
+      // Another component failed to start, so the bench offers the retry.
+      bench.error = "Component 'worker' failed to start";
+      await request(app).post(`${url}/cleanup-and-retry`).expect(200);
+      await started;
+      await benchManager.whenWorkspaceProvisioned("p1", 1);
+
+      expect(isAlive(setupPid)).toBe(false);
+      expect(getProcessPid(mainId)).toBeUndefined();
+      expect(bench).toMatchObject({ status: "idle", notifications: [] });
+      expect(bench.components.backend).toEqual({
+        name: "backend",
+        status: "stopped",
+        setupComplete: false,
+      });
+      expect(fs.readdirSync(workspacePath)).not.toContain("setup");
+
+      // It can start again. Clear ends that start before the next test.
+      await request(app).post(`${url}/start`).expect(200);
+      await request(app).delete(`${url}?removeWorkspace=false`).expect(202);
+      await cleared("p1", 1);
+    });
+  });
+
+  it("show as stopped when they end while their plugin is disabled", async () => {
+    addProject();
+    addBench();
+    await start().expect(200);
+    await pluginManager.disable("runner");
+    try {
+      const backend = () => benchManager.getBench("p1", 1)?.components.backend;
+      process.kill(Number(backend()?.pid), "SIGKILL");
+      await vi.waitFor(async () => {
+        await benchManager.refreshComponentStatuses();
+        expect(backend()?.status).toBe("stopped");
+      });
+    } finally {
+      await pluginManager.enable("runner");
+    }
   });
 
   it("do not start in a bench with no workspace", async () => {
@@ -634,6 +795,18 @@ describe("the container of a component", () => {
     expect(res.status).toBe(status);
     expect(res.body).toMatchObject(answer);
     expect(live.persisted("p1", 1)?.ports).toEqual({ backend: 5000 });
+  });
+
+  // #2030: with no plugin there is no descriptor, and no process of its own.
+  it("runs on when the plugin of the component is disabled", async () => {
+    await assign({ containerId: "0123456789ab", component: "backend" }).expect(200);
+    await pluginManager.disable("runner");
+    try {
+      await benchManager.refreshComponentStatuses();
+      expect(benchManager.getBench("p1", 1)?.components.backend.status).toBe("running");
+    } finally {
+      await pluginManager.enable("runner");
+    }
   });
 
   it("is not taken away twice", async () => {

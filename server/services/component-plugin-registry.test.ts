@@ -26,7 +26,7 @@ const consentMocks = vi.hoisted(() => ({
 
 vi.mock("./plugin-consent-state.js", () => consentMocks);
 
-import { resolveBinding, isNotBound } from "./component-plugin-registry.js";
+import { boundPluginId, resolveBinding, isNotBound } from "./component-plugin-registry.js";
 import { makeManifest, makePluginRecord } from "../../shared/test/plugins.js";
 
 // The record of an installed component plugin that is healthy.
@@ -235,4 +235,30 @@ describe("resolveBinding", () => {
     const result = resolveBinding("proj", "__proto__");
     expect(result).toEqual({ reason: "unknown-component" });
   });
+});
+
+describe("boundPluginId", () => {
+  beforeEach(() => {
+    projectRegistryMocks.getProject.mockReturnValue(
+      makeProject({ components: { db: { plugin: { id: "new-plugin" } } } }),
+    );
+  });
+
+  it("reads the config of the project when it gets no definitions", () => {
+    expect(boundPluginId("proj", "db")).toBe("new-plugin");
+  });
+
+  // A bench keeps the definitions it was set up with, and its processes run
+  // under the plugin that those name.
+  it("reads the definitions it gets and not the config that came later", () => {
+    const definitions = { db: { plugin: { id: "old-plugin" } } };
+    expect(boundPluginId("proj", "db", definitions)).toBe("old-plugin");
+  });
+
+  it.each(["web", "__proto__", "constructor"])(
+    "gives nothing for %s, which has no definition",
+    (name) => {
+      expect(boundPluginId("proj", name)).toBeUndefined();
+    },
+  );
 });

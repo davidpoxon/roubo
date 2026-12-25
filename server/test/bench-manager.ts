@@ -176,12 +176,16 @@ vi.mock("../services/git-helpers.js", () => ({
 // LifecycleEngine (not mocked) then drives the mocked process-manager / docker
 // exactly as the built-in path did. The default test fixtures bind `process`
 // components to plugin id "process" and `database` components to "database".
+const pluginOf = vi.hoisted(
+  () => (componentName: string) =>
+    componentName === "db" || componentName === "database" ? "database" : "process",
+);
 vi.mock("../services/component-plugin-registry.js", () => ({
-  resolveBinding: vi.fn((_projectId: string, componentName: string) => {
-    const pluginId =
-      componentName === "db" || componentName === "database" ? "database" : "process";
-    return { pluginId, connection: {} };
-  }),
+  boundPluginId: (_projectId: string, componentName: string) => pluginOf(componentName),
+  resolveBinding: vi.fn((_projectId: string, componentName: string) => ({
+    pluginId: pluginOf(componentName),
+    connection: {},
+  })),
   isNotBound: (value: unknown) =>
     !!value && typeof value === "object" && "reason" in (value as Record<string, unknown>),
 }));
@@ -265,12 +269,14 @@ export function useBenchManager() {
     // prior test's failure override (e.g. setup exitCode 1, or a not-bound
     // resolveBinding) never leaks across the shared module instance.
     vi.mocked(componentRegistry.resolveBinding).mockImplementation(
-      (_projectId: string, componentName: string) => {
-        const pluginId =
-          componentName === "db" || componentName === "database" ? "database" : "process";
-        return { pluginId, connection: {} as never };
-      },
+      (_projectId: string, componentName: string) => ({
+        pluginId: pluginOf(componentName),
+        connection: {} as never,
+      }),
     );
+    // The ledger lists nothing unless a test says otherwise.
+    vi.mocked(ledgerService.getAllEntries).mockReturnValue([]);
+    vi.mocked(ledgerService.getEntry).mockReturnValue(undefined);
     // No source serves anything unless a test says otherwise, so a stray
     // not-installed binding degrades to the plain dead end rather than inheriting a
     // previous test's serving sources.

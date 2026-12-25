@@ -181,6 +181,8 @@ vi.mock("./services/terminal.js", () => ({
 // The registry resolves each component to its bound plugin id + a stub live
 // connection; identity is all the engine needs. `db` -> database, `api` -> process.
 vi.mock("./services/component-plugin-registry.js", () => ({
+  boundPluginId: (_projectId: string, componentName: string) =>
+    componentName === DB_COMPONENT ? DB_PLUGIN_ID : API_PLUGIN_ID,
   resolveBinding: vi.fn((_projectId: string, componentName: string) => {
     const pluginId = componentName === DB_COMPONENT ? DB_PLUGIN_ID : API_PLUGIN_ID;
     return { pluginId, connection: {} };

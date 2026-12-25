@@ -14,7 +14,6 @@ import {
   sseService,
   fs,
   pluginManager,
-  componentRegistry,
   setupCreateBenchMocks,
   setupDockerServiceMocks,
   setupProcessMocks,
@@ -58,7 +57,11 @@ describe("teardownBench", () => {
     expect(benchManager.getBench("test-project", 1)).toBeUndefined();
   });
 
-  it("stops all processes and docker services", async () => {
+  // #2030: a project can lose its config while a bench runs.
+  it.each([
+    ["with its config", true],
+    ["with no config left", false],
+  ])("stops all processes and docker services of a project %s", async (_, hasConfig) => {
     const config = makeConfig({
       components: {
         db: {
@@ -71,7 +74,7 @@ describe("teardownBench", () => {
         },
       },
     });
-    setupExistingBench({ config, ports: { db: 5432, backend: 5001 } });
+    const project = setupExistingBench({ config, ports: { db: 5432, backend: 5001 } });
     setupProcessMocks();
     setupDockerServiceMocks();
 
@@ -79,6 +82,11 @@ describe("teardownBench", () => {
     // teardown consults (the plugin's output) instead of config docker-fields.
     await benchManager.startComponent("test-project", 1, "db");
     await benchManager.startComponent("test-project", 1, "backend");
+    vi.mocked(processManager.stopProcess).mockClear();
+    if (!hasConfig) {
+      const invalid = { ...project, config: undefined, configValid: false };
+      vi.mocked(projectRegistry.getProject).mockReturnValue(invalid);
+    }
 
     benchManager.teardownBench("test-project", 1);
     await oneTurn();
@@ -86,6 +94,61 @@ describe("teardownBench", () => {
     expect(processManager.stopProcess).not.toHaveBeenCalledWith("database:test-project:1:db");
     expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:backend");
     expect(dockerService.composeDown).toHaveBeenCalled();
+  });
+
+  describe("what only the ledger lists (#2030)", () => {
+    const tunnel = "process:test-project:1:tunnel";
+    const composeProject = "roubo-test-project-bench-1";
+
+    beforeEach(() => {
+      // No component was started, so there is no cached descriptor.
+      setupExistingBench();
+      setupProcessMocks();
+      vi.mocked(dockerService.getComposeProjectName).mockReturnValue(composeProject);
+      vi.mocked(ledgerService.getAllEntries).mockReturnValue([
+        {
+          pluginId: "process",
+          projectId: "test-project",
+          benchId: 1,
+          processIds: [tunnel],
+          composeProjects: [composeProject],
+        },
+      ]);
+    });
+
+    it("stops with a clear", async () => {
+      const { teardownSteps } = benchManager.teardownBench("test-project", 1);
+      await oneTurn();
+
+      expect(teardownSteps).toContainEqual(
+        expect.objectContaining({ id: "docker-down", status: "done" }),
+      );
+      expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
+      expect(dockerService.composeDownByProject).toHaveBeenCalledWith(composeProject);
+    });
+
+    it("stops with the bench", async () => {
+      await benchManager.stopAllComponents("test-project", 1);
+
+      expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
+    });
+
+    it("stops with a retry", async () => {
+      vi.mocked(fs.default.existsSync).mockReturnValue(false);
+      const bench = benchManager.getBench("test-project", 1);
+      if (!bench) throw new Error("expected bench");
+      bench.error = "workspace error";
+
+      await benchManager.cleanupAndRetryBench("test-project", 1);
+
+      expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
+    });
+
+    it("stops with a forced unregister", async () => {
+      await benchManager.removeProjectBenchWorkspaces("test-project", "/repos/test-project", []);
+
+      expect(processManager.stopProcess).toHaveBeenCalledWith(tunnel);
+    });
   });
 
   it("removes worktree and branch when removeWorktree=true", async () => {
@@ -371,6 +434,8 @@ describe("teardownBench", () => {
       }),
     );
     errorSpy.mockRestore();
+    expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+    await oneTurn();
   });
 
   it("transitions bench to error state when branch delete fails", async () => {
@@ -959,10 +1024,15 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       hold.release();
 
       await expect(retry).rejects.toThrow(/being unregistered/);
+      // The retry has ended, and the removal still stops the bench (#2030).
+      expect(() => benchManager.startAllComponents("test-project", 1)).toThrow(/being stopped/);
       await removal;
       await oneTurn();
 
       expect(worktreeAdds()).toHaveLength(0);
+      // The caller drops the bench now. If it cannot, the bench can start again.
+      expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+      await oneTurn();
     });
   });
 
@@ -1040,7 +1110,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         order.push("compose down");
       });
       // Another project's bench 1 has its own rows, which must survive (#1499).
-      vi.mocked(ledgerService.getAllEntries).mockReturnValueOnce([
+      vi.mocked(ledgerService.getAllEntries).mockReturnValue([
         {
           pluginId: "database",
           projectId: "test-project",
@@ -1152,7 +1222,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
         processIds: [],
         composeProjects: ["roubo-test-project-bench-1"],
       };
-      vi.mocked(ledgerService.getAllEntries).mockReturnValueOnce([row]).mockReturnValueOnce([row]);
+      vi.mocked(ledgerService.getAllEntries).mockReturnValue([row]);
 
       await benchManager.removeProjectBenchWorkspaces("test-project", "/repos/test-project", [
         { id: 1, workspacePath },
@@ -1180,12 +1250,9 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       vi.mocked(terminalService.destroyBenchSessions).mockImplementationOnce(() => {
         throw new Error("pty boom");
       });
-      vi.mocked(componentRegistry.resolveBinding).mockImplementationOnce(() => {
-        throw new Error("binding boom");
-      });
       vi.mocked(processManager.stopProcess).mockRejectedValueOnce(new Error("kill boom"));
       vi.mocked(dockerService.composeDown).mockRejectedValueOnce(new Error("down boom"));
-      vi.mocked(ledgerService.getAllEntries).mockReturnValueOnce([
+      vi.mocked(ledgerService.getAllEntries).mockReturnValue([
         {
           pluginId: "database",
           projectId: "test-project",
@@ -1194,6 +1261,9 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
           composeProjects: ["roubo-test-project-bench-1"],
         },
       ]);
+      vi.mocked(ledgerService.getAllEntries).mockImplementationOnce(() => {
+        throw new Error("ledger boom");
+      });
       const warn = vi.mocked(console.warn);
       warn.mockClear();
 
@@ -1208,7 +1278,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       const warnings = warn.mock.calls.map((c) => String(c[0]));
 
       expect(leftovers).toEqual([]);
-      for (const boom of ["pty boom", "binding boom", "kill boom", "down boom"]) {
+      for (const boom of ["pty boom", "ledger boom", "kill boom", "down boom"]) {
         expect(warnings.some((w) => w.includes("Force unregister") && w.includes(boom))).toBe(true);
       }
       // The failures on bench 1 stop neither bench 1's other steps nor bench 7.

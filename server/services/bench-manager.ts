@@ -47,7 +47,12 @@ import * as pluginManager from "./plugin-manager.js";
 import * as pluginSwapState from "./plugin-swap-state.js";
 import { validateComponentBindings } from "./component-binding-validator.js";
 import * as marketplace from "./marketplace.js";
-import { resolveBinding, isNotBound, type NotBound } from "./component-plugin-registry.js";
+import {
+  boundPluginId,
+  resolveBinding,
+  isNotBound,
+  type NotBound,
+} from "./component-plugin-registry.js";
 import { runDescriptor, type LifecycleContext } from "./lifecycle-engine.js";
 import type { ProvisionDescriptor } from "@roubo/shared/provision-descriptor-schema";
 import * as componentLogStore from "./component-log-store.js";
@@ -254,6 +259,27 @@ function processId(projectId: string, benchId: number, component: string): strin
 function resolveBenchBinding(projectId: string, benchId: number, componentName: string) {
   const snapshot = benches.get(benchKey(projectId, benchId))?.componentSnapshot;
   return resolveBinding(projectId, componentName, snapshot?.components);
+}
+
+/**
+ * The plugin of a component of a bench, whether that plugin runs or not. What
+ * looks for the process of a component asks here, and not `resolveBenchBinding`:
+ * the process runs on when its plugin is disabled, or when the project has no
+ * valid config (#2030). With no definition left, the ledger names the plugin
+ * whose process it lists for the component.
+ */
+function benchPluginId(
+  projectId: string,
+  benchId: number,
+  componentName: string,
+): string | undefined {
+  const snapshot = benches.get(benchKey(projectId, benchId))?.componentSnapshot;
+  return (
+    boundPluginId(projectId, componentName, snapshot?.components) ??
+    ledgerRowsOf(projectId, benchId).find(({ pluginId, processIds }) =>
+      processIds.includes(pluginProcessId({ pluginId, projectId, benchId }, componentName)),
+    )?.pluginId
+  );
 }
 
 /**
@@ -1029,7 +1055,7 @@ function extractWorkspacePermissions(projectId: string, workspacePath: string): 
 }
 
 function makeTeardownSteps(
-  components: Record<string, ComponentConfig>,
+  componentNames: string[],
   hasDockerComponents: boolean,
   removeWorkspace: boolean,
 ): ProvisioningStep[] {
@@ -1040,7 +1066,7 @@ function makeTeardownSteps(
   // process-stop step is shown whenever the bench has any components: stopping a
   // component's engine-spawned process is a no-op when none exists, and a
   // docker-backed component is additionally torn down by the docker-down step.
-  if (Object.keys(components).length > 0) {
+  if (componentNames.length > 0) {
     steps.push({
       id: "stop-components",
       label: "Stopping components",
@@ -1073,11 +1099,73 @@ function makeTeardownSteps(
 /**
  * True while a bench is still tracked in the in-memory map. Goes false the moment
  * teardown calls `benches.delete` (right after it removes the bench from state.json),
- * so background writers can gate their persists on it to avoid resurrecting a bench
- * that was cleared mid-flight. See issue-assignment guarded writes.
+ * so background writers can gate their persists on it: a write for a bench that was
+ * cleared mid-flight could overwrite a new bench that has taken its id since. See
+ * issue-assignment guarded writes.
  */
 export function isBenchLive(projectId: string, benchId: number): boolean {
   return benches.has(benchKey(projectId, benchId));
+}
+
+/**
+ * Calls off what each bench starts (#2030). Clear, a forced unregister of the
+ * project and Cleanup & Retry stop what runs, and a start that waits for one of
+ * those, such as for a setup, would start its next process after that. So they
+ * abort the signal first. A start that sees it launches nothing more, and writes
+ * no status and no record of the bench.
+ */
+const startAborts = new WeakMap<Bench, AbortController>();
+
+function startAbort(bench: Bench): AbortController {
+  const existing = startAborts.get(bench);
+  if (existing) return existing;
+  const controller = new AbortController();
+  startAborts.set(bench, controller);
+  return controller;
+}
+
+/** How many operations stop a bench now: a removal of the project can overlap a retry. */
+const startHolds = new WeakMap<Bench, number>();
+
+/** Calls off the starts of a bench, and refuses a new one until `allowStarts`. */
+function callOffStarts(bench: Bench): void {
+  startHolds.set(bench, (startHolds.get(bench) ?? 0) + 1);
+  startAbort(bench).abort();
+  // An imperative plugin starts its processes itself, through the broker.
+  pluginManager.unregisterBrokerContextsOfBench(bench.projectId, bench.id);
+}
+
+/**
+ * Ends one `callOffStarts`, for a bench that stays. When the last one ends, the
+ * bench can start again, and shows that nothing starts now: a start that was
+ * called off writes nothing.
+ */
+function allowStarts(bench: Bench): void {
+  const holds = (startHolds.get(bench) ?? 1) - 1;
+  if (holds > 0) {
+    startHolds.set(bench, holds);
+    return;
+  }
+  startHolds.delete(bench);
+  startAborts.delete(bench);
+  for (const component of Object.values(bench.components)) {
+    if (component.startedAt && component.status !== "error") markComponentStopped(component);
+  }
+  cancelOpenSteps(bench.provisioningSteps);
+  if (bench.status === "preparing") {
+    bench.status = "error";
+    bench.error ??= "The start of the bench was stopped.";
+  }
+}
+
+function cancelOpenSteps(steps: ProvisioningStep[]): void {
+  for (const step of steps) {
+    if (step.status === "running" || step.status === "pending") step.status = "cancelled";
+  }
+}
+
+function startsAreCalledOff(bench: Bench): boolean {
+  return startAborts.get(bench)?.signal.aborted === true;
 }
 
 /**
@@ -1178,9 +1266,12 @@ export async function removeProjectBenchWorkspaces(
   persisted: { id: number; workspacePath: string }[],
 ): Promise<{ leftovers: string[] }> {
   unregisteringProjects.add(projectId);
+  const own = [...benches.values()].filter((bench) => bench.projectId === projectId);
+  own.forEach(callOffStarts);
   try {
     return await removeWorkspacesOf(projectId, repoPath, persisted);
   } finally {
+    own.forEach(allowStarts);
     unregisteringProjects.delete(projectId);
   }
 }
@@ -1276,22 +1367,24 @@ async function stopBenchForUnregister(
 
   // A docker-backed component is left for compose down, as in Clear (#663).
   const dockerComposeFiles = new Set<string>();
+  const processIds = new Set<string>();
   for (const name of componentNames) {
     const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
     if (descriptor?.kind === "docker") {
       dockerComposeFiles.add(descriptor.composeFile);
       continue;
     }
-    const ids = [processId(projectId, benchId, name)];
-    await attempt(`resolving component ${name}'s plugin`, () => {
-      const binding = resolveBenchBinding(projectId, benchId, name);
-      if (!isNotBound(binding)) {
-        ids.unshift(pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, name));
-      }
+    processIds.add(processId(projectId, benchId, name));
+    await attempt(`finding the plugin of component ${name}`, () => {
+      const pluginId = benchPluginId(projectId, benchId, name);
+      if (pluginId) processIds.add(pluginProcessId({ pluginId, projectId, benchId }, name));
     });
-    for (const id of ids) {
-      await attempt(`stopProcess(${id})`, () => processManager.stopProcess(id));
-    }
+  }
+  await attempt("reading the ledger", () => {
+    for (const id of ledgerProcessIds(projectId, benchId)) processIds.add(id);
+  });
+  for (const id of processIds) {
+    await attempt(`stopProcess(${id})`, () => processManager.stopProcess(id));
   }
 
   const composeProject = dockerService.getComposeProjectName(projectId, benchId);
@@ -1304,12 +1397,7 @@ async function stopBenchForUnregister(
   let recorded = false;
   if (dockerComposeFiles.size === 0) {
     await attempt("reading the ledger", () => {
-      recorded = ledger
-        .getAllEntries()
-        .some(
-          (e) =>
-            isLedgerRowOfBench(e, projectId, benchId) && e.composeProjects.includes(composeProject),
-        );
+      recorded = isComposeProjectInLedger(projectId, benchId);
     });
   }
   if (dockerComposeFiles.size > 0 && fs.existsSync(workspacePath)) {
@@ -1630,14 +1718,20 @@ async function runComponentsInOrder(
   // dispatched but its lifecycle reported `error`) still halts, resilient or not.
   resilient = false,
 ): Promise<void> {
+  const { signal } = startAbort(bench);
+  if (signal.aborted) return;
   // Bench-level setup (e.g. `npm ci` at the monorepo root). Gated on the
   // `bench-setup` step being seeded onto bench.provisioningSteps, which only
   // happens on bench-level Start, and only while the command has not yet run to
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
-    if (!isBenchLive(bench.projectId, bench.id)) return;
     updateStep(bench.provisioningSteps, "bench-setup", "running");
     const result = await runBenchSetupCommand(bench, config, bench.workspacePath);
+    // The setup command can run for up to ten minutes, which is ample time for
+    // the operator to press Clear. A persist below for a bench that is gone could
+    // overwrite a new bench that has taken its id since, with the branch, ports
+    // and workspace of the cleared one.
+    if (signal.aborted) return;
     if (result.code !== 0) {
       const errorMsg = result.stderr || `Bench setup failed with exit code ${result.code}`;
       updateStep(bench.provisioningSteps, "bench-setup", "error", errorMsg);
@@ -1648,13 +1742,6 @@ async function runComponentsInOrder(
     updateStep(bench.provisioningSteps, "bench-setup", "done");
     // Setup succeeded: record it so a later Start skips it (#997). A failure
     // returns above without setting the flag, so the next Start retries.
-    //
-    // Re-check liveness first: the setup command above can run for up to ten
-    // minutes, which is ample time for the operator to press Clear. Persisting
-    // unguarded would re-add the removed record, and because updateBench filters
-    // then pushes on (projectId, id), it would overwrite a new bench that had
-    // since reused this id with the cleared bench's branch, ports and workspace.
-    if (!isBenchLive(bench.projectId, bench.id)) return;
     bench.benchSetupComplete = true;
     stateService.updateBench(stateService.toPersistedBench(bench));
   }
@@ -1670,8 +1757,6 @@ async function runComponentsInOrder(
       throw new BenchError(`Invalid component name '${name}'`, "INVALID_COMPONENT");
     }
 
-    if (!isBenchLive(bench.projectId, bench.id)) return;
-
     const componentStatus = bench.components[name];
     updateStep(bench.provisioningSteps, `${COMPONENT_STEP_PREFIX}${name}`, "running");
 
@@ -1680,14 +1765,19 @@ async function runComponentsInOrder(
     // pushes phases through reportStatus into componentStatus.
     componentStatus.phases = [];
 
+    let failure: Error | undefined;
     try {
-      await launchComponent(bench.projectId, bench.id, name);
+      await launchComponent(bench, name, signal);
     } catch (err) {
+      failure = err as Error;
+    }
+    if (signal.aborted) return;
+    if (failure) {
       // provisionComponent throws when the component's plugin cannot be
       // dispatched (unbound / unconsented / plugin not running) or a launch fails.
       // Record the failure on the provisioning step in every case so the stuck
       // `running` step never survives (#991, AC4).
-      const message = (err as Error).message;
+      const message = failure.message;
       const cs = bench.components[name];
       updateStep(bench.provisioningSteps, `${COMPONENT_STEP_PREFIX}${name}`, "error", message);
       if (!resilient) {
@@ -1708,7 +1798,7 @@ async function runComponentsInOrder(
         bench.status = "idle";
         updateBenchStatus(bench);
         sseService.broadcastBenchStatus(bench);
-        throw err;
+        throw failure;
       }
       // Bench-level Start records the error and continues so a sibling whose plugin
       // IS available (e.g. a translate-less deploy component) still launches (#887).
@@ -2198,19 +2288,24 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   }
 
   const project = projectRegistry.getProject(projectId);
-  const components = configOfBench(bench)?.components ?? {};
+  // The components that the bench has, and not the ones of the config: the
+  // project may have none by now (#2030).
+  const componentNames = Object.keys(bench.components);
   // Whether any component the engine provisioned this bench is docker-backed,
   // read from the cached descriptors (the plugin's output) rather than a config
   // docker-field (#663, NFR-006). A never-started bench has no descriptors, so
   // its teardown shows no docker-down step, matching prior behaviour for benches
-  // that never brought a container up.
-  const hasDockerComponents = Object.keys(components).some(
-    (name) =>
-      componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
-  );
+  // that never brought a container up. Assigning a container drops the
+  // descriptor and leaves the compose project up, so the ledger counts too.
+  const hasDockerComponents =
+    isComposeProjectInLedger(projectId, benchId) ||
+    componentNames.some(
+      (name) =>
+        componentDescriptors.get(descriptorKindKey(projectId, benchId, name))?.kind === "docker",
+    );
 
   bench.status = "clearing";
-  bench.teardownSteps = makeTeardownSteps(components, hasDockerComponents, removeWorkspace);
+  bench.teardownSteps = makeTeardownSteps(componentNames, hasDockerComponents, removeWorkspace);
   // A bench whose variant has a host shows that host's teardown as its first
   // step. Every other bench keeps exactly the steps it had before.
   const variantTeardownLabel = variantHosts.teardownLabel(bench);
@@ -2220,13 +2315,10 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // Stop in-flight worktree provisioning now; runTeardownBackground waits for it
   // to settle before removing anything (#1433).
   provisioningAborts.get(key)?.abort();
+  callOffStarts(bench);
 
   // Mark any in-flight provisioning steps as cancelled for UI feedback
-  for (const step of bench.provisioningSteps) {
-    if (step.status === "running" || step.status === "pending") {
-      step.status = "cancelled";
-    }
-  }
+  cancelOpenSteps(bench.provisioningSteps);
 
   void runTeardownBackground(bench, project, removeWorkspace);
   return bench;
@@ -2301,13 +2393,18 @@ async function runTeardownBackground(
       for (const name of Object.keys(bench.components)) {
         const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
         if (descriptor?.kind === "docker") continue;
-        const binding = resolveBenchBinding(projectId, benchId, name);
-        if (!isNotBound(binding)) {
-          await processManager.stopProcess(componentProcessId(binding.pluginId, bench, name));
+        const pluginId = benchPluginId(projectId, benchId, name);
+        if (pluginId) {
+          await processManager.stopProcess(componentProcessId(pluginId, bench, name));
         }
         await processManager.stopProcess(processId(projectId, benchId, name));
         bench.components[name].status = "stopped";
         bench.components[name].containerId = undefined;
+      }
+      // What the ledger still lists runs too: a process that a plugin started
+      // under a name of its own, or a setup or a migration.
+      for (const id of ledgerProcessIds(projectId, benchId)) {
+        await processManager.stopProcess(id);
       }
       updateStep(bench.teardownSteps, "stop-components", "done");
     }
@@ -2318,11 +2415,11 @@ async function runTeardownBackground(
     if (bench.teardownSteps.some((s) => s.id === "docker-down")) {
       updateStep(bench.teardownSteps, "docker-down", "running");
       const downedComposeFiles = new Set<string>();
+      const projectName = dockerService.getComposeProjectName(projectId, benchId);
       for (const name of Object.keys(bench.components)) {
         const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
         if (descriptor?.kind !== "docker") continue;
         if (!downedComposeFiles.has(descriptor.composeFile)) {
-          const projectName = dockerService.getComposeProjectName(projectId, benchId);
           await dockerService.composeDown(projectName, descriptor.composeFile, bench.workspacePath);
           downedComposeFiles.add(descriptor.composeFile);
         }
@@ -2331,6 +2428,7 @@ async function runTeardownBackground(
           bench.components[name].containerId = undefined;
         }
       }
+      if (downedComposeFiles.size === 0) await dockerService.composeDownByProject(projectName);
       updateStep(bench.teardownSteps, "docker-down", "done");
     }
 
@@ -2426,6 +2524,7 @@ async function runTeardownBackground(
         : "Nothing was left behind on disk.") +
       `\nThe bench was kept, so you can clear it again to retry.`;
     bench.status = "error";
+    allowStarts(bench);
     notificationService.createNotification(bench, "bench-error", undefined, {
       leftoverWorkspacePath,
       leftoverBranch,
@@ -2504,6 +2603,24 @@ function ledgerRowBench(entry: ResourceOwnershipEntry): string {
   return entry.projectId === undefined
     ? `bench ${entry.benchId}`
     : `project '${entry.projectId}' bench ${entry.benchId}`;
+}
+
+/** The ledger rows of a bench, one for each plugin that started something in it. */
+function ledgerRowsOf(projectId: string, benchId: number): ResourceOwnershipEntry[] {
+  return ledger.getAllEntries().filter((entry) => isLedgerRowOfBench(entry, projectId, benchId));
+}
+
+/** The processes that the ledger lists for a bench, of every plugin. */
+function ledgerProcessIds(projectId: string, benchId: number): string[] {
+  return ledgerRowsOf(projectId, benchId).flatMap((entry) => entry.processIds);
+}
+
+/** Whether the ledger lists the compose project of a bench, so it can be up. */
+function isComposeProjectInLedger(projectId: string, benchId: number): boolean {
+  const composeProject = dockerService.getComposeProjectName(projectId, benchId);
+  return ledgerRowsOf(projectId, benchId).some((entry) =>
+    entry.composeProjects.includes(composeProject),
+  );
 }
 
 /**
@@ -2657,7 +2774,7 @@ export async function handleComponentPluginRestarted(pluginId: string): Promise<
       // since pushed it to `error`, AC2). Either signal means "recover it".
       const wasPending = pending?.has(recoveryHandle(bench, name)) ?? false;
       if (priorStatus !== "running" && priorStatus !== "starting" && !wasPending) continue;
-      await launchComponent(bench.projectId, bench.id, name).catch((err) => {
+      await launchComponent(bench, name, startAbort(bench).signal).catch((err) => {
         console.warn(
           `[bench-manager] post-restart re-provision: launchComponent(${name}) failed for ` +
             `plugin '${pluginId}' bench ${bench.id}: ${err}`,
@@ -2939,48 +3056,54 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   const priorConfig = benchConfig(bench, project.config);
   assertNotUnregistering(projectId);
 
-  // Clean up stale resources
-  terminalService.destroyBenchSessions(projectId, benchId);
+  callOffStarts(bench);
+  try {
+    // Clean up stale resources
+    terminalService.destroyBenchSessions(projectId, benchId);
 
-  // Stop every component's engine-spawned process (a no-op for docker-backed
-  // components); no component-type / docker-field branch in core (#663).
-  for (const name of Object.keys(bench.components)) {
-    const binding = resolveBenchBinding(projectId, benchId, name);
-    if (!isNotBound(binding)) {
-      await processManager
-        .stopProcess(componentProcessId(binding.pluginId, bench, name))
-        .catch(() => {});
+    // Stop every component's engine-spawned process (a no-op for docker-backed
+    // components); no component-type / docker-field branch in core (#663).
+    for (const name of Object.keys(bench.components)) {
+      const pluginId = benchPluginId(projectId, benchId, name);
+      if (pluginId) {
+        await processManager.stopProcess(componentProcessId(pluginId, bench, name)).catch(() => {});
+      }
+      await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
     }
-    await processManager.stopProcess(processId(projectId, benchId, name)).catch(() => {});
-  }
+    for (const id of ledgerProcessIds(projectId, benchId)) {
+      await processManager.stopProcess(id).catch(() => {});
+    }
 
-  if (fs.existsSync(bench.workspacePath)) {
-    const downedComposeFiles = new Set<string>();
-    for (const name of Object.keys(priorConfig.components)) {
-      const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
-      if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
-        const projectName = dockerService.getComposeProjectName(projectId, benchId);
-        await dockerService
-          .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
-          .catch(() => {});
-        downedComposeFiles.add(descriptor.composeFile);
+    if (fs.existsSync(bench.workspacePath)) {
+      const downedComposeFiles = new Set<string>();
+      for (const name of Object.keys(priorConfig.components)) {
+        const descriptor = componentDescriptors.get(descriptorKindKey(projectId, benchId, name));
+        if (descriptor?.kind === "docker" && !downedComposeFiles.has(descriptor.composeFile)) {
+          const projectName = dockerService.getComposeProjectName(projectId, benchId);
+          await dockerService
+            .composeDown(projectName, descriptor.composeFile, bench.workspacePath)
+            .catch(() => {});
+          downedComposeFiles.add(descriptor.composeFile);
+        }
       }
     }
+
+    extractWorkspacePermissions(projectId, bench.workspacePath);
+
+    // A directory rmSync cannot remove is logged by the helper; the re-provision's
+    // own pre-flight then retries it, so it is not fatal here.
+    await removeBenchWorktree(project.repoPath, bench.workspacePath, {
+      benchId,
+      strict: true,
+      label: "Cleanup & Retry",
+    });
+    stateService.removeBench(projectId, benchId);
+    // A forced unregister may have started during the awaits above. Its removal
+    // would not see the worktree this retry is about to add (#1435).
+    assertNotUnregistering(projectId);
+  } finally {
+    allowStarts(bench);
   }
-
-  extractWorkspacePermissions(projectId, bench.workspacePath);
-
-  // A directory rmSync cannot remove is logged by the helper; the re-provision's
-  // own pre-flight then retries it, so it is not fatal here.
-  await removeBenchWorktree(project.repoPath, bench.workspacePath, {
-    benchId,
-    strict: true,
-    label: "Cleanup & Retry",
-  });
-  stateService.removeBench(projectId, benchId);
-  // A forced unregister may have started during the awaits above. Its removal
-  // would not see the worktree this retry is about to add (#1435).
-  assertNotUnregistering(projectId);
 
   // Reset bench state for re-provisioning. The workspace is set up again from
   // scratch, so the bench takes a new snapshot of the live definitions, as
@@ -3409,6 +3532,7 @@ async function provisionComponent(
   projectId: string,
   benchId: number,
   componentName: string,
+  signal: AbortSignal,
 ): Promise<void> {
   const bench = getBench(projectId, benchId);
   if (!bench) throw new BenchError(`Bench not found`, "NOT_FOUND");
@@ -3466,6 +3590,7 @@ async function provisionComponent(
       bench,
       buildBenchContext(projectId, benchId, componentName, root, tplCtx.ports, resolvedEnv),
       componentStatus,
+      signal,
     );
     return;
   }
@@ -3512,6 +3637,7 @@ async function provisionComponent(
         },
       });
     } catch (err) {
+      if (signal.aborted) return;
       // `translate` can push a status before it throws, and a push REPLACES
       // bench.components[name], so the failure goes on the live entry (#1922).
       const failed = bench.components[componentName] ?? componentStatus;
@@ -3523,6 +3649,7 @@ async function provisionComponent(
       return;
     }
 
+    if (signal.aborted) return;
     if (rawDescriptor && typeof rawDescriptor === "object" && "kind" in rawDescriptor) {
       componentDescriptors.set(
         descriptorKindKey(projectId, benchId, componentName),
@@ -3535,6 +3662,7 @@ async function provisionComponent(
   // split above (#887), so the broker is already live for this launch: a
   // privileged call this component's plugin makes accumulates an AuditEntry into
   // THIS bench's AuditLog. Dropped on bench teardown alongside clearAuditLog.
+  const report = buildReportStatus(projectId, benchId);
   const lifecycleCtx: LifecycleContext = {
     pluginId: binding.pluginId,
     projectId,
@@ -3542,7 +3670,9 @@ async function provisionComponent(
     componentName,
     workspacePath: root,
     ports: tplCtx.ports,
-    reportStatus: buildReportStatus(projectId, benchId),
+    reportStatus: (status) => {
+      if (!signal.aborted) report(status);
+    },
     // Forward the engine-driven compose / init / migration output into the
     // component log store so a plugin-backed docker component surfaces logs at
     // GET .../components/:name/logs; a declarative database plugin never calls
@@ -3550,6 +3680,7 @@ async function provisionComponent(
     // (AC1, #886).
     reportLog: buildReportLog(projectId, benchId),
     setupComplete: componentStatus.setupComplete,
+    signal,
   };
 
   const result = await runDescriptor(rawDescriptor, lifecycleCtx, {
@@ -3557,6 +3688,7 @@ async function provisionComponent(
     docker: dockerService,
     ledger,
   });
+  if (signal.aborted) return;
 
   // The engine's reportStatus sink REPLACES bench.components[name] with a fresh
   // object, so re-read the live status here rather than mutate the now-stale
@@ -3604,10 +3736,12 @@ async function provisionImperativeComponent(
   bench: Bench,
   benchContext: HostBenchContext,
   componentStatus: ComponentStatus,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
     await pluginManager.invoke(pluginId, "start", benchContext);
   } catch (err) {
+    if (signal.aborted) return;
     // The hook can push a status before it throws, and a push REPLACES
     // bench.components[name], so the failure goes on the live entry: written to
     // the stale local, it left the component `starting` for good (#1922).
@@ -3619,6 +3753,8 @@ async function provisionImperativeComponent(
     updateBenchStatus(bench);
     return;
   }
+
+  if (signal.aborted) return;
 
   // The plugin pushed its status through reportStatus, which REPLACES
   // bench.components[name]; re-read the live status rather than the stale local.
@@ -3657,16 +3793,17 @@ async function provisionImperativeComponent(
  * (the route-facing entry point) wraps it.
  */
 async function launchComponent(
-  projectId: string,
-  benchId: number,
+  { projectId, id: benchId }: Bench,
   componentName: string,
+  signal: AbortSignal,
 ): Promise<void> {
   if (PROTOTYPE_POLLUTING_KEYS.includes(componentName)) {
     throw new BenchError(`Invalid component name '${componentName}'`, "INVALID_COMPONENT");
   }
 
   await waitForPluginSwap(projectId, benchId, componentName);
-  await provisionComponent(projectId, benchId, componentName);
+  if (signal.aborted) return;
+  await provisionComponent(projectId, benchId, componentName, signal);
 }
 
 /**
@@ -3708,6 +3845,12 @@ function assertStartableWorkspace(bench: Bench): void {
   if (workspaceReady.has(benchKey(bench.projectId, bench.id))) {
     throw new BenchError(
       `Bench ${bench.id} cannot be started yet: its workspace is still being created`,
+      "INVALID_STATE",
+    );
+  }
+  if (startsAreCalledOff(bench)) {
+    throw new BenchError(
+      `Bench ${bench.id} cannot be started now: what runs in it is being stopped`,
       "INVALID_STATE",
     );
   }
@@ -3766,8 +3909,7 @@ function benchHasLiveComponentOnPlugin(
   for (const [name, status] of Object.entries(bench.components)) {
     if (name === excludeName) continue;
     if (!LIVE_COMPONENT_STATUSES.has(status.status)) continue;
-    const binding = resolveBenchBinding(projectId, bench.id, name);
-    if (!isNotBound(binding) && binding.pluginId === pluginId) return true;
+    if (benchPluginId(projectId, bench.id, name) === pluginId) return true;
   }
   return false;
 }
@@ -3807,15 +3949,15 @@ export async function stopComponent(
   sseService.broadcastComponentStatusChange(projectId, benchId, componentName, "stopping");
 
   await waitForPluginSwap(projectId, benchId, componentName);
-  const binding = resolveBenchBinding(projectId, benchId, componentName);
+  const pluginId = benchPluginId(projectId, benchId, componentName);
 
   // Imperative (escape-hatch) plugins own their processes/containers, so teardown
   // means driving their stop then cleanup hooks (#887, AC1) rather than the
   // descriptor path (which never ran: there is no translate). The plugin reaps
   // its own resources; the host then clears the bench's ledger entry for the plugin
   // so the orphan sweep does not later try to reap released resources.
-  if (!isNotBound(binding) && getComponentMode(binding.pluginId) === "imperative") {
-    await stopImperativeComponent(projectId, benchId, componentName, binding.pluginId, bench);
+  if (pluginId && getComponentMode(pluginId) === "imperative") {
+    await stopImperativeComponent(projectId, benchId, componentName, pluginId, bench);
     // `url` is deliberately left alone: a reported URL outlives a stop (#1206),
     // so restarting a bench does not lose the access point it minted.
     markComponentStopped(bench.components[componentName] ?? componentStatus);
@@ -3839,8 +3981,8 @@ export async function stopComponent(
     );
   }
 
-  if (!isNotBound(binding)) {
-    await processManager.stopProcess(componentProcessId(binding.pluginId, bench, componentName));
+  if (pluginId) {
+    await processManager.stopProcess(componentProcessId(pluginId, bench, componentName));
   }
   // Also stop the legacy host-id process (idempotent) so a process started
   // before this refactor's id scheme is cleaned up.
@@ -3854,20 +3996,20 @@ export async function stopComponent(
   // ledger keys on (pluginId, projectId, benchId), not per component, so a
   // sibling component bound to the same plugin keeps its rows. The rows of a
   // component are its process, its migration and its setup.
-  if (!isNotBound(binding)) {
+  if (pluginId) {
     for (const phase of [undefined, "migration", "setup"] as const) {
-      const id = componentProcessId(binding.pluginId, bench, componentName, phase);
-      ledger.removeProcess(binding.pluginId, projectId, benchId, id);
+      const id = componentProcessId(pluginId, bench, componentName, phase);
+      ledger.removeProcess(pluginId, projectId, benchId, id);
     }
     // The compose project name is per bench (one project, many services), so drop
     // it only when no other still-live component bound to this plugin shares it.
     if (
       descriptor?.kind === "docker" &&
       !bench.assignedContainers?.[componentName] &&
-      !benchHasLiveComponentOnPlugin(bench, projectId, binding.pluginId, componentName)
+      !benchHasLiveComponentOnPlugin(bench, projectId, pluginId, componentName)
     ) {
       ledger.removeComposeProject(
-        binding.pluginId,
+        pluginId,
         projectId,
         benchId,
         dockerService.getComposeProjectName(projectId, benchId),
@@ -3954,10 +4096,14 @@ async function stopImperativeComponent(
   const siblingStillLive = Object.keys(bench.components).some((name) => {
     if (name === componentName) return false;
     if (bench.components[name]?.status === "stopped") return false;
-    const siblingBinding = resolveBenchBinding(projectId, benchId, name);
-    return !isNotBound(siblingBinding) && siblingBinding.pluginId === pluginId;
+    return benchPluginId(projectId, benchId, name) === pluginId;
   });
   if (!siblingStillLive) {
+    // The hooks stop what the plugin started, but not when the plugin does not
+    // run (#2030). The entry is the only record of it, so stop it first.
+    for (const id of ledger.getEntry(pluginId, projectId, benchId)?.processIds ?? []) {
+      await processManager.stopProcess(id);
+    }
     ledger.clearEntry(pluginId, projectId, benchId);
   }
 }
@@ -4051,6 +4197,11 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
 
   for (const name of ordered) {
     await stopComponent(projectId, benchId, name);
+  }
+  // What a plugin started under a name of its own is in the ledger alone, and
+  // the rows go now.
+  for (const id of ledgerProcessIds(projectId, benchId)) {
+    await processManager.stopProcess(id);
   }
 
   // A full bench stop tears down every component, so no bench-scoped resource
@@ -4304,10 +4455,10 @@ export function getComponentLogs(
   }
   // A declarative plugin-backed component's process logs are captured by
   // process-manager under the engine's id (pluginProcessId).
-  const binding = resolveBenchBinding(projectId, benchId, componentName);
-  const pid = isNotBound(binding)
-    ? processId(projectId, benchId, componentName)
-    : pluginProcessId({ pluginId: binding.pluginId, projectId, benchId }, componentName);
+  const pluginId = benchPluginId(projectId, benchId, componentName);
+  const pid = pluginId
+    ? pluginProcessId({ pluginId, projectId, benchId }, componentName)
+    : processId(projectId, benchId, componentName);
   return processManager.getProcessLogLines(pid, tail);
 }
 
@@ -4584,6 +4735,9 @@ export async function refreshComponentStatuses() {
     const config = benchConfig(bench, project.config);
 
     for (const name of Object.keys(config.components)) {
+      // What stops the bench sets the status of each component. The query of an
+      // imperative plugin would give the plugin its broker context back.
+      if (startsAreCalledOff(bench)) break;
       const componentStatus = bench.components[name];
       if (!componentStatus) continue;
 
@@ -4596,8 +4750,7 @@ export async function refreshComponentStatuses() {
       const descriptor = componentDescriptors.get(
         descriptorKindKey(bench.projectId, bench.id, name),
       );
-      const binding = resolveBenchBinding(bench.projectId, bench.id, name);
-      const pluginId = isNotBound(binding) ? undefined : binding.pluginId;
+      const pluginId = benchPluginId(bench.projectId, bench.id, name);
 
       if (descriptor?.kind === "docker") {
         const projectName = dockerService.getComposeProjectName(bench.projectId, bench.id);
@@ -4623,9 +4776,13 @@ export async function refreshComponentStatuses() {
       } else if (pluginId && getComponentMode(pluginId) === "imperative") {
         // An imperative plugin owns its process/container handles, so the host
         // has no host-id process or descriptor to read: pull its status via the
-        // plugin's health hook instead (#887, AC1).
+        // plugin's health hook instead (#887, AC1). A plugin that does not run
+        // has no answer.
+        if (isNotBound(resolveBenchBinding(bench.projectId, bench.id, name))) continue;
         await refreshImperativeComponentStatus(bench, name, pluginId, componentStatus, config);
-      } else if (pluginId) {
+      } else if (pluginId && (descriptor || !bench.assignedContainers?.[name])) {
+        // With no descriptor, a component with an assigned container runs there
+        // and not in a process.
         const procStatus = processManager.getProcessStatus(
           componentProcessId(pluginId, bench, name),
         );

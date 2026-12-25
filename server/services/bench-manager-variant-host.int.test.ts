@@ -40,6 +40,7 @@ vi.mock("./project-registry.js", () => ({
 }));
 
 vi.mock("./component-plugin-registry.js", () => ({
+  boundPluginId: () => "fixture-plugin",
   resolveBinding: vi.fn(() => ({ pluginId: "fixture-plugin" })),
   isNotBound: vi.fn((b: { reason?: string }) => b.reason !== undefined),
 }));

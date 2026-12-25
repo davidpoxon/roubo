@@ -859,11 +859,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     expect(benchManager.getBench("test-project", 1)?.benchSetupComplete).toBe(true);
   });
 
-  it("does not persist bench setup completion when the bench was cleared mid-run (#997)", async () => {
-    // `benches.setup` can run for up to ten minutes, so Clear can land while it
-    // is still going. Persisting unguarded would re-add the removed record, and
-    // because updateBench filters then pushes on (projectId, id) it could also
-    // overwrite a new bench that had since reused this id.
+  /** Press Start, and return with the bench setup running. The return ends it. */
+  async function startUntilBenchSetup() {
     const config = makeConfig({
       benches: { max: 5, setup: "npm ci" },
       components: {
@@ -891,17 +888,149 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
     await vi.waitFor(() => {
       expect(execModule.runCommand).toHaveBeenCalled();
     });
+    return async () => {
+      vi.mocked(stateService.updateBench).mockClear();
+      finishSetup({ code: 0, stdout: "", stderr: "" });
+      await oneTurn();
+    };
+  }
 
-    // Clear while setup is still in flight, then let the command succeed.
+  const benchIsGone = () =>
+    vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+  it("does not persist bench setup completion when the bench was cleared mid-run (#997)", async () => {
+    // `benches.setup` can run for up to ten minutes, so Clear can land while it
+    // is still going. A persist for the bench that is gone could overwrite a new
+    // bench that has taken its id since.
+    const endBenchSetup = await startUntilBenchSetup();
     benchManager.teardownBench("test-project", 1);
-    await vi.waitFor(() => {
-      expect(benchManager.getBench("test-project", 1)).toBeUndefined();
-    });
-    vi.mocked(stateService.updateBench).mockClear();
-    finishSetup({ code: 0, stdout: "", stderr: "" });
-    await setupRunning;
+    await benchIsGone();
+
+    await endBenchSetup();
 
     expect(stateService.updateBench).not.toHaveBeenCalled();
+  });
+
+  it("starts no component when the bench setup ends while the bench is cleared (#2030)", async () => {
+    const endBenchSetup = await startUntilBenchSetup();
+    let stopped: () => void = () => {};
+    vi.mocked(processManager.stopProcess).mockReturnValue(
+      new Promise((resolve) => {
+        stopped = resolve;
+      }),
+    );
+    const bench = benchManager.teardownBench("test-project", 1);
+    await vi.waitFor(() => expect(processManager.stopProcess).toHaveBeenCalled());
+    expect(() => benchManager.startAllComponents("test-project", 1)).toThrow(/being stopped/);
+
+    await endBenchSetup();
+
+    expect(processManager.startProcess).not.toHaveBeenCalled();
+    expect(stateService.updateBench).not.toHaveBeenCalled();
+    expect(bench.status).toBe("clearing");
+    stopped();
+    await benchIsGone();
+  });
+
+  it("does not run the bench setup when Clear comes right after Start (#2030)", async () => {
+    setupBenchWithSetupState(
+      makeConfig({
+        benches: { max: 5, setup: "npm ci" },
+        components: { backend: { type: "process", command: "npm start" } },
+      }),
+      { backend: true },
+    );
+    vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    benchManager.startAllComponents("test-project", 1);
+    benchManager.teardownBench("test-project", 1);
+    await benchIsGone();
+
+    expect(execModule.runCommand).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining([expect.stringContaining("npm ci")]),
+      expect.anything(),
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it("can start again when a retry that called a start off does not remove the workspace (#2030)", async () => {
+    const endBenchSetup = await startUntilBenchSetup();
+    const bench = benchManager.getBench("test-project", 1);
+    if (!bench) throw new Error("expected bench");
+    bench.error = "Component 'worker' failed to start";
+    vi.mocked(stateService.removeBench).mockImplementationOnce(() => {
+      throw new Error("the state file is read-only");
+    });
+
+    await expect(benchManager.cleanupAndRetryBench("test-project", 1)).rejects.toThrow("read-only");
+    await endBenchSetup();
+
+    expect(bench.status).toBe("error");
+    expect(processManager.startProcess).not.toHaveBeenCalled();
+    expect(benchManager.startAllComponents("test-project", 1).status).toBe("preparing");
+    await endBenchSetup();
+  });
+
+  /** Press Start, and return with the setup of its component running. The return ends it. */
+  async function startUntilComponentSetup() {
+    setupBenchWithSetupState(
+      makeConfig({
+        components: { backend: { type: "process", command: "npm start", setup: "npm ci" } },
+      }),
+      { backend: false },
+    );
+    setupProcessMocks();
+    vi.mocked(execModule.runCommand).mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+    let endSetup: () => void = () => {};
+    vi.mocked(processManager.runProcess).mockReturnValue(
+      new Promise((resolve) => {
+        endSetup = () => resolve({ exitCode: 143, timedOut: false });
+      }),
+    );
+    const bench = benchManager.startAllComponents("test-project", 1);
+    await vi.waitFor(() => expect(processManager.runProcess).toHaveBeenCalled());
+    return { bench, endSetup: () => endSetup() };
+  }
+
+  it.each([
+    ["Cleanup & Retry", () => benchManager.cleanupAndRetryBench("test-project", 1)],
+    ["Clear", async () => benchManager.teardownBench("test-project", 1)],
+  ])(
+    "shows a component as stopped when its start was called off and %s fails (#2030)",
+    async (_, stop) => {
+      const { bench, endSetup } = await startUntilComponentSetup();
+      expect(bench.components.backend.status).toBe("starting");
+      bench.error = "Component 'worker' failed to start";
+      vi.mocked(stateService.removeBench).mockImplementationOnce(() => {
+        throw new Error("the state file is read-only");
+      });
+
+      await stop().catch(() => {});
+      await vi.waitFor(() => expect(bench.status).toBe("error"));
+      endSetup();
+      await oneTurn();
+
+      expect(bench.components.backend).toMatchObject({ status: "stopped", startedAt: undefined });
+      expect(bench.provisioningSteps.map((step) => step.status)).toEqual(["cancelled"]);
+    },
+  );
+
+  it("leaves no status of an old start on a bench that a retry set up again (#2030)", async () => {
+    const { bench, endSetup } = await startUntilComponentSetup();
+    bench.error = "Component 'worker' failed to start";
+    await benchManager.cleanupAndRetryBench("test-project", 1);
+    await benchManager.whenWorkspaceProvisioned("test-project", 1);
+
+    endSetup();
+    await oneTurn();
+
+    expect(bench.components.backend).toEqual({
+      name: "backend",
+      status: "stopped",
+      setupComplete: false,
+    });
   });
 
   it("passes a multi-part bench setup command to the login shell as a single script", async () => {

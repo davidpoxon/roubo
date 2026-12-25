@@ -66,6 +66,21 @@ function isNotBound(value: ResolvedBinding | NotBound): value is NotBound {
 export { isNotBound };
 
 /**
+ * The plugin id that the definition of a component names, whether that plugin can
+ * be reached or not. `components` is as for `resolveBinding`.
+ */
+export function boundPluginId(
+  projectId: string,
+  componentName: string,
+  components?: Record<string, ComponentConfig>,
+): string | undefined {
+  const definitions = components ?? getProject(projectId)?.config?.components ?? {};
+  return Object.prototype.hasOwnProperty.call(definitions, componentName)
+    ? definitions[componentName].plugin?.id
+    : undefined;
+}
+
+/**
  * Resolve `(projectId, componentName)` to the bound plugin's live JSON-RPC
  * connection, or a `NotBound` explaining why it could not.
  *
