@@ -608,6 +608,12 @@ describe("the estimates of a plan of contract 3.2.0", () => {
     expect(onlyRoleChanges(planChanges(before, after), after, ["coder"])).toBe(false);
   });
 
+  it("speaks of no cost range for a model with no price while there is no past delivery", () => {
+    const { plan, stacks } = screenView("plan-first").record;
+    const model = selectPlan({ stacks, plan: { ...plan, unpriced_models: ["model-a"] } });
+    expect(model.estimates.unpriced?.text).toContain("A later cost range leaves out the 9 units");
+  });
+
   it("names no zero as the cost that a unit had on a model with no price", () => {
     const { plan } = estimated();
     const cost = (low: number, mid: number, high: number) => ({
