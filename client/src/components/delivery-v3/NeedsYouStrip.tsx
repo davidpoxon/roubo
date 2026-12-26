@@ -307,7 +307,7 @@ function ItemAction({
               variant={variant}
               size={size}
               onPress={onRelaunch}
-              isDisabled={isRelaunching}
+              isHeld={isRelaunching}
               data-testid="needs-you-relaunch"
             >
               Start the host again
@@ -409,7 +409,7 @@ function ApprovalAction({
       <Button
         variant={primary ? "primary" : "secondary"}
         size={primary ? "md" : "sm"}
-        isDisabled={sending || last?.status === "sent"}
+        isHeld={sending || last?.status === "sent"}
         onPress={() => void send(APPROVAL_REQUEST)}
         data-testid="needs-you-approve"
       >
@@ -464,7 +464,7 @@ function ResumeAction({
       <Button
         variant={primary ? "primary" : "secondary"}
         size={primary ? "md" : "sm"}
-        isDisabled={sending || (!woundDown && last?.status === "sent")}
+        isHeld={sending || (!woundDown && last?.status === "sent")}
         onPress={() =>
           void send(RESUME_REQUEST, (code, message) => {
             if (code !== AGENT_PARAM_UNDECLARED || onModelRefused === undefined) return;

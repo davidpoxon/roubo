@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3DigestEntry } from "@roubo/shared/delivery-v3/digest";
 import { keyText } from "@roubo/shared/delivery-v3/selectors/owed";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Digest } from "../../hooks/useV3Digest";
 import Button from "../ui/Button";
+import { focusRing } from "../ui/focus-ring";
 import { STATUS_DOT_CLASSES, type StatusTone } from "../ui/styles";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 import TimeSplit from "./TimeSplit";
@@ -19,7 +20,9 @@ import V3CasesView from "./V3CasesView";
 //                   line for each thing that changed, in the order the
 //                   delivery, the units, the decisions, the gates, the
 //                   drift. "Mark seen" marks the delivery seen
-//                   (POST .../v3/digest/seen).
+//                   (POST .../v3/digest/seen). Once the digest is empty, the
+//                   button leaves the screen and its focus goes to the title
+//                   of the panel.
 //   time split      the time of the units by part, with the total (see
 //                   TimeSplit)
 //   cases           each case of the test plan of the workspace with its
@@ -87,12 +90,26 @@ function SinceYouLeft({
     digest.data === undefined || digest.data.lastViewedSeq === null
       ? null
       : Math.max(0, digest.data.seq - digest.data.lastViewedSeq);
+  const canMark = entries.length > 0 || digest.data?.complete === false;
+  const title = useRef<HTMLHeadingElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (canMark || !pressed.current) return;
+    pressed.current = false;
+    // Only a focus that left with the button: the operator can be elsewhere now.
+    if (document.activeElement === document.body) title.current?.focus();
+  }, [canMark]);
 
   return (
     <section data-testid="v3-digest" aria-labelledby="v3-digest-title" className={RAIL_PANEL}>
       <header className={`${RAIL_PANEL_HEADER} items-center justify-between`}>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <h3 id="v3-digest-title" className={EYEBROW}>
+          <h3
+            ref={title}
+            id="v3-digest-title"
+            tabIndex={-1}
+            className={`rounded-sm ${EYEBROW} ${focusRing}`}
+          >
             Since you left
           </h3>
           {events !== null && events > 0 && (
@@ -101,8 +118,15 @@ function SinceYouLeft({
             </span>
           )}
         </span>
-        {(entries.length > 0 || digest.data?.complete === false) && (
-          <Button size="sm" onPress={markDigestSeen} isDisabled={seen.isPending}>
+        {canMark && (
+          <Button
+            size="sm"
+            onPress={() => {
+              pressed.current = true;
+              markDigestSeen();
+            }}
+            isHeld={seen.isPending}
+          >
             Mark seen
           </Button>
         )}

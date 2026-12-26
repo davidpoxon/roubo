@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import {
   V3_CONTROL_KINDS_3_0,
   type DeliveryV3Decision,
@@ -18,6 +18,7 @@ import {
 import { copiedControlSchema } from "../../shared/test/delivery-schemas.js";
 import { SCREENS, v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab } from "./_support/delivery-page.js";
+import { focusIsVisible, tabTo } from "./_support/keyboard.js";
 
 // The controls of a delivery of contract 3, in the BUILT app (DCB-WU-020).
 //
@@ -316,24 +317,6 @@ async function postControl(
 }
 
 // ── DCB-TC-128 ──
-
-/** Presses Tab until `target` has the focus, at most 200 times. */
-async function tabTo(page: Page, target: Locator, label: string): Promise<void> {
-  for (let press = 0; press < 200; press += 1) {
-    if (await target.evaluate((element) => element === document.activeElement)) return;
-    await page.keyboard.press("Tab");
-  }
-  throw new Error(`${label}: the focus never reached the target`);
-}
-
-async function focusIsVisible(target: Locator): Promise<boolean> {
-  return target.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return (
-      style.boxShadow !== "none" || (style.outlineStyle !== "none" && style.outlineWidth !== "0px")
-    );
-  });
-}
 
 test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the keyboard only", () => {
   test.beforeEach(async ({ request }) => {

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
@@ -21,6 +21,7 @@ import { useTestbenchPlan } from "../../hooks/useTestbenchPlan";
 import { useV3Control } from "../../hooks/useV3Control";
 import { ApiError } from "../../lib/api";
 import Button from "../ui/Button";
+import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 
@@ -88,6 +89,8 @@ export default function DecisionCard({
   const [text, setText] = useState("");
   // The choice of an overturn shows once the operator asks for it.
   const [overturning, setOverturning] = useState(false);
+  const overturnButton = useRef<HTMLButtonElement>(null);
+  const overturnForm = useRef<HTMLDivElement>(null);
 
   // The controls that the bench sent about this decision, kept by the tab, so
   // a refusal still shows after the card unmounts and opens again.
@@ -115,6 +118,8 @@ export default function DecisionCard({
     if (seq === null) return;
     setReason("");
     setText("");
+    // The form of the overturn leaves the page with the button that sent it.
+    if (overturnForm.current?.contains(document.activeElement)) overturnButton.current?.focus();
     setOverturning(false);
   }
 
@@ -124,7 +129,10 @@ export default function DecisionCard({
       : card.canOverturn
         ? availabilityOf("decision.overturn")
         : null;
-  const disabled = sending || waiting || blockedReason !== null;
+  // While a control of the card waits, its buttons are held and not disabled,
+  // so the pressed one keeps the focus (see Button).
+  const waits = sending || waiting;
+  const disabled = waits || blockedReason !== null;
   const needsReason = card.answerMode === "options" && card.reasonRequired.length > 0;
   const skipNote = card.answerMode === "options" ? fixRoundsNote(card) : null;
   const describedBy = error !== null ? errorId : undefined;
@@ -146,7 +154,11 @@ export default function DecisionCard({
       data-status={card.status}
       data-kind={card.kind}
       aria-labelledby={titleId}
-      className="flex min-w-0 flex-col items-start gap-2"
+      // The card that the screen opens on takes the focus then (see focusScreen
+      // in V3DeliveryTab).
+      data-screen-start={primary || undefined}
+      tabIndex={primary ? -1 : undefined}
+      className={`flex min-w-0 flex-col items-start gap-2 rounded-sm ${focusRing}`}
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span data-testid="decision-status" className={card.status === "raised" ? MARK : BADGE}>
@@ -250,7 +262,8 @@ export default function DecisionCard({
                 key={option}
                 size="sm"
                 variant={primary && option === card.defaultOption ? "primary" : "secondary"}
-                isDisabled={disabled}
+                isDisabled={blockedReason !== null}
+                isHeld={waits}
                 data-testid="decision-answer-option"
                 data-option={option}
                 onPress={() => void sendBuilt(answerRequest(card, { option, reason }))}
@@ -262,7 +275,8 @@ export default function DecisionCard({
             <Button
               size="sm"
               variant={primary ? "primary" : "secondary"}
-              isDisabled={disabled}
+              isDisabled={blockedReason !== null}
+              isHeld={waits}
               data-testid="decision-answer-text"
               onPress={() => void sendBuilt(answerRequest(card, { text }))}
             >
@@ -273,7 +287,8 @@ export default function DecisionCard({
             <Button
               size="sm"
               variant={primary ? "primary" : "secondary"}
-              isDisabled={disabled || availabilityOf("review.accept") !== null}
+              isDisabled={blockedReason !== null || availabilityOf("review.accept") !== null}
+              isHeld={waits}
               data-testid="decision-accept"
               onPress={() => void sendBuilt(reviewAcceptRequest(card))}
             >
@@ -283,7 +298,9 @@ export default function DecisionCard({
           {card.canOverturn && (
             <Button
               size="sm"
-              isDisabled={disabled}
+              isDisabled={blockedReason !== null}
+              isHeld={waits}
+              ref={overturnButton}
               aria-expanded={overturning}
               data-testid="decision-overturn-open"
               onPress={() => setOverturning((open) => !open)}
@@ -301,6 +318,7 @@ export default function DecisionCard({
 
       {card.canOverturn && overturning && (
         <div
+          ref={overturnForm}
           data-testid="decision-overturn-form"
           className="flex w-full min-w-0 flex-col gap-2 rounded-control bg-bg-base p-3"
         >
@@ -344,7 +362,8 @@ export default function DecisionCard({
                 <Button
                   key={option}
                   size="sm"
-                  isDisabled={disabled}
+                  isDisabled={blockedReason !== null}
+                  isHeld={waits}
                   data-testid="decision-overturn"
                   data-option={option}
                   onPress={() => void sendBuilt(overturnRequest(card, { option, reason }))}
@@ -355,7 +374,8 @@ export default function DecisionCard({
             ) : (
               <Button
                 size="sm"
-                isDisabled={disabled}
+                isDisabled={blockedReason !== null}
+                isHeld={waits}
                 data-testid="decision-overturn"
                 onPress={() => void sendBuilt(overturnRequest(card, { text, reason }))}
               >

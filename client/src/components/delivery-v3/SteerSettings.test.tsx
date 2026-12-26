@@ -64,7 +64,7 @@ describe("the panel Settings of Steer (the demonstration)", () => {
     expect(within(panel()).getByLabelText("Open cap")).toHaveValue("5");
     expect(within(panel()).getByLabelText("Round limit")).toHaveValue("3");
     // No setting differs from the record yet, so nothing goes.
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
 
     await type("Open cap", "6");
     await userEvent.click(sendButton());
@@ -96,7 +96,7 @@ describe("DCB-TC-134: change the open cap of a running delivery", () => {
       "settings.set to open cap 6 sent",
     );
     // While the kernel has not read it, a second press writes nothing.
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
 
     // 2. The kernel applies it, writes `settings.changed` and the record.
     const control: DeliveryV3Control = {
@@ -131,7 +131,7 @@ describe("DCB-TC-134: change the open cap of a running delivery", () => {
     );
     expect(within(panel()).getByLabelText("Open cap")).toHaveValue("6");
     expect(within(panel()).getByLabelText("Round limit")).toHaveValue("3");
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   });
 
   it("test_dcb_tc_134_steer_has_a_field_for_the_open_cap_and_the_round_limit_and_no_other_setting", async () => {
@@ -158,12 +158,12 @@ describe("the fields of Steer follow the record", () => {
     // The record moves to 7 from elsewhere: the field shows 7, and nothing goes.
     rerender(v3Tab(v3View({ ...base, settings: { ...base.settings, open_cap: 7 } })));
     expect(within(panel()).getByLabelText("Open cap")).toHaveValue("7");
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
 
     // The record goes back to 5: the text typed against 5 does not come back.
     rerender(v3Tab(v3View(base)));
     expect(within(panel()).getByLabelText("Open cap")).toHaveValue("5");
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -176,13 +176,13 @@ describe("DCB-TC-135: refuse an open cap below 0 and a round limit below 1", () 
     // The hint of the field is its error line: the rule shows one time.
     expect(errors()).toEqual(["Open cap: 0 or more. At 0 the cap is off."]);
     expect(within(panel()).getByLabelText("Open cap")).toHaveAttribute("aria-invalid", "true");
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
 
     // 2. A round limit of 0, with a valid open cap.
     await type("Open cap", "5");
     await type("Round limit", "0");
     expect(errors()).toEqual(["Round limit: 1 or more. Roubo sends no change with 0."]);
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
 
     // Both at once name both.
     await type("Open cap", "-1");

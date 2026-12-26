@@ -274,7 +274,10 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
       },
     ]);
     // A second press waits for the kernel.
-    expect(within(paused).getByRole("button", { name: "Resume" })).toBeDisabled();
+    expect(within(paused).getByRole("button", { name: "Resume" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("dcb_tc_105_a_wound_down_delivery_has_the_resume_that_starts_the_host_with_the_change_of_the_model", async () => {
@@ -286,7 +289,9 @@ describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down
     expect(wound).toHaveTextContent(
       "A resume writes the control and starts the host session again.",
     );
-    expect(within(wound).getByRole("button", { name: "Resume and start the host" })).toBeEnabled();
+    expect(
+      within(wound).getByRole("button", { name: "Resume and start the host" }),
+    ).not.toHaveAttribute("aria-disabled");
     await userEvent.click(within(wound).getByRole("button", { name: "Change model" }));
     expect(pressed).toEqual(["model"]);
   });

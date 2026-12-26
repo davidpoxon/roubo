@@ -30,9 +30,10 @@ import ControlState from "./ControlState";
 // goes back to the value that the operator typed against.
 //
 // A field with an invalid value names its error, such as "Open cap: 0 or
-// more", and the send is disabled. The send is disabled too while no setting
+// more", and the send is held. The send is held too while no setting
 // differs from the record, and while the last `settings.set` of the bench is
-// sent and the kernel has not read it, so one press writes one control. The
+// sent and the kernel has not read it, so one press writes one control. A held
+// button keeps the focus (see Button). The
 // state of that last control shows under the send: sent, then applied or
 // refused.
 
@@ -166,7 +167,8 @@ export default function SteerSettings({
             type="submit"
             size="sm"
             data-testid="steer-settings-send"
-            isDisabled={!canSend}
+            isDisabled={disabled}
+            isHeld={!canSend}
             aria-describedby={error !== null ? sendErrorId : undefined}
           >
             Change the settings

@@ -218,7 +218,7 @@ function answersFromRail(card: DecisionCardModel): boolean {
 
 // The options of a raised decision as buttons of the rail. An option sends
 // `decision.answer` at once. While an answer waits for the kernel, the
-// buttons are off, and the line under them says what was sent; a refused
+// buttons are held, and the line under them says what was sent; a refused
 // answer shows the reason of the kernel.
 function RailAnswer({
   card,
@@ -263,7 +263,7 @@ function RailAnswer({
               size="sm"
               data-testid="v3-rail-answer-option"
               data-option={option}
-              isDisabled={sending || waiting}
+              isHeld={sending || waiting}
               // The name starts with the text of the button (WCAG 2.1 SC
               // 2.5.3).
               aria-label={`${text}: answer of decision ${card.id}`}

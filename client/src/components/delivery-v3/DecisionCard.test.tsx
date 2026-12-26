@@ -246,6 +246,16 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     expect(screen.getByTestId("decision-answer")).toHaveTextContent("unit_id · by you");
   });
 
+  it("gives the focus back to Overturn when the sent form leaves the page", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 4 });
+    renderWithProviders(card(taken));
+    const overturn = screen.getByRole("button", { name: "Overturn" });
+    await userEvent.click(overturn);
+    await userEvent.click(screen.getByRole("button", { name: "Overturn to: unit_id" }));
+    await waitFor(() => expect(screen.queryByTestId("decision-overturn-form")).toBeNull());
+    expect(overturn).toHaveFocus();
+  });
+
   it("sends the new answer and the reason of an overturn for a decision with no option", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 4 });
     renderWithProviders(card({ ...taken, options: [] }));
@@ -307,7 +317,10 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     };
     renderWithProviders(card(taken, recordWith([taken], 6), [control]));
     expect(screen.getByTestId("decision-control")).toHaveAttribute("data-control-status", "sent");
-    expect(screen.getByRole("button", { name: "Overturn" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Overturn" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 });
 
@@ -690,7 +703,7 @@ describe("the decisions in the rail", () => {
     expect(control).toHaveTextContent("decision.answer sent");
     // While the answer waits for the kernel, no second one can go out.
     for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {
-      expect(option).toBeDisabled();
+      expect(option).toHaveAttribute("aria-disabled", "true");
     }
     // The rail did not open the decisions screen.
     expect(screen.queryByTestId("decision-card")).toBeNull();
@@ -718,7 +731,7 @@ describe("the decisions in the rail", () => {
     expect(control).toHaveAttribute("data-control-status", "refused");
     expect(control).toHaveTextContent("The gate of the decision is closed");
     for (const option of screen.getAllByTestId("v3-rail-answer-option")) {
-      expect(option).toBeEnabled();
+      expect(option).not.toHaveAttribute("aria-disabled");
     }
   });
 
@@ -776,7 +789,7 @@ describe("the decisions in the rail", () => {
     );
     expect(within(item).queryByTestId("v3-rail-answer-control")).toBeNull();
     for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {
-      expect(option).toBeEnabled();
+      expect(option).not.toHaveAttribute("aria-disabled");
     }
   });
 

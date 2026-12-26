@@ -19,7 +19,7 @@ import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
 import AddBugForm, { type BugDraft } from "./AddBugForm";
 import ControlState from "./ControlState";
-import { RAIL_PANEL, SENT_BUTTON_CLASS } from "./panel-classes";
+import { RAIL_PANEL } from "./panel-classes";
 
 // The screen "Adjustments" of the v3 Delivery tab (DCB-WU-036). The link
 // "Adjustments" of the header opens it in place of the strip, the board and
@@ -378,15 +378,7 @@ function PromoteButton({
     };
   }, [fallbackRef]);
   return (
-    <Button
-      ref={ref}
-      size="sm"
-      aria-disabled={pending || undefined}
-      className={SENT_BUTTON_CLASS}
-      onPress={() => {
-        if (!pending) onPress();
-      }}
-    >
+    <Button ref={ref} size="sm" isHeld={pending} onPress={onPress}>
       Promote
     </Button>
   );

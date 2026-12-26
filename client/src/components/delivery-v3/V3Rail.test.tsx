@@ -457,6 +457,21 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([]);
   });
 
+  it("gives the focus to the title of the digest once Mark seen leaves the screen", async () => {
+    await openDigest();
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    server.answer(FETCH_DELIVERY_V3_DIGEST, {
+      lastViewedSeq: 44,
+      seq: 44,
+      complete: true,
+      entries: [],
+    });
+    act(() => screen.getByRole("button", { name: "Mark seen" }).focus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark seen" })).toBeNull());
+    expect(screen.getByRole("heading", { name: "Since you left" })).toHaveFocus();
+  });
+
   it("marks nothing as the screen closes while a digest of changes is on screen", async () => {
     const { unmount } = await openDigest();
     await screen.findByTestId("v3-digest-entry-unit-WU-002");

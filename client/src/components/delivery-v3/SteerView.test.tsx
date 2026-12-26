@@ -320,6 +320,16 @@ describe("DCB-TC-086: send a steering note to chosen units and to each unit", ()
     expect(screen.queryByTestId("steer-directive-only")).toBeNull();
   });
 
+  it("sends one note for two presses of Send the note", async () => {
+    server.hold(SEND_DELIVERY_V3_CONTROL);
+    renderWithProviders(v3Tab(v3View(deliveryV3Record())));
+    await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
+    await userEvent.type(screen.getByLabelText("Note"), "Small layers");
+    await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send the note" }));
+    expect(sentV3Controls()).toHaveLength(1);
+  });
+
   it("dcb_wu_012_an_empty_note_sends_no_control", async () => {
     renderWithProviders(v3Tab(v3View(deliveryV3Record())));
     await userEvent.click(screen.getByRole("button", { name: "Steer and control" }));
@@ -473,7 +483,7 @@ describe("DCB-TC-180: show a withdrawn directive apart from the live ones", () =
     );
     await openSteer();
     expect(liveIds()).toEqual(["N-003"]);
-    expect(withdrawButton("N-003")).toBeEnabled();
+    expect(withdrawButton("N-003")).not.toHaveAttribute("aria-disabled");
     const items = within(withdrawnList()).getAllByTestId("steer-withdrawn");
     expect(items.map((item) => item.getAttribute("data-directive"))).toEqual(["N-001", "N-002"]);
     for (const item of items) {
@@ -507,9 +517,9 @@ describe("DCB-TC-181: withdraw a live directive", () => {
     expect(sentV3Controls()).toEqual([
       { kind: "steering.withdraw", target: null, data: { directive: "N-003" } },
     ]);
-    expect(withdrawButton("N-003")).toBeDisabled();
+    expect(withdrawButton("N-003")).toHaveAttribute("aria-disabled", "true");
     expect(within(liveItem("N-004")).queryByTestId("steer-withdraw-control")).toBeNull();
-    expect(withdrawButton("N-004")).toBeEnabled();
+    expect(withdrawButton("N-004")).not.toHaveAttribute("aria-disabled");
 
     // The kernel writes N-003 with the time of its withdrawal.
     const withdrawn = [directive("N-003", { withdrawn_at: WITHDRAWN_AT }), directive("N-004")];
@@ -593,7 +603,7 @@ describe("DCB-TC-181: withdraw a live directive", () => {
     await openSteer();
     await userEvent.click(withdrawButton("N-003"));
     expect(await screen.findByRole("alert")).toHaveTextContent("The phase changed.");
-    expect(withdrawButton("N-003")).toBeEnabled();
+    expect(withdrawButton("N-003")).not.toHaveAttribute("aria-disabled");
   });
 
   it("is off in a phase that takes no control, and says why", async () => {

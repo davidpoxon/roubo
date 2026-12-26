@@ -74,6 +74,7 @@ export default function V3Talk({
   const aboutName = about === undefined ? (target ?? "") : decisionName(about);
 
   async function submit() {
+    if (sending) return;
     const built = threadMessageRequest(text, target);
     if (!built.ok) {
       setError(built.error);
@@ -147,7 +148,8 @@ export default function V3Talk({
                 type="submit"
                 size="sm"
                 data-testid="talk-send"
-                isDisabled={sending || !availability.available}
+                isDisabled={!availability.available}
+                isHeld={sending}
               >
                 Send
               </Button>
