@@ -94,7 +94,7 @@ The palette only reaches programs that print through those sixteen roles. An age
 
 ## Components
 
-Thirty-nine components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
+Forty components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
 
 - **Primary button.** Amber ground, stone-950 label at 9.20:1. At most one per view.
 - **Secondary button.** Surface ground with a `border-strong` outline. The default action style.
@@ -135,6 +135,7 @@ Thirty-nine components. Each spec is the contract; none is anchored to a source 
 - **Provisional mark.** The agent's unconfirmed mark on one gate case: the mono case id, a neutral badge that reads the mark and the word provisional, the mono author, and the evidence as plain text. The badge is neutral on purpose, because green and red belong to a mark the operator made. In a sitting it carries one secondary control, Confirm; the case's own mark controls change it. Once the operator acts, the badge takes the set of the mark it now holds, `success-*` for Met and `danger-*` for Not met, and reads confirmed or changed. On a gate's review card the control is omitted.
 - **Mode switch.** Chooses who decides in a delivery: two segments, Attended and Auto, in one group. The selected segment sits on `accent-muted` in `accent-text`, as a selected nav item does. A note below states what the selected mode does. It appears in the set-up dialog, where Attended is selected by default, and beside the role matrix, where a switch writes a control and shows the pending badge until the session's read-back. The shell header names the current mode in a mono label, and a bench card in auto mode adds it to its variant badge.
 - **Role matrix row.** One role in the delivery: the mono role name, its model and effort as two menus on the field ground, its spend so far, and an `accent-text` on `accent-muted` badge while a change waits for the next unit boundary. Changing a value writes a control; the badge clears on the session's read-back.
+- **Case image.** One image of a visual case on a decision item or a review card: the built screen or the prototype, in a hairline frame on `bg-base`, with its side and its file in mono below it. A visual case shows the two side by side, and an answered one keeps them at a smaller size. The frame is a control: it opens a dialog whose tabs, Built and Prototype, change the image in one place, so a difference shows. A side with no image is no control and reads No image. With no image at all, a neutral note gives the reason in place of the pair.
 
 **Which token when.** A ground is always a `bg-*` token and text on it is always one of the three text tones or a paired `*-text`. `accent` is never text. `danger` is never decoration. A `status-*` colour never appears without its label. A categorical hue never carries text.
 
@@ -1165,6 +1166,21 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
           ]},
           {"name": "evidence", "archetype": "text", "sample": "The suite drives the set-up dialog and the bench appears with the variant badge. No run covers the badge at the narrow width.", "bindings": {"color": "color.text-body", "font_size": "type.scale.2", "font_weight": "type.weights.0"}},
           {"name": "confirm", "archetype": "control", "label": "Confirm Met", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "Case image",
+      "role": "one image of a visual case on a decision item or a review card, the built screen or the prototype: a frame with the image, its side and its file, that opens both images at full size",
+      "states": {"focus": "the frame takes the focus ring at a two-pixel offset; Enter opens the two images at full size", "hover": "the frame moves to the bg-hover ground", "active": "the frame takes the bg-pressed ground while the full-size view opens", "disabled": "a side with no image is no control: the frame reads No image and takes no focus"},
+      "motion_refs": ["motion.colors"],
+      "parts": [
+        {"name": "frame", "archetype": "control", "label": "Open the built image at full size", "bindings": {"background": "color.bg-base", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.0", "padding": "space.2"}, "arrangement": {"kind": "column", "gap": "space.3", "align": "stretch"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}, "children": [
+          {"name": "image", "archetype": "custom", "label": "The image, scaled to the frame", "bindings": {"background": "color.bg-surface", "radius": "radius.0"}},
+          {"name": "caption", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.1", "align": "start"}, "children": [
+            {"name": "side", "archetype": "text", "sample": "Built", "bindings": {"color": "color.text-primary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
+            {"name": "file", "archetype": "text", "sample": "delivery-dark.png · 1440 × 900", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
+          ]}
         ]}
       ]
     }
