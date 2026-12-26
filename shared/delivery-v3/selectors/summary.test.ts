@@ -171,6 +171,24 @@ describe("the actual values of a complete delivery", () => {
     });
   });
 
+  it("shows no forecast of zero for a plan whose models have no price", () => {
+    const record = complete();
+    const zero = { low: 0, mid: 0, high: 0 };
+    const plan = {
+      ...record.plan,
+      est_cost_usd: 0,
+      est_cost_usd_low: 0,
+      est_cost_usd_high: 0,
+      unpriced_models: ["model-a"],
+      forecast_two_thirds: { cost: zero },
+    };
+    expect(selectActuals({ ...record, plan })?.[0]).toMatchObject({
+      forecastText: "not known",
+      rangeText: "not known",
+      resultText: null,
+    });
+  });
+
   it("gives no verdict on a wait that is only an estimate", () => {
     const record = complete();
     const timings = { ...record.timings, operator_wait_minutes: null };

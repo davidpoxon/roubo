@@ -202,7 +202,7 @@ export function selectActuals(record: DeliveryV3Record): ActualValue[] | null {
       key: "cost",
       label: "Cost",
       actualText: usdText(record.cost.spent_usd),
-      forecastText: usdRangeText(kept?.cost),
+      forecastText: usdRangeText(cost === null ? null : kept?.cost),
       rangeText: usdRangeText(cost),
       resultText: resultOf(record.cost.spent_usd, cost, cents, (over) => usdText(over / 100)),
     },

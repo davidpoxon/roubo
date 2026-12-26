@@ -66,7 +66,7 @@ export function selectCostForecast(record: DeliveryV3Record): V3CostForecast | n
       phase === "complete"
         ? null
         : usdRangeText(
-            // With no price for a unit of the plan, what is left has none either.
+            // When no unit of the plan has a price, what is left has none either.
             confirmation === null ? null : inTotal(record.cost.spent_usd, plan.forecast?.cost_left),
           ),
     confirmationText: usdRangeText(confirmation),
