@@ -2,7 +2,8 @@
 // the settings read-only, the permission mode, the overrides of a unit, the
 // plan.edit of a role, the marks of a plan that changed and the refusal of a
 // confirmation of an old plan (DCB-TC-038, DCB-TC-040, DCB-TC-041,
-// DCB-TC-042, DCB-TC-044, DCB-TC-045, DCB-TC-046, DCB-TC-132, DCB-TC-133).
+// DCB-TC-042, DCB-TC-044, DCB-TC-045, DCB-TC-132, DCB-TC-133), and the ranges of its estimates
+// (DCP-TC-022, DCP-TC-023).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -462,7 +463,7 @@ describe("the groups of the plan table", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["Unit", "Title", "Model", "Effort", "Cost", "Time"]);
+    ).toEqual(["Unit", "Title", "Kind · size", "Model", "Effort", "From", "Cost", "Time"]);
   });
 });
 
@@ -658,18 +659,85 @@ describe("DCB-TC-045: confirm with the keyboard only", () => {
   });
 });
 
-describe("DCB-TC-046: the dense fixture of the plan screen", () => {
-  it("test_dcb_tc_046_shows_the_43_items_and_the_label_of_77_characters_in_full", () => {
+const figure = (term: string) => screen.getByText(term).nextElementSibling;
+
+describe("DCP-TC-022: each estimate of the plan as a range with its source", () => {
+  it("shows the kind, the size, the source and the ranges of each unit", () => {
     renderWithProviders(plan(screenView("plan")));
-    const rows = screen.getAllByTestId("plan-unit");
-    expect(rows).toHaveLength(43);
-    const titles = screen.getAllByTestId("plan-unit-title");
-    const longest = titles.reduce((a, b) =>
-      (b.textContent ?? "").length > (a.textContent ?? "").length ? b : a,
+    const known = within(unitRow("WU-001"));
+    expect(known.getByTestId("plan-unit-kind")).toHaveTextContent("code · medium");
+    expect(known.getByTestId("plan-unit-source")).toHaveTextContent(/^table$/);
+    expect(known.getByTestId("plan-unit-cost")).toHaveTextContent("USD 3 to 9");
+    expect(known.getByTestId("plan-unit-time")).toHaveTextContent("25 to 70 min");
+    const unknown = within(unitRow("WU-008"));
+    expect(unknown.getByTestId("plan-unit-kind")).toHaveTextContent("no size");
+    expect(unknown.getByTestId("plan-unit-cost")).toHaveTextContent(/^not known$/);
+    expect(unknown.getByTestId("plan-unit-time")).toHaveTextContent(/^not known$/);
+    expect(screen.getByTestId("plan-note")).toHaveTextContent(
+      "A unit with no size counts as medium.",
     );
-    expect(longest.textContent).toHaveLength(77);
-    // The label wraps inside its row: it is never cut.
-    expect(longest.className).toContain("break-words");
-    expect(longest.className).not.toContain("truncate");
+  });
+
+  it("shows the ranges of the plan, and apart from them the fix units and the wait", () => {
+    renderWithProviders(plan(screenView("plan")));
+    expect(screen.getByRole("region", { name: "Estimates" })).toHaveTextContent(
+      "5 past deliveries",
+    );
+    expect(figure("Active run time")).toHaveTextContent("2 h 10 min to 6 h");
+    expect(screen.getByTestId("plan-estimate-cost")).toHaveTextContent("USD 31 to 68");
+    const apart = within(screen.getByRole("group", { name: "Not in the estimates" }));
+    expect(apart.getByText("Fix units").nextElementSibling).toHaveTextContent("USD 4 to 22");
+    expect(apart.getByText("Wait for you").nextElementSibling).toHaveTextContent("3 h to 2 d 4 h");
+  });
+
+  it("names the operator as the source of a pair while it differs from the plan", async () => {
+    renderWithProviders(plan(screenView("plan")));
+    const source = () => within(unitRow("WU-001")).getByTestId("plan-unit-source");
+    // The operator set the pair of WU-007 in an earlier plan.
+    expect(within(unitRow("WU-007")).getByTestId("plan-unit-source")).toHaveTextContent(/^you$/);
+    await userEvent.selectOptions(screen.getByLabelText("Effort of WU-001"), "high");
+    expect(source()).toHaveTextContent(/^you$/);
+    await userEvent.selectOptions(screen.getByLabelText("Effort of WU-001"), "medium");
+    expect(source()).toHaveTextContent(/^table$/);
+  });
+
+  it("shows one value for each estimate of a record of contract 3.1.0, and no word of a range", () => {
+    renderWithProviders(plan(v3View(record({ contract: "3.1.0" }))));
+    expect(screen.getByTestId("plan-estimate-cost")).toHaveTextContent(/^USD 15$/);
+    expect(within(unitRow("WU-001")).getByTestId("plan-unit-cost")).toHaveTextContent(
+      /^USD 2\.50$/,
+    );
+    expect(within(unitRow("WU-001")).getByTestId("plan-unit-time")).toHaveTextContent(/^30 min$/);
+    expect(screen.queryByText("rough")).toBeNull();
+    expect(screen.queryByTestId("plan-note")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Not in the estimates" })).toBeNull();
+  });
+});
+
+describe("DCP-TC-023: no past delivery, and a model with no price", () => {
+  it("shows each figure as not known, says why and lets the operator confirm", () => {
+    renderWithProviders(plan(screenView("plan-first")));
+    for (const name of ["cost", "agent-time", "run-time", "fix", "wait"]) {
+      expect(screen.getByTestId(`plan-estimate-${name}`)).toHaveTextContent(/^not known$/);
+    }
+    expect(screen.getByRole("region", { name: "Estimates" })).toHaveTextContent(
+      "This project has no past delivery of the new core.",
+    );
+    expect(confirmButton()).toBeEnabled();
+    expect(confirmButton()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("names a model with no price in a neutral note, and counts no cost of zero", () => {
+    renderWithProviders(plan(screenView("plan-unpriced")));
+    const note = screen.getByRole("note", { name: "A model has no price" });
+    expect(note).toHaveTextContent("The price file has no entry for model-c.");
+    expect(note.outerHTML).not.toContain("danger");
+    const figures = [
+      ...screen.getAllByTestId("plan-unit-cost"),
+      screen.getByTestId("plan-estimate-cost"),
+      screen.getByTestId("plan-estimate-fix"),
+    ];
+    for (const cost of figures) expect(cost).not.toHaveTextContent(/USD 0(?!\.)/);
+    expect(within(unitRow("WU-001")).getByTestId("plan-unit-cost")).toHaveTextContent("not known");
   });
 });

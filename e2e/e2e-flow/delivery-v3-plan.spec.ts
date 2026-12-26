@@ -21,7 +21,7 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 // the board. Each step runs in a labelled `test.step`, so a failure names the
 // step that diverged and the owning slice.
 //
-// DCB-TC-045 confirms with the keyboard only, and DCB-TC-046 lays out the
+// DCB-TC-045 confirms with the keyboard only, and DCP-TC-109 lays out the
 // dense fixture of the `plan` screen at 1440 by 900 pixels.
 
 const SCENARIO = "default";
@@ -252,26 +252,27 @@ test("DCB-TC-045 dcb_tc_045 confirm a plan with the keyboard only", async ({ pag
   });
 });
 
-test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77 characters with no overlap", async ({
+test("DCP-TC-109 the plan screen shows its 26 units, their gate and a label of 81 characters with no overlap", async ({
   page,
 }) => {
   const res = await page.goto(screenFixturePath("plan"));
   expect(res?.status()).toBe(200);
   const rows = page.getByTestId("plan-unit");
   await expect(rows.first()).toBeVisible({ timeout: 20_000 });
-  await expect(rows).toHaveCount(43);
+  await expect(rows).toHaveCount(27);
   const titles = await page.getByTestId("plan-unit-title").allTextContents();
   const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
-  expect(longest).toHaveLength(77);
-  for (let index = 0; index < 43; index += 1) {
+  expect(longest).toHaveLength(81);
+  for (let index = 0; index < 27; index += 1) {
     const row = rows.nth(index);
     await row.scrollIntoViewIfNeeded();
     await expect(row, `${PLAN}: row ${index} is reached`).toBeVisible();
     const rowBox = await row.boundingBox();
     const label = await row.getByTestId("plan-unit-title").boundingBox();
+    const kind = await row.getByTestId("plan-unit-kind").boundingBox();
     const model = await row.getByTestId("plan-unit-model").boundingBox();
     const effort = await row.getByTestId("plan-unit-effort").boundingBox();
-    if (rowBox === null || label === null || model === null || effort === null) {
+    if (rowBox === null || label === null || kind === null || model === null || effort === null) {
       throw new Error("no box");
     }
     // The label and the controls stay inside the row, and do not overlap.
@@ -281,10 +282,10 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
       expect(box.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
       expect(box.y + box.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
     }
-    const sameLine = model.y < label.y + label.height && label.y < model.y + model.height;
+    const sameLine = kind.y < label.y + label.height && label.y < kind.y + kind.height;
     expect(
-      !sameLine || label.x + label.width <= model.x + 0.5,
-      `${PLAN}: on one line, the label of row ${index} ends at ${label.x + label.width} and its model starts at ${model.x}`,
+      !sameLine || label.x + label.width <= kind.x + 0.5,
+      `${PLAN}: on one line, the label of row ${index} ends at ${label.x + label.width} and its kind starts at ${kind.x}`,
     ).toBe(true);
   }
   const long = page.getByTestId("plan-unit-title").getByText(longest, { exact: true });
@@ -293,5 +294,5 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
     (element) =>
       element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
   );
-  expect(clipped, `${PLAN}: the label of 77 characters is not cut`).toBe(false);
+  expect(clipped, `${PLAN}: the label of 81 characters is not cut`).toBe(false);
 });
