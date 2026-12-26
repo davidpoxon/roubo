@@ -426,6 +426,11 @@ test.describe("DCB-TC-128 merge, accept a ledger and change a setting with the k
       kernel.writeStacks(stacks, patch);
       await expect(dialog, `${LEDGER}: the dialog closes`).toHaveCount(0, { timeout: 15_000 });
       expect(ledgerAccepts, `${LEDGER}: the server read one accept`).toEqual([201]);
+      // The item of the strip left with its dialog, so the strip takes the focus.
+      await expect(
+        page.getByRole("region", { name: "Needs you" }),
+        `${LEDGER}: the focus stays in the tab`,
+      ).toBeFocused();
     });
 
     await test.step("3. change the open cap in Steer with the keyboard and send the change: the kernel reads one settings.set", async () => {

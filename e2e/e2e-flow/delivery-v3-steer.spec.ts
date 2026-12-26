@@ -10,6 +10,7 @@ import {
 } from "./_support/scripted-kernel.js";
 import { v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab, postedControl } from "./_support/delivery-page.js";
+import { focusIsVisible, tabTo } from "./_support/keyboard.js";
 
 // The controls of the operator over a whole delivery of contract 3, in the
 // BUILT app (DCB-WU-012).
@@ -28,6 +29,10 @@ import { openDeliveryTab, postedControl } from "./_support/delivery-page.js";
 // DCB-TC-191: the operator withdraws a directive with the keyboard only, and
 // axe gives 0 violations of WCAG 2.1 AA on the screen in both themes, which
 // only a real browser can decide for the contrast.
+//
+// The last journey pauses the delivery with the keyboard only. The kernel then
+// takes the button "Pause" away, and only a real browser shows what it does with
+// the focus of an element that leaves the page (#2117).
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
@@ -373,5 +378,39 @@ test.describe("DCB-TC-191 withdraw a directive with the keyboard only", () => {
       await injectAxe(page);
       await expectNoWcagAaViolationsBothThemes(page, `${WITHDRAW}: the steer screen`);
     });
+  });
+});
+
+test.describe("the focus once the kernel applies a control", () => {
+  test.beforeEach(async ({ request }) => {
+    await resetWithScenario(request, SCENARIO, NOW);
+  });
+
+  test("goes from Pause to its panel, one step before the buttons that take its place", async ({
+    page,
+    request,
+  }) => {
+    const bench = await createScriptedBench(request, "pause-focus");
+    const kernel = new ScriptedKernel(bench, request);
+    kernel.writeStacks(running(), { phase: "running" });
+    await openDeliveryTab(page, bench);
+    await page.getByTestId("v3-open-steer").click();
+    const panel = page.getByRole("region", { name: "Delivery control" });
+    await tabTo(page, panel.getByRole("button", { name: "Pause" }), CONTROLS);
+    const sent = postedControl(page);
+    await page.keyboard.press("Enter");
+    expect((await sent).status(), CONTROLS).toBe(201);
+    kernel.writeStacks(running(), {
+      phase: "paused",
+      controls: { handled_seq: 1, refused: [] },
+    });
+    const resume = panel.getByRole("button", { name: "Resume" });
+    await expect(resume, CONTROLS).toBeVisible({ timeout: 15_000 });
+    await expect(panel, CONTROLS).toBeFocused();
+    expect(await focusIsVisible(panel), `${CONTROLS}: the focus is visible`).toBe(true);
+    // The Tab key goes on from the panel: to the switch of the mode, then to Resume.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(resume, CONTROLS).toBeFocused();
   });
 });

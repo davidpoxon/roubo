@@ -19,6 +19,7 @@ import { v3View } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
 import { screenFixture, screenView } from "../../../../shared/test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
+import { nextFrame } from "../../test/frames";
 
 const FETCH_DELIVERY_V3_DIGEST = "GET /projects/:projectId/benches/:benchId/delivery/v3/digest";
 const MARK_DELIVERY_V3_DIGEST_SEEN =
@@ -469,6 +470,7 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     act(() => screen.getByRole("button", { name: "Mark seen" }).focus());
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Mark seen" })).toBeNull());
+    await nextFrame();
     expect(screen.getByRole("heading", { name: "Since you left" })).toHaveFocus();
   });
 

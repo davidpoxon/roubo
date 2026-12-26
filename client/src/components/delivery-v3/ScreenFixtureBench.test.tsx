@@ -61,7 +61,7 @@ describe("DCB-WU-028 the fixture bench", () => {
     const header = await screen.findByTestId("v3-header");
     expect(screen.getByRole("tab", { name: "Delivery" })).toHaveAttribute("aria-selected", "true");
     expect(within(header).getByTestId("v3-header-phase")).toHaveTextContent("running");
-    expect(screen.getByTestId("v3-delivery-tab")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Delivery" })).toBeInTheDocument();
     expect(screen.queryByText(/Timeline of/)).toBeNull();
   });
 
@@ -70,7 +70,7 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(await screen.findByTestId("delivery-none")).toHaveTextContent(
       "No delivery on this bench",
     );
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
   });
 
   it("dcb_wu_028_shows_the_version_message_for_the_version_screen", async () => {
@@ -78,7 +78,7 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(await screen.findByTestId("delivery-version-message")).toHaveTextContent(
       "This record has contract version 4.0.0",
     );
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
   });
 
   it("dcb_wu_028_opens_the_unit_view_of_one_layer_for_the_unit_screen", async () => {
@@ -131,7 +131,7 @@ describe("DCB-WU-028 the fixture bench", () => {
 describe("DCB-WU-011 the screens of the host session", () => {
   it("dcb_wu_011_the_host_stopped_screen_shows_the_stopped_host_in_the_line_and_the_strip", async () => {
     openScreenBench("host-stopped");
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
     expect(screen.getByTestId("session-state")).toHaveTextContent("Stopped");
     expect(screen.getByTestId("v3-header-phase")).toHaveTextContent("host stopped");
     expect(screen.getByTestId("session-seen")).toHaveTextContent("last sign of life 4 min ago");
@@ -144,7 +144,7 @@ describe("DCB-WU-011 the screens of the host session", () => {
 
   it("dcb_wu_011_the_session_outside_screen_shows_the_host_outside_roubo_with_no_terminal_and_no_relaunch", async () => {
     openScreenBench("session-outside");
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
     expect(screen.getByTestId("session-outside")).toHaveTextContent("runs outside Roubo");
     expect(screen.queryByRole("button", { name: "Start the host again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open the terminal" })).toBeNull();

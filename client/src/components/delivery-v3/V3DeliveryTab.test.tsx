@@ -1,7 +1,8 @@
 // The focus of the v3 Delivery tab: it goes into a screen that a layer or a
 // decision opens, and once a screen closes, it goes back to the control that
-// opened it. DependencyMap.test.tsx has the case of the map.
-import { act, screen, within } from "@testing-library/react";
+// opened it. DependencyMap.test.tsx has the case of the map. When the kernel
+// removes the control that has the focus, it goes to the part around it.
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -9,6 +10,7 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3Decision, v3Layer, v3RecordWithStacks } from "../../../../shared/test/delivery-v3";
 import { v3Tab, v3View } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
+import { nextFrame } from "../../test/frames";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
 const BENCH = "/projects/:projectId/benches/:benchId" as const;
@@ -188,6 +190,88 @@ describe("the focus after Back to the board", () => {
 
   it("stays where it is as the tab opens on the board", () => {
     renderWithProviders(v3Tab(v3View()));
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe("the focus once the kernel removes the control that has it", () => {
+  const raised = () =>
+    v3Tab(v3View(withDecision({ options: ["unit", "unit_id"], default: "unit" })));
+  const answered = (props: Parameters<typeof v3Tab>[1] = {}) =>
+    v3Tab(v3View(withDecision({ status: "answered", answer: "unit", by: "operator" })), props);
+  const decisions = () => screen.getByRole("region", { name: /^Decisions/ });
+
+  it("goes to the panel that held the control", async () => {
+    const { rerender } = renderWithProviders(raised());
+    act(() => button(/^unit_id: answer/, decisions()).focus());
+    rerender(answered());
+    await waitFor(() => expect(decisions()).toHaveFocus());
+  });
+
+  it("goes to the tab when each part around the control left with it", async () => {
+    const plan = deliveryV3Record({ phase: "awaiting_confirmation" });
+    const { rerender } = renderWithProviders(v3Tab(v3View(plan)));
+    act(() => screen.getByRole("button", { name: /^Confirm/ }).focus());
+    rerender(v3Tab(v3View()));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Delivery" })).toHaveFocus());
+  });
+
+  it("goes to the strip when the item that opened a dialog leaves with it", async () => {
+    const pending = { digest: "b81d07c", since: "2026-12-15T08:59:00Z", error: null, changes: [] };
+    const changed = deliveryV3Record({ ledger: { pending, repairs: 0 } });
+    const { rerender } = renderWithProviders(v3Tab(v3View(changed)));
+    await press(button("Review the change"));
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    rerender(v3Tab(v3View()));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Needs you" })).toHaveFocus());
+  });
+
+  it("goes to the adjustments when Add a bug left before its form closed", async () => {
+    const running = deliveryV3Record({ contract: "3.1.0", adjustments: [] });
+    const { rerender } = renderWithProviders(v3Tab(v3View(running)));
+    await press(button(/^Adjustments/));
+    const adjustments = screen.getByRole("region", { name: "Adjustments" });
+    await press(button("Add a bug"));
+    rerender(v3Tab(v3View({ ...running, phase: "wound_down" })));
+    await nextFrame();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(adjustments).toHaveFocus());
+  });
+
+  it("goes on again when the part that took it leaves too", async () => {
+    const { rerender } = renderWithProviders(raised());
+    act(() => button(/^unit_id: answer/, decisions()).focus());
+    rerender(answered());
+    await waitFor(() => expect(decisions()).toHaveFocus());
+    rerender(v3Tab(v3View(deliveryV3Record({ phase: "awaiting_approval" }))));
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Rail" })).toHaveFocus());
+  });
+
+  it("stays on another control that the operator moved to", async () => {
+    const { rerender } = renderWithProviders(raised());
+    act(() => button(/^unit_id: answer/, decisions()).focus());
+    act(() => button("Steer and control").focus());
+    rerender(answered());
+    await nextFrame();
+    expect(button("Steer and control")).toHaveFocus();
+  });
+
+  it("stays away after the operator left the control for no other one", async () => {
+    const { rerender } = renderWithProviders(raised());
+    act(() => button(/^unit_id: answer/, decisions()).focus());
+    await userEvent.click(document.body);
+    expect(document.body).toHaveFocus();
+    rerender(answered());
+    await nextFrame();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("stays away while the operator is on another tab of the bench", async () => {
+    const { rerender } = renderWithProviders(raised());
+    act(() => button(/^unit_id: answer/, decisions()).focus());
+    rerender(answered({ isShown: false }));
+    await nextFrame();
     expect(document.body).toHaveFocus();
   });
 });

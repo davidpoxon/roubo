@@ -16,6 +16,7 @@ import { localDayClockText } from "@roubo/shared/delivery-v3/selectors/run-time"
 import { expectNoAxeFindings } from "../../test/axe";
 import { sentV3Controls, v3Tab, v3View } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
+import { nextFrame } from "../../test/frames";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { deliveryAdjustment } from "../../../../shared/test/delivery-v3";
@@ -341,6 +342,7 @@ describe("the button Promote", () => {
     // to the line.
     rerender(tabOf([{ ...NOTICE, effect: "asked", decision: "D-012" }, DISMISSED]));
     expect(promote("ADJ-004")).toBeNull();
+    await nextFrame();
     expect(toggleOf("ADJ-004")).toHaveFocus();
     await chooseState(/^Open/);
     expect(factsOf("ADJ-004")).toContainEqual(["Decision", "D-012"]);

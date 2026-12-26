@@ -51,7 +51,7 @@ describe("the Delivery tab switch", () => {
   it("shows the board of a running delivery, and neither the empty tab nor the version message", async () => {
     serveDeliveryView(v3View());
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
     expect(shownRegions()).toContain("stack-board");
     expect(screen.queryByTestId("delivery-none")).toBeNull();
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();
@@ -67,7 +67,7 @@ describe("the Delivery tab switch", () => {
     serveDeliveryView({ contract: "old" });
     renderWithProviders(<DeliveryTabSwitch bench={bench} />);
     expect(await screen.findByTestId("old-delivery-tab")).toBeInTheDocument();
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
   });
 
   it("takes the old tab off the page while another tab of the bench is selected", async () => {
@@ -91,7 +91,7 @@ describe("the Delivery tab switch", () => {
     serveDeliveryView(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
 
     server.answer(
       "GET /projects/:projectId/benches/:benchId/delivery/view",
@@ -101,7 +101,7 @@ describe("the Delivery tab switch", () => {
     await waitFor(() =>
       expect(queryClient.getQueryState(deliveryViewQueryKey("demo", 4))?.status).toBe("error"),
     );
-    expect(screen.getByTestId("v3-delivery-tab")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Delivery" })).toBeInTheDocument();
     expect(screen.queryByTestId("old-delivery-tab")).toBeNull();
   });
 
@@ -119,7 +119,7 @@ describe("the Delivery tab switch", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(shownRegions()).toEqual(["empty"]);
     // The no-delivery screen shows neither the delivery nor the version screen.
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
     expect(screen.queryByTestId("delivery-version-message")).toBeNull();
   });
 
@@ -133,7 +133,7 @@ describe("the Delivery tab switch", () => {
     expect(message).toHaveTextContent("reads the major versions 1 and 3");
     expect(message).toHaveTextContent(".specifications/demo-spec/delivery-observation.json");
     // No stack, decision or cost, and no control that writes to the delivery.
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
     expect(screen.queryByTestId("old-delivery-tab")).toBeNull();
     expect(screen.queryByRole("region", { name: "Stacks" })).toBeNull();
     expect(screen.queryAllByRole("button")).toEqual([]);
@@ -163,7 +163,7 @@ describe("the view the switch reads again", () => {
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, {
       queryClient,
     });
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
     expect(unitElement("WU-002", "stack-layer")).toHaveAttribute("data-state", "published");
 
     const ready = deliveryV3Record();
@@ -185,12 +185,12 @@ describe("the view the switch reads again", () => {
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     await screen.findByTestId("old-delivery-tab");
     expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
 
     const third = { ...deliveryV3Record(), delivery_id: "demo-delivery-third", decisions: [] };
     serveDeliveryView(v3View(third));
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
     expect(screen.queryAllByText(/Where does the bench show the reason/)).toEqual([]);
     // The strip of the third delivery holds no decision of the first one.
     const strip = screen.getByRole("region", { name: "Needs you" });
@@ -201,11 +201,11 @@ describe("the view the switch reads again", () => {
     serveDeliveryView(v3View());
     const queryClient = makeQueryClient();
     renderWithProviders(<DeliveryTabSwitch bench={bench} />, { queryClient });
-    await screen.findByTestId("v3-delivery-tab");
+    await screen.findByRole("region", { name: "Delivery" });
 
     // While the record is half written the server answers the last good view.
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
-    expect(screen.getByTestId("v3-delivery-tab")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Delivery" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
 
     serveDeliveryView({
@@ -214,6 +214,6 @@ describe("the view the switch reads again", () => {
     });
     await act(() => queryClient.invalidateQueries({ queryKey: deliveryViewQueryKey("demo", 4) }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not valid JSON");
-    expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Delivery" })).toBeNull();
   });
 });
