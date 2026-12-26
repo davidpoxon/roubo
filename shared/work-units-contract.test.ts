@@ -2,14 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { assert, describe, it, expect } from "vitest";
-import { z } from "zod";
 import {
   validateWorkUnits,
   WORK_UNITS_SCHEMA_ID,
   WORK_UNITS_SCHEMA_VERSION,
-  WorkUnitsFileSchema,
   type WorkUnitsFile,
 } from "./work-units-contract.js";
+import { generatedSchema } from "./test/contract-schemas.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = resolve(here, "__fixtures__", "work-units.json");
@@ -220,9 +219,8 @@ describe("validateWorkUnits", () => {
       expect(result.errors).toEqual([expect.stringMatching(/^units\.0\.size: /)]);
     });
 
-    it("lists size in the generated JSON Schema as an optional enum", () => {
-      const jsonSchema = z.toJSONSchema(WorkUnitsFileSchema, { target: "draft-2020-12" });
-      expect(jsonSchema).toMatchObject({
+    it("lists size in the generated JSON Schema as an optional enum", async () => {
+      expect(await generatedSchema("work-units.schema.json")).toMatchObject({
         properties: {
           units: {
             items: {
