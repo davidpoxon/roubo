@@ -93,8 +93,10 @@ To merge, the operator runs `/review-gate:merge-stack` for the highest layer tha
 ## Cases, gates and commits of a `deliver-next` run
 
 - **Mark**: a test shows a spec case when its title, or the title of a `describe` block around it, names the case id. [docs/testing.md](docs/testing.md#one-owning-test-for-each-spec-case) says which test owns a case.
-- **Evidence**: a case passes on a test that names it, or on a lint guard that the case names. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
-- **Gate**: a gate runs the Vitest suite. A Playwright case (`e2e/**/*.spec.ts`) is not in that run, so the verifier finds it outside the set.
+- **Evidence**: a case passes when each test that shows it, and each lint guard that the case names, passes in the gate. A test that is skipped in one run must pass in another one. When a case has no such test or guard, or when one of them did not run, the case is undecided, also when another one passed. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
+- **Gate**: a gate runs `npm test`, and then `npm run test:perf` with nothing beside it, because it measures time. `npm test` skips the budget tests of the `.perf.` files. The two runs hold no lint guard and no browser journey, so also run these for the cases of the gate:
+  - Each guard that a case names: `npm run lint:<subject>`.
+  - Each Playwright file (`e2e/**/*.spec.ts`) with a test that shows a case. Look for one also when a Vitest test shows the case. Run `npm run build` once, and then `npx playwright test <file>`.
 - **Commits**: a coder follows the commit rules of this file, in [Working agreements](#working-agreements) and in [CI gates you cannot infer from the code](#ci-gates-you-cannot-infer-from-the-code).
 
 ## Vocabulary
