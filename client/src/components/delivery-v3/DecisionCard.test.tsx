@@ -1076,10 +1076,11 @@ describe("a visual case", () => {
   it("DCP-TC-056 shows the two images on the card, opens them on tabs, and keeps them on the answered card", async () => {
     const { rerender } = renderWithProviders(card(visual()));
     expect(screen.getByTestId("decision-class")).toHaveTextContent(/^visual$/);
-    expect(within(frame("built")).getByText("Built")).toBeInTheDocument();
-    expect(frame("built")).toHaveTextContent("tc-013-built.png");
-    expect(within(frame("prototype")).getByText("Prototype")).toBeInTheDocument();
-    expect(frame("prototype")).toHaveTextContent("tc-013-prototype.png");
+    const pair = within(screen.getByRole("group", { name: "Images of TC-013" }));
+    expect(pair.getByText("Built")).toBeInTheDocument();
+    expect(pair.getByText("tc-013-built.png")).toBeInTheDocument();
+    expect(pair.getByText("Prototype")).toBeInTheDocument();
+    expect(pair.getByText("tc-013-prototype.png")).toBeInTheDocument();
     expect(answers()).toEqual(["Met", "Not met"]);
 
     await userEvent.click(frame("built"));

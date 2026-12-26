@@ -25,6 +25,9 @@ function renderImages(patch: Partial<CaseImagesModel> = {}) {
   );
 }
 
+// The image in the frame of the built screen, which is the first one.
+const builtImage = () => screen.getAllByRole("presentation", { hidden: true })[0];
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -74,41 +77,38 @@ describe("CaseImages", () => {
 
   it("adds the size of an image to its file once the browser knows it", () => {
     renderImages();
-    const built = screen.getByRole("button", { name: /built image/ });
-    const image = within(built).getByRole("presentation", { hidden: true });
+    const image = builtImage();
     Object.defineProperties(image, {
       naturalWidth: { value: 1440 },
       naturalHeight: { value: 900 },
     });
     fireEvent.load(image);
-    expect(built).toHaveTextContent("built.png · 1440 × 900");
+    expect(screen.getByText("built.png · 1440 × 900")).toBeInTheDocument();
   });
 
   it("says that an image cannot be read, and reads it again until the server gives it", () => {
     vi.useFakeTimers();
     renderImages();
-    const built = screen.getByRole("button", { name: /built image/ });
-    const image = () => within(built).getByRole("presentation", { hidden: true });
     const text = "The built image cannot be read.";
-    let failed = image();
+    let failed = builtImage();
     fireEvent.error(failed);
     for (let attempt = 2; attempt <= 3; attempt += 1) {
       act(() => vi.advanceTimersByTime(4999));
-      expect(image()).toBe(failed);
+      expect(builtImage()).toBe(failed);
       act(() => vi.advanceTimersByTime(1));
-      expect(image()).not.toBe(failed);
-      expect(built).toHaveTextContent(text);
-      failed = image();
+      expect(builtImage()).not.toBe(failed);
+      expect(screen.getByText(text)).toBeInTheDocument();
+      failed = builtImage();
       fireEvent.error(failed);
     }
     act(() => vi.advanceTimersByTime(5000));
     // A slow read is not dropped, and an image that came is not read again.
-    const last = image();
+    const last = builtImage();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(image()).toBe(last);
+    expect(builtImage()).toBe(last);
     fireEvent.load(last);
-    expect(built).not.toHaveTextContent(text);
+    expect(screen.queryByText(text)).toBeNull();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(image()).toBe(last);
+    expect(builtImage()).toBe(last);
   });
 });

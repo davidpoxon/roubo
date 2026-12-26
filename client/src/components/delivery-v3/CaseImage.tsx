@@ -22,8 +22,8 @@ import { Tab, TabList, Tabs } from "../ui/Tabs";
 
 // The images of a visual case on a decision card (DCP-WU-020), after the Case
 // image of DESIGN.md: the built screen beside the prototype, each in a frame
-// with its side and the name of its file. A frame is a button that opens the
-// dialog of the two images at full size, on its own side. The tabs of the
+// with its side and the name of its file. A button fills the frame and opens
+// the dialog of the two images at full size, on its own side. The tabs of the
 // dialog change the image in one place, so a difference shows: both images stay
 // loaded, the scroll position stays, and no motion comes with the change.
 //
@@ -121,13 +121,20 @@ function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }
       </div>
     );
   }
+  // The button fills the frame and does not hold the text: WCAG 2.5.3 asks that
+  // the name of a control has each text in it, and the name does not have the
+  // file. It is behind the image and the text, which let the press through, so
+  // axe can still read the contrast of the text.
   return (
-    <AriaButton
-      aria-label={`Open the ${side} image at full size`}
-      onPress={onOpen}
-      className={`${FRAME} cursor-pointer transition-colors data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed ${focusRingOffset}`}
+    <div
+      className={`${FRAME} relative transition-colors has-data-[hovered]:bg-bg-hover has-data-[pressed]:bg-bg-pressed`}
     >
-      <span className={`${PLACE} overflow-hidden`}>
+      <AriaButton
+        aria-label={`Open the ${side} image at full size`}
+        onPress={onOpen}
+        className={`absolute -inset-px cursor-pointer rounded-sm ${focusRingOffset}`}
+      />
+      <span className={`${PLACE} pointer-events-none relative overflow-hidden`}>
         <CaseImage
           key={path}
           {...props}
@@ -137,14 +144,14 @@ function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }
           onSize={setSize}
         />
       </span>
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
+      <span className="pointer-events-none relative flex min-w-0 flex-col items-start gap-0.5">
         {label}
         <span className="max-w-full break-all font-mono text-11 text-text-secondary">
           {caseImageName(path)}
           {size !== null && ` · ${size}`}
         </span>
       </span>
-    </AriaButton>
+    </div>
   );
 }
 
