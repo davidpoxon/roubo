@@ -17,6 +17,9 @@ const BUILT = Buffer.from("the built screen");
 const PROTOTYPE = Buffer.from("the prototype");
 
 const DELIVERY_ID = "demo-delivery-1";
+// The kernel keeps the images of a dispatch in a folder of their own.
+const BUILT_PATH = "images/DEMO-WU-001-a1-d1/tc-013-built.png";
+const PROTOTYPE_PATH = "images/DEMO-WU-001-a1-d1/tc-013-prototype.png";
 
 const live = useLiveProjects();
 let specFolder: string;
@@ -40,19 +43,25 @@ async function expectNoImage(decisionId: string, side: string): Promise<void> {
   expect(res.body).toEqual({ error: "Image not found", code: "NOT_FOUND" });
 }
 
+function writeImage(folder: string, imagePath: string, data: Buffer): void {
+  const file = path.join(folder, imagePath);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, data);
+}
+
 function writeRecord(deliveryId: string): void {
   writeDeliveryRecord(
     specFolder,
     deliveryV3Record({
       delivery_id: deliveryId,
       decisions: [
-        decision("D1", "images/built.png", "images/prototype.png"),
+        decision("D1", BUILT_PATH, PROTOTYPE_PATH),
         decision("D2", "images/../state.json", "images/../state.png"),
         decision("D3", "images/link.png", "images/state.png"),
         decision("D4", path.join(deliveryFolder, "state.png"), "images/page.svg"),
         decision("D5", "images/gone.png", "images"),
         decision("D6", null),
-        decision("D7", "../demo-delivery-0/images/built.png"),
+        decision("D7", `../demo-delivery-0/${BUILT_PATH}`),
       ],
     }),
   );
@@ -61,12 +70,11 @@ function writeRecord(deliveryId: string): void {
 beforeEach(() => {
   specFolder = path.join(live.dir, ".specifications", "demo-spec");
   deliveryFolder = path.join(specFolder, "delivery", DELIVERY_ID);
-  fs.mkdirSync(path.join(deliveryFolder, "images"), { recursive: true });
+  writeImage(deliveryFolder, BUILT_PATH, BUILT);
+  writeImage(deliveryFolder, PROTOTYPE_PATH, PROTOTYPE);
   // An image file beside the state, so only the folder makes the route refuse it.
   fs.writeFileSync(path.join(deliveryFolder, "state.json"), STATE);
   fs.writeFileSync(path.join(deliveryFolder, "state.png"), STATE);
-  fs.writeFileSync(path.join(deliveryFolder, "images", "built.png"), BUILT);
-  fs.writeFileSync(path.join(deliveryFolder, "images", "prototype.png"), PROTOTYPE);
   live.addBench({
     projectId: "demo",
     workspacePath: live.dir,
@@ -112,8 +120,7 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
 
     // The folder of the delivery is a link to the one of another delivery.
     const other = path.join(path.dirname(deliveryFolder), "demo-delivery-0");
-    fs.mkdirSync(path.join(other, "images"), { recursive: true });
-    fs.writeFileSync(path.join(other, "images", "built.png"), BUILT);
+    writeImage(other, BUILT_PATH, BUILT);
     fs.rmSync(deliveryFolder, { recursive: true });
     fs.symlinkSync(other, deliveryFolder);
     await expectNoImage("D1", "built");
@@ -121,8 +128,7 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
     // The folder of the delivery is a link out of the spec folder.
     const elsewhere = path.join(live.dir, "elsewhere");
     const linked = path.join(elsewhere, DELIVERY_ID);
-    fs.mkdirSync(path.join(linked, "images"), { recursive: true });
-    fs.writeFileSync(path.join(linked, "images", "built.png"), BUILT);
+    writeImage(linked, BUILT_PATH, BUILT);
     fs.rmSync(deliveryFolder, { recursive: true });
     fs.symlinkSync(linked, deliveryFolder);
     await expectNoImage("D1", "built");
@@ -137,8 +143,7 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
   it("serves no image of another delivery, and none for an id that is not the name of a folder", async () => {
     const deliveries = path.dirname(deliveryFolder);
     for (const folder of [deliveries, path.join(deliveries, "demo-delivery-0")]) {
-      fs.mkdirSync(path.join(folder, "images"), { recursive: true });
-      fs.writeFileSync(path.join(folder, "images", "built.png"), BUILT);
+      writeImage(folder, BUILT_PATH, BUILT);
     }
     await expectNoImage("D7", "built");
     for (const id of [".", "..", `${DELIVERY_ID}/../demo-delivery-0/images/..`, "a/../../b"]) {

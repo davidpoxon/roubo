@@ -1,8 +1,9 @@
 // The images of a visual case of a delivery (DCP-WU-020). The kernel keeps them
 // in the `images` folder of the delivery, `delivery/<delivery id>/images` below
-// the spec folder, and the record names each one by its path from the folder of
-// the delivery (`images/tc-013-built.png`). The record is not trusted: a path
-// that leaves the `images` folder, also through a symlink, names no image.
+// the spec folder, with a folder for each dispatch. The record names each one by
+// its path from the folder of the delivery, such as
+// `images/<dispatch id>/<case>-built.png`. The record is not trusted: a path that
+// leaves the `images` folder, also through a symlink, names no image.
 import fs from "node:fs";
 import path from "node:path";
 import type { Response } from "express";
