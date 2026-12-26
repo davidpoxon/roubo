@@ -84,6 +84,22 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
     expect(lastControlOf(entries, "approval")).toBeNull();
   });
 
+  it("dcb_wu_049_a_handled_control_from_before_the_start_of_the_wait_does_not_count", () => {
+    const lastSince = (since: string, handled: number, history = sent) =>
+      lastControlOf(
+        selectControlEntries(controlsOf(handled), { controls: [], history }),
+        "wind_down",
+        since,
+      )?.status;
+    const before = "2026-12-15T09:39:59.500Z";
+    const after = "2026-12-15T09:40:00.500Z";
+    expect(lastSince(before, 6)).toBe("applied");
+    expect(lastSince(AT, 6)).toBe("applied");
+    expect(lastSince(after, 6)).toBeUndefined();
+    // The kernel can still apply a control that it has not read.
+    expect(lastSince(after, 5)).toBe("sent");
+  });
+
   it("dcb_wu_012_a_control_of_this_page_that_the_view_does_not_list_yet_shows_once", () => {
     const entries = selectControlEntries(controlsOf(3), {
       controls: [sent[0] as DeliveryV3Control],

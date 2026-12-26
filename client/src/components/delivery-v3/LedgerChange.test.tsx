@@ -12,6 +12,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Header from "./V3Header";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
+import { v3Control, v3ControlsOf } from "../../../../shared/test/delivery-v3";
 import { v3View, v3Tab } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
 
@@ -239,6 +240,19 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     rerender(v3Tab(v3View(recordOf(changed()))));
     expect(ledgerItem()).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("dcb_wu_049_a_change_that_comes_back_does_not_show_the_accept_of_the_earlier_one", async () => {
+    const user = userEvent.setup();
+    // The bench sent the accept at 09:40, and the kernel applied it.
+    const history = [v3Control(1, "ledger.accept", { digest: "b81d07c" })];
+    const again = { ...changed(), since: "2026-12-15T09:50:00.000Z" };
+    renderWithProviders(v3Tab(v3View(recordOf(again, 3, v3ControlsOf(1)), { history })));
+    const dialog = await openChange(user);
+    expect(within(dialog).queryByText(/^ledger\.accept/)).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Accept ledger b81d07c" }),
+    ).not.toHaveAttribute("aria-disabled");
   });
 
   it("dcb_wu_030_a_change_of_another_digest_closes_the_view_that_showed_the_old_one", async () => {

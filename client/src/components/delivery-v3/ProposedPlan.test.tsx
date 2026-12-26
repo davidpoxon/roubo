@@ -245,6 +245,17 @@ describe("a confirmation that the record or the kernel refuses", () => {
   });
 });
 
+describe("a plan that the kernel proposes again after its confirmation", () => {
+  it("dcb_wu_049_the_dialog_does_not_show_the_confirmation_of_the_earlier_proposal", async () => {
+    // The bench sent the confirmation at 09:40, and the kernel applied it.
+    const history = v3History(v3Control(1, "plan.confirm", { plan_hash: H2 }));
+    const again = v3Proposal({ id: "ADJ-007", at: "2026-12-15T09:50:00Z" });
+    const { dialog } = await openPlan([again], v3ControlsOf(1), history);
+    expect(within(dialog).queryByText(/^plan\.confirm/)).toBeNull();
+    expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled");
+  });
+});
+
 describe("DCB-TC-192: confirm a proposed plan with the keyboard only", () => {
   it("test_dcb_tc_192_escape_closes_the_dialog_and_the_focus_goes_back_and_enter_confirms", async () => {
     server.answer(PLAN_CONFIRM, { control_seq: 1 });

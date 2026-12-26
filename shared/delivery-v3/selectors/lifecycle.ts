@@ -275,12 +275,24 @@ export function selectControlEntries(
     });
 }
 
-/** The last control of `kind` that the bench sent, or null with none. */
+/**
+ * The last control of `kind` that the bench sent, or null with none.
+ *
+ * `since` is when the thing that the control answers started to wait, such as a
+ * proposed plan. The same plan can come back after its confirmation, with the
+ * same hash. So a control that the bench wrote before `since`, and that the
+ * kernel handled, is taken to be for the earlier one and does not count. One
+ * that still waits for the kernel does, and so does one with no time, which
+ * only this page knows.
+ */
 export function lastControlOf(
   entries: readonly V3ControlEntry[],
   kind: DeliveryV3ControlKind,
+  since: string | null = null,
 ): V3ControlEntry | null {
-  return entries.filter((entry) => entry.kind === kind).at(-1) ?? null;
+  const last = entries.filter((entry) => entry.kind === kind).at(-1) ?? null;
+  if (last === null || last.status === "sent" || last.at === null || since === null) return last;
+  return Date.parse(last.at) < Date.parse(since) ? null : last;
 }
 
 /** The words of the state of a control. */
