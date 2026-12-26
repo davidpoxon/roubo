@@ -54,12 +54,20 @@ export function useHostRelaunch(
   projectId: string,
   benchId: number,
   sessionLive: boolean,
+  hostSeenAt: string | null,
   start: () => Promise<unknown> = () => api.resumeDelivery(projectId, benchId),
 ): HostRelaunch {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<RelaunchDialogKind | null>(null);
   const [pluginError, setPluginError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A new beat says that the host came back in another way. The error of the
+  // last start then says nothing about a later stop.
+  const [seenAt, setSeenAt] = useState(hostSeenAt);
+  if (hostSeenAt !== seenAt) {
+    setSeenAt(hostSeenAt);
+    setError(null);
+  }
 
   const starting = useMutation({
     mutationFn: async (agentParams: DeliveryAgentParams | undefined) => {

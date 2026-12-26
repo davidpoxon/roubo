@@ -16,7 +16,7 @@ import StackLayer from "./StackLayer";
 //
 // Scroll. The board fills the height left in the tab and scrolls inside its
 // panel, so the page gets no scrollbar from it. It opens at the trunk once for
-// each mount. A new record keeps the scroll position, and the name of each
+// each mount, as soon as the Delivery tab shows. A new record keeps the scroll position, and the name of each
 // stack stays at the top of the panel while it scrolls (DCB-TC-028).
 //
 // Folds. The open folds are kept by stack id, so a new record keeps a fold
@@ -60,11 +60,12 @@ export default function StackBoard({
   const scroller = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
 
-  // Open at the trunk once for each mount, as soon as the panel shows a
-  // stack. Each later render keeps the position the operator scrolled to.
+  // Open at the trunk once for each mount, as soon as the panel has a height: a
+  // board behind another tab of the bench has none. Each later render keeps the
+  // position the operator scrolled to.
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (opened.current || element === null) return;
+    if (opened.current || element === null || element.scrollHeight === 0) return;
     element.scrollTop = element.scrollHeight;
     opened.current = true;
   });

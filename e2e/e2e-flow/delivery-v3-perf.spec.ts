@@ -8,9 +8,10 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 // 10 stacks each open in at most 1 second, in each of 20 runs, in the BUILT
 // app (DCB-WU-020).
 //
-// A run of the board opens the Delivery tab from the tab Info of the bench,
-// whose panel holds no board, and measures to the full board: a column for
-// each of the 10 stacks, with its layers. A run of the map presses the link
+// A run of the board goes from the page of the projects, which holds no board,
+// back to the bench on its Delivery tab, and measures to the full board: a
+// column for each of the 10 stacks, with its layers. The tab stays mounted
+// behind another tab of the bench (#2110), so a change of tab opens no board. A run of the map presses the link
 // "Dependencies" of the header and measures to the full map: a lane for each
 // stack and each node or fold of the record. The clock runs in the test, so
 // each time holds the round trip of the browser too.
@@ -47,10 +48,10 @@ test("DCB-TC-031 dcb_tc_031 open the board and the map in at most 1 second", asy
   await test.step("1. open the Delivery tab 20 times: each time to the full board is at most 1 second", async () => {
     const times: number[] = [];
     for (let run = 0; run < RUNS; run += 1) {
-      await page.getByRole("tab", { name: "Info" }).click();
+      await page.getByRole("button", { name: "Projects", exact: true }).click();
       await expect(page.getByTestId("v3-delivery-tab")).toHaveCount(0);
       const start = Date.now();
-      await page.getByRole("tab", { name: "Delivery" }).click();
+      await page.goBack();
       await expect(page.getByTestId("stack-column")).toHaveCount(STACKS);
       await expect(
         page.locator('[data-testid="stack-layer"], [data-testid="stack-fold"]').first(),

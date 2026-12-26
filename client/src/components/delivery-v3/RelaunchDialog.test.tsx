@@ -11,7 +11,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { RelaunchLiveDialog, RelaunchModelDialog } from "./RelaunchDialog";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
-import { v3View } from "../../test/delivery-v3";
+import { v3Tab, v3View } from "../../test/delivery-v3";
 import { region } from "../../test/regions";
 import { refusal, server } from "../../test/fake-server";
 import { makeSettings } from "../../test/settings";
@@ -154,6 +154,21 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
         .queryAllByTestId("needs-you-item")
         .map((item) => item.getAttribute("data-kind")),
     ).not.toContain("stopped");
+  });
+});
+
+describe("an error of a relaunch", () => {
+  it("goes once the host beats again, so a later stop does not show it", async () => {
+    server.answer(RESUME_DELIVERY, refusal(500, { error: "No terminal is free" }));
+    const { rerender } = renderWithProviders(v3Tab(viewOf(121, ENDED)));
+    await userEvent
+      .setup()
+      .click(within(strip()).getByRole("button", { name: "Start the host again" }));
+    expect(await within(strip()).findByText(/No terminal is free/)).toBeInTheDocument();
+    rerender(v3Tab(viewOf(8, NONE)));
+    rerender(v3Tab(viewOf(130, NONE)));
+    expect(within(strip()).getByText("The host session stopped")).toBeInTheDocument();
+    expect(within(strip()).queryByText(/No terminal is free/)).toBeNull();
   });
 });
 

@@ -70,6 +70,14 @@ describe("the Delivery tab switch", () => {
     expect(screen.queryByTestId("v3-delivery-tab")).toBeNull();
   });
 
+  it("takes the old tab off the page while another tab of the bench is selected", async () => {
+    serveDeliveryView({ contract: "old" });
+    const { rerender } = renderWithProviders(<DeliveryTabSwitch bench={bench} />);
+    await screen.findByTestId("old-delivery-tab");
+    rerender(<DeliveryTabSwitch bench={bench} isShown={false} />);
+    expect(screen.queryByTestId("old-delivery-tab")).toBeNull();
+  });
+
   it("shows the old tab when the view cannot be read, so the old tab names its own error", async () => {
     server.answer(
       "GET /projects/:projectId/benches/:benchId/delivery/view",

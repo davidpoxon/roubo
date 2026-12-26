@@ -5,7 +5,8 @@ import * as api from "../lib/api";
 // The digest of a v3 delivery (DCB-WU-003): what changed since the operator
 // last viewed it, from GET .../delivery/v3/digest.
 //
-// The digest is read once each time the `digest` screen opens. Its key is not
+// The digest is read once each time the `digest` screen opens, also on the
+// return from another tab of the bench. Its key is not
 // under the bench's delivery key, so a delivery frame does not read it again,
 // and a change that arrives while the digest is on screen does not join it.
 //
