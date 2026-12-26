@@ -37,6 +37,26 @@ function stackMoved(seq: number, unit: string): DeliveryV3Event {
   };
 }
 
+function directive(seq: number, units: string[], withdrawnAt: string | null): DeliveryV3Event {
+  return {
+    contract: "3.1.0",
+    delivery_id: "demo-delivery-3",
+    seq,
+    at: "2026-12-15T09:40:00Z",
+    kind: "directive.added",
+    subject: "dir-1",
+    data: {
+      id: "dir-1",
+      source: "bench",
+      seq: 1,
+      text: "Keep the parser small.",
+      units,
+      at: "2026-12-15T09:40:00Z",
+      withdrawn_at: withdrawnAt,
+    },
+  };
+}
+
 beforeEach(() => {
   _resetV3EventLogsForTest();
 });
@@ -120,6 +140,35 @@ describe("v3Timeline", () => {
     ingestV3Events("demo", 1, [stackMoved(4, "WU-002"), phaseEvent(2), stackMoved(3, "WU-003")]);
     expect(v3Timeline("demo", 1, "demo-delivery-3", "WU-002").map((e) => e.seq)).toEqual([4]);
     expect(v3Timeline("demo", 1, "demo-delivery-3", "s1").map((e) => e.seq)).toEqual([3, 4]);
+  });
+
+  it("gives a directive, new or withdrawn, to each unit that it names", () => {
+    ingestV3Events("demo", 1, [
+      directive(1, ["WU-002", "WU-003"], null),
+      directive(2, ["WU-003"], "2026-12-15T09:50:00Z"),
+    ]);
+    expect(v3Timeline("demo", 1, "demo-delivery-3", "WU-003").map((e) => e.seq)).toEqual([1, 2]);
+    expect(v3Timeline("demo", 1, "demo-delivery-3", "WU-002").map((e) => e.seq)).toEqual([1]);
+  });
+
+  it("gives a directive that names no unit to each unit", () => {
+    ingestV3Events("demo", 1, [directive(1, [], null)]);
+    expect(v3Timeline("demo", 1, "demo-delivery-3", "WU-002").map((e) => e.seq)).toEqual([1]);
+  });
+
+  it("leaves the open pull requests of a cap out of the timeline of their units", () => {
+    ingestV3Events("demo", 1, [
+      {
+        contract: "3.1.0",
+        delivery_id: "demo-delivery-3",
+        seq: 1,
+        at: "2026-12-15T09:40:00Z",
+        kind: "cap.reached",
+        subject: null,
+        data: { count: 1, cap: 1, units: ["WU-003"], ready_units: [] },
+      },
+    ]);
+    expect(v3Timeline("demo", 1, "demo-delivery-3", "WU-003")).toEqual([]);
   });
 
   it("gives none after the bench goes", () => {
