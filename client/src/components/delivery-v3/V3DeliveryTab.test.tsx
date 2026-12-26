@@ -10,6 +10,7 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3Decision, v3Layer, v3RecordWithStacks } from "../../../../shared/test/delivery-v3";
 import { v3Tab, v3View } from "../../test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
+import { nextFrame } from "../../test/frames";
 import { renderWithProviders } from "../../test/renderWithProviders";
 
 const BENCH = "/projects/:projectId/benches/:benchId" as const;
@@ -199,9 +200,6 @@ describe("the focus once the kernel removes the control that has it", () => {
   const answered = (props: Parameters<typeof v3Tab>[1] = {}) =>
     v3Tab(v3View(withDecision({ status: "answered", answer: "unit", by: "operator" })), props);
   const decisions = () => screen.getByRole("region", { name: /^Decisions/ });
-  // One frame after the tab changed, which is when the tab gives the focus on.
-  const nextFrame = () =>
-    act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
   it("goes to the panel that held the control", async () => {
     const { rerender } = renderWithProviders(raised());
@@ -226,6 +224,19 @@ describe("the focus once the kernel removes the control that has it", () => {
     expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
     rerender(v3Tab(v3View()));
     await waitFor(() => expect(screen.getByRole("region", { name: "Needs you" })).toHaveFocus());
+  });
+
+  it("goes to the adjustments when Add a bug left before its form closed", async () => {
+    const running = deliveryV3Record({ contract: "3.1.0", adjustments: [] });
+    const { rerender } = renderWithProviders(v3Tab(v3View(running)));
+    await press(button(/^Adjustments/));
+    const adjustments = screen.getByRole("region", { name: "Adjustments" });
+    await press(button("Add a bug"));
+    rerender(v3Tab(v3View({ ...running, phase: "wound_down" })));
+    await nextFrame();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(adjustments).toHaveFocus());
   });
 
   it("goes on again when the part that took it leaves too", async () => {

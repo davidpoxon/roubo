@@ -18,6 +18,8 @@ import { focusRing } from "../components/ui/focus-ring";
 
 // The parts of a view that a screen reader names, and each region of it.
 const PARTS = "section, article, aside, [data-region]";
+// How React Aria marks the page behind an open dialog.
+const BEHIND_DIALOG = '[inert], [aria-hidden="true"]';
 
 // The element and then each one around it, up to `view`. It is read while the
 // element is on the page: later, it no longer knows what was around it.
@@ -51,14 +53,16 @@ export function useFocusKeeper(root: RefObject<HTMLElement | null>, isShown = tr
     function giveOn() {
       if (view === null || !hasLeft()) return;
       const active = document.activeElement;
-      if (active !== null && active !== document.body) {
-        // React sends no focus event while it changes the page.
-        held.current = pathTo(active, view);
+      const isLost = active === null || active === document.body;
+      // Behind an open dialog, the rule waits for the dialog to close. The page
+      // stays inert for a moment after that.
+      if (view.closest(BEHIND_DIALOG) !== null) {
+        if (isLost) frame = requestAnimationFrame(giveOn);
         return;
       }
-      // A dialog that closes keeps the page behind it inert for a moment.
-      if (view.closest("[inert]") !== null) {
-        frame = requestAnimationFrame(giveOn);
+      if (!isLost) {
+        // React sends no focus event while it changes the page.
+        held.current = pathTo(active, view);
         return;
       }
       const part = held.current.find((element) => element.isConnected && element.matches(PARTS));
@@ -78,6 +82,8 @@ export function useFocusKeeper(root: RefObject<HTMLElement | null>, isShown = tr
       frame = requestAnimationFrame(giveOn);
     });
     observer.observe(view, { childList: true, subtree: true });
+    // A dialog is a child of the body. Its opener can leave before it closes.
+    observer.observe(document.body, { childList: true });
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
