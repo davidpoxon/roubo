@@ -110,6 +110,14 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
     fs.symlinkSync(deliveryFolder, images);
     await expectNoImage("D3", "prototype");
 
+    // The folder of the delivery is a link to the one of another delivery.
+    const other = path.join(path.dirname(deliveryFolder), "demo-delivery-0");
+    fs.mkdirSync(path.join(other, "images"), { recursive: true });
+    fs.writeFileSync(path.join(other, "images", "built.png"), BUILT);
+    fs.rmSync(deliveryFolder, { recursive: true });
+    fs.symlinkSync(other, deliveryFolder);
+    await expectNoImage("D1", "built");
+
     // The folder of the delivery is a link out of the spec folder.
     const elsewhere = path.join(live.dir, "elsewhere");
     const linked = path.join(elsewhere, DELIVERY_ID);

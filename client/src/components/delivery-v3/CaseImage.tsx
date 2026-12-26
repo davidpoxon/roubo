@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Button as AriaButton,
   Dialog,
@@ -17,7 +17,7 @@ import { decisionImageUrl } from "../../lib/api";
 import { stampAriaModal } from "../../lib/aria-modal";
 import Button from "../ui/Button";
 import { DIALOG_FRAME_CLASS, DIALOG_OVERLAY_CLASS } from "../ui/Dialog";
-import { focusRing, focusRingOffset } from "../ui/focus-ring";
+import { focusRingOffset } from "../ui/focus-ring";
 import { Tab, TabList, Tabs } from "../ui/Tabs";
 
 // The images of a visual case on a decision card (DCP-WU-020), after the Case
@@ -29,7 +29,7 @@ import { Tab, TabList, Tabs } from "../ui/Tabs";
 //
 // A side with no image is no button and reads "No image". With no image at
 // all, a neutral note gives the reason in place of the pair. An image that the
-// server cannot give leaves a line of text in its place.
+// server cannot give leaves a line of text in its place, until a later read gives it.
 
 const SIDE_LABEL: Record<CaseImageSide, string> = { built: "Built", prototype: "Prototype" };
 
@@ -41,6 +41,10 @@ const NO_REASON = "The record gives no reason.";
 const FRAME =
   "flex min-w-0 flex-col items-stretch gap-1.5 rounded-sm border border-border-strong bg-bg-base p-1 text-left text-text-body";
 const PLACE = "flex aspect-8/5 w-full items-center justify-center rounded-sm bg-bg-surface";
+
+// The time to the next read of an image that the server could not give, such as
+// one that the browser asked for while the server started again.
+const RETRY_MS = 5000;
 
 interface CaseImagesProps {
   images: CaseImagesModel;
@@ -163,21 +167,30 @@ function CaseImage({
   onSize?: (size: string) => void;
 }) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <span className="p-3 text-12 text-text-secondary">The {side} image cannot be read.</span>
-    );
-  }
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(() => setAttempt(attempt + 1), RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [failed, attempt]);
+  // The text stays until an attempt gives the image. A new key is a new read.
   return (
-    <img
-      src={decisionImageUrl(projectId, benchId, decisionId, side, { deliveryId, path })}
-      alt={alt}
-      className={className}
-      onError={() => setFailed(true)}
-      onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
-        onSize?.(`${naturalWidth} × ${naturalHeight}`)
-      }
-    />
+    <>
+      {failed && (
+        <span className="p-3 text-12 text-text-secondary">The {side} image cannot be read.</span>
+      )}
+      <img
+        key={attempt}
+        src={decisionImageUrl(projectId, benchId, decisionId, side, { deliveryId, path })}
+        alt={alt}
+        className={failed ? "hidden" : className}
+        onError={() => setFailed(true)}
+        onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+          setFailed(false);
+          onSize?.(`${naturalWidth} × ${naturalHeight}`);
+        }}
+      />
+    </>
   );
 }
 
@@ -204,7 +217,7 @@ export function CaseImagesDialog({
       }}
       className={DIALOG_OVERLAY_CLASS}
     >
-      <Modal className="animate-rise-in mx-4 w-full max-w-[1480px]">
+      <Modal className="animate-rise-in mx-4 w-full min-w-0 max-w-[1480px]">
         <Dialog ref={stampAriaModal} data-region="dialog" className={DIALOG_FRAME_CLASS}>
           <div className="flex items-center justify-between gap-3 px-5 py-4">
             <Heading slot="title" className="text-16 font-semibold text-text-primary">
@@ -220,13 +233,15 @@ export function CaseImagesDialog({
                 </Tab>
               ))}
             </TabList>
-            <div className="max-h-[75vh] overflow-auto bg-bg-base">
+            {/* A panel takes the focus, so that the keys scroll its image. The
+                ring is on this frame, because the frame clips a ring of the panel. */}
+            <div className="max-h-[75vh] overflow-auto bg-bg-base has-focus-visible:ring-2 has-focus-visible:ring-focus-ring">
               {CASE_IMAGE_SIDES.map((side) => (
                 <TabPanel
                   key={side}
                   id={side}
                   shouldForceMount
-                  className={focusRing}
+                  className="outline-none"
                   style={({ isInert }) => (isInert ? { display: "none" } : {})}
                 >
                   {images[side] === null ? (

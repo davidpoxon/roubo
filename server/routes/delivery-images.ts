@@ -30,7 +30,7 @@ const deliveryImageRateLimiter = rateLimit({
 });
 
 // The folder of the delivery, or null when its id names no folder of its own or
-// the folder is a link to another place.
+// the folder is a link out of the folder of the deliveries.
 function deliveryFolderOf(bench: Bench, deliveryId: string): string | null {
   try {
     return benchDeliveryFolder(bench, deliveryId);

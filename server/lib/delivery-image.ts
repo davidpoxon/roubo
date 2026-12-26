@@ -31,8 +31,9 @@ export function caseImageSideOf(side: unknown): CaseImageSide | null {
 function deliveryImageFile(deliveryFolder: string, imagePath: string): string | null {
   try {
     const images = resolveWithin(deliveryFolder, IMAGES_FOLDER);
-    // A symlink in place of the folder could make another folder the root.
-    if (!fs.lstatSync(images).isDirectory()) return null;
+    // A symlink in place of a folder could make another folder the root, such
+    // as the one of another delivery.
+    if (![deliveryFolder, images].every((dir) => fs.lstatSync(dir).isDirectory())) return null;
     const file = resolveWithin(images, path.resolve(deliveryFolder, imagePath));
     assertRealpathWithin(images, file, "image path");
     const real = fs.realpathSync(file);

@@ -1,9 +1,9 @@
 // The images of a visual case (DCP-WU-020): the keyboard, and what shows for an
 // image that is absent or that the server cannot give. The card with its images
 // is in DecisionCard.test.tsx.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CaseImages as CaseImagesModel } from "@roubo/shared/delivery-v3/selectors/decisions";
 import CaseImages from "./CaseImage";
 
@@ -24,6 +24,10 @@ function renderImages(patch: Partial<CaseImagesModel> = {}) {
     />,
   );
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("CaseImages", () => {
   it("DCP-TC-059 opens the two images with the keyboard, and gives the focus back to the frame", async () => {
@@ -80,10 +84,28 @@ describe("CaseImages", () => {
     expect(built).toHaveTextContent("built.png · 1440 × 900");
   });
 
-  it("says that an image cannot be read when the server does not give it", () => {
+  it("says that an image cannot be read, and reads it again until the server gives it", () => {
+    vi.useFakeTimers();
     renderImages();
     const built = screen.getByRole("button", { name: /built image/ });
-    fireEvent.error(within(built).getByRole("presentation", { hidden: true }));
-    expect(built).toHaveTextContent("The built image cannot be read.");
+    const image = () => within(built).getByRole("presentation", { hidden: true });
+    const text = "The built image cannot be read.";
+    let failed = image();
+    fireEvent.error(failed);
+    for (let attempt = 2; attempt <= 3; attempt += 1) {
+      act(() => vi.advanceTimersByTime(4999));
+      expect(image()).toBe(failed);
+      act(() => vi.advanceTimersByTime(1));
+      expect(image()).not.toBe(failed);
+      expect(built).toHaveTextContent(text);
+      failed = image();
+      fireEvent.error(failed);
+    }
+    act(() => vi.advanceTimersByTime(5000));
+    fireEvent.load(image());
+    expect(built).not.toHaveTextContent(text);
+    const loaded = image();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(image()).toBe(loaded);
   });
 });
