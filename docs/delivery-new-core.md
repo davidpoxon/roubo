@@ -4,7 +4,7 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
 The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
@@ -49,9 +49,11 @@ Roubo reads two major versions of the record.
 | No record file                                  | [The set-up](#a-bench-with-no-delivery)    |
 | No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)  |
 
+Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
+
 A version selector reads the major version that the record names (`contract` in contract 3, `schemaVersion` or the version in `$schema` in the old contract) and picks the reader. Events are selected the same way: Roubo takes events of major 2 (the old contract) and major 3.
 
-A record of a later minor of major 3 reads, and Roubo ignores a key that it does not know. The closed lists of the contract, such as the phases and the states of a layer, stay closed: a new value there is a read error. The wait reasons are the exception, and a new one shows by its name.
+A record of a later minor of major 3 reads, and Roubo ignores a key that it does not know. The closed lists of the contract, such as the phases and the states of a layer, stay closed: a new value there is a read error. The wait reasons, and the kind, the source and the effect of an adjustment, are the exceptions: a new one shows by its name.
 
 The tab reads the record again as it changes, so a later delivery of another contract changes the tab with no reload. The bench card and the TestBench follow the same choice:
 
@@ -130,7 +132,7 @@ A change of the spec can give a new plan while the delivery runs, in a delivery 
 
 - When the plan changes while the dialog is open, the dialog shows the new text under the notice **The plan changed while you read it**, with **Use the new plan** in place of **Confirm plan**. Read the new text and press it, and the confirmation opens again one second later. The bench answers 409 `PLAN_CHANGED` to a confirmation of the earlier plan and writes no control.
 - The confirmation is open in the phases running and paused. In another phase the dialog has no **Confirm plan**, and says so.
-- The hash comes from the text that the kernel wrote. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
+- The record has no field for the hash of a new plan. Roubo reads the hash from the text that the kernel wrote: the end of the title of the adjustment, or its reason once the confirmed plan changed after the proposal. When that text has no full hash, the dialog has no **Confirm plan**: confirm the plan in the main session with `plan.confirm`. The bench answers 409 `PLAN_HASH_UNREAD` to a confirmation of such a plan.
 - After you switched the mode, the confirmation waits until the kernel has applied the switch, because it would set the old mode back. The bench answers 409 `MODE_PENDING` to a confirmation before that.
 
 ## The header
@@ -234,7 +236,7 @@ With no item, the strip reads `Nothing needs you`, with what the delivery does, 
 
 When the open layers fill the open cap, the strip shows the item `The open cap is reached: 5 of 5 layers are open`, and the header shows `5 of 5 open · 2 ready`. The item says `No new unit starts until a layer merges.`, and names each unit that waits for a place under the cap. It has one button for each ready layer of the record (`open.ready_units`), from the lowest layer up: the first one reads **Merge WU-002 on GitHub**, and each later one is the id of its unit. A ready layer that does not stand on the trunk has no button, and the item names the layers that must merge first. A ready layer whose pull request URL fails its check has no button either, and the item names it with the text that the record gives no valid pull request URL.
 
-- A record that holds `open.prompt`, from a later minor of the contract, shows the item when it is true. A record of contract 3.0.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
+- A record that holds `open.prompt`, from a minor after 3.1.0, shows the item when it is true. A record of contract 3.0.0 or 3.1.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
 - After a merge on the forge, the kernel writes the record. With fewer open layers than the cap, the item goes, and the header shows `4 of 5 open`.
 
@@ -355,7 +357,7 @@ The rail holds three panels: the decisions that wait for you, the talk, and **Co
 
 ### Decisions
 
-The head shows the number of decisions that wait for you. Each one shows its mark (`waits for you`, or `taken, waits for your review`), its unit, its question and, where the record has one, its rationale. A raised decision with options has one small button for each option, and a press sends that answer from the rail. For a decision about the round limit, each button names what it does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under the buttons names the units that a skip takes with its unit. The line under the buttons then shows the state of the answer, and the reason of the kernel when it refuses it. A gate case takes no answer from the rail, because its case and its evidence are on the card, and **Not met** needs the reason field of the card. A gate case, a decision with no option, a taken decision, and a decision in a phase that takes no answer have one button, **Answer** or **Review**, that opens the card. The evidence and the affected units are on the card.
+The head shows the number of decisions that wait for you. Each one shows its mark (`waits for you`, or `taken, waits for your review`), its unit, its question and, where the record has one, its rationale. A raised decision with options has one small button for each option, and a press sends that answer from the rail. For a decision about the round limit of a unit, each button names what it does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under the buttons names the units that a skip takes with its unit. A decision about the round limit of a bug shows its options as the kernel wrote them, with no line about a skip. The line under the buttons then shows the state of the answer, and the reason of the kernel when it refuses it. A gate case takes no answer from the rail, because its case and its evidence are on the card, and **Not met** needs the reason field of the card. A gate case, a decision with no option, a taken decision, and a decision in a phase that takes no answer have one button, **Answer** or **Review**, that opens the card. The evidence and the affected units are on the card.
 
 **Open each decision** opens the decisions screen. With no decision that waits, the rail reads `No decision waits for you.`
 
@@ -394,6 +396,8 @@ Each control goes to the kernel, which reads it at its next read of the controls
 
 A complete delivery takes no more controls, and its header has no link **Steer and control**.
 
+A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
+
 ### The state of a control
 
 Each control that the bench sends shows its state in text, so it reads the same with each color set to gray:
@@ -411,6 +415,19 @@ The last control of the panel **Delivery control** shows its state under the but
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
 While a delivery is paused, its layers wait with the reason `paused`. **Wind down** stops the delivery before its plan is done, and its phase becomes wound down. **Switch to auto**, and the **Switch to attended** that replaces it, change the mode of the delivery, and the kernel writes the new mode to the record.
+
+### After a bug or a promoted finding
+
+Once the kernel applies **Add a bug**, the bug shows in [the adjustments](#adjustments) with the effect fix unit. The kernel adds a fix unit for it to the verify gate. A delivery that waits for your final approval runs again. The bug brings up to two kinds of [decision](#the-decision-card):
+
+- **Is the bug fixed?** It comes once the fix unit has published its layer and no required check of the layer failed or waits, or once the unit is merged. It is a `gate_case` decision with no case. **Met** ends the bug, and **Not met**, with a reason, starts another round.
+- **One more round, or accept the bug?** It comes when the bug is not fixed at the round limit, or when its fix unit is skipped or retired. It is a `fix_rounds` decision with the options **one more round** and **accept the bug**.
+
+Once the kernel applies **Promote**, it raises a `choice` decision about the finding, with these options:
+
+- **add a fix unit**: the finding becomes a bug of a verify gate, as above. The option shows only when a gate covers the unit of the finding, or a verifier of a gate returned it.
+- **file an issue**: the kernel files an issue for the finding, and writes its reference to the adjustment. The option shows only when the repository has a tracker.
+- **dismiss**: nothing follows.
 
 ### Steer the delivery
 
