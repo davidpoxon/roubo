@@ -374,9 +374,9 @@ From contract 3.2.0 the second figure is the active run time: the time in which 
 
 **Not in the run time** shows the waits, which no input of the plan predicts:
 
-- **Wait for you**: the time that the units waited for your merge. Units can wait at the same time, and while an agent works on another one. So it is at most the time in which no agent worked.
+- **Wait for you**: the time in which the delivery waited for you and no agent worked. When the record does not give it, the rail shows an estimate from the waits for a merge, such as `about 1 h 12 min`. The estimate adds units that waited at the same time, and has no wait for a decision or for an approval.
 - **Other waits**: the rest of the time in which no agent worked
-- **Since the start**: the time since the run started, which is the sum of the active run time and the two waits
+- **Since the start**: the time since the run started. The active run time and the two waits split it up to the last record.
 
 The active run time comes from the idle share of the record. While the record has none, it reads `not known`.
 
@@ -480,7 +480,7 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 
 The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
-The summary of a complete delivery of contract 3.2.0 also has the panel **Actual values**, with the cost, the active run time and the wait for you. Each one stands beside its forecast when two thirds of the units had ended and beside the range of the confirmation, and reads `inside`, or how far it is out, such as `8 min over the range`. The wait has no forecast, and its range comes from the past deliveries. A value that the record does not give reads `not known`.
+The summary of a complete delivery of contract 3.2.0 also has the panel **Actual values**, with the cost, the active run time and the wait for you. Each one stands beside its forecast when two thirds of the units had ended and beside the range of the confirmation, and reads `inside`, or how far it is out, such as `8 min over the range`. The wait has no forecast, and its range comes from the past deliveries. A value that the record does not give reads `not known`, and so does the result of a wait that is only an estimate.
 
 ### Accept a changed ledger
 
@@ -497,7 +497,7 @@ When the kernel cannot accept the changed ledger, the dialog has the title **The
 **Cases, time and digest** in the header opens three panels in two columns, under the button **Back to the board**.
 
 - **Since you left**: what changed in the delivery since you last looked, one line for each change: the delivery, a unit, a gate, a decision or a change of the spec. The line of a decision names the decision by its id, such as `The agent raised decision D-4 on WU-005`. The header counts the events since then. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**. The id of a unit in a line is a small button that opens its unit view. A line of a decision with no unit shows the id and the question of the decision.
-- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total. From contract 3.2.0 it splits the time since the start of the run in place of the time of the units, with the rows **Active run time**, **Wait for you** and **Other waits**, as in [the rail](#active-run-time).
+- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total. From contract 3.2.0 it splits the time of the run up to the last record in place of the time of the units, with the rows **Active run time**, **Wait for you** and **Other waits**, as in [the rail](#active-run-time).
 - **Cases**: each case of the test plan of the workspace with its id, its title and its result, and the count of the cases that passed, failed, are blocked or are in progress. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.

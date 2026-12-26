@@ -212,21 +212,34 @@ describe("the active run time of contract 3.2.0", () => {
     });
   });
 
-  it("does not count the time after the last record as active", () => {
+  it("splits the time up to the last record, and counts no later time as a wait", () => {
     const run = selectActiveRunTime(running(), "2026-12-15T13:00:00Z");
     expect(run?.valueText).toBe("1 h 50 min");
-    expect(run?.waits).toMatchObject({ otherMinutes: 78, sinceStartMinutes: 260 });
+    expect(run?.waits).toMatchObject({
+      otherMinutes: 18,
+      splitMinutes: 200,
+      sinceStartMinutes: 260,
+    });
   });
 
-  it("holds the wait for you to the time in which no agent worked", () => {
+  it("estimates the wait from the merges when the record has none, within the time with no agent", () => {
     const base = running();
-    // Each of the 41 units waited one hour, many of them at the same time.
-    const units = base.units.map((unit) => ({
-      ...unit,
-      phase_times: { ...unit.phase_times, operator_merge: 60 },
-    }));
-    expect(selectActiveRunTime({ ...base, units }, NOW)?.waits).toMatchObject({
-      operatorMinutes: 90,
+    const timings = { ...base.timings, operator_wait_minutes: undefined };
+    const waited = (minutes: number) => ({
+      ...base,
+      timings,
+      units: base.units.map((unit, index) => ({
+        ...unit,
+        phase_times: { ...unit.phase_times, operator_merge: index < 3 ? minutes : 0 },
+      })),
+    });
+    expect(selectActiveRunTime(waited(10), NOW)?.waits).toMatchObject({
+      operatorMeasured: false,
+      operatorText: "about 30 min",
+      otherMinutes: 60,
+    });
+    expect(selectActiveRunTime(waited(60), NOW)?.waits).toMatchObject({
+      operatorText: "about 1 h 30 min",
       otherMinutes: 0,
     });
   });

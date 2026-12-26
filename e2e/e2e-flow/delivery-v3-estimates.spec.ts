@@ -188,13 +188,10 @@ test("DCP-TC-021 follow the estimates from the plan to the complete delivery", a
         forecast_two_thirds: { cost: range(41, 48, 57), active_minutes: range(270, 320, 390) },
       },
       cost: { ...complete.cost, spent_usd: 47.2, soft_budget_usd: 60 },
-      units: complete.units.map((unit) => ({
-        ...unit,
-        phase_times: { ...unit.phase_times, operator_merge: 20 },
-      })),
       timings: {
         ...complete.timings,
         idle_share: 0.2,
+        operator_wait_minutes: 60,
         run_started_at: minutesBefore(complete.updated_at, 460),
         run_ended_at: complete.updated_at,
       },
@@ -266,4 +263,10 @@ test("DCP-TC-107 the run-time screen shows its 41 items and a label of 57 charac
   const last = page.getByTestId("v3-since-start");
   await last.scrollIntoViewIfNeeded();
   await expect(last, HOME).toBeInViewport();
+  const panel = await boxOf(page.getByRole("region", { name: "Cost and time" }));
+  for (const id of ["v3-cost-forecast", "v3-run-forecast", "v3-run-confirmation"]) {
+    const value = await boxOf(page.getByTestId(id).getByRole("definition"));
+    expect(value.x, `${HOME}: ${id}`).toBeGreaterThanOrEqual(panel.x);
+    expect(value.x + value.width, `${HOME}: ${id}`).toBeLessThanOrEqual(panel.x + panel.width);
+  }
 });

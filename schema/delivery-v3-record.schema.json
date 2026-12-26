@@ -1990,6 +1990,17 @@
               "type": "null"
             }
           ]
+        },
+        "operator_wait_minutes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

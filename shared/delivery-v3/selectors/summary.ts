@@ -193,7 +193,7 @@ export function selectActuals(record: DeliveryV3Record): ActualValue[] | null {
   if (record.phase !== "complete" || !hasRanges(plan)) return null;
   const run = selectActiveRunTime(record, record.updated_at);
   const active = run?.activeMinutes ?? null;
-  const wait = run?.waits.operatorMinutes ?? null;
+  const wait = run?.waits.operatorMeasured === true ? run.waits.operatorMinutes : null;
   const kept = plan.forecast_two_thirds;
   const cost = planCostRange(plan);
   const cents = (amount: number) => Math.round(amount * 100);
@@ -217,9 +217,10 @@ export function selectActuals(record: DeliveryV3Record): ActualValue[] | null {
     {
       key: "operator_wait",
       label: "Wait for you",
-      actualText: wait === null ? NOT_KNOWN : waitText(wait),
+      actualText: run?.waits.operatorText ?? NOT_KNOWN,
       forecastText: null,
       rangeText: timeRangeText(plan.operator_wait, waitText),
+      // An estimate is not good enough to say that the wait was out of the range.
       resultText: resultOf(wait, plan.operator_wait, Math.round, waitText),
     },
   ];

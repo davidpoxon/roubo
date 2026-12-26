@@ -59,12 +59,16 @@ export interface V3CostForecast {
  */
 export function selectCostForecast(record: DeliveryV3Record): V3CostForecast | null {
   const { plan, phase } = record;
+  const confirmation = planCostRange(plan);
   if (!hasRanges(plan) || phase === "wound_down") return null;
   return {
     totalText:
       phase === "complete"
         ? null
-        : usdRangeText(inTotal(record.cost.spent_usd, plan.forecast?.cost_left)),
-    confirmationText: usdRangeText(planCostRange(plan)),
+        : usdRangeText(
+            // With no price for a unit of the plan, what is left has none either.
+            confirmation === null ? null : inTotal(record.cost.spent_usd, plan.forecast?.cost_left),
+          ),
+    confirmationText: usdRangeText(confirmation),
   };
 }

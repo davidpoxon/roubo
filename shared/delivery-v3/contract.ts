@@ -591,6 +591,10 @@ const RecordShape = z.object({
     run_started_at: TimeOrNullSchema,
     run_ended_at: TimeOrNullSchema,
     est_remaining_run_minutes: AmountOrNullSchema,
+    // The time in which the delivery waited for the operator and no agent
+    // worked, for a merge, a decision or an approval. Waits at the same time
+    // count one time.
+    operator_wait_minutes: AddedAmountSchema,
   }),
 });
 

@@ -19,6 +19,13 @@ describe("the forecast of the cost", () => {
     expect(selectCostForecast(without)?.totalText).toBe("not known");
   });
 
+  it("is not known, and not zero, for a plan whose models have no price", () => {
+    const base = running();
+    const plan = { ...base.plan, est_cost_usd: 0, est_cost_usd_low: 0, est_cost_usd_high: 0 };
+    const unpriced = { ...base, plan: { ...plan, unpriced_models: ["model-a"] } };
+    expect(selectCostForecast(unpriced)?.totalText).toBe("not known");
+  });
+
   it("leaves the forecast to the actual cost once the delivery is complete", () => {
     expect(selectCostForecast({ ...running(), phase: "complete" })).toEqual({
       totalText: null,

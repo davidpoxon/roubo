@@ -238,10 +238,16 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
 /** The waits of a run, apart from its active run time. */
 export interface V3RunWaits {
   operatorMinutes: number;
+  // False when the record has no such time: the minutes are then an estimate
+  // from the waits for a merge, and `operatorText` starts with `about`.
+  operatorMeasured: boolean;
   operatorText: string;
   // Null while the active run time is not known.
   otherMinutes: number | null;
   otherText: string;
+  // The time that the active run time and the two waits split: from the start
+  // of the run to the last record.
+  splitMinutes: number;
   // From the start of the run to now, or to its end.
   sinceStartMinutes: number;
   sinceStartText: string;
@@ -277,13 +283,15 @@ function utcDayClockText(iso: string, now: string): string {
  * The active run time of a record of contract 3.2.0 with its forecast and the
  * waits apart, or null for an older record and for a run that has not started.
  *
- * The record has no key for these times, so they come from the keys that it
- * has. The active run time is the part of the run that is not in
- * `timings.idle_share`, up to `updated_at`, the time that the share is for. The
- * wait for the operator is the time that the units waited for a merge. Units can
- * wait at the same time and while an agent works, so it is at most the time in
- * which no agent worked. The other waits are the rest, so the three parts add
- * up to the time since the start.
+ * The active run time is the part of the run that is not in
+ * `timings.idle_share`. The share is for the time of the record, so the active
+ * run time and the two waits split the time up to `updated_at`: nothing says
+ * what the time after it was.
+ *
+ * The wait for the operator is `timings.operator_wait_minutes`. Without that key
+ * it is an estimate: the time that the units waited for a merge, held to the time
+ * in which no agent worked. The estimate adds units that waited at the same time,
+ * and it has no wait for a decision or an approval. The other waits are the rest.
  */
 export function selectActiveRunTime(record: DeliveryV3Record, now: string): V3ActiveRunTime | null {
   const { plan, timings } = record;
@@ -298,8 +306,9 @@ export function selectActiveRunTime(record: DeliveryV3Record, now: string): V3Ac
   const active =
     timings.idle_share === null ? null : Math.round(measured * (1 - timings.idle_share));
   const merges = record.units.reduce((sum, unit) => sum + unit.phase_times.operator_merge, 0);
-  const operator = Math.min(Math.round(merges), since - (active ?? 0));
-  const other = active === null ? null : since - active - operator;
+  const known = timings.operator_wait_minutes ?? null;
+  const operator = Math.min(Math.round(known ?? merges), measured - (active ?? 0));
+  const other = active === null ? null : measured - active - operator;
 
   const left = plan.forecast?.active_minutes_left;
   const low = left?.low ?? null;
@@ -317,9 +326,11 @@ export function selectActiveRunTime(record: DeliveryV3Record, now: string): V3Ac
     finishedText: ended ? run.finishedText : null,
     waits: {
       operatorMinutes: operator,
-      operatorText: waitText(operator),
+      operatorMeasured: known !== null,
+      operatorText: `${known === null ? "about " : ""}${waitText(operator)}`,
       otherMinutes: other,
       otherText: other === null ? NOT_KNOWN : waitText(other),
+      splitMinutes: measured,
       sinceStartMinutes: since,
       sinceStartText: waitText(since),
     },

@@ -9,6 +9,7 @@ import {
   selectActiveRunTime,
   type V3ActiveRunTime,
 } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { waitText } from "@roubo/shared/delivery-v3/selectors/range";
 import { STATUS_DOT_CLASSES } from "../ui/styles";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
@@ -20,7 +21,7 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // line shows the share of the total and the time. The idle share and the
 // median time to merged of `timings` are in the rail (see CostTime.tsx).
 //
-// A record of contract 3.2.0 splits the time since the start of the run and not
+// A record of contract 3.2.0 splits the time of the run and not
 // the time of its units (DCP-WU-003): the active run time, the wait for the
 // operator and the other waits, as the rail has them.
 
@@ -79,8 +80,8 @@ function unitSplit(record: DeliveryV3Record): Split {
 
 function runSplit({ activeMinutes, valueText, waits }: V3ActiveRunTime): Split {
   return {
-    totalMinutes: waits.sinceStartMinutes,
-    totalText: waits.sinceStartText,
+    totalMinutes: waits.splitMinutes,
+    totalText: waitText(waits.splitMinutes),
     rows: [
       {
         key: "active",

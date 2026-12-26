@@ -474,7 +474,8 @@
       "median_minutes_to_merged": 150,
       "run_started_at": "2026-12-14T17:40:00Z",
       "run_ended_at": "2026-12-15T09:40:00Z",
-      "est_remaining_run_minutes": null
+      "est_remaining_run_minutes": null,
+      "operator_wait_minutes": 540
     }
   },
   "controls": [],

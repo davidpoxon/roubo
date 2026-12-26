@@ -171,6 +171,15 @@ describe("the actual values of a complete delivery", () => {
     });
   });
 
+  it("gives no verdict on a wait that is only an estimate", () => {
+    const record = complete();
+    const timings = { ...record.timings, operator_wait_minutes: null };
+    expect(selectActuals({ ...record, timings })?.at(-1)).toMatchObject({
+      actualText: "about 9 h",
+      resultText: null,
+    });
+  });
+
   it("gives none before the end", () => {
     expect(selectActuals({ ...complete(), phase: "awaiting_approval" })).toBeNull();
   });
