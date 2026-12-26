@@ -1,9 +1,11 @@
 // The unit view selectors (DCB-WU-002): the facts of a unit with its row
 // "Owes", its rounds with their results, and the lines of its timeline.
 import { describe, expect, it } from "vitest";
-import type { DeliveryV3Event } from "../contract";
+import type { DeliveryV3Event, DeliveryV3Record } from "../contract";
 import { eventLabel, eventText, selectUnitFacts, selectUnitRounds } from "./unit";
+import { at } from "../../test/items.js";
 import { deliveryV3Record } from "../../test/delivery.js";
+import { screenView } from "../../test/delivery-v3.js";
 
 const NOW = "2026-12-15T09:40:00Z";
 
@@ -61,6 +63,30 @@ describe("selectUnitFacts", () => {
     expect(facts.owes).toBeNull();
     expect(facts.status).toBe("planned");
     expect(facts.wait?.on).toEqual(["WU-005"]);
+  });
+});
+
+describe("the estimate of the cost of a unit", () => {
+  const estimateIn = (record: DeliveryV3Record) =>
+    selectUnitFacts(record, "WU-002", NOW).estCostUsd;
+
+  it("is the one value of a plan before contract 3.2.0, and the middle value from it on", () => {
+    expect(estimateIn(deliveryV3Record())).toBe(2.5);
+    expect(estimateIn(screenView("plan").record)).toBe(8.9);
+  });
+
+  it("is no zero when the plan does not know it, or when the model has no price", () => {
+    expect(estimateIn(screenView("plan-first").record)).toBeNull();
+    const { record } = screenView("plan");
+    const model = at(record.plan.units, 1).model ?? "";
+    const units = record.plan.units.map((unit) => ({
+      ...unit,
+      est_cost_usd: 0,
+      est_cost_usd_low: 0,
+      est_cost_usd_high: 0,
+    }));
+    const plan = { ...record.plan, units, unpriced_models: [model] };
+    expect(estimateIn({ ...record, plan })).toBeNull();
   });
 });
 

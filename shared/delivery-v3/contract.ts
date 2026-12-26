@@ -7,11 +7,12 @@
 // (delivery-observation-contract.ts, major 1). `selectDeliveryReader` in
 // ../delivery-bench.ts picks the reader by the major version of a document.
 //
-// The JSON Schemas in ./schemas are byte-identical copies of contract 3.1.0 as
-// the delivery core publishes it, and those in ./schemas/3.0.0 of contract
-// 3.0.0. The contract test gives each fixture in ./fixtures to the zod types
-// here, and `npm run lint:schema-agreement` gives the same fixtures to the
-// copied schemas. The name of a fixture says the verdict that both must give.
+// The JSON Schemas in ./schemas are byte-identical copies of contract 3.2.0 as
+// the delivery core publishes it, and those in ./schemas/3.1.0 and
+// ./schemas/3.0.0 of the two older contracts. The contract test gives each
+// fixture in ./fixtures to the zod types here, and `npm run lint:schema-agreement`
+// gives the same fixtures to the copied schemas. The name of a fixture says the
+// verdict that both must give.
 //
 // Reader posture. A record or an event of a later minor of major 3 reads: the
 // `contract` field takes any 3.x.y, and an object drops a key it does not know.
@@ -25,11 +26,13 @@
 // code behind the reader sees one shape.
 //
 // Contract 3.2.0 adds keys and changes none: the low and the high value of each
-// estimate of the plan, the size and the source of the model of a planned unit,
-// the changed paths of a unit, and the class and the images of a decision. Each
-// is optional here, so a record of 3.1.0 reads with none of them. An estimate
-// that the kernel cannot give is null. The folder ./schemas has no copy of the
-// schemas of 3.2.0 yet, so no guard compares these keys with them.
+// estimate of the plan, what the estimates leave out, the forecasts, the size and
+// the source of the model of a planned unit, the measured wait for the operator,
+// the changed paths of a unit, and the class and the images of a decision. The
+// type has each one as optional, so a record of 3.1.0 reads with none of them. A
+// record of 3.2.0 or later without one that the contract requires does not read.
+// An estimate that is not known has a low and a high value of null. The key of
+// 3.1.0 beside them is a number all the same, so it is no value to show alone.
 //
 // A control is the other way round. Roubo writes it, so its type is strict: a
 // control that passes the type passes the copied control schema too.
@@ -41,6 +44,11 @@ import { z } from "zod";
 
 // ── Versions ──
 
+/** The versions of the contract that Roubo reads, the oldest first. */
+export const DELIVERY_V3_READ_CONTRACTS = ["3.0.0", "3.1.0", "3.2.0"] as const;
+export type DeliveryV3ReadContract = (typeof DELIVERY_V3_READ_CONTRACTS)[number];
+/** The newest version of the contract that Roubo reads. */
+export const DELIVERY_V3_READ_CONTRACT = "3.2.0" satisfies DeliveryV3ReadContract;
 /** The versions of the contract that Roubo writes a control in, the oldest first. */
 export const DELIVERY_V3_CONTRACTS = ["3.0.0", "3.1.0"] as const;
 export type DeliveryV3Contract = (typeof DELIVERY_V3_CONTRACTS)[number];
@@ -48,10 +56,10 @@ export type DeliveryV3Contract = (typeof DELIVERY_V3_CONTRACTS)[number];
 export const DELIVERY_V3_CONTRACT = "3.1.0" satisfies DeliveryV3Contract;
 export const DELIVERY_V3_MAJOR = 3;
 
-export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.1.0.json";
-export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.1.0.json";
+export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.2.0.json";
+export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.2.0.json";
 export const DELIVERY_V3_CONTROL_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control/v3.1.0.json";
+  "https://roubo.dev/schema/delivery-control/v3.2.0.json";
 
 // The ids of Roubo's own renders of the types below (schema/delivery-v3-*).
 // They describe the reader, which takes a later minor and drops an unknown
@@ -73,6 +81,11 @@ export function contractMajorOf(version: unknown): number | undefined {
 /** Whether a version of major 3 is of the minor 3.0, which 3.1.0 adds to. */
 function isMinor30(version: unknown): boolean {
   return typeof version === "string" && /^3\.0\.\d+$/.test(version);
+}
+
+/** Whether a version of major 3 is of the minor 3.2 or later. */
+function isFromMinor32(version: string): boolean {
+  return Number(version.split(".")[1]) >= 2;
 }
 
 /**
@@ -212,6 +225,7 @@ export const V3_DECISION_STATUSES = [
 ] as const;
 export const V3_AUTHORS = ["operator", "agent", "judge"] as const;
 export const V3_SPEAKERS = ["operator", "agent"] as const;
+export const V3_STAFFED_BY = ["table", "operator"] as const;
 
 export type DeliveryV3Phase = (typeof V3_PHASES)[number];
 export type DeliveryV3Mode = (typeof V3_MODES)[number];
@@ -242,7 +256,8 @@ const RangeSchema = z.object({
   high: AmountOrNullSchema,
 });
 // A key that contract 3.2.0 adds: absent before it, and null when the kernel
-// has no value for it.
+// has no value for it. PLAN_KEYS_3_2 and PLAN_UNIT_KEYS_3_2 name the ones that a
+// record of 3.2.0 must have.
 const AddedAmountSchema = AmountOrNullSchema.optional();
 const AddedRangeSchema = RangeSchema.nullable().optional();
 
@@ -256,14 +271,14 @@ const PlanUnitSchema = z.object({
   role: IdOrNullSchema,
   model: IdOrNullSchema,
   effort: IdOrNullSchema,
-  // The class of the size, such as `medium`, and where the model and the effort
-  // come from: `table` or `operator`. Both are open names.
+  // The class of the size, an open name such as `medium`, and where the model and
+  // the effort come from.
   size: IdOrNullSchema.optional(),
-  staffed_by: IdOrNullSchema.optional(),
-  est_cost_usd: AmountOrNullSchema,
+  staffed_by: z.enum(V3_STAFFED_BY).nullable().optional(),
+  est_cost_usd: AmountSchema,
   est_cost_usd_low: AddedAmountSchema,
   est_cost_usd_high: AddedAmountSchema,
-  est_minutes: AmountOrNullSchema,
+  est_minutes: AmountSchema,
   est_minutes_low: AddedAmountSchema,
   est_minutes_high: AddedAmountSchema,
 });
@@ -398,7 +413,8 @@ export const V3DecisionSchema = z.object({
   evidence: TextOrNullSchema,
   significant: z.boolean(),
   // The class of the choice, an open name, and the two images of a visual case
-  // or the reason for their absence (contract 3.2.0).
+  // or the reason for their absence (contract 3.2.0). The path of an image starts
+  // at the folder of the delivery, `delivery/<delivery id>` below the spec folder.
   class: IdOrNullSchema.optional(),
   images: z
     .object({ built: IdOrNullSchema, prototype: IdOrNullSchema, reason: TextOrNullSchema })
@@ -487,10 +503,10 @@ export const DeliveryV3PlanSchema = z.object({
   hash: IdOrNullSchema,
   confirmed: z.boolean(),
   parallel_limit: z.number().int().min(1),
-  est_cost_usd: AmountOrNullSchema,
+  est_cost_usd: AmountSchema,
   est_cost_usd_low: AddedAmountSchema,
   est_cost_usd_high: AddedAmountSchema,
-  est_minutes: AmountOrNullSchema,
+  est_minutes: AmountSchema,
   est_minutes_low: AddedAmountSchema,
   est_minutes_high: AddedAmountSchema,
   est_run_minutes: AmountOrNullSchema,
@@ -512,13 +528,13 @@ export const DeliveryV3PlanSchema = z.object({
     .optional(),
   // The forecast in total as it was when two thirds of the units had ended:
   // what the delivery had used then plus what was left. The complete delivery
-  // shows it beside the actual values.
+  // shows it beside the actual values. A record of 3.2.0 can leave it out.
   forecast_two_thirds: z
     .object({
-      cost: AddedRangeSchema,
-      active_minutes: AddedRangeSchema,
-      units_ended: CountSchema.optional(),
-      at: TimeSchema.optional(),
+      cost: RangeSchema.nullable(),
+      active_minutes: RangeSchema.nullable(),
+      units_ended: CountSchema,
+      at: TimeSchema,
     })
     .nullable()
     .optional(),
@@ -529,6 +545,44 @@ export const DeliveryV3PlanSchema = z.object({
   roles: z.record(z.string(), z.object({ model: IdSchema, effort: IdSchema })),
   units: z.array(PlanUnitSchema),
 });
+
+// The keys that a record of contract 3.2.0 must have, and an older one cannot.
+const PLAN_KEYS_3_2 = [
+  "est_cost_usd_low",
+  "est_cost_usd_high",
+  "est_minutes_low",
+  "est_minutes_high",
+  "est_run_minutes_low",
+  "est_run_minutes_high",
+  "fix_cost",
+  "operator_wait",
+  "forecast",
+  "ledgers_used",
+  "unpriced_models",
+] as const satisfies readonly (keyof z.infer<typeof DeliveryV3PlanSchema>)[];
+const PLAN_UNIT_KEYS_3_2 = [
+  "size",
+  "staffed_by",
+  "est_cost_usd_low",
+  "est_cost_usd_high",
+  "est_minutes_low",
+  "est_minutes_high",
+] as const satisfies readonly (keyof z.infer<typeof PlanUnitSchema>)[];
+
+/** The paths of the keys that contract 3.2.0 requires and that the plan does not have. */
+function missingKeysOf32(plan: z.infer<typeof DeliveryV3PlanSchema>): PropertyKey[][] {
+  return [
+    ...PLAN_KEYS_3_2.filter((key) => plan[key] === undefined).map((key) => ["plan", key]),
+    ...plan.units.flatMap((unit, index) =>
+      PLAN_UNIT_KEYS_3_2.filter((key) => unit[key] === undefined).map((key) => [
+        "plan",
+        "units",
+        index,
+        key,
+      ]),
+    ),
+  ];
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -598,11 +652,18 @@ const RecordShape = z.object({
   }),
 });
 
-export const DeliveryV3RecordSchema = z.preprocess(recordOf30, RecordShape).meta({
+const RecordOfItsMinor = RecordShape.superRefine((record, ctx) => {
+  if (!isFromMinor32(record.contract)) return;
+  for (const path of missingKeysOf32(record.plan)) {
+    ctx.addIssue({ code: "custom", path, message: "is required from contract 3.2.0" });
+  }
+});
+
+export const DeliveryV3RecordSchema = z.preprocess(recordOf30, RecordOfItsMinor).meta({
   $id: DELIVERY_V3_RECORD_READER_SCHEMA_ID,
   title: "The record of a delivery, contract 3.2.0, as Roubo reads it",
   description:
-    "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know. A record of 3.0.0 has no adjustments and no withdrawn_at of a directive: the reader adds them, empty and null. The keys that 3.2.0 adds are optional.",
+    "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know. A record of 3.0.0 has no adjustments and no withdrawn_at of a directive: the reader adds them, empty and null. The keys that 3.2.0 adds are optional here, and the reader refuses a record of 3.2.0 or later without one that the contract requires.",
 });
 export type DeliveryV3Record = z.infer<typeof DeliveryV3RecordSchema>;
 export type DeliveryV3Stack = z.infer<typeof V3StackSchema>;
@@ -878,7 +939,7 @@ export type DeliveryV3Control = z.infer<typeof DeliveryV3ControlSchema>;
 // holds plain objects here.
 
 export const DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control-read-response/v3.1.0.json";
+  "https://roubo.dev/schema/delivery-control-read-response/v3.2.0.json";
 
 export const DeliveryV3ControlReadResponseSchema = z
   .strictObject({
@@ -887,7 +948,7 @@ export const DeliveryV3ControlReadResponseSchema = z
   })
   .meta({
     $id: DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID,
-    title: "The response of a control read, contract 3.1.0",
+    title: "The response of a control read, contract 3.2.0",
   });
 export type DeliveryV3ControlReadResponse = z.infer<typeof DeliveryV3ControlReadResponseSchema>;
 

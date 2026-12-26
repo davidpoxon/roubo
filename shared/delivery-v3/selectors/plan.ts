@@ -33,6 +33,7 @@ import { planCostRange, planRunTimeRange } from "./forecast";
 import {
   NOT_KNOWN,
   isKnown,
+  middleOf,
   timeRangeText,
   usdRangeText,
   waitText,
@@ -130,7 +131,10 @@ export interface PlanEstimatesModel {
 /** The source of a model and an effort that the operator set. */
 export const PLAN_SOURCE_YOU = "you";
 
-const SOURCE_TEXT: Readonly<Record<string, string>> = { operator: PLAN_SOURCE_YOU };
+const SOURCE_TEXT: Readonly<Record<NonNullable<DeliveryV3PlanUnit["staffed_by"]>, string>> = {
+  table: "table",
+  operator: PLAN_SOURCE_YOU,
+};
 
 function kindText(unit: DeliveryV3PlanUnit): string {
   if (unit.kind === "gate" || unit.size === undefined) return unit.kind;
@@ -169,6 +173,11 @@ function isUnpriced(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): boolean {
   return model !== null && (plan.unpriced_models ?? []).includes(model);
 }
 
+/** The estimate of the cost of a unit as one value, or null when it is not known. */
+export function unitCostEstimate(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): number | null {
+  return isUnpriced(plan, unit) ? null : middleOf(costOf(unit));
+}
+
 function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitModel {
   const planned = plannedParams(plan, unit);
   return {
@@ -181,7 +190,7 @@ function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitMode
     effort: planned.effort,
     dependsOn: [...unit.depends_on],
     kindText: kindText(unit),
-    sourceText: SOURCE_TEXT[unit.staffed_by ?? ""] ?? unit.staffed_by ?? NOT_KNOWN,
+    sourceText: unit.staffed_by ? SOURCE_TEXT[unit.staffed_by] : NOT_KNOWN,
     costText: unitCostText(plan, unit),
     timeText: timeRangeText(timeOf(unit)),
   };

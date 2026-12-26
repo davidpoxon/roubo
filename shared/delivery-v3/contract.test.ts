@@ -1,4 +1,4 @@
-// The v3 contract against the fixtures of observation contracts 3.0.0 and 3.1.0
+// The v3 contract against the fixtures of observation contracts 3.0.0 to 3.2.0
 // (DCB-TC-003, DCB-TC-165, DCB-NFR-012): the zod type gives each fixture the
 // verdict that its name says, and the validator passes a control of each kind
 // that Roubo writes in each contract. `npm run lint:schema-agreement` gives the same fixtures
@@ -124,7 +124,7 @@ describe("DCB-TC-165: one verdict for contract 3.1.0 and one for contract 3.0.0"
       const raw = read("delivery-record.adjustments.valid");
       const first = at(raw.adjustments as object[], 0);
       const record = parseDeliveryV3Record({
-        ...raw,
+        ...read("delivery-record.estimates.valid"),
         contract: "3.3.0",
         adjustments: [{ ...first, [key]: "added_later" }],
       });
@@ -166,9 +166,15 @@ describe("the v3 reader", () => {
     string,
     unknown
   >;
+  const estimates = () =>
+    readJson(path.join(FIXTURES, "delivery-record.estimates.valid.json")) as DeliveryV3Record;
+  const errorsOf = (raw: unknown) => {
+    const read = parseDeliveryV3Record(raw);
+    return read.ok ? [] : read.errors;
+  };
 
   it("reads a record of a later minor of major 3 and drops the keys it does not know", () => {
-    const later = { ...record, contract: "3.3.0", adjustments: [], added_in_3_3: { any: "value" } };
+    const later = { ...estimates(), contract: "3.3.0", added_in_3_3: { any: "value" } };
     const read = parseDeliveryV3Record(later);
     expect(read.ok).toBe(true);
     assert(read.ok);
@@ -177,28 +183,67 @@ describe("the v3 reader", () => {
   });
 
   it("keeps each key that contract 3.2.0 adds, and reads a record of 3.1.0 with none of them", () => {
-    const { record: raw } = readJson(path.join(FIXTURES, "screens", "plan.json")) as {
-      record: DeliveryV3Record;
-    };
-    const range = { low: 1, mid: 2, high: 3 };
-    const forecast = { cost_left: range, active_minutes_left: null, units_ended: 2, at: AT };
-    const decision = {
-      ...at((record as unknown as DeliveryV3Record).decisions, 0),
-      class: "visual",
-      images: { built: "images/a.png", prototype: null, reason: "No prototype" },
-    };
-    const kept = { cost: range, active_minutes: null, units_ended: 4, at: AT };
-    const plan = { ...raw.plan, forecast, forecast_two_thirds: kept };
-    const timings = { ...raw.timings, operator_wait_minutes: 72 };
-    const later = { ...raw, plan, timings, decisions: [decision] };
-    const read = parseDeliveryV3Record(later);
+    const read = parseDeliveryV3Record(estimates());
     assert(read.ok);
-    expect(read.data).toEqual(later);
+    expect(read.data).toEqual(estimates());
     const older = parseDeliveryV3Record({ ...record, contract: "3.1.0", adjustments: [] });
     assert(older.ok);
     expect(older.data.plan).not.toHaveProperty("ledgers_used");
     expect(at(older.data.plan.units, 0)).not.toHaveProperty("size");
   });
+
+  it.each(["3.2.0", "3.3.0"])(
+    "refuses a record of %s without a key that 3.2.0 requires",
+    (contract) => {
+      const { plan, ...rest } = estimates();
+      const units = [at(plan.units, 0), { ...at(plan.units, 1), size: undefined }];
+      const errors = errorsOf({ ...rest, contract, plan: { ...plan, fix_cost: undefined, units } });
+      expect(errors).toEqual([
+        "plan.fix_cost: is required from contract 3.2.0",
+        "plan.units.1.size: is required from contract 3.2.0",
+      ]);
+    },
+  );
+
+  it("reads a record of 3.2.0 without the keys that the contract leaves optional", () => {
+    const { plan, timings, units, decisions, ...rest } = estimates();
+    const without = {
+      ...rest,
+      plan: { ...plan, forecast_two_thirds: undefined },
+      timings: { ...timings, operator_wait_minutes: undefined },
+      units: units.map((unit) => ({ ...unit, changed_paths: undefined })),
+      decisions: decisions.map((one) => ({ ...one, class: undefined, images: undefined })),
+    };
+    expect(errorsOf(without)).toEqual([]);
+  });
+
+  it("refuses an estimate of null, whose low and high value say that it is not known", () => {
+    const { plan, ...rest } = estimates();
+    const units = [{ ...at(plan.units, 0), est_minutes: null }];
+    const paths = errorsOf({ ...rest, plan: { ...plan, est_cost_usd: null, units } });
+    expect(paths.map((error) => error.split(": ")[0])).toEqual([
+      "plan.est_cost_usd",
+      "plan.units.0.est_minutes",
+    ]);
+  });
+
+  it("refuses a source of the model that is neither the table nor the operator", () => {
+    const { plan, ...rest } = estimates();
+    const units = [{ ...at(plan.units, 0), staffed_by: "agent" }];
+    expect(errorsOf({ ...rest, plan: { ...plan, units } })).toHaveLength(1);
+  });
+
+  it.each(["cost", "active_minutes", "units_ended", "at"])(
+    "refuses a forecast at two thirds with no %s",
+    (key) => {
+      const { plan, ...rest } = estimates();
+      const kept = { ...plan.forecast_two_thirds, [key]: undefined };
+      const errors = errorsOf({ ...rest, plan: { ...plan, forecast_two_thirds: kept } });
+      expect(errors.map((error) => error.split(": ")[0])).toEqual([
+        `plan.forecast_two_thirds.${key}`,
+      ]);
+    },
+  );
 
   it("shows a wait reason of a later minor by its name", () => {
     const stacks = structuredClone(record.stacks) as { layers: { wait: unknown }[] }[];

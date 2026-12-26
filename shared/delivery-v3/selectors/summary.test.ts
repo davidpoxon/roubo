@@ -180,7 +180,12 @@ describe("the actual values of a complete delivery", () => {
       est_cost_usd_low: 0,
       est_cost_usd_high: 0,
       unpriced_models: ["model-a"],
-      forecast_two_thirds: { cost: zero },
+      forecast_two_thirds: {
+        cost: zero,
+        active_minutes: null,
+        units_ended: 4,
+        at: record.updated_at,
+      },
     };
     expect(selectActuals({ ...record, plan })?.[0]).toMatchObject({
       forecastText: "not known",

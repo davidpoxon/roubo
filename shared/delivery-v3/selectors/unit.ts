@@ -25,6 +25,7 @@ import {
   type MergeOffer,
 } from "./can-merge";
 import { keyText, owedText } from "./owed";
+import { unitCostEstimate } from "./plan";
 
 export interface UnitFacts {
   unit: string;
@@ -40,7 +41,8 @@ export interface UnitFacts {
   rounds: number;
   checks: string | null;
   costUsd: number | null;
-  // The estimate of the cost in the plan, or null.
+  // The middle value of the estimate of the cost in the plan, or null when the
+  // plan has none or does not know it.
   estCostUsd: number | null;
   // The units it depends on, and the units that depend on it, in plan order.
   needs: string[];
@@ -91,7 +93,7 @@ export function selectUnitFacts(
     rounds: entry?.rounds ?? 0,
     checks: layer?.checks ?? entry?.checks ?? null,
     costUsd: entry?.cost_usd ?? null,
-    estCostUsd: plan?.est_cost_usd ?? null,
+    estCostUsd: plan === undefined ? null : unitCostEstimate(record.plan, plan),
     needs: [...(plan?.depends_on ?? [])],
     neededBy: record.plan.units
       .filter((candidate) => candidate.depends_on.includes(unit))

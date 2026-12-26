@@ -7,7 +7,7 @@
 //     exempts them, so a key that zod gained or lost stays wrong there (#1442).
 //   - the `benches` field table and example of docs/configuration.md (#1436).
 //   - shared/delivery-v3/schemas/, the copied schemas of observation contracts
-//     3.1.0 and 3.0.0 (DCB-TC-003, DCB-TC-165, DCB-NFR-012). Each is pinned by
+//     3.2.0, 3.1.0 and 3.0.0 (DCB-TC-003, DCB-TC-165, DCB-NFR-012). Each is pinned by
 //     its sha256. Roubo reads the contract through its own zod types, so a copy
 //     and a type can come to give two verdicts.
 //   - schema/delivery-record.schema.json and schema/delivery-event.schema.json,
@@ -35,12 +35,13 @@ import {
   DELIVERY_V3_CONTROL_SCHEMA_ID,
   DELIVERY_V3_EVENT_SCHEMA_ID,
   DELIVERY_V3_RECORD_SCHEMA_ID,
-  DELIVERY_V3_CONTRACT,
   DELIVERY_V3_CONTRACTS,
+  DELIVERY_V3_READ_CONTRACT,
+  DELIVERY_V3_READ_CONTRACTS,
   V3_CONTROL_KINDS,
   V3_CONTROL_KINDS_3_0,
-  type DeliveryV3Contract,
   type DeliveryV3ControlKind,
+  type DeliveryV3ReadContract,
 } from "../shared/delivery-v3/contract.ts";
 import { writtenControl } from "../shared/delivery-v3/test/written-controls.ts";
 import {
@@ -371,7 +372,7 @@ manifest("defaultIntegrationConfig declares both excluded status lists", () => {
   ]);
 });
 
-// ── shared/delivery-v3/schemas: the copied schemas of contracts 3.1.0 and 3.0.0 ──
+// ── shared/delivery-v3/schemas: the copied schemas of contracts 3.2.0, 3.1.0 and 3.0.0 ──
 
 const COPIED_SCHEMAS = "shared/delivery-v3/schemas";
 const V3_FIXTURES = "shared/delivery-v3/fixtures";
@@ -385,11 +386,19 @@ const COPIED_NAMES = [
 // The sha256 of each copy, as the delivery core published it. A copy changes
 // only with a new version of the contract, so a new hash goes with a new folder.
 const COPIED_SHA256: Record<string, string> = {
-  "delivery-record.schema.json": "bd1665a2c4cf3f3d95a58576efba3e8e1de27545d87445f35f96b93989688838",
-  "delivery-event.schema.json": "e3eb5da687e1b7b78a4795838074748375486454c0d3356b38f8099afa03608e",
+  "delivery-record.schema.json": "1bd5bd3b154cf546832fe58f199c436a754c957190c7f7a548a9c0aaf19e7411",
+  "delivery-event.schema.json": "5463fa1393456c5fccae3f4cdb83d426a91353a152aef3cd7fe37f9e9c56b387",
   "delivery-control.schema.json":
-    "b9a9f0b97fe7c688423f0e9d8216f0df6c40d3e583a6b9d22c4540987054fc90",
+    "36e4693cd8045e683ab043fca430319b44c0389525d773deb104950d16dc5b2b",
   "delivery-control-read-response.schema.json":
+    "f75612b11eead37f679d427722bf34b7c6092e4dbcd8706e3372a5c087b6763f",
+  "3.1.0/delivery-record.schema.json":
+    "bd1665a2c4cf3f3d95a58576efba3e8e1de27545d87445f35f96b93989688838",
+  "3.1.0/delivery-event.schema.json":
+    "e3eb5da687e1b7b78a4795838074748375486454c0d3356b38f8099afa03608e",
+  "3.1.0/delivery-control.schema.json":
+    "b9a9f0b97fe7c688423f0e9d8216f0df6c40d3e583a6b9d22c4540987054fc90",
+  "3.1.0/delivery-control-read-response.schema.json":
     "2924ffbd3fa5c70ae3c307099a319789b391c165fb6ce6037ddb8a87f7d68eef",
   "3.0.0/delivery-record.schema.json":
     "9aebc35fd11b03effcc01abfc0971d7ef16297968a3ee8f6fd0f7d1134fc0f4e",
@@ -405,7 +414,7 @@ const COPIED_SHA256: Record<string, string> = {
 // older one in a folder with its version.
 function copiedFile(name: string, version: string): string {
   const file = `${name}.schema.json`;
-  return version === DELIVERY_V3_CONTRACT ? file : `${version}/${file}`;
+  return version === DELIVERY_V3_READ_CONTRACT ? file : `${version}/${file}`;
 }
 
 // RFC 3339 date-time, as the copied schemas name it.
@@ -441,7 +450,7 @@ for (const [file, sha256] of Object.entries(COPIED_SHA256)) {
 }
 expectation(COPIED_SCHEMAS, "has the ids that the zod types name", () => {
   const idOf = (name: string) =>
-    at(readJson(join(COPIED_SCHEMAS, copiedFile(name, DELIVERY_V3_CONTRACT)))).$id;
+    at(readJson(join(COPIED_SCHEMAS, copiedFile(name, DELIVERY_V3_READ_CONTRACT)))).$id;
   assert.deepEqual(COPIED_NAMES.map(idOf), [
     DELIVERY_V3_RECORD_SCHEMA_ID,
     DELIVERY_V3_EVENT_SCHEMA_ID,
@@ -451,12 +460,19 @@ expectation(COPIED_SCHEMAS, "has the ids that the zod types name", () => {
 });
 
 // The contracts whose schema judges a value: the one that the value names. A
-// read response names none, so each contract judges it. A value of a version
+// read response names none, so each contract judges it. A later contract takes
+// the controls of each older one, so it judges them too. A value of a version
 // that Roubo does not know goes to the newest one.
-function contractsOf(name: string, value: unknown): readonly string[] {
-  if (name === "delivery-control-read-response") return DELIVERY_V3_CONTRACTS;
-  const named = DELIVERY_V3_CONTRACTS.find((version) => version === at(value).contract);
-  return [named ?? DELIVERY_V3_CONTRACT];
+function contractsOf(name: string, value: unknown): readonly DeliveryV3ReadContract[] {
+  if (name === "delivery-control-read-response") return DELIVERY_V3_READ_CONTRACTS;
+  const named = DELIVERY_V3_READ_CONTRACTS.find((version) => version === at(value).contract);
+  if (named === undefined) return [DELIVERY_V3_READ_CONTRACT];
+  return name === "delivery-control" ? contractsFrom(named) : [named];
+}
+
+/** The contract `version` and each later one. */
+function contractsFrom(version: DeliveryV3ReadContract): readonly DeliveryV3ReadContract[] {
+  return DELIVERY_V3_READ_CONTRACTS.slice(DELIVERY_V3_READ_CONTRACTS.indexOf(version));
 }
 
 const v3Fixtures = readdirSync(resolve(repoRoot, V3_FIXTURES))
@@ -469,7 +485,7 @@ const v3Fixtures = readdirSync(resolve(repoRoot, V3_FIXTURES))
     return { file, schema: match[1], valid: match[2] === "valid", value, versions };
   });
 for (const name of COPIED_NAMES) {
-  for (const version of DELIVERY_V3_CONTRACTS) {
+  for (const version of DELIVERY_V3_READ_CONTRACTS) {
     for (const valid of [true, false]) {
       const found = v3Fixtures.some(
         (fixture) =>
@@ -497,21 +513,40 @@ for (const { file, schema, valid, value, versions } of v3Fixtures) {
   }
 }
 
-// The kinds of control that Roubo writes in each contract.
-const WRITTEN_KINDS: Record<DeliveryV3Contract, readonly DeliveryV3ControlKind[]> = {
+// A screen fixture is made by hand, and a browser test shows it as a real record.
+for (const file of readdirSync(resolve(repoRoot, V3_FIXTURES, "screens"))) {
+  if (!file.endsWith(".json")) continue;
+  const { record } = readJson(join(V3_FIXTURES, "screens", file)) as Json;
+  const version = DELIVERY_V3_READ_CONTRACTS.find((known) => known === at(record).contract);
+  if (version === undefined) continue;
+  expectation(
+    join(V3_FIXTURES, "screens", file),
+    `the copied schema of ${version} accepts its record`,
+    () => {
+      const accepted = copiedSchemaAccepts("delivery-record", version, record);
+      assert.ok(accepted, JSON.stringify(ajv.errors));
+    },
+  );
+}
+
+// The kinds of control of each contract. Roubo writes no control in 3.2.0, which
+// adds no kind: a delivery of 3.2.0 gets the controls of 3.1.0.
+const CONTROL_KINDS: Record<DeliveryV3ReadContract, readonly DeliveryV3ControlKind[]> = {
   "3.0.0": V3_CONTROL_KINDS_3_0,
   "3.1.0": V3_CONTROL_KINDS,
+  "3.2.0": V3_CONTROL_KINDS,
 };
-for (const version of DELIVERY_V3_CONTRACTS) {
+for (const version of DELIVERY_V3_READ_CONTRACTS) {
   const copied = join(COPIED_SCHEMAS, copiedFile("delivery-control", version));
   expectation(copied, "names the kinds of control that Roubo writes", () => {
     const kinds = at(readJson(copied), "properties", "kind").enum as string[];
-    assert.deepEqual([...kinds].sort(), [...WRITTEN_KINDS[version]].sort());
+    assert.deepEqual([...kinds].sort(), [...CONTROL_KINDS[version]].sort());
   });
-  for (const kind of WRITTEN_KINDS[version]) {
+}
+for (const version of DELIVERY_V3_CONTRACTS) {
+  for (const kind of CONTROL_KINDS[version]) {
     const control = writtenControl(kind, version);
-    // The schema of the newest contract takes the controls of each older one too.
-    for (const judge of new Set([version, DELIVERY_V3_CONTRACT])) {
+    for (const judge of contractsFrom(version)) {
       const file = join(COPIED_SCHEMAS, copiedFile("delivery-control", judge));
       expectation(file, `accepts a written ${kind} control of ${version}`, () => {
         assert.ok(

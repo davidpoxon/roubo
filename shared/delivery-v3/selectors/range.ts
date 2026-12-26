@@ -2,9 +2,9 @@
 // the high value that contract 3.2.0 gives beside each middle value.
 //
 // A record before 3.2.0 has no low and no high value, so its estimate shows as
-// its one value. In a record of 3.2.0 a null says that the kernel has no past
-// delivery to take the value from, or no price: it shows as `not known`, and
-// never as a zero.
+// its one value. In a record of 3.2.0 a low and a high value of null say that the
+// kernel has no past delivery to take the estimate from, or no price: it shows as
+// `not known`. Its middle value is a number then too, and it never shows.
 
 import { durationText, usdText } from "./cost-time";
 
@@ -25,6 +25,11 @@ function boundsOf(values: EstimateValues | null | undefined): [number, number] |
   const { low, mid, high } = values;
   if (low === undefined || high === undefined) return mid ?? null;
   return low === null || high === null ? null : [low, high];
+}
+
+/** The middle value of an estimate, or null when the estimate is not known. */
+export function middleOf(values: EstimateValues): number | null {
+  return isKnown(values) ? (values.mid ?? null) : null;
 }
 
 /** Whether the estimate has a value to show. */
