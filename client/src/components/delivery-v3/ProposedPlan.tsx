@@ -39,14 +39,15 @@ import ControlState from "./ControlState";
 //
 // An error goes with the hash that it was about. A refusal of the bench (409) is
 // about the record too, such as its phase or a waiting change of the mode, so it
-// also goes once the phase changes or the kernel handles a control. The error of
-// a failed send stays.
+// also goes from the open dialog once the phase changes or the kernel handles a
+// control. The error of a failed send stays.
 //
 // The tab holds the request and its error (`confirmation`), because the
 // operator can close the dialog before the answer comes (DCB-WU-050). The strip
-// shows the error while the dialog is closed. A dialog that closes drops an
-// error that it no longer shows, because the operator has read the plan that
-// waits now.
+// shows the error while the dialog is closed, also a refusal that the dialog
+// hid: the record can change before the answer comes, and the confirmation did
+// fail. A dialog that closes drops an error about another plan, because the
+// operator has read the plan that waits now.
 //
 // A change of the mode that the kernel has not read yet holds the
 // confirmation: the record still has the old mode, and the confirmation would
@@ -77,10 +78,10 @@ export default function ProposedPlan({
   const [seenText, setSeenText] = useState(planText);
   const changed = planText !== seenText;
   const { sent, sending, error } = confirmation;
+  const errorOfPlan = error?.request.plan_hash === hash ? error : null;
   const errorHolds =
-    error !== null &&
-    error.request.plan_hash === hash &&
-    (error.recordState === null || error.recordState === recordState);
+    errorOfPlan !== null &&
+    (errorOfPlan.recordState === null || errorOfPlan.recordState === recordState);
   const { held, hold } = usePressHold();
 
   const entries = useMemo(
@@ -117,7 +118,7 @@ export default function ProposedPlan({
   }
 
   function close(): void {
-    if (!errorHolds) confirmation.clearError();
+    if (errorOfPlan === null) confirmation.clearError();
     onClose();
   }
 
@@ -158,7 +159,7 @@ export default function ProposedPlan({
         {state !== null && <ControlState entry={state} testId="proposed-plan-state" />}
         {errorHolds && !modeWaits && (
           <p role="alert" className={FIELD_ERROR_CLASS}>
-            {error.message}
+            {errorOfPlan.message}
           </p>
         )}
       </div>

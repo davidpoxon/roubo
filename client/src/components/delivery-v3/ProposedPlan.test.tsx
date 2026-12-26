@@ -295,6 +295,20 @@ describe("a confirmation that fails after the operator closed the dialog", () =>
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("dcb_wu_050_the_strip_shows_a_refusal_when_the_kernel_handled_a_control_before_the_answer", async () => {
+    const { release } = server.hold(PLAN_CONFIRM);
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    rerender(tabOf(undefined, v3ControlsOf(1)));
+    release(refusal(409, { error: "The mode waits.", code: "MODE_PENDING" }));
+    // The dialog hides a refusal about an earlier state of the record.
+    await waitFor(() => expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled"));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(`${FAILED}The mode waits.`);
+  });
+
   it("dcb_wu_050_a_later_proposal_does_not_show_the_error_of_an_earlier_one", async () => {
     server.answer(PLAN_CONFIRM, refusal(500, "Internal Server Error"));
     const { user, rerender, dialog } = await openPlan();
