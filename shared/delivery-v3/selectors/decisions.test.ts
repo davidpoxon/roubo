@@ -16,6 +16,7 @@ import {
   NO_OPTION_ERROR,
   TALK_PENDING_TEXT,
   answerRequest,
+  caseImageName,
   decisionMarkText,
   decisionName,
   decisionOptionText,
@@ -52,13 +53,18 @@ function asControl(built: DecisionRequestBuild, seq = 1): DeliveryV3Control {
 describe("the images of a visual case", () => {
   const visual = v3Decision({ kind: "gate_case", case: "TC-013", class: "visual" });
 
-  it("names the file of each image, and gives the reason for an absent one", () => {
+  it("has the path of each image, and gives the reason for an absent one", () => {
     const images = { built: "images/a.png", prototype: null, reason: "No prototype" };
     expect(selectDecisionCard({ ...visual, images }).images).toEqual({
-      built: "a.png",
+      built: "images/a.png",
       prototype: null,
       reason: "No prototype",
     });
+  });
+
+  it("names an image by the last part of its path", () => {
+    expect(caseImageName("images/tc-013/a.png")).toBe("a.png");
+    expect(caseImageName("images\\a.png")).toBe("a.png");
   });
 
   it("has no image and no reason for a visual case whose record gives none", () => {

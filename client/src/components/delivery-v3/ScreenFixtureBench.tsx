@@ -170,6 +170,7 @@ function FixtureImages({
     <CaseImagesDialog
       images={card.images}
       name={card.caseId ?? card.id}
+      deliveryId={view.record.delivery_id}
       decisionId={card.id}
       projectId={SCREEN_FIXTURE_PROJECT_ID}
       benchId={SCREEN_FIXTURE_BENCH_ID}

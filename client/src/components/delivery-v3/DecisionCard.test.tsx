@@ -1089,10 +1089,16 @@ describe("a visual case", () => {
       "true",
     );
     const images = "/api/projects/demo/benches/4/delivery/v3/decisions/D-7/images";
-    expect(within(dialog).getByRole("img")).toHaveAttribute("src", `${images}/built`);
+    expect(within(dialog).getByRole("img")).toHaveAttribute(
+      "src",
+      `${images}/built?image=demo-delivery-3%2Fimages%2Ftc-013-built.png`,
+    );
 
     await userEvent.click(within(dialog).getByRole("tab", { name: "Prototype" }));
-    expect(within(dialog).getByRole("img")).toHaveAttribute("src", `${images}/prototype`);
+    expect(within(dialog).getByRole("img")).toHaveAttribute(
+      "src",
+      `${images}/prototype?image=demo-delivery-3%2Fimages%2Ftc-013-prototype.png`,
+    );
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     rerender(card(visual({ status: "answered", answer: "Met", by: "operator" })));

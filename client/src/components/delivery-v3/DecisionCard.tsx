@@ -77,7 +77,7 @@ export default function DecisionCard({
   onAsk,
 }: {
   card: DecisionCardModel;
-  record: Pick<DeliveryV3Record, "phase" | "controls" | "settings">;
+  record: Pick<DeliveryV3Record, "delivery_id" | "phase" | "controls" | "settings">;
   controls: readonly DeliveryV3Control[];
   projectId: string;
   benchId: number;
@@ -197,6 +197,7 @@ export default function DecisionCard({
         <CaseImages
           images={card.images}
           name={card.caseId ?? card.id}
+          deliveryId={record.delivery_id}
           decisionId={card.id}
           projectId={projectId}
           benchId={benchId}

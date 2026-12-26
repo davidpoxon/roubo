@@ -10,8 +10,14 @@ import CaseImages from "./CaseImage";
 function renderImages(patch: Partial<CaseImagesModel> = {}) {
   return render(
     <CaseImages
-      images={{ built: "built.png", prototype: "prototype.png", reason: null, ...patch }}
+      images={{
+        built: "images/built.png",
+        prototype: "images/prototype.png",
+        reason: null,
+        ...patch,
+      }}
       name="TC-013"
+      deliveryId="demo-delivery-3"
       decisionId="D-5"
       projectId="demo"
       benchId={4}
@@ -50,6 +56,32 @@ describe("CaseImages", () => {
     expect(screen.getByRole("tabpanel", { name: "Prototype" })).toHaveTextContent(
       "No image: The prototype has no such screen.",
     );
+  });
+
+  it("gives another address to the image of another delivery and to another file", () => {
+    // The browser shows the image of an address again with no request.
+    const srcOf = (deliveryId: string, built: string) => {
+      const { unmount } = render(
+        <CaseImages
+          images={{ built, prototype: null, reason: null }}
+          name="TC-013"
+          deliveryId={deliveryId}
+          decisionId="D-5"
+          projectId="demo"
+          benchId={4}
+        />,
+      );
+      const image = screen.getByRole("presentation", { hidden: true });
+      const src = image.getAttribute("src");
+      unmount();
+      return src;
+    };
+    const addresses = [
+      srcOf("delivery-1", "images/a.png"),
+      srcOf("delivery-2", "images/a.png"),
+      srcOf("delivery-1", "images/b.png"),
+    ];
+    expect(new Set(addresses).size).toBe(3);
   });
 
   it("adds the size of an image to its file once the browser knows it", () => {

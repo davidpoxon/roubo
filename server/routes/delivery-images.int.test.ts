@@ -41,7 +41,9 @@ beforeEach(() => {
   const specFolder = path.join(live.dir, ".specifications", "demo-spec");
   deliveryFolder = path.join(specFolder, "delivery");
   fs.mkdirSync(path.join(deliveryFolder, "images"), { recursive: true });
+  // An image file beside the state, so only the folder makes the route refuse it.
   fs.writeFileSync(path.join(deliveryFolder, "state.json"), STATE);
+  fs.writeFileSync(path.join(deliveryFolder, "state.png"), STATE);
   fs.writeFileSync(path.join(deliveryFolder, "images", "built.png"), BUILT);
   fs.writeFileSync(path.join(deliveryFolder, "images", "prototype.png"), PROTOTYPE);
   live.addBench({
@@ -55,10 +57,11 @@ beforeEach(() => {
     deliveryV3Record({
       decisions: [
         decision("D1", "images/built.png", "images/prototype.png"),
-        decision("D2", "images/../state.json"),
+        decision("D2", "images/../state.json", "images/../state.png"),
         decision("D3", "images/link.png", "images/state.png"),
-        decision("D4", path.join(deliveryFolder, "state.json"), "images/page.svg"),
+        decision("D4", path.join(deliveryFolder, "state.png"), "images/page.svg"),
         decision("D5", "images/gone.png", "images"),
+        decision("D6", null),
       ],
     }),
   );
@@ -82,6 +85,7 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
 
     await expectNoImage("D1", "other");
     await expectNoImage("D2", "built");
+    await expectNoImage("D2", "prototype");
     await expectNoImage("D9", "built");
   });
 
@@ -93,10 +97,17 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
     await expectNoImage("D3", "built");
 
     // The folder itself is a link to the folder of the state.
-    fs.renameSync(path.join(deliveryFolder, "state.json"), path.join(deliveryFolder, "state.png"));
     fs.rmSync(images, { recursive: true });
     fs.symlinkSync(deliveryFolder, images);
     await expectNoImage("D3", "prototype");
+
+    // The folder of the delivery is a link out of the spec folder.
+    const elsewhere = path.join(live.dir, "elsewhere");
+    fs.mkdirSync(path.join(elsewhere, "images"), { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, "images", "built.png"), BUILT);
+    fs.rmSync(deliveryFolder, { recursive: true });
+    fs.symlinkSync(elsewhere, deliveryFolder);
+    await expectNoImage("D1", "built");
   });
 
   it("serves no absolute path out of the folder, no SVG, no missing file and no folder", async () => {
@@ -106,6 +117,6 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
     await expectNoImage("D5", "built");
     await expectNoImage("D5", "prototype");
     // A side with no image in the record.
-    await expectNoImage("D2", "prototype");
+    await expectNoImage("D6", "built");
   });
 });

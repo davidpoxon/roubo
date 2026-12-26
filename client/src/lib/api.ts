@@ -627,14 +627,19 @@ export function fetchDeliveryV3Digest(projectId: string, benchId: number): Promi
 }
 
 // The address of one image of a visual case (DCP-WU-020). The page gives it to
-// an <img>, so no function of this module reads the image.
+// an <img>, so no function of this module reads the image. A browser shows the
+// image that it has for an address again, with no request. A later delivery of
+// the bench can have a decision with the same id, so the address also names
+// the delivery and the path of the image. The server does not read them.
 export function decisionImageUrl(
   projectId: string,
   benchId: number,
   decisionId: string,
   side: CaseImageSide,
+  image: { deliveryId: string; path: string },
 ): string {
-  return `${BASE}/projects/${projectId}/benches/${benchId}/delivery/v3/decisions/${encodeURIComponent(decisionId)}/images/${side}`;
+  const revision = encodeURIComponent(`${image.deliveryId}/${image.path}`);
+  return `${BASE}/projects/${projectId}/benches/${benchId}/delivery/v3/decisions/${encodeURIComponent(decisionId)}/images/${side}?image=${revision}`;
 }
 
 // Marks the v3 delivery viewed up to `seq` (absent: the current seq), so the

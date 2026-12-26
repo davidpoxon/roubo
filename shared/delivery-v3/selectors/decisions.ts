@@ -73,7 +73,7 @@ export const VISUAL_CLASS = "visual";
 export const CASE_IMAGE_SIDES = ["built", "prototype"] as const;
 export type CaseImageSide = (typeof CASE_IMAGE_SIDES)[number];
 
-/** The images of a visual case: the name of each file, or null for a side with no image. */
+/** The images of a visual case: the path of each file, or null for a side with no image. */
 export interface CaseImages extends Record<CaseImageSide, string | null> {
   // Why an image is absent, or null when the record gives no reason.
   reason: string | null;
@@ -156,16 +156,16 @@ function optionsOf(decision: DeliveryV3Decision): string[] {
   return decision.options;
 }
 
-// The last part of a path, with a separator of either kind.
-function fileName(file: string | null | undefined): string | null {
-  return file?.split(/[\\/]/).at(-1) || null;
+/** The name of the file of an image: the last part of its path. */
+export function caseImageName(path: string): string {
+  return path.split(/[\\/]/).at(-1) || path;
 }
 
 function caseImagesOf(decision: DeliveryV3Decision): CaseImages | null {
   if (decision.kind !== "gate_case" || decision.class !== VISUAL_CLASS) return null;
   return {
-    built: fileName(decision.images?.built),
-    prototype: fileName(decision.images?.prototype),
+    built: decision.images?.built ?? null,
+    prototype: decision.images?.prototype ?? null,
     reason: decision.images?.reason?.trim() || null,
   };
 }

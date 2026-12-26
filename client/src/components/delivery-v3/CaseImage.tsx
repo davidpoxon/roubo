@@ -1,7 +1,15 @@
 import { useState } from "react";
-import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import {
+  Button as AriaButton,
+  Dialog,
+  Heading,
+  Modal,
+  ModalOverlay,
+  TabPanel,
+} from "react-aria-components";
 import {
   CASE_IMAGE_SIDES,
+  caseImageName,
   type CaseImageSide,
   type CaseImages as CaseImagesModel,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
@@ -9,15 +17,15 @@ import { decisionImageUrl } from "../../lib/api";
 import { stampAriaModal } from "../../lib/aria-modal";
 import Button from "../ui/Button";
 import { DIALOG_FRAME_CLASS, DIALOG_OVERLAY_CLASS } from "../ui/Dialog";
-import { focusRingOffset } from "../ui/focus-ring";
-import { Tab, TabList, TabPanel, Tabs } from "../ui/Tabs";
+import { focusRing, focusRingOffset } from "../ui/focus-ring";
+import { Tab, TabList, Tabs } from "../ui/Tabs";
 
 // The images of a visual case on a decision card (DCP-WU-020), after the Case
 // image of DESIGN.md: the built screen beside the prototype, each in a frame
 // with its side and the name of its file. A frame is a button that opens the
 // dialog of the two images at full size, on its own side. The tabs of the
-// dialog change the image in one place, and the scroll position stays, so a
-// difference shows.
+// dialog change the image in one place, so a difference shows: both images stay
+// loaded, the scroll position stays, and no motion comes with the change.
 //
 // A side with no image is no button and reads "No image". With no image at
 // all, a neutral note gives the reason in place of the pair. An image that the
@@ -38,6 +46,7 @@ interface CaseImagesProps {
   images: CaseImagesModel;
   // What the images are of: the case, or the decision when it names no case.
   name: string;
+  deliveryId: string;
   decisionId: string;
   projectId: string;
   benchId: number;
@@ -96,11 +105,11 @@ export default function CaseImages({
 function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }) {
   const { images, side } = props;
   const [size, setSize] = useState<string | null>(null);
-  const file = images[side];
+  const path = images[side];
   const label = (
     <span className="font-mono text-11 font-medium text-text-primary">{SIDE_LABEL[side]}</span>
   );
-  if (file === null) {
+  if (path === null) {
     return (
       <div data-testid="case-image-absent" className={FRAME}>
         <span className={`${PLACE} text-12 text-text-secondary`}>{NO_IMAGE}</span>
@@ -116,8 +125,9 @@ function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }
     >
       <span className={`${PLACE} overflow-hidden`}>
         <CaseImage
-          key={file}
+          key={path}
           {...props}
+          path={path}
           alt=""
           className="h-full w-full object-contain"
           onSize={setSize}
@@ -126,7 +136,7 @@ function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         {label}
         <span className="max-w-full break-all font-mono text-11 text-text-secondary">
-          {file}
+          {caseImageName(path)}
           {size !== null && ` · ${size}`}
         </span>
       </span>
@@ -136,14 +146,17 @@ function CaseImageFrame({ onOpen, ...props }: SideProps & { onOpen: () => void }
 
 // The image itself, or a line of text when the server cannot give it.
 function CaseImage({
+  deliveryId,
   decisionId,
   projectId,
   benchId,
   side,
+  path,
   alt,
   className,
   onSize,
 }: SideProps & {
+  path: string;
   alt: string;
   className: string;
   // Takes the size of the image in words, once the browser knows it.
@@ -157,7 +170,7 @@ function CaseImage({
   }
   return (
     <img
-      src={decisionImageUrl(projectId, benchId, decisionId, side)}
+      src={decisionImageUrl(projectId, benchId, decisionId, side, { deliveryId, path })}
       alt={alt}
       className={className}
       onError={() => setFailed(true)}
@@ -209,7 +222,13 @@ export function CaseImagesDialog({
             </TabList>
             <div className="max-h-[75vh] overflow-auto bg-bg-base">
               {CASE_IMAGE_SIDES.map((side) => (
-                <TabPanel key={side} id={side}>
+                <TabPanel
+                  key={side}
+                  id={side}
+                  shouldForceMount
+                  className={focusRing}
+                  style={({ isInert }) => (isInert ? { display: "none" } : {})}
+                >
                   {images[side] === null ? (
                     <p className="p-5 text-13 text-text-secondary">
                       {NO_IMAGE}
@@ -219,9 +238,10 @@ export function CaseImagesDialog({
                     <CaseImage
                       key={images[side]}
                       {...props}
+                      path={images[side]}
                       side={side}
                       alt={side === "built" ? "The built screen" : "The prototype"}
-                      className="mx-auto block h-auto max-w-full"
+                      className="mx-auto block max-w-none"
                     />
                   )}
                 </TabPanel>

@@ -11,8 +11,10 @@
 //        404 as GET .../delivery/view, with no such bench or no Spec Bench
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import type { Bench } from "@roubo/shared";
 import { caseImageSideOf, decisionImageFile, sendDecisionImage } from "../lib/delivery-image.js";
 import { benchDeliveryFolder } from "../lib/delivery-record-loader.js";
+import { UnsafePathError } from "../lib/safe-path.js";
 import { readBenchDeliveryView } from "../services/delivery-v3/record-service.js";
 import { specBenchOf } from "./delivery-v3.js";
 
@@ -27,6 +29,16 @@ const deliveryImageRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// The folder of the delivery, or null when it is a link out of the spec folder.
+function deliveryFolderOf(bench: Bench): string | null {
+  try {
+    return benchDeliveryFolder(bench);
+  } catch (err) {
+    if (err instanceof UnsafePathError) return null;
+    throw err;
+  }
+}
+
 router.get(
   "/:projectId/benches/:id/delivery/v3/decisions/:decisionId/images/:side",
   deliveryImageRateLimiter,
@@ -35,17 +47,11 @@ router.get(
     if (!bench) return;
     const side = caseImageSideOf(req.params.side);
     const view = side === null ? null : readBenchDeliveryView(bench);
-    // A view of contract 3 comes from a record in a safe spec folder, so the
-    // folder of the delivery resolves.
+    const folder = deliveryFolderOf(bench);
     sendDecisionImage(
       res,
-      side !== null && view?.contract === "v3"
-        ? decisionImageFile(
-            view.record,
-            String(req.params.decisionId),
-            side,
-            benchDeliveryFolder(bench),
-          )
+      side !== null && view?.contract === "v3" && folder !== null
+        ? decisionImageFile(view.record, String(req.params.decisionId), side, folder)
         : null,
     );
   },
