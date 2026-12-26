@@ -32,12 +32,7 @@ import * as api from "../../lib/api";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import { focusRing } from "../ui/focus-ring";
-import {
-  FIELD_ERROR_CLASS,
-  FIELD_LABEL_CLASS,
-  INPUT_CLASS,
-  WAITING_PRIMARY_CLASS,
-} from "../ui/styles";
+import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import PermissionMode from "./PermissionMode";
 import PlanSettings from "./PlanSettings";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
@@ -73,8 +68,8 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // the new plan and does not confirm it. One click needs the hold too: the
 // button is the submit button before the browser ends the click, so the same
 // click submits the form. While the confirmation waits, for this
-// or for another reason, it is `aria-disabled` and sends nothing, because a
-// disabled button loses the focus.
+// or for another reason, it is held and sends nothing, because a disabled
+// button loses the focus (see Button).
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const SELECT_CLASS = `min-w-0 rounded-control border bg-bg-field px-2 py-1 text-12 text-text-primary ${focusRing}`;
@@ -473,7 +468,8 @@ export default function PlanConfirmation({
                         data-testid="plan-role-change"
                         // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
                         aria-label={`Change role: ${role.role}`}
-                        isDisabled={!drafted || editsWaiting || !phase.available}
+                        isDisabled={!phase.available}
+                        isHeld={!drafted || editsWaiting}
                         onPress={() => void changeRole(role)}
                       >
                         Change role
@@ -686,8 +682,7 @@ export default function PlanConfirmation({
                   type="submit"
                   variant="primary"
                   data-testid="plan-confirm"
-                  aria-disabled={held || blocked !== null || undefined}
-                  className={WAITING_PRIMARY_CLASS}
+                  isHeld={held || blocked !== null}
                   aria-describedby={confirmNoteId}
                 >
                   Confirm the plan

@@ -102,7 +102,7 @@ function SinceYouLeft({
           )}
         </span>
         {(entries.length > 0 || digest.data?.complete === false) && (
-          <Button size="sm" onPress={markDigestSeen} isDisabled={seen.isPending}>
+          <Button size="sm" onPress={markDigestSeen} isHeld={seen.isPending}>
             Mark seen
           </Button>
         )}

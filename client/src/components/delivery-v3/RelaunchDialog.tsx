@@ -17,7 +17,6 @@ import Select from "../Select";
 import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import { DIALOG_FRAME_CLASS, DIALOG_OVERLAY_CLASS } from "../ui/Dialog";
-import { WAITING_PRIMARY_CLASS } from "../ui/styles";
 
 // The dialogs of the relaunch of a stopped host (DCB-WU-011), over the v3
 // Delivery tab. Each is the screen of its fixture: `relaunch` and
@@ -33,9 +32,9 @@ import { WAITING_PRIMARY_CLASS } from "../ui/styles";
 //          start writes the choice first, so the bench keeps it for the next
 //          relaunch (DCB-TC-106). With a kept value that the agent plugin no
 //          longer declares, the dialog shows the error of the plugin
-//          (DCB-TC-107). While the start waits, its button is `aria-disabled`
-//          and starts nothing, because a disabled button can lose the focus,
-//          and Escape then does not close the dialog.
+//          (DCB-TC-107). While the start waits, its button is held and
+//          not disabled (see Button), because a disabled button can lose the
+//          focus, and Escape then does not close the dialog.
 
 // The value of the Model and Effort menus for "no choice": the session starts
 // with the setting of the project or of Roubo.
@@ -218,14 +217,7 @@ export function RelaunchModelDialog({
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            aria-disabled={waits || undefined}
-            className={WAITING_PRIMARY_CLASS}
-            onPress={() => {
-              if (!waits) onStart(agentParams);
-            }}
-          >
+          <Button variant="primary" isHeld={waits} onPress={() => onStart(agentParams)}>
             {isStarting && <Spinner />}
             {isStarting ? "Starting..." : "Start the host"}
           </Button>

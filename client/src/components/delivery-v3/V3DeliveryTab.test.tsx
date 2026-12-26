@@ -1,5 +1,6 @@
-// The focus of the v3 Delivery tab: once a screen closes, the focus goes back
-// to the control that opened it. DependencyMap.test.tsx has the case of the map.
+// The focus of the v3 Delivery tab: it goes into a screen that a layer or a
+// decision opens, and once a screen closes, it goes back to the control that
+// opened it. DependencyMap.test.tsx has the case of the map.
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -38,6 +39,51 @@ const back = () => press(button("Back to the board"));
 const withDecision = (patch: Parameters<typeof v3Decision>[0] = {}): DeliveryV3Record => ({
   ...deliveryV3Record(),
   decisions: [v3Decision({ id: "D-3", options: [], default: null, ...patch })],
+});
+
+describe("the focus as a screen opens", () => {
+  it("goes to the title of the unit that a layer opens", async () => {
+    renderWithProviders(v3Tab(v3View()));
+    await press(button(/^Open WU-005/));
+    expect(screen.getByRole("heading", { name: /^WU-005/ })).toHaveFocus();
+  });
+
+  it("goes to the title of the unit in the merge view and again in its timeline", async () => {
+    renderWithProviders(v3Tab(v3View()));
+    await press(button(/^Open WU-002/));
+    expect(screen.getByRole("heading", { name: /^WU-002/ })).toHaveFocus();
+    await press(button("Timeline of the unit"));
+    expect(screen.getByRole("heading", { name: /^WU-002/ })).toHaveFocus();
+  });
+
+  it.each([
+    ["Needs you", "Answer decision D-3"],
+    ["Rail", "Answer decision D-3"],
+    ["Rail", "Open each decision"],
+  ])("goes to the card of the decision from %s: %s", async (label, name) => {
+    const record = withDecision({ question: "Which name does the field get?" });
+    renderWithProviders(v3Tab(v3View(record)));
+    await press(button(name, screen.getByLabelText(label)));
+    expect(screen.getByRole("article", { name: "Which name does the field get?" })).toHaveFocus();
+  });
+
+  it("goes to the decisions when none is open", async () => {
+    const record = withDecision({ status: "answered", answer: "unit", by: "operator" });
+    renderWithProviders(v3Tab(v3View(record)));
+    await press(button("Open each decision"));
+    expect(screen.getByRole("region", { name: "Decisions and gate cases" })).toHaveFocus();
+  });
+
+  it("stays on a link of the header", async () => {
+    renderWithProviders(v3Tab(v3View()));
+    await press(button("Steer and control"));
+    expect(button("Steer and control")).toHaveFocus();
+  });
+
+  it("stays where it is when the tab opens on a screen", () => {
+    renderWithProviders(v3Tab(v3View(), { initialView: { name: "unit", unit: "WU-005" } }));
+    expect(document.body).toHaveFocus();
+  });
 });
 
 describe("the focus after Back to the board", () => {

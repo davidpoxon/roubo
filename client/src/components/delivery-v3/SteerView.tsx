@@ -94,6 +94,7 @@ export default function SteerView({
   const withdrawnId = useId();
 
   async function submit() {
+    if (sending) return;
     const built = steeringNoteRequest(note, units);
     if (!built.ok) {
       setError(built.error);
@@ -176,7 +177,8 @@ export default function SteerView({
                     type="submit"
                     size="sm"
                     data-testid="steer-send"
-                    isDisabled={sending || !availability.available}
+                    isDisabled={!availability.available}
+                    isHeld={sending}
                   >
                     Send the note
                   </Button>
@@ -366,7 +368,7 @@ function DirectiveBody({ directive }: { directive: SteerDirective }) {
 }
 
 // The button "Withdraw" of one directive, and the state of the control that it
-// sent. The button is off while that control waits for the kernel.
+// sent. The button is held while that control waits for the kernel.
 function WithdrawControl({
   directive,
   projectId,
@@ -384,7 +386,8 @@ function WithdrawControl({
           // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
           aria-label={`Withdraw: ${directive.text}`}
           aria-describedby={blocked === null ? undefined : blockedId}
-          isDisabled={sending || directive.withdrawal?.status === "sent" || blocked !== null}
+          isDisabled={blocked !== null}
+          isHeld={sending || directive.withdrawal?.status === "sent"}
           onPress={() => void send(withdrawRequest(directive.id))}
         >
           Withdraw

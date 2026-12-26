@@ -68,6 +68,11 @@ import V3Summary from "./V3Summary";
 // the `map` screen) the same way: the map takes the place of the strip, the
 // board and the rail, or of the plan before its confirmation.
 //
+// A link of the header stays while its screen is open, so it keeps the focus.
+// Each other control that opens a screen leaves the tab, so the focus goes into
+// the screen: to the title of the unit, or to the card of the decision (see
+// focusScreen).
+//
 // Once a screen closes, the focus goes back to the control of the tab that
 // opened it: the link of the header, or the button of the layer or of the
 // decision (see focusOpener). A screen that opens another one keeps the first
@@ -168,6 +173,17 @@ function focusOpener(tab: HTMLElement, opener: HTMLElement | string | null): voi
   target?.focus();
 }
 
+// Gives the focus to the start of the screen that opened: the element that the
+// screen marks with `data-screen-start`, or the decisions region when it has no
+// open decision. A control that is still in the tab keeps the focus.
+function focusScreen(tab: HTMLElement): void {
+  if (tab.contains(document.activeElement)) return;
+  const start =
+    tab.querySelector<HTMLElement>("[data-screen-start]") ??
+    tab.querySelector<HTMLElement>('[data-region="decisions"]');
+  start?.focus();
+}
+
 export default function V3DeliveryTab({
   view,
   projectId,
@@ -222,10 +238,14 @@ export default function V3DeliveryTab({
   // while a screen is open, and marks the link of that screen.
   const openerLink = useRef<HTMLElement | null>(null);
   const screenShown = useRef(false);
+  // The screen that the tab showed last. The first one is not the result of a
+  // press, so it takes no focus.
+  const lastOpened = useRef(opened);
   useEffect(() => {
     if (tab.current === null) return;
     if (opened !== null) {
       screenShown.current = true;
+      if (opened !== lastOpened.current) focusScreen(tab.current);
       openerLink.current =
         tab.current.querySelector<HTMLElement>('[data-region="header"] [aria-current="page"]') ??
         openerLink.current;
@@ -237,6 +257,7 @@ export default function V3DeliveryTab({
       // must not open the fold of this layer again.
       setOpener(null);
     }
+    lastOpened.current = opened;
   }, [opened, opener]);
   // Opens a screen from a control of the board, the strip or the rail.
   const openFrom = (next: V3TabView, from = openerOf(next)) => {

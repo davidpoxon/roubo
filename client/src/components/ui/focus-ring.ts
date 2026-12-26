@@ -13,10 +13,12 @@ export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-f
 export const focusRingOffset = `${focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-bg-surface`;
 
 /**
- * The one disabled treatment: the whole control at `opacity.disabled`. A React
- * Aria button with `isPending` ignores a press too, but it keeps the focus and
- * the hover, so its tooltip still opens. A button that waits with
- * `aria-disabled` takes `WAITING_PRIMARY_CLASS` of `styles.ts`.
+ * The one disabled treatment: the whole control at `opacity.disabled`. It covers
+ * a button that is `aria-disabled` too. That one ignores a press, but it keeps
+ * the focus and the hover, so its tooltip still opens: use `isHeld` of `Button`.
+ * Do not use React Aria's `isPending` for it. When such a button leaves the page
+ * just after its press, it leaves an element with the role `img` and no name in
+ * the live announcer, which axe reports as `role-img-alt`.
  */
 export const disabledControl =
-  "disabled:opacity-40 disabled:cursor-default data-[pending]:opacity-40 data-[pending]:cursor-default";
+  "disabled:opacity-40 disabled:cursor-default aria-disabled:opacity-40 aria-disabled:cursor-default";

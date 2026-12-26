@@ -9,13 +9,15 @@ export type ButtonVariant = "primary" | "secondary" | "danger";
 // DESIGN.md Primary, Secondary, and Danger button specs. Hover and press change
 // the ground, never the opacity; `data-[hovered]` and `data-[pressed]` are set
 // by React Aria only while the button is enabled, so a disabled control never
-// takes a hover colour.
+// takes a hover colour. A button that is `aria-disabled` (`isHeld` of `Button`)
+// still gets both, so each variant keeps its resting ground there.
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-on-accent data-[hovered]:bg-accent-hover data-[pressed]:bg-accent-active",
+    "bg-accent text-on-accent data-[hovered]:bg-accent-hover data-[pressed]:bg-accent-active aria-disabled:data-[hovered]:bg-accent aria-disabled:data-[pressed]:bg-accent",
   secondary:
-    "bg-bg-surface text-text-body border border-border-strong data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed",
-  danger: "bg-danger text-on-danger data-[hovered]:bg-danger-hover data-[pressed]:bg-danger-active",
+    "bg-bg-surface text-text-body border border-border-strong data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed aria-disabled:data-[hovered]:bg-bg-surface aria-disabled:data-[pressed]:bg-bg-surface",
+  danger:
+    "bg-danger text-on-danger data-[hovered]:bg-danger-hover data-[pressed]:bg-danger-active aria-disabled:data-[hovered]:bg-danger aria-disabled:data-[pressed]:bg-danger",
 };
 
 const BUTTON_BASE_CLASSES = `inline-flex items-center justify-center gap-1.5 rounded-control font-medium transition-colors ${disabledControl} ${focusRingOffset}`;
@@ -43,15 +45,6 @@ export function buttonClass(
     .filter(Boolean)
     .join(" ");
 }
-
-/**
- * The disabled look for a primary button that waits with `aria-disabled`, so
- * that it keeps the focus. The ground does not change on hover or press. The
- * button still takes the pointer: a click that went through it would move the
- * focus away.
- */
-export const WAITING_PRIMARY_CLASS =
-  "aria-disabled:opacity-40 aria-disabled:cursor-default aria-disabled:data-[hovered]:bg-accent aria-disabled:data-[pressed]:bg-accent";
 
 // DESIGN.md Nav item. The selected destination sits on accent-muted in
 // accent-text at medium weight; the rest take a bg-hover wash on hover. The

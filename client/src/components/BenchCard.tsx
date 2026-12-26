@@ -135,8 +135,7 @@ export default function BenchCard({
         tabIndex={0}
         onClick={() => navigate(`/projects/${bench.projectId}/benches/${bench.id}`)}
         onKeyDown={(e) => {
-          // A key on a control of the card is for that control. A pending button
-          // does nothing with it and lets it go up.
+          // A key on a control of the card is for that control.
           if (e.key === "Enter" && e.target === e.currentTarget)
             navigate(`/projects/${bench.projectId}/benches/${bench.id}`);
         }}
@@ -254,15 +253,12 @@ export default function BenchCard({
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 {/* A stale bench with an error has no "Restart with new config",
                     so its one action carries the reason for the stale marker.
-                    Both actions are pending and not disabled while they cannot
-                    be pressed, because no tooltip opens on a disabled button. A
-                    key that went down before that still presses a pending button
-                    when it goes up, so each `onPress` checks too. */}
+                    Both actions are held and not disabled while they cannot be
+                    pressed, because no tooltip opens on a disabled button. */}
                 <TooltipTrigger delay={500} isDisabled={bench.stale !== true}>
                   <Button
-                    isPending={cleanupAndRetry.isPending}
+                    isHeld={cleanupAndRetry.isPending}
                     onPress={() => {
-                      if (cleanupAndRetry.isPending) return;
                       if (warnsOfRecordLoss) setRetryConfirmOpen(true);
                       else runCleanupAndRetry();
                     }}
@@ -283,9 +279,8 @@ export default function BenchCard({
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 <TooltipTrigger delay={500}>
                   <Button
-                    isPending={cannotRestart}
+                    isHeld={cannotRestart}
                     onPress={() => {
-                      if (cannotRestart) return;
                       restartWithConfig.mutate(
                         { projectId: bench.projectId, benchId: bench.id },
                         {

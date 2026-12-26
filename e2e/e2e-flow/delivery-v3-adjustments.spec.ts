@@ -1,10 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import type { DeliveryV3Adjustment, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { resetWithScenario } from "./_support/scenario.js";
 import { ScriptedKernel, createScriptedBench } from "./_support/scripted-kernel.js";
 import { deliveryAdjustment, v3Decision, v3Layer } from "../../shared/test/delivery-v3.js";
 import { openDeliveryTab, postedControl } from "./_support/delivery-page.js";
 import { expectNoWcagAaViolationsBothThemes, injectAxe } from "./_support/axe-contrast.js";
+import { focusIsVisible, tabTo } from "./_support/keyboard.js";
 
 // The screen "Adjustments" of a delivery of contract 3.1.0, in the BUILT app
 // (DCB-WU-037).
@@ -14,11 +15,16 @@ import { expectNoWcagAaViolationsBothThemes, injectAxe } from "./_support/axe-co
 // bug to the gate, the kernel makes its fix unit and then asks whether the bug
 // is fixed, and the operator answers Met. Each step runs in a labelled
 // `test.step`, so a failure names the step that diverged and the owning slice.
+//
+// DCB-TC-174: the operator filters the list, promotes a notice and adds a bug
+// with the keyboard only, and axe gives 0 violations of WCAG AA on the screen
+// and on the form, in both themes.
 
 const SCENARIO = "default";
 const NOW = "2026-12-15T09:00:00.000Z";
 const LIST = "DCB-WU-036 screen Adjustments";
 const FORM = "DCB-WU-037 form Add a bug";
+const PROMOTE = "DCB-WU-037 button Promote";
 const CARD = "DCB-WU-010 decision card";
 const STORE = "DCB-WU-009 control store";
 
@@ -91,8 +97,6 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       await form.getByRole("textbox", { name: "Issue" }).fill("#451");
       await form.getByRole("textbox", { name: "Title" }).fill(String(BUG.title));
       await form.getByRole("textbox", { name: "Text" }).fill(String(BUG.text));
-      await injectAxe(page);
-      await expectNoWcagAaViolationsBothThemes(page, "the form Add a bug");
       const sent = postedControl(page);
       await form.getByRole("button", { name: "Send the bug" }).click();
       expect((await sent).status(), `${STORE}: the bug is written`).toBe(201);
@@ -118,8 +122,6 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       await expect(stateFilter.getByRole("radio", { name: "Open 1" }), LIST).toBeChecked();
       await expect(line, LIST).toContainText("fix unit");
       await expect(line, LIST).toContainText("operator");
-      await line.getByRole("button").click();
-      await expectNoWcagAaViolationsBothThemes(page, "the screen Adjustments");
       await back();
     });
 
@@ -174,6 +176,117 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       // its label.
       await stateFilter.getByRole("radio", { name: "Closed 1" }).check({ force: true });
       await expect(line, LIST).toContainText("met");
+    });
+  });
+});
+
+test.describe("DCB-TC-174 use the adjustments with the keyboard only", () => {
+  test.beforeEach(async ({ request }) => {
+    await resetWithScenario(request, SCENARIO, NOW);
+  });
+
+  test("DCB-TC-174 dcb_tc_174 use the adjustments with the keyboard only", async ({
+    page,
+    request,
+  }) => {
+    const bench = await createScriptedBench(request, "dcb-tc-174-keyboard");
+    const kernel = new ScriptedKernel(bench, request);
+    kernel.writeStacks([{ id: "s1", layers: [v3Layer("WU-001", "merged")] }], {
+      contract: "3.1.0",
+      phase: "running",
+      gates: [{ unit: "G-001", status: "passed", passed: 4, failed: 0, undecided: 0 }],
+      adjustments: [
+        deliveryAdjustment({ id: "ADJ-004", kind: "finding", effect: "notice", title: "A notice" }),
+      ],
+    });
+    await openDeliveryTab(page, bench);
+    const expectVisibleFocus = async (control: Locator, ring: Locator, label: string) => {
+      await expect(control, label).toBeFocused();
+      expect(await focusIsVisible(ring), `${label}: the focus is visible`).toBe(true);
+    };
+
+    await test.step("1. select a filter, open the notice and press Promote: the focus is visible on each, and the kernel reads one finding.promote", async () => {
+      await tabTo(page, page.getByRole("button", { name: /^Adjustments/ }), LIST);
+      await page.keyboard.press("Enter");
+      const states = page.getByRole("radiogroup", { name: "State" });
+      await tabTo(page, states.getByRole("radio", { name: /^Open/ }), LIST);
+      await page.keyboard.press("ArrowRight");
+      const notices = states.getByRole("radio", { name: /^Notices/ });
+      await expect(notices, LIST).toBeChecked();
+      // The radio is hidden inside its label, which shows the focus.
+      const label = states.locator("label").filter({ hasText: /^Notices/ });
+      await expectVisibleFocus(notices, label, LIST);
+
+      const line = page.locator('[data-testid="v3-adjustment"][data-adjustment="ADJ-004"]');
+      const toggle = line.getByRole("button", { name: /A notice/ });
+      await tabTo(page, toggle, LIST);
+      await expectVisibleFocus(toggle, toggle, LIST);
+      await page.keyboard.press("Enter");
+      const promote = line.getByRole("button", { name: "Promote" });
+      await tabTo(page, promote, PROMOTE);
+      await expectVisibleFocus(promote, promote, PROMOTE);
+      const sent = postedControl(page);
+      await page.keyboard.press("Enter");
+      expect((await sent).status(), `${STORE}: the promotion is written`).toBe(201);
+      expect((await kernel.readControls(0)).controls, PROMOTE).toEqual([
+        expect.objectContaining({
+          kind: "finding.promote",
+          target: null,
+          data: { adjustment: "ADJ-004" },
+        }),
+      ]);
+      await expect(line.getByTestId("control-state"), PROMOTE).toHaveAttribute(
+        "data-control-status",
+        "sent",
+      );
+      await expectVisibleFocus(promote, promote, PROMOTE);
+    });
+
+    await test.step("3a. run axe on Adjustments in both themes: 0 violations", async () => {
+      await injectAxe(page);
+      await expectNoWcagAaViolationsBothThemes(page, "the screen Adjustments");
+    });
+
+    const open = page.getByRole("button", { name: "Add a bug" });
+    const form = page.getByRole("dialog", { name: "Add a bug" });
+
+    await test.step("3b. run axe on the form in both themes: 0 violations", async () => {
+      await tabTo(page, open, FORM);
+      await expectVisibleFocus(open, open, FORM);
+      await page.keyboard.press("Enter");
+      await expect(form, FORM).toBeVisible();
+      await expectNoWcagAaViolationsBothThemes(page, "the form Add a bug");
+    });
+
+    await test.step("2. fill in the form and send it with Enter: the focus stays in the form until it closes, and the kernel reads one fix.add", async () => {
+      for (const [name, text] of [
+        ["Issue", "#451"],
+        ["Text", BUG.text],
+        ["Title", BUG.title],
+      ] as const) {
+        const field = form.getByRole("textbox", { name });
+        await tabTo(page, field, FORM);
+        await expectVisibleFocus(field, field, FORM);
+        await page.keyboard.type(String(text));
+      }
+      const sent = postedControl(page);
+      await page.keyboard.press("Enter");
+      expect((await sent).status(), `${STORE}: the bug is written`).toBe(201);
+      expect((await kernel.readControls(1)).controls, FORM).toEqual([
+        expect.objectContaining({
+          kind: "fix.add",
+          target: null,
+          data: { gate: "G-001", ref: "#451", title: BUG.title, text: BUG.text },
+        }),
+      ]);
+      await expect(form.getByTestId("add-bug-state"), FORM).toHaveAttribute(
+        "data-control-status",
+        "sent",
+      );
+      await expect(form.getByRole("textbox", { name: "Title" }), FORM).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(form, FORM).toBeHidden();
+      await expectVisibleFocus(open, open, FORM);
     });
   });
 });

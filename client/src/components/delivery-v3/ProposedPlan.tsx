@@ -13,7 +13,7 @@ import Spinner from "../Spinner";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import Dialog, { DIALOG_ACTIONS_CLASS } from "../ui/Dialog";
-import { FIELD_ERROR_CLASS, WAITING_PRIMARY_CLASS } from "../ui/styles";
+import { FIELD_ERROR_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
 
 // The dialog of a plan that a change of the spec proposes during a run
@@ -54,9 +54,10 @@ import ControlState from "./ControlState";
 // set it back. The server refuses it too, for a view that does not have the
 // change yet.
 //
-// While it waits, "Confirm plan" is `aria-disabled` and not disabled: it ignores
-// a press and keeps the focus. A browser takes the focus from a button that
-// becomes disabled, and it can then leave the dialog, so Escape does nothing.
+// While it waits, "Confirm plan" is held and not disabled (see Button): it
+// ignores a press and keeps the focus. A browser takes the focus from a button
+// that becomes disabled, and it can then leave the dialog, so Escape does
+// nothing.
 
 export default function ProposedPlan({
   view,
@@ -178,12 +179,7 @@ export default function ProposedPlan({
               Use the new plan
             </Button>
           ) : (
-            <Button
-              variant="primary"
-              aria-disabled={waits || undefined}
-              className={WAITING_PRIMARY_CLASS}
-              onPress={() => confirm(hash)}
-            >
+            <Button variant="primary" isHeld={waits} onPress={() => confirm(hash)}>
               {sending && <Spinner />}
               Confirm plan {proposal.shortHash}
             </Button>

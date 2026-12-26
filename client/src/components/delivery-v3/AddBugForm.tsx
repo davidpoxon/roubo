@@ -7,7 +7,6 @@ import Button from "../ui/Button";
 import Dialog, { DIALOG_ACTIONS_CLASS } from "../ui/Dialog";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import ControlState from "./ControlState";
-import { SENT_BUTTON_CLASS } from "./panel-classes";
 
 // The form "Add a bug" of the screen "Adjustments" (DCB-WU-037, DCB-TC-177,
 // DCB-TC-178): a dialog with the verify gate, the issue, the title and the
@@ -20,7 +19,7 @@ import { SENT_BUTTON_CLASS } from "./panel-classes";
 // The form stays open after a send, with its four values, and shows the state
 // of the last `fix.add` of the bench: sent, then applied or refused with the
 // reason of the kernel. While that control is sent, the send is off, so one
-// press writes one control. It keeps the focus (see SENT_BUTTON_CLASS). When
+// press writes one control. It keeps the focus (see `isHeld` of Button). When
 // the record stops permitting a bug while the form is open, the form stays,
 // says why, and sends no control.
 
@@ -168,12 +167,7 @@ export default function AddBugForm({
         )}
         <div className={DIALOG_ACTIONS_CLASS}>
           <Button onPress={onClose}>Close</Button>
-          <Button
-            type="submit"
-            variant="primary"
-            aria-disabled={pending || blocked !== null || undefined}
-            className={SENT_BUTTON_CLASS}
-          >
+          <Button type="submit" variant="primary" isHeld={pending || blocked !== null}>
             Send the bug
           </Button>
         </div>

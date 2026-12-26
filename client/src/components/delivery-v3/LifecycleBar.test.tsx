@@ -88,8 +88,13 @@ describe("DCB-TC-088: pause a delivery", () => {
     await press("Pause");
     expect(sentV3Controls()).toEqual([{ kind: "pause", target: null, data: {} }]);
     // A second press waits for the kernel: the pause is sent once.
-    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeDisabled();
-    expect(within(bar()).getByRole("button", { name: "Wind down" })).toBeEnabled();
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(bar()).getByRole("button", { name: "Wind down" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
 
     rerender(
       steerTab(
@@ -224,7 +229,9 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
       "data-control-status",
       "sent",
     );
-    expect(within(bar()).getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(within(bar()).getByRole("button", { name: "Resume" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 
   it("dcb_wu_012_a_refused_start_of_the_host_shows_its_error", async () => {
@@ -288,7 +295,10 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
       "sent",
     );
     // A second press waits for the kernel: the approval is sent once.
-    expect(screen.getByRole("button", { name: "Give the final approval" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Give the final approval" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     // 3. The kernel writes complete: the bench shows it and offers no control.
     rerender(
@@ -334,7 +344,10 @@ describe("the controls of a new delivery on the bench", () => {
       steerTab(v3View(deliveryV3Record({ phase: "running" }), { session: LIVE })),
     );
     await press("Pause");
-    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeDisabled();
+    expect(within(bar()).getByRole("button", { name: "Pause" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     rerender(
       steerTab(
@@ -343,7 +356,9 @@ describe("the controls of a new delivery on the bench", () => {
         }),
       ),
     );
-    expect(within(bar()).getByRole("button", { name: "Pause" })).toBeEnabled();
+    expect(within(bar()).getByRole("button", { name: "Pause" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
     expect(within(bar()).queryByTestId("lifecycle-control")).toBeNull();
   });
 });
@@ -366,7 +381,9 @@ describe("the final approval beside a stopped host", () => {
       .getAllByRole("button")
       .filter((button) => button.className.split(/\s+/).includes("bg-accent"));
     expect(primaries.map((button) => button.textContent)).not.toContain("Give the final approval");
-    expect(screen.getByRole("button", { name: "Give the final approval" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Give the final approval" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 });
 

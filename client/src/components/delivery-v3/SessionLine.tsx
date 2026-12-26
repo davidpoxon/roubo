@@ -194,7 +194,7 @@ export default function SessionLine({
         {host.offersRelaunch && onRelaunch !== undefined && (
           <Button
             onPress={onRelaunch}
-            isDisabled={isRelaunching}
+            isHeld={isRelaunching}
             data-testid="session-relaunch"
             size="sm"
             className="shrink-0"

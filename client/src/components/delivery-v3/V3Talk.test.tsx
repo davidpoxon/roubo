@@ -189,6 +189,15 @@ describe("DCB-TC-095: talk with the agent about the delivery and read its reply"
     );
   });
 
+  it("sends one message for two presses of Send", async () => {
+    server.hold(SEND_DELIVERY_V3_CONTROL);
+    renderWithProviders(talk(deliveryV3Record({ thread: [] })));
+    await pasteInto(userEvent, screen.getByLabelText("Message"), QUESTION);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(sentV3Controls()).toHaveLength(1);
+  });
+
   it("sends no control for an empty message", async () => {
     renderWithProviders(talk(deliveryV3Record({ thread: [] })));
     await userEvent.type(screen.getByLabelText("Message"), "   ");

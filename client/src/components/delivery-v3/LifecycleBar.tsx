@@ -27,8 +27,8 @@ import ControlState from "./ControlState";
 // the tab shows what the kernel applied, as the phase and the mode of the
 // record.
 //
-// A button waits while the last control of its kind is sent, so one press
-// writes one control. The resume of a wound-down delivery does not wait: its
+// A button is held while the last control of its kind is sent, so one press
+// writes one control and the button keeps the focus (see Button). The resume of a wound-down delivery does not wait: its
 // host can stop before it reads the control, and the record then stays
 // wound_down with no stopped host to relaunch, so the resume is the only way
 // on. The route refuses it while a session of the bench is live.
@@ -83,7 +83,7 @@ export default function LifecycleBar({
       key={action.kind}
       size="sm"
       data-testid={`lifecycle-${action.kind.replace(".", "-")}`}
-      isDisabled={sending || waits(action.kind)}
+      isHeld={sending || waits(action.kind)}
       onPress={() =>
         void send(action.request, (code, message) => {
           if (code !== AGENT_PARAM_UNDECLARED || onModelRefused === undefined) return;

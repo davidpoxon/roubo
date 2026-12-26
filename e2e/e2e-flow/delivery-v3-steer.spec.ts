@@ -363,6 +363,9 @@ test.describe("DCB-TC-191 withdraw a directive with the keyboard only", () => {
         "data-control-status",
         "sent",
       );
+      // A browser takes the focus from a button that becomes disabled. Only a
+      // real browser shows it: jsdom keeps the focus there.
+      await expect(withdraw, WITHDRAW).toBeFocused();
     });
 
     await test.step("2. run axe on Steer and control in both themes: 0 violations", async () => {
