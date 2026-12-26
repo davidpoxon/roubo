@@ -166,13 +166,16 @@ function CaseImage({
   // Takes the size of the image in words, once the browser knows it.
   onSize?: (size: string) => void;
 }) {
-  const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The last attempt that failed, or null once an attempt gave the image.
+  const [failedAttempt, setFailedAttempt] = useState<number | null>(null);
+  const failed = failedAttempt !== null;
   useEffect(() => {
-    if (!failed) return;
+    // An attempt that is still in progress keeps its time, however slow it is.
+    if (failedAttempt !== attempt) return;
     const timer = setTimeout(() => setAttempt(attempt + 1), RETRY_MS);
     return () => clearTimeout(timer);
-  }, [failed, attempt]);
+  }, [failedAttempt, attempt]);
   // The text stays until an attempt gives the image. A new key is a new read.
   return (
     <>
@@ -184,9 +187,9 @@ function CaseImage({
         src={decisionImageUrl(projectId, benchId, decisionId, side, { deliveryId, path })}
         alt={alt}
         className={failed ? "hidden" : className}
-        onError={() => setFailed(true)}
+        onError={() => setFailedAttempt(attempt)}
         onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
-          setFailed(false);
+          setFailedAttempt(null);
           onSize?.(`${naturalWidth} × ${naturalHeight}`);
         }}
       />

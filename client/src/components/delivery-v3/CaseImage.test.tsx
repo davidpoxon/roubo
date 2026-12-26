@@ -102,10 +102,13 @@ describe("CaseImages", () => {
       fireEvent.error(failed);
     }
     act(() => vi.advanceTimersByTime(5000));
-    fireEvent.load(image());
-    expect(built).not.toHaveTextContent(text);
-    const loaded = image();
+    // A slow read is not dropped, and an image that came is not read again.
+    const last = image();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(image()).toBe(loaded);
+    expect(image()).toBe(last);
+    fireEvent.load(last);
+    expect(built).not.toHaveTextContent(text);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(image()).toBe(last);
   });
 });
