@@ -3,7 +3,7 @@
 // digest it showed, a change with an error offers no accept, and the header
 // counts the accepted repairs (DCB-TC-129, DCB-TC-131). The text of an agent
 // and of a changed ledger shows as text (DCB-TC-096).
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -156,7 +156,33 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     expect(state).toHaveAttribute("data-control-status", "sent");
     expect(state).toHaveAttribute("data-control-kind", "ledger.accept");
     // While the kernel has not read it, the accept is not sent twice.
-    expect(within(dialog).getByTestId("ledger-accept")).toBeDisabled();
+    const accept = within(dialog).getByRole("button", { name: "Accept ledger b81d07c" });
+    expect(accept).toHaveAttribute("aria-disabled", "true");
+    await user.click(accept);
+    expect(server.requests(ACCEPT_DELIVERY_V3_LEDGER)).toHaveLength(1);
+  });
+
+  it("dcb_wu_048_the_accept_with_enter_keeps_the_focus_while_it_waits_and_escape_closes_the_dialog", async () => {
+    const send = server.hold(ACCEPT_DELIVERY_V3_LEDGER);
+    const user = userEvent.setup();
+    renderWithProviders(v3Tab(v3View(recordOf(changed()))));
+    const dialog = await openChange(user);
+    const accept = within(dialog).getByRole("button", { name: "Accept ledger b81d07c" });
+    act(() => accept.focus());
+    await user.keyboard("{Enter}");
+    // A browser takes the focus from a disabled button, and jsdom does not: so
+    // the test reads that the button is not disabled.
+    await waitFor(() => expect(accept).toHaveAttribute("aria-disabled", "true"));
+    expect(accept).not.toBeDisabled();
+    send.release({ control_seq: 5 });
+    await within(dialog).findByTestId("ledger-accept-state");
+    expect(accept).toHaveAttribute("aria-disabled", "true");
+    expect(accept).not.toBeDisabled();
+    expect(accept).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(server.requests(ACCEPT_DELIVERY_V3_LEDGER)).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("test_dcb_tc_129_once_the_kernel_applies_the_accept_the_strip_and_the_dialog_go_and_the_header_counts_three", async () => {
@@ -253,7 +279,9 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
       "The ledger changed after the view showed it.",
     );
     expect(within(dialog).queryByTestId("ledger-accept-state")).toBeNull();
-    expect(within(dialog).getByTestId("ledger-accept")).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Accept ledger b81d07c" }),
+    ).not.toHaveAttribute("aria-disabled");
   });
 
   it("dcb_wu_030_not_now_closes_the_change_view_sends_nothing_and_the_strip_item_stays", async () => {
