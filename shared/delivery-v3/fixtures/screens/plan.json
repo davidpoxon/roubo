@@ -1,6 +1,6 @@
 {
   "record": {
-    "contract": "3.0.0",
+    "contract": "3.2.0",
     "delivery_id": "demo-delivery-3",
     "spec_slug": "demo-spec",
     "seq": 3,
@@ -20,14 +20,41 @@
     "plan": {
       "hash": "plan-a1",
       "confirmed": false,
-      "parallel_limit": 3,
-      "est_cost_usd": 64.5,
-      "est_minutes": 860,
-      "est_run_minutes": 287,
+      "parallel_limit": 2,
+      "est_cost_usd": 46,
+      "est_cost_usd_low": 31,
+      "est_cost_usd_high": 68,
+      "est_minutes": 380,
+      "est_minutes_low": 210,
+      "est_minutes_high": 590,
+      "est_run_minutes": 220,
+      "est_run_minutes_low": 130,
+      "est_run_minutes_high": 360,
+      "fix_cost": {
+        "low": 4,
+        "mid": 11,
+        "high": 22
+      },
+      "operator_wait": {
+        "low": 180,
+        "mid": 900,
+        "high": 3120
+      },
+      "forecast": null,
+      "ledgers_used": 5,
+      "unpriced_models": [],
       "roles": {
         "coder": {
           "model": "model-a",
           "effort": "medium"
+        },
+        "judge": {
+          "model": "model-b",
+          "effort": "high"
+        },
+        "reviewer": {
+          "model": "model-b",
+          "effort": "high"
         },
         "verifier": {
           "model": "model-b",
@@ -37,7 +64,7 @@
       "units": [
         {
           "id": "WU-001",
-          "title": "Read the record of part 1",
+          "title": "Read a record by its major version",
           "kind": "code",
           "repo": "roubo",
           "stack": "s1",
@@ -45,38 +72,18 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
           "id": "WU-002",
-          "title": "Show the strip of part 2",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s2",
-          "depends_on": [],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-003",
-          "title": "Check the timeline of part 3",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": [],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-004",
-          "title": "Write the plan of part 4",
+          "title": "Stack board with the state of each layer",
           "kind": "code",
           "repo": "roubo",
           "stack": "s1",
@@ -84,51 +91,75 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-005",
-          "title": "Store the header of part 5",
+          "id": "WU-003",
+          "title": "Ready count, cap and merge prompt",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s1",
           "depends_on": ["WU-002"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
         },
         {
-          "id": "WU-006",
-          "title": "Serve the rail of part 6",
-          "kind": "code",
+          "id": "WU-004",
+          "title": "Plan confirmation with the settings",
+          "kind": "docs",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-003"],
-          "role": "verifier",
-          "model": "model-b",
-          "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "stack": "s2",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.7,
+          "est_cost_usd_low": 0.4,
+          "est_cost_usd_high": 1.2,
+          "est_minutes": 11,
+          "est_minutes_low": 6,
+          "est_minutes_high": 18
         },
         {
-          "id": "WU-007",
-          "title": "Read the record of each delivery and keep the last good view for a grace time",
+          "id": "WU-005",
+          "title": "Wait text of each layer",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s2",
           "depends_on": ["WU-004"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-008",
-          "title": "Draw the settings of part 8",
+          "id": "WU-006",
+          "title": "Decisions, review cards and the talk",
           "kind": "code",
           "repo": "roubo",
           "stack": "s2",
@@ -136,463 +167,440 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-009",
-          "title": "Keep the board of part 9",
+          "id": "WU-007",
+          "title": "Steer and control",
           "kind": "code",
           "repo": "roubo",
           "stack": "s3",
-          "depends_on": ["WU-006"],
+          "depends_on": [],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "operator",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
         },
         {
-          "id": "WU-010",
-          "title": "Send the digest of part 10",
-          "kind": "code",
+          "id": "WU-008",
+          "title": "Describe the Delivery tab in the documents",
+          "kind": "docs",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s3",
           "depends_on": ["WU-007"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": null,
+          "staffed_by": "table",
+          "est_cost_usd": null,
+          "est_cost_usd_low": null,
+          "est_cost_usd_high": null,
+          "est_minutes": null,
+          "est_minutes_low": null,
+          "est_minutes_high": null
         },
         {
-          "id": "WU-011",
-          "title": "Test the controls of part 11",
+          "id": "WU-009",
+          "title": "Point the meta-repository at roubo",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s3",
           "depends_on": ["WU-008"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-012",
-          "title": "Read the record of part 12",
+          "id": "WU-010",
+          "title": "Show each estimate of the plan as a low value and a high value, and call it rough",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-009"],
+          "stack": "s4",
+          "depends_on": [],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-013",
-          "title": "Show the strip of part 13",
+          "id": "WU-011",
+          "title": "Forecast beside the actual cost",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s4",
           "depends_on": ["WU-010"],
-          "role": "verifier",
-          "model": "model-b",
-          "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
         },
         {
-          "id": "WU-014",
-          "title": "Check the timeline of part 14",
-          "kind": "code",
+          "id": "WU-012",
+          "title": "Active run time in the time split",
+          "kind": "docs",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s4",
           "depends_on": ["WU-011"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.7,
+          "est_cost_usd_low": 0.4,
+          "est_cost_usd_high": 1.2,
+          "est_minutes": 11,
+          "est_minutes_low": 6,
+          "est_minutes_high": 18
         },
         {
-          "id": "WU-015",
-          "title": "Write the plan of part 15",
+          "id": "WU-013",
+          "title": "Wait for you as a line apart",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-012"],
+          "stack": "s5",
+          "depends_on": [],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-016",
-          "title": "Store the header of part 16",
+          "id": "WU-014",
+          "title": "Two images on the card of a visual case",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s5",
           "depends_on": ["WU-013"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-017",
-          "title": "Serve the rail of part 17",
+          "id": "WU-015",
+          "title": "Full-size view of the two images",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s5",
           "depends_on": ["WU-014"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
         },
         {
-          "id": "WU-018",
-          "title": "Mark the cases of part 18",
-          "kind": "code",
+          "id": "WU-016",
+          "title": "Note for a visual case with no image",
+          "kind": "docs",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-015"],
+          "stack": "s6",
+          "depends_on": [],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.7,
+          "est_cost_usd_low": 0.4,
+          "est_cost_usd_high": 1.2,
+          "est_minutes": 11,
+          "est_minutes_low": 6,
+          "est_minutes_high": 18
         },
         {
-          "id": "WU-019",
-          "title": "Draw the settings of part 19",
+          "id": "WU-017",
+          "title": "Image route below the delivery routes",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s6",
           "depends_on": ["WU-016"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-020",
-          "title": "Keep the board of part 20",
+          "id": "WU-018",
+          "title": "One skill name in the session launcher",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s6",
           "depends_on": ["WU-017"],
-          "role": "verifier",
-          "model": "model-b",
-          "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-021",
-          "title": "Send the digest of part 21",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-018"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-022",
-          "title": "Test the controls of part 22",
+          "id": "WU-019",
+          "title": "Set-up dialog with no kernel choice",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s7",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
+        },
+        {
+          "id": "WU-020",
+          "title": "Read-only record of the old kernel",
+          "kind": "docs",
+          "repo": "roubo",
+          "stack": "s7",
           "depends_on": ["WU-019"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.7,
+          "est_cost_usd_low": 0.4,
+          "est_cost_usd_high": 1.2,
+          "est_minutes": 11,
+          "est_minutes_low": 6,
+          "est_minutes_high": 18
         },
         {
-          "id": "WU-023",
-          "title": "Read the record of part 23",
+          "id": "WU-021",
+          "title": "Size field in the contract of the work units",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s7",
           "depends_on": ["WU-020"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-024",
-          "title": "Show the strip of part 24",
+          "id": "WU-022",
+          "title": "Kind and size in the plan table",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-021"],
+          "stack": "s8",
+          "depends_on": [],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-025",
-          "title": "Check the timeline of part 25",
+          "id": "WU-023",
+          "title": "Source of each pair in the plan table",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s8",
           "depends_on": ["WU-022"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
         },
         {
-          "id": "WU-026",
-          "title": "Write the plan of part 26",
-          "kind": "code",
+          "id": "WU-024",
+          "title": "Range of the fix units",
+          "kind": "docs",
           "repo": "roubo",
-          "stack": "s2",
+          "stack": "s8",
           "depends_on": ["WU-023"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.7,
+          "est_cost_usd_low": 0.4,
+          "est_cost_usd_high": 1.2,
+          "est_minutes": 11,
+          "est_minutes_low": 6,
+          "est_minutes_high": 18
         },
         {
-          "id": "WU-027",
-          "title": "Store the header of part 27",
+          "id": "WU-025",
+          "title": "Model with no price in the plan",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-024"],
-          "role": "verifier",
-          "model": "model-b",
-          "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "stack": "s9",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
         },
         {
-          "id": "WU-028",
-          "title": "Serve the rail of part 28",
+          "id": "WU-026",
+          "title": "Read contract 3.2.0 of the feed",
           "kind": "code",
           "repo": "roubo",
-          "stack": "s1",
+          "stack": "s9",
           "depends_on": ["WU-025"],
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
         },
         {
-          "id": "WU-029",
-          "title": "Mark the cases of part 29",
-          "kind": "code",
+          "id": "G-001",
+          "title": "Gate: reader and stack board",
+          "kind": "gate",
           "repo": "roubo",
-          "stack": "s2",
-          "depends_on": ["WU-026"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-030",
-          "title": "Draw the settings of part 30",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-027"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-031",
-          "title": "Keep the board of part 31",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s1",
-          "depends_on": ["WU-028"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-032",
-          "title": "Send the digest of part 32",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s2",
-          "depends_on": ["WU-029"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-033",
-          "title": "Test the controls of part 33",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-030"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-034",
-          "title": "Read the record of part 34",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s1",
-          "depends_on": ["WU-031"],
+          "stack": null,
+          "depends_on": [
+            "WU-001",
+            "WU-002",
+            "WU-003",
+            "WU-004",
+            "WU-005",
+            "WU-006",
+            "WU-007",
+            "WU-008",
+            "WU-009",
+            "WU-010",
+            "WU-011",
+            "WU-012",
+            "WU-013",
+            "WU-014",
+            "WU-015",
+            "WU-016",
+            "WU-017",
+            "WU-018",
+            "WU-019",
+            "WU-020",
+            "WU-021",
+            "WU-022",
+            "WU-023",
+            "WU-024",
+            "WU-025",
+            "WU-026"
+          ],
           "role": "verifier",
           "model": "model-b",
           "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-035",
-          "title": "Show the strip of part 35",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s2",
-          "depends_on": ["WU-032"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-036",
-          "title": "Check the timeline of part 36",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-033"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-037",
-          "title": "Write the plan of part 37",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s1",
-          "depends_on": ["WU-034"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-038",
-          "title": "Store the header of part 38",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s2",
-          "depends_on": ["WU-035"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-039",
-          "title": "Serve the rail of part 39",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-036"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-040",
-          "title": "Mark the cases of part 40",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s1",
-          "depends_on": ["WU-037"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-041",
-          "title": "Draw the settings of part 41",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s2",
-          "depends_on": ["WU-038"],
-          "role": "verifier",
-          "model": "model-b",
-          "effort": "high",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-042",
-          "title": "Keep the board of part 42",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s3",
-          "depends_on": ["WU-039"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
-        },
-        {
-          "id": "WU-043",
-          "title": "Send the digest of part 43",
-          "kind": "code",
-          "repo": "roubo",
-          "stack": "s1",
-          "depends_on": ["WU-040"],
-          "role": "coder",
-          "model": "model-a",
-          "effort": "medium",
-          "est_cost_usd": 1.5,
-          "est_minutes": 20
+          "size": null,
+          "staffed_by": "table",
+          "est_cost_usd": 2.1,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 26,
+          "est_minutes_low": 15,
+          "est_minutes_high": 40
         }
       ]
     },
@@ -622,7 +630,7 @@
             "owed": null
           },
           {
-            "unit": "WU-004",
+            "unit": "WU-002",
             "base": "WU-001",
             "state": "planned",
             "pr": null,
@@ -633,140 +641,8 @@
             "owed": null
           },
           {
-            "unit": "WU-007",
-            "base": "WU-004",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-010",
-            "base": "WU-007",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-013",
-            "base": "WU-010",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-016",
-            "base": "WU-013",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-019",
-            "base": "WU-016",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-022",
-            "base": "WU-019",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-025",
-            "base": "WU-022",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-028",
-            "base": "WU-025",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-031",
-            "base": "WU-028",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-034",
-            "base": "WU-031",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-037",
-            "base": "WU-034",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-040",
-            "base": "WU-037",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-043",
-            "base": "WU-040",
+            "unit": "WU-003",
+            "base": "WU-002",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -783,7 +659,7 @@
         "status": "open",
         "layers": [
           {
-            "unit": "WU-002",
+            "unit": "WU-004",
             "base": null,
             "state": "planned",
             "pr": null,
@@ -795,7 +671,7 @@
           },
           {
             "unit": "WU-005",
-            "base": "WU-002",
+            "base": "WU-004",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -805,129 +681,8 @@
             "owed": null
           },
           {
-            "unit": "WU-008",
+            "unit": "WU-006",
             "base": "WU-005",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-011",
-            "base": "WU-008",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-014",
-            "base": "WU-011",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-017",
-            "base": "WU-014",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-020",
-            "base": "WU-017",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-023",
-            "base": "WU-020",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-026",
-            "base": "WU-023",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-029",
-            "base": "WU-026",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-032",
-            "base": "WU-029",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-035",
-            "base": "WU-032",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-038",
-            "base": "WU-035",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-041",
-            "base": "WU-038",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -944,7 +699,7 @@
         "status": "open",
         "layers": [
           {
-            "unit": "WU-003",
+            "unit": "WU-007",
             "base": null,
             "state": "planned",
             "pr": null,
@@ -955,8 +710,8 @@
             "owed": null
           },
           {
-            "unit": "WU-006",
-            "base": "WU-003",
+            "unit": "WU-008",
+            "base": "WU-007",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -967,7 +722,36 @@
           },
           {
             "unit": "WU-009",
-            "base": "WU-006",
+            "base": "WU-008",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-010",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-011",
+            "base": "WU-010",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -978,7 +762,36 @@
           },
           {
             "unit": "WU-012",
-            "base": "WU-009",
+            "base": "WU-011",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s5",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-013",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-014",
+            "base": "WU-013",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -989,7 +802,36 @@
           },
           {
             "unit": "WU-015",
-            "base": "WU-012",
+            "base": "WU-014",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s6",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-016",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-017",
+            "base": "WU-016",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -1000,7 +842,36 @@
           },
           {
             "unit": "WU-018",
-            "base": "WU-015",
+            "base": "WU-017",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s7",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-019",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-020",
+            "base": "WU-019",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -1011,7 +882,36 @@
           },
           {
             "unit": "WU-021",
-            "base": "WU-018",
+            "base": "WU-020",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s8",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-022",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-023",
+            "base": "WU-022",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -1022,7 +922,25 @@
           },
           {
             "unit": "WU-024",
-            "base": "WU-021",
+            "base": "WU-023",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s9",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-025",
+            "base": null,
             "state": "planned",
             "pr": null,
             "head": null,
@@ -1032,63 +950,8 @@
             "owed": null
           },
           {
-            "unit": "WU-027",
-            "base": "WU-024",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-030",
-            "base": "WU-027",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-033",
-            "base": "WU-030",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-036",
-            "base": "WU-033",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-039",
-            "base": "WU-036",
-            "state": "planned",
-            "pr": null,
-            "head": null,
-            "checks": "none",
-            "wait": null,
-            "forge": null,
-            "owed": null
-          },
-          {
-            "unit": "WU-042",
-            "base": "WU-039",
+            "unit": "WU-026",
+            "base": "WU-025",
             "state": "planned",
             "pr": null,
             "head": null,
@@ -1127,7 +990,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-002",
@@ -1149,7 +1013,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-003",
@@ -1171,7 +1036,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-004",
@@ -1193,7 +1059,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-005",
@@ -1215,7 +1082,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-006",
@@ -1237,7 +1105,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-007",
@@ -1259,7 +1128,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-008",
@@ -1281,7 +1151,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-009",
@@ -1303,7 +1174,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-010",
@@ -1325,7 +1197,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-011",
@@ -1347,7 +1220,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-012",
@@ -1369,7 +1243,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-013",
@@ -1391,7 +1266,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-014",
@@ -1413,7 +1289,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-015",
@@ -1435,7 +1312,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-016",
@@ -1457,7 +1335,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-017",
@@ -1479,7 +1358,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-018",
@@ -1501,7 +1381,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-019",
@@ -1523,7 +1404,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-020",
@@ -1545,7 +1427,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-021",
@@ -1567,7 +1450,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-022",
@@ -1589,7 +1473,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-023",
@@ -1611,7 +1496,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-024",
@@ -1633,7 +1519,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-025",
@@ -1655,7 +1542,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
         "id": "WU-026",
@@ -1677,10 +1565,11 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
+        },
+        "changed_paths": []
       },
       {
-        "id": "WU-027",
+        "id": "G-001",
         "status": "planned",
         "attempt": 1,
         "rounds": 0,
@@ -1699,359 +1588,8 @@
           "operator_merge": 0,
           "kernel": 0,
           "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-028",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
         },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-029",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-030",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-031",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-032",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-033",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-034",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-035",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-036",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-037",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-038",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-039",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-040",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-041",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-042",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
-      },
-      {
-        "id": "WU-043",
-        "status": "planned",
-        "attempt": 1,
-        "rounds": 0,
-        "head": null,
-        "pr": null,
-        "checks": "none",
-        "wait": {
-          "reason": "operator_confirmation",
-          "since": "2026-12-15T09:05:00Z",
-          "on": []
-        },
-        "cost_usd": 0,
-        "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
-        }
+        "changed_paths": []
       }
     ],
     "gates": [],
@@ -2078,7 +1616,8 @@
       "run_started_at": null,
       "run_ended_at": null,
       "est_remaining_run_minutes": null
-    }
+    },
+    "adjustments": []
   },
   "controls": [],
   "session": {

@@ -24,7 +24,7 @@ import {
   waitingPlanEdits,
 } from "./plan";
 import { deliveryV3Record as record } from "../../test/delivery.js";
-import { v3Control as control } from "../../test/delivery-v3.js";
+import { v3Control as control, screenView } from "../../test/delivery-v3.js";
 
 describe("selectPlan", () => {
   it("dcb_wu_009_shows_the_stacks_the_units_the_roles_the_limit_and_the_estimates", () => {
@@ -58,9 +58,9 @@ describe("selectPlan", () => {
     expect(plan.parallelText).toBe("3 units");
     expect(plan.summaryText).toBe("6 units, 2 stacks, 3 at a time");
     expect(plan.gates).toEqual([]);
-    expect(plan.costText).toBe("USD 15");
-    expect(plan.agentTimeText).toBe("3 h");
-    expect(plan.runTimeText).toBe("about 2 h");
+    expect(plan.estimates.costText).toBe("USD 15");
+    expect(plan.estimates.agentTimeText).toBe("3 h");
+    expect(plan.estimates.runTimeText).toBe("about 2 h");
   });
 
   it("dcb_wu_009_puts_the_units_of_no_stack_last_and_names_an_unknown_run_time", () => {
@@ -76,7 +76,7 @@ describe("selectPlan", () => {
       },
     });
     expect(plan.stacks.map((stack) => stack.label)).toEqual(["Stack s1 · roubo", "No stack"]);
-    expect(plan.runTimeText).toBe("not known");
+    expect(plan.estimates.runTimeText).toBe("not known");
   });
 
   it("dcb_wu_009_offers_the_models_of_the_plan_and_the_efforts_low_medium_and_high", () => {
@@ -207,12 +207,10 @@ describe("DCB-TC-041: the changes of a plan", () => {
     const edited = {
       ...before,
       hash: "plan-A2",
-      est_cost_usd: before.est_cost_usd + 1,
+      est_cost_usd: 16,
       roles: { ...before.roles, coder: { model: "model-a", effort: "high" } },
       units: before.units.map((unit) =>
-        unit.role === "coder"
-          ? { ...unit, effort: "high", est_cost_usd: unit.est_cost_usd + 1 }
-          : unit,
+        unit.role === "coder" ? { ...unit, effort: "high", est_cost_usd: 3.5 } : unit,
       ),
     };
     expect(onlyRoleChanges(planChanges(before, edited), edited, ["coder"])).toBe(true);
@@ -259,8 +257,8 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
                   depends_on: ["WU-001", "WU-003"],
                   model: "model-b",
                   effort: "high",
-                  est_cost_usd: unit.est_cost_usd + 1,
-                  est_minutes: unit.est_minutes + 5,
+                  est_cost_usd: 3.5,
+                  est_minutes: 35,
                 }
               : unit.id === "WU-003"
                 ? { ...unit, depends_on: [] }
@@ -578,5 +576,60 @@ describe("DCB-TC-042: the refusal of a confirmation of an old plan", () => {
     const handledAll = { controls: { handled_seq: 2, refused: [] } };
     expect(waitingPlanEdits(handledAll, [edit, confirm])).toEqual([]);
     expect(waitingPlanConfirm(handledAll, [edit, confirm])).toBeUndefined();
+  });
+});
+
+describe("the estimates of a plan of contract 3.2.0", () => {
+  const estimated = () => screenView("plan-unpriced").record;
+
+  it("marks a unit whose range changed at one end, and says what the range was", () => {
+    const before = estimated().plan;
+    const after = {
+      ...before,
+      units: before.units.map((unit) =>
+        unit.id === "WU-002" ? { ...unit, est_cost_usd_high: 20 } : unit,
+      ),
+    };
+    expect(planChanges(before, after).units).toEqual({ "WU-002": ["estimate"] });
+    expect(planChangeText(before, after).units["WU-002"]).toBe("Its cost was USD 5 to 14.");
+  });
+
+  it("shows no cost for a unit whose model has no price, also when the kernel sends a zero", () => {
+    const { plan, stacks } = estimated();
+    const zero = { est_cost_usd: 0, est_cost_usd_low: 0, est_cost_usd_high: 0 };
+    const model = selectPlan({
+      stacks,
+      plan: {
+        ...plan,
+        ...zero,
+        units: plan.units.map((unit) => (unit.model === "model-c" ? { ...unit, ...zero } : unit)),
+      },
+    });
+    expect(model.stacks[0]?.units[0]).toMatchObject({
+      costText: "not known",
+      timeText: "25 to 70 min",
+    });
+    expect(model.estimates.costText).toBe("not known");
+  });
+
+  it("counts the units that are not in the ranges, and names each model with no price", () => {
+    const { plan, stacks } = estimated();
+    const none = { est_minutes: null, est_minutes_low: null, est_minutes_high: null };
+    const model = selectPlan({
+      stacks,
+      plan: {
+        ...plan,
+        unpriced_models: ["model-c", "model-d"],
+        units: plan.units.map((unit) => (unit.stack === null ? unit : { ...unit, ...none })),
+      },
+    });
+    expect(model.noteText).toContain(
+      "9 units have no past unit of their kind, so their ranges are not known.",
+    );
+    expect(model.estimates.noteText).toContain("9 units are not in the ranges.");
+    expect(model.estimates.unpriced).toEqual({
+      title: "2 models have no price",
+      text: "The price file has no entry for model-c and model-d. The cost range leaves out the 2 units of those models. It does not count this work as USD 0.",
+    });
   });
 });

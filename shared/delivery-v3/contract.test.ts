@@ -22,6 +22,7 @@ import {
   parseDeliveryV3Event,
   parseDeliveryV3Record,
   validateDeliveryV3Control,
+  type DeliveryV3Record,
 } from "./contract";
 import {
   WRITTEN_AT as AT,
@@ -124,7 +125,7 @@ describe("DCB-TC-165: one verdict for contract 3.1.0 and one for contract 3.0.0"
       const first = at(raw.adjustments as object[], 0);
       const record = parseDeliveryV3Record({
         ...raw,
-        contract: "3.2.0",
+        contract: "3.3.0",
         adjustments: [{ ...first, [key]: "added_later" }],
       });
       assert(record.ok);
@@ -167,12 +168,33 @@ describe("the v3 reader", () => {
   >;
 
   it("reads a record of a later minor of major 3 and drops the keys it does not know", () => {
-    const later = { ...record, contract: "3.2.0", adjustments: [], added_in_3_2: { any: "value" } };
+    const later = { ...record, contract: "3.3.0", adjustments: [], added_in_3_3: { any: "value" } };
     const read = parseDeliveryV3Record(later);
     expect(read.ok).toBe(true);
     assert(read.ok);
-    expect(read.data.contract).toBe("3.2.0");
-    expect(read.data).not.toHaveProperty("added_in_3_2");
+    expect(read.data.contract).toBe("3.3.0");
+    expect(read.data).not.toHaveProperty("added_in_3_3");
+  });
+
+  it("keeps each key that contract 3.2.0 adds, and reads a record of 3.1.0 with none of them", () => {
+    const { record: raw } = readJson(path.join(FIXTURES, "screens", "plan.json")) as {
+      record: DeliveryV3Record;
+    };
+    const range = { low: 1, mid: 2, high: 3 };
+    const forecast = { cost_left: range, active_minutes_left: null, units_ended: 2, at: AT };
+    const decision = {
+      ...at((record as unknown as DeliveryV3Record).decisions, 0),
+      class: "visual",
+      images: { built: "images/a.png", prototype: null, reason: "No prototype" },
+    };
+    const later = { ...raw, plan: { ...raw.plan, forecast }, decisions: [decision] };
+    const read = parseDeliveryV3Record(later);
+    assert(read.ok);
+    expect(read.data).toEqual(later);
+    const older = parseDeliveryV3Record({ ...record, contract: "3.1.0", adjustments: [] });
+    assert(older.ok);
+    expect(older.data.plan).not.toHaveProperty("ledgers_used");
+    expect(at(older.data.plan.units, 0)).not.toHaveProperty("size");
   });
 
   it("shows a wait reason of a later minor by its name", () => {

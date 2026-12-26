@@ -1,6 +1,6 @@
 # The Delivery tab of the new delivery core
 
-A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0 and 3.1.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
+A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0 and 3.2.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
@@ -99,13 +99,14 @@ The plan view has two columns. A notice of a changed or refused plan stands abov
 The first column shows:
 
 - **Roles**: each role with what it does, its model and its effort, and **Change role**
-- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its model, its effort, its cost and its time. The head of a stack names its repository.
+- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its kind and size, its model, its effort, where these two come from, its cost and its time. **From** reads `table` for a pair of the staffing table, and `you` for a pair that you changed. The text above the table says how many past deliveries the ranges come from. A unit with no size reads `no size` and counts as medium. The head of a stack names its repository.
 
 The second column holds the parts below, from the top:
 
 - **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer and control** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
 - **Permission mode**: the mode that the record names for the agents of the delivery, as a badge beside **Each agent**, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the panel warns `Each call that needs an approval is denied`, and the text under it names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
-- **Confirm**: the **Cost estimate**, the **Run time**, the **Agent time**, the limit **At a time** and **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
+- **Estimates**: the **Cost**, the **Agent time** and the **Active run time**, each as a rough range such as `USD 31 to 68`. The group **Not in the estimates** has a range for **Fix units** and one for **Wait for you**, which come from the past deliveries alone. An estimate that the kernel cannot give reads `not known`. That is each one when the project has no past delivery of the new core, and the panel says so. A note names each model that has no price: its units have no cost, and the cost range leaves them out. A plan of contract 3.0.0 or 3.1.0 shows one value for each estimate, and has no group **Not in the estimates**.
+- **Confirm**: the limit **At a time** and **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
 
 ### Change the plan
 
@@ -117,7 +118,7 @@ The second column holds the parts below, from the top:
 The kernel can write another plan while you read the first one. The tab keeps the plan that you saw first. When the record holds another plan, it:
 
 - shows the notice **The plan changed after you saw it** above both columns. The notice names the new plan and each change, such as `Plan a2 has 3 changes: WU-005 changed, WU-009 is new, and WU-004 now needs WU-009.`, and each unit that left the plan
-- marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had. A unit whose only change is the units that it waits for has no badge: the notice names it. The estimates of the **Confirm** panel carry no badge, as they follow from the units
+- marks each changed unit with a **changed** badge, and each unit that the new plan adds with **new**. Under the title of the unit, a line says what changed, such as the units that it needs now and the cost that it had. A unit whose only change is the units that it waits for has no badge: the notice names it. The figures of the panel **Estimates** carry no badge, as they follow from the units
 - shows **Use the new plan** in place of **Confirm the plan**. Your budget, your mode and your changes of a model or an effort stay. The confirmation opens one second after you press it, so a double click does not confirm the new plan
 
 The confirmation names the hash of the plan that you saw. When the record holds another hash, the bench answers 409 `PLAN_CHANGED` and writes no control, so the kernel never receives a confirmation of a plan that you have not seen. A confirmation that the kernel itself refuses shows in the same notice, with the title **The kernel refused your confirmation**, the reason of the kernel and the line `The delivery did not start.`
@@ -563,7 +564,9 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `digest`          | Cases, time and digest                                   |
 | `steer`           | The steer screen                                         |
 | `setup`           | The **Set up Spec Bench** dialog                         |
-| `plan`            | The plan confirmation                                    |
+| `plan`            | The plan confirmation, with 26 units                     |
+| `plan-first`      | A plan with no past delivery                             |
+| `plan-unpriced`   | A plan with a model that has no price                    |
 | `plan-changed`    | A plan that changed after you saw it                     |
 | `decisions`       | The decision cards and the talk                          |
 | `session-asks`    | A host that asks for a permission                        |

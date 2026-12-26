@@ -1,0 +1,683 @@
+{
+  "record": {
+    "contract": "3.2.0",
+    "delivery_id": "demo-delivery-3",
+    "spec_slug": "demo-spec",
+    "seq": 3,
+    "updated_at": "2026-12-15T09:05:00Z",
+    "mode": "attended",
+    "phase": "awaiting_confirmation",
+    "host": {
+      "run_seen_at": "2026-12-15T09:05:00Z",
+      "yield": null,
+      "agents": [],
+      "permission_mode": "acceptEdits"
+    },
+    "kernel": {
+      "version": "2.1.1",
+      "pinned": true
+    },
+    "plan": {
+      "hash": "plan-a1",
+      "confirmed": false,
+      "parallel_limit": 2,
+      "est_cost_usd": 33,
+      "est_cost_usd_low": 22,
+      "est_cost_usd_high": 48,
+      "est_minutes": 380,
+      "est_minutes_low": 210,
+      "est_minutes_high": 590,
+      "est_run_minutes": 220,
+      "est_run_minutes_low": 130,
+      "est_run_minutes_high": 360,
+      "fix_cost": {
+        "low": 4,
+        "mid": 11,
+        "high": 22
+      },
+      "operator_wait": {
+        "low": 180,
+        "mid": 900,
+        "high": 3120
+      },
+      "forecast": null,
+      "ledgers_used": 5,
+      "unpriced_models": ["model-c"],
+      "roles": {
+        "coder": {
+          "model": "model-a",
+          "effort": "medium"
+        },
+        "judge": {
+          "model": "model-b",
+          "effort": "high"
+        },
+        "reviewer": {
+          "model": "model-b",
+          "effort": "high"
+        },
+        "verifier": {
+          "model": "model-b",
+          "effort": "high"
+        }
+      },
+      "units": [
+        {
+          "id": "WU-001",
+          "title": "Read a record by its major version",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-c",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": null,
+          "est_cost_usd_low": null,
+          "est_cost_usd_high": null,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
+        },
+        {
+          "id": "WU-002",
+          "title": "Stack board with the state of each layer",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-001"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
+        },
+        {
+          "id": "WU-003",
+          "title": "Ready count, cap and merge prompt",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-002"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
+        },
+        {
+          "id": "WU-004",
+          "title": "Plan confirmation with the settings",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": null,
+          "staffed_by": "table",
+          "est_cost_usd": 5.4,
+          "est_cost_usd_low": 3,
+          "est_cost_usd_high": 9,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
+        },
+        {
+          "id": "WU-005",
+          "title": "Wait text of each layer",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-004"],
+          "role": "coder",
+          "model": "model-c",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": null,
+          "est_cost_usd_low": null,
+          "est_cost_usd_high": null,
+          "est_minutes": 44,
+          "est_minutes_low": 25,
+          "est_minutes_high": 70
+        },
+        {
+          "id": "WU-006",
+          "title": "Decisions, review cards and the talk",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "large",
+          "staffed_by": "table",
+          "est_cost_usd": 8.9,
+          "est_cost_usd_low": 5,
+          "est_cost_usd_high": 14,
+          "est_minutes": 72,
+          "est_minutes_low": 40,
+          "est_minutes_high": 110
+        },
+        {
+          "id": "WU-007",
+          "title": "Steer and control",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-006"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "operator",
+          "est_cost_usd": 2.2,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 28,
+          "est_minutes_low": 15,
+          "est_minutes_high": 45
+        },
+        {
+          "id": "WU-008",
+          "title": "Describe the Delivery tab in the documents",
+          "kind": "docs",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": null,
+          "staffed_by": "table",
+          "est_cost_usd": null,
+          "est_cost_usd_low": null,
+          "est_cost_usd_high": null,
+          "est_minutes": null,
+          "est_minutes_low": null,
+          "est_minutes_high": null
+        },
+        {
+          "id": "WU-009",
+          "title": "Point the meta-repository at roubo",
+          "kind": "pointer",
+          "repo": "workspace root",
+          "stack": "s5",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "small",
+          "staffed_by": "table",
+          "est_cost_usd": 0.35,
+          "est_cost_usd_low": 0.2,
+          "est_cost_usd_high": 0.6,
+          "est_minutes": 5,
+          "est_minutes_low": 3,
+          "est_minutes_high": 8
+        },
+        {
+          "id": "G-001",
+          "title": "Gate: reader and stack board",
+          "kind": "gate",
+          "repo": "roubo",
+          "stack": null,
+          "depends_on": [
+            "WU-001",
+            "WU-002",
+            "WU-003",
+            "WU-004",
+            "WU-005",
+            "WU-006",
+            "WU-007",
+            "WU-008",
+            "WU-009"
+          ],
+          "role": "verifier",
+          "model": "model-b",
+          "effort": "high",
+          "size": null,
+          "staffed_by": "table",
+          "est_cost_usd": 2.1,
+          "est_cost_usd_low": 1,
+          "est_cost_usd_high": 4,
+          "est_minutes": 26,
+          "est_minutes_low": 15,
+          "est_minutes_high": 40
+        }
+      ]
+    },
+    "settings": {
+      "open_cap": 5,
+      "round_limit": 3,
+      "branch_prefix": "delivery/dcb/",
+      "tracker": "github",
+      "tracker_key_field": "number",
+      "allow_api_key": false
+    },
+    "stacks": [
+      {
+        "id": "s1",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-001",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-002",
+            "base": "WU-001",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-003",
+            "base": "WU-002",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-004",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-005",
+            "base": "WU-004",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-006",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-007",
+            "base": "WU-006",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-008",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s5",
+        "repo": "workspace root",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-009",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          }
+        ]
+      }
+    ],
+    "open": {
+      "count": 0,
+      "cap": 5,
+      "units": [],
+      "ready_units": []
+    },
+    "units": [
+      {
+        "id": "WU-001",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-002",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-003",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-004",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-005",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-006",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-007",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-008",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "WU-009",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      },
+      {
+        "id": "G-001",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "operator_confirmation",
+          "since": "2026-12-15T09:05:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        },
+        "changed_paths": []
+      }
+    ],
+    "gates": [],
+    "decisions": [],
+    "controls": {
+      "handled_seq": 0,
+      "refused": []
+    },
+    "directives": [],
+    "drift": [],
+    "thread": [],
+    "cost": {
+      "spent_usd": 0,
+      "soft_budget_usd": 0,
+      "by_role": {}
+    },
+    "ledger": {
+      "pending": null,
+      "repairs": 0
+    },
+    "timings": {
+      "idle_share": null,
+      "median_minutes_to_merged": null,
+      "run_started_at": null,
+      "run_ended_at": null,
+      "est_remaining_run_minutes": null
+    },
+    "adjustments": []
+  },
+  "controls": [],
+  "session": {
+    "id": "fixture-main-session",
+    "state": "live",
+    "attention": null
+  },
+  "open": null
+}

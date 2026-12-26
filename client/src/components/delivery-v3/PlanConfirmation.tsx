@@ -4,6 +4,7 @@ import type { DeliveryV3Mode, DeliveryV3Plan } from "@roubo/shared/delivery-v3/c
 import { controlAvailability, controlStatus } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
   PLAN_MODE_TEXT,
+  PLAN_SOURCE_YOU,
   incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
@@ -34,16 +35,19 @@ import Callout from "../ui/Callout";
 import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import PermissionMode from "./PermissionMode";
+import PlanEstimates from "./PlanEstimates";
 import PlanSettings from "./PlanSettings";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The plan confirmation of a delivery of contract 3 (DCB-WU-009): the tab of a
 // record in the phase `awaiting_confirmation`. The `plan` region has two
 // panels: the roles, side by side, each with what it does, and the plan as a
-// table with a group of rows for each stack and a group for the gates. The
-// `confirm` region beside it has three panels: the settings of the record,
-// the permission mode, and the confirmation with the estimates, the changes
-// of the operator, the soft budget and the mode.
+// table with a group of rows for each stack and a group for the gates. A row
+// has the kind and the size of the unit, and whether its model and effort come
+// from the staffing table or from the operator. The `confirm` region beside it
+// has four panels: the settings of the record, the permission mode, the
+// estimates (see PlanEstimates), and the confirmation with the changes of the
+// operator, the soft budget and the mode.
 //
 // The operator changes the model and the effort of a unit here, and the
 // confirmation sends each such change as an override. A change of a role goes
@@ -317,6 +321,7 @@ export default function PlanConfirmation({
     // above the plan names it.
     const changed = unitMarked(changes, unit.id);
     const edited = unitEdited(unit);
+    const source = edited ? PLAN_SOURCE_YOU : unit.sourceText;
     const changeLine = changeText?.units[unit.id];
     return (
       <tr
@@ -354,6 +359,12 @@ export default function PlanConfirmation({
             </span>
           )}
         </td>
+        <td
+          data-testid="plan-unit-kind"
+          className={`${CELL} whitespace-nowrap font-mono text-12 text-text-secondary`}
+        >
+          {unit.kindText}
+        </td>
         <td className={CELL}>
           <ChoiceSelect
             label={`Model of ${unit.id}`}
@@ -375,6 +386,14 @@ export default function PlanConfirmation({
             own={paramsEdited(unit, "effort")}
             onChange={(effort) => setUnit(unit, { effort })}
           />
+        </td>
+        <td
+          data-testid="plan-unit-source"
+          className={`${CELL} whitespace-nowrap text-12 ${
+            source === PLAN_SOURCE_YOU ? "font-medium text-text-primary" : "text-text-secondary"
+          }`}
+        >
+          {source}
         </td>
         <td
           data-testid="plan-unit-cost"
@@ -496,8 +515,13 @@ export default function PlanConfirmation({
                 </span>
               )}
             </header>
+            {plan.noteText !== null && (
+              <p data-testid="plan-note" className="p-3 text-12 text-text-secondary">
+                {plan.noteText}
+              </p>
+            )}
             <div className="min-w-0 overflow-x-auto">
-              <table data-testid="plan-units" className="w-full min-w-[35rem] text-left text-13">
+              <table data-testid="plan-units" className="w-full min-w-[47.5rem] text-left text-13">
                 <thead>
                   <tr>
                     <th scope="col" className={HEAD_CELL}>
@@ -507,10 +531,16 @@ export default function PlanConfirmation({
                       Title
                     </th>
                     <th scope="col" className={HEAD_CELL}>
+                      Kind · size
+                    </th>
+                    <th scope="col" className={HEAD_CELL}>
                       Model
                     </th>
                     <th scope="col" className={HEAD_CELL}>
                       Effort
+                    </th>
+                    <th scope="col" className={HEAD_CELL}>
+                      From
                     </th>
                     <th scope="col" className={`${HEAD_CELL} text-right`}>
                       Cost
@@ -528,7 +558,7 @@ export default function PlanConfirmation({
                     data-stack={stack.id ?? ""}
                   >
                     <tr className="border-t border-border">
-                      <th colSpan={6} scope="rowgroup" className={GROUP_CELL}>
+                      <th colSpan={8} scope="rowgroup" className={GROUP_CELL}>
                         {stack.id === null ? (
                           <span className="text-text-primary">No stack</span>
                         ) : (
@@ -549,7 +579,7 @@ export default function PlanConfirmation({
                 {plan.gates.length > 0 && (
                   <tbody aria-label="Gates" data-testid="plan-gates">
                     <tr className="border-t border-border">
-                      <th colSpan={6} scope="rowgroup" className={GROUP_CELL}>
+                      <th colSpan={8} scope="rowgroup" className={GROUP_CELL}>
                         <span className="text-text-primary">Gates</span>
                       </th>
                     </tr>
@@ -568,6 +598,7 @@ export default function PlanConfirmation({
         >
           <PlanSettings settings={record.settings} />
           <PermissionMode host={record.host} />
+          <PlanEstimates estimates={plan.estimates} />
           <section aria-labelledby="plan-confirm-title" className={RAIL_PANEL}>
             <header className={RAIL_PANEL_HEADER}>
               <h3 id="plan-confirm-title" className={EYEBROW}>
@@ -586,30 +617,16 @@ export default function PlanConfirmation({
                 void confirm();
               }}
             >
-              <dl data-testid="plan-estimates" className={KV}>
-                <Estimate
-                  label="Cost estimate"
-                  value={plan.costText}
-                  testId="plan-estimate-cost"
-                  strong
-                />
-                <Estimate
-                  label="Run time"
-                  value={plan.runTimeText}
-                  testId="plan-estimate-run-time"
-                  strong
-                />
-                <Estimate
-                  label="Agent time"
-                  value={plan.agentTimeText}
-                  testId="plan-estimate-agent-time"
-                />
-                <Estimate
-                  label="At a time"
-                  value={plan.parallelText}
-                  testId="plan-parallel-limit"
-                  changed={changes?.parallelLimit === true}
-                />
+              <dl className={KV}>
+                <div className="contents">
+                  <dt className="text-text-secondary">At a time</dt>
+                  <dd className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span data-testid="plan-parallel-limit" className="tabular-nums text-text-body">
+                      {plan.parallelText}
+                    </span>
+                    {changes?.parallelLimit === true && <ChangedBadge />}
+                  </dd>
+                </div>
                 <div className="contents">
                   <dt className="text-text-secondary">Your changes</dt>
                   <dd
@@ -705,37 +722,6 @@ export default function PlanConfirmation({
           </section>
         </aside>
       </div>
-    </div>
-  );
-}
-
-function Estimate({
-  label,
-  value,
-  testId,
-  changed = false,
-  strong = false,
-}: {
-  label: string;
-  value: string;
-  testId: string;
-  // A mark on the limit that a new plan changed. The estimates follow from
-  // the units, which carry the marks, so they have none.
-  changed?: boolean;
-  strong?: boolean;
-}) {
-  return (
-    <div className="contents" data-changed={changed}>
-      <dt className="text-text-secondary">{label}</dt>
-      <dd className="flex min-w-0 flex-wrap items-center gap-2">
-        <span
-          data-testid={testId}
-          className={`tabular-nums ${strong ? "font-medium text-text-primary" : "text-text-body"}`}
-        >
-          {value}
-        </span>
-        {changed && <ChangedBadge />}
-      </dd>
     </div>
   );
 }

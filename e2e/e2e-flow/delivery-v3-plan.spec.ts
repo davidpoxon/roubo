@@ -21,7 +21,7 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 // the board. Each step runs in a labelled `test.step`, so a failure names the
 // step that diverged and the owning slice.
 //
-// DCB-TC-045 confirms with the keyboard only, and DCB-TC-046 lays out the
+// DCB-TC-045 confirms with the keyboard only, and DCP-TC-109 lays out the
 // dense fixture of the `plan` screen at 1440 by 900 pixels.
 
 const SCENARIO = "default";
@@ -252,18 +252,18 @@ test("DCB-TC-045 dcb_tc_045 confirm a plan with the keyboard only", async ({ pag
   });
 });
 
-test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77 characters with no overlap", async ({
+test("DCP-TC-109 the plan screen shows its 26 units, their gate and a label of 81 characters with no overlap", async ({
   page,
 }) => {
   const res = await page.goto(screenFixturePath("plan"));
   expect(res?.status()).toBe(200);
   const rows = page.getByTestId("plan-unit");
   await expect(rows.first()).toBeVisible({ timeout: 20_000 });
-  await expect(rows).toHaveCount(43);
+  await expect(rows).toHaveCount(27);
   const titles = await page.getByTestId("plan-unit-title").allTextContents();
   const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
-  expect(longest).toHaveLength(77);
-  for (let index = 0; index < 43; index += 1) {
+  expect(longest).toHaveLength(81);
+  for (let index = 0; index < 27; index += 1) {
     const row = rows.nth(index);
     await row.scrollIntoViewIfNeeded();
     await expect(row, `${PLAN}: row ${index} is reached`).toBeVisible();
@@ -293,5 +293,5 @@ test("DCB-TC-046 dcb_tc_046 the plan screen shows its 43 items and a label of 77
     (element) =>
       element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
   );
-  expect(clipped, `${PLAN}: the label of 77 characters is not cut`).toBe(false);
+  expect(clipped, `${PLAN}: the label of 81 characters is not cut`).toBe(false);
 });

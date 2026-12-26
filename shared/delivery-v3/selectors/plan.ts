@@ -15,6 +15,9 @@
 // record holds another plan, the server refuses it with 409 PLAN_CHANGED, and
 // the kernel refuses one that the server let through before the plan changed.
 //
+// Each estimate of a plan of contract 3.2.0 shows as a rough range (DCP-TC-022),
+// or as `not known` (DCP-TC-023). A plan before it shows its one value.
+//
 // A plan that a change of the spec proposes during the run is in ./proposal.
 
 import type {
@@ -25,7 +28,15 @@ import type {
   DeliveryV3Record,
   DeliveryV3Settings,
 } from "../contract";
-import { durationText, usdText } from "./cost-time";
+import { usdText } from "./cost-time";
+import {
+  NOT_KNOWN,
+  isKnown,
+  timeRangeText,
+  usdRangeText,
+  waitText,
+  type EstimateValues,
+} from "./range";
 
 // ── The plan ──
 
@@ -40,9 +51,15 @@ export interface PlanUnitModel {
   model: string | null;
   effort: string | null;
   dependsOn: string[];
-  // `USD 2.50`
+  // `code · medium`, `code · no size`, or the kind alone for a gate and for a
+  // plan before contract 3.2.0.
+  kindText: string;
+  // Where the model and the effort come from: `table`, `you`, or `not known`
+  // when the plan does not say.
+  sourceText: string;
+  // `USD 3 to 9`, `not known`, or `USD 2.50` before contract 3.2.0.
   costText: string;
-  // `30 min`
+  // `25 to 70 min`, `not known`, or `30 min` before contract 3.2.0.
   timeText: string;
 }
 
@@ -83,12 +100,70 @@ export interface PlanModel {
   parallelLimit: number;
   // `2 units`
   parallelText: string;
-  // `USD 15`
+  // The text above the table: where each pair and each range comes from. Null
+  // for a plan before contract 3.2.0.
+  noteText: string | null;
+  estimates: PlanEstimatesModel;
+}
+
+/** The figures of the panel `Estimates`. */
+export interface PlanEstimatesModel {
+  // `5 past deliveries`, `no past delivery`, or null for a plan before contract
+  // 3.2.0, whose figures are no ranges.
+  sourceText: string | null;
+  // `USD 31 to 68`, `not known`, or `USD 15` before contract 3.2.0.
   costText: string;
-  // The time of the agents together: `3 h`
+  // The time of the agents together: `3 h 30 min to 9 h 50 min`.
   agentTimeText: string;
-  // The time of the run from start to end: `2 h`, or `not known`.
+  // `Active run time`, or `Run time` before contract 3.2.0.
+  runTimeLabel: string;
   runTimeText: string;
+  // What the figures cover, or why there is none.
+  noteText: string | null;
+  // The models with no price, or null when each model has one.
+  unpriced: { title: string; text: string } | null;
+  // What the figures leave out, or null before contract 3.2.0.
+  apart: { fixText: string; waitText: string } | null;
+}
+
+/** The source of a model and an effort that the operator set. */
+export const PLAN_SOURCE_YOU = "you";
+
+const SOURCE_TEXT: Readonly<Record<string, string>> = { operator: PLAN_SOURCE_YOU };
+
+function kindText(unit: DeliveryV3PlanUnit): string {
+  if (unit.kind === "gate" || unit.size === undefined) return unit.kind;
+  return `${unit.kind} · ${unit.size ?? "no size"}`;
+}
+
+type Estimated = Pick<
+  DeliveryV3PlanUnit,
+  | "est_cost_usd"
+  | "est_cost_usd_low"
+  | "est_cost_usd_high"
+  | "est_minutes"
+  | "est_minutes_low"
+  | "est_minutes_high"
+>;
+
+function costOf(from: Estimated): EstimateValues {
+  return { low: from.est_cost_usd_low, mid: from.est_cost_usd, high: from.est_cost_usd_high };
+}
+
+function timeOf(from: Estimated): EstimateValues {
+  return { low: from.est_minutes_low, mid: from.est_minutes, high: from.est_minutes_high };
+}
+
+// The cost of a unit: with cents for the one value of an older plan, so the
+// amounts of the column line up.
+function unitCostText(unit: Estimated): string {
+  return usdRangeText(costOf(unit), (amount) => usdText(amount, { cents: true }));
+}
+
+/** Whether the price file does not name the model that the unit runs on. */
+function isUnpriced(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): boolean {
+  const { model } = plannedParams(plan, unit);
+  return model !== null && (plan.unpriced_models ?? []).includes(model);
 }
 
 function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitModel {
@@ -102,8 +177,11 @@ function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitMode
     model: planned.model,
     effort: planned.effort,
     dependsOn: [...unit.depends_on],
-    costText: usdText(unit.est_cost_usd, { cents: true }),
-    timeText: durationText(unit.est_minutes),
+    kindText: kindText(unit),
+    sourceText: SOURCE_TEXT[unit.staffed_by ?? ""] ?? unit.staffed_by ?? NOT_KNOWN,
+    // A model with no price has no cost, whatever the plan says.
+    costText: isUnpriced(plan, unit) ? NOT_KNOWN : unitCostText(unit),
+    timeText: timeRangeText(timeOf(unit)),
   };
 }
 
@@ -117,6 +195,108 @@ const ROLE_TEXT: Readonly<Record<string, string>> = {
 
 function countText(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+const NO_PAST_DELIVERY = "This project has no past delivery of the new core";
+
+// The most units that the note of the estimates names by their ids.
+const NAMED_UNITS_MAX = 3;
+
+// The units with no past unit of their kind. A unit whose model has no price
+// has its time, so it is not one of them.
+function unknownUnits(plan: DeliveryV3Plan): string[] {
+  return plan.units.filter((unit) => !isKnown(timeOf(unit))).map((unit) => unit.id);
+}
+
+function planNote(plan: DeliveryV3Plan): string | null {
+  if (plan.ledgers_used === undefined) return null;
+  const unknown = unknownUnits(plan).length;
+  return [
+    "The staffing table gives each unit a model and an effort from its kind and its size.",
+    `A pair that you change reads ${PLAN_SOURCE_YOU}, and it stays through each later plan.`,
+    ...(plan.ledgers_used === 0
+      ? [`${NO_PAST_DELIVERY}, so no range is known.`]
+      : [
+          `Ranges from ${countText(plan.ledgers_used, "past delivery", "past deliveries")}.`,
+          ...(unknown === 0
+            ? []
+            : unknown === 1
+              ? ["1 unit has no past unit of its kind, so its range is not known."]
+              : [
+                  `${String(unknown)} units have no past unit of their kind, so their ranges are not known.`,
+                ]),
+        ]),
+    "A unit with no size counts as medium.",
+  ].join(" ");
+}
+
+function estimatesNote(plan: DeliveryV3Plan): string | null {
+  if (plan.ledgers_used === undefined) return null;
+  if (plan.ledgers_used === 0) {
+    return `${NO_PAST_DELIVERY}. The plan shows a range after the first one.`;
+  }
+  const unknown = unknownUnits(plan);
+  const left =
+    unknown.length > NAMED_UNITS_MAX ? `${String(unknown.length)} units` : listText(unknown);
+  return [
+    `The active run time is the time in which one agent or more works, with ${countText(plan.parallel_limit, "unit", "units")} at a time.`,
+    "The cost includes the main session.",
+    ...(unknown.length === 0
+      ? []
+      : [`${left} ${unknown.length === 1 ? "is" : "are"} not in the ranges.`]),
+  ].join(" ");
+}
+
+function unpricedNote(plan: DeliveryV3Plan): PlanEstimatesModel["unpriced"] {
+  const models = plan.unpriced_models ?? [];
+  if (models.length === 0) return null;
+  const one = models.length === 1;
+  const units = plan.units.filter((unit) => isUnpriced(plan, unit)).length;
+  const those = one ? "that model" : "those models";
+  return {
+    title: one ? "A model has no price" : `${String(models.length)} models have no price`,
+    text: [
+      `The price file has no entry for ${listText(models)}.`,
+      units === 0
+        ? `The cost range leaves out the work of ${those}.`
+        : `The cost range leaves out the ${countText(units, "unit", "units")} of ${those}.`,
+      "It does not count this work as USD 0.",
+    ].join(" "),
+  };
+}
+
+function selectEstimates(plan: DeliveryV3Plan): PlanEstimatesModel {
+  const { ledgers_used: ledgers, unpriced_models: unpriced = [] } = plan;
+  const run = {
+    low: plan.est_run_minutes_low,
+    mid: plan.est_run_minutes,
+    high: plan.est_run_minutes_high,
+  };
+  const one = plan.est_run_minutes_low === undefined && plan.est_run_minutes !== null;
+  // A total of zero while a model has no price is no cost of zero: each unit
+  // of the plan runs on such a model.
+  const noCost = unpriced.length > 0 && (plan.est_cost_usd_high ?? plan.est_cost_usd) === 0;
+  return {
+    sourceText:
+      ledgers === undefined
+        ? null
+        : ledgers === 0
+          ? "no past delivery"
+          : countText(ledgers, "past delivery", "past deliveries"),
+    costText: noCost ? NOT_KNOWN : usdRangeText(costOf(plan)),
+    agentTimeText: timeRangeText(timeOf(plan)),
+    runTimeLabel: ledgers === undefined ? "Run time" : "Active run time",
+    runTimeText: `${one ? "about " : ""}${timeRangeText(run)}`,
+    noteText: estimatesNote(plan),
+    unpriced: unpricedNote(plan),
+    apart:
+      plan.fix_cost === undefined && plan.operator_wait === undefined
+        ? null
+        : {
+            fixText: usdRangeText(plan.fix_cost),
+            waitText: timeRangeText(plan.operator_wait, waitText),
+          },
+  };
 }
 
 /**
@@ -180,10 +360,8 @@ export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): P
     ].join(", "),
     parallelLimit: plan.parallel_limit,
     parallelText: countText(plan.parallel_limit, "unit", "units"),
-    costText: usdText(plan.est_cost_usd),
-    agentTimeText: durationText(plan.est_minutes),
-    runTimeText:
-      plan.est_run_minutes === null ? "not known" : `about ${durationText(plan.est_run_minutes)}`,
+    noteText: planNote(plan),
+    estimates: selectEstimates(plan),
   };
 }
 
@@ -312,6 +490,10 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
+function sameEstimate(a: EstimateValues, b: EstimateValues): boolean {
+  return a.low === b.low && a.mid === b.mid && a.high === b.high;
+}
+
 function unitFields(before: DeliveryV3PlanUnit, after: DeliveryV3PlanUnit): PlanUnitField[] {
   const fields: PlanUnitField[] = [];
   if (before.title !== after.title) fields.push("title");
@@ -322,7 +504,10 @@ function unitFields(before: DeliveryV3PlanUnit, after: DeliveryV3PlanUnit): Plan
   if (before.role !== after.role) fields.push("role");
   if (before.model !== after.model) fields.push("model");
   if (before.effort !== after.effort) fields.push("effort");
-  if (before.est_cost_usd !== after.est_cost_usd || before.est_minutes !== after.est_minutes) {
+  if (
+    !sameEstimate(costOf(before), costOf(after)) ||
+    !sameEstimate(timeOf(before), timeOf(after))
+  ) {
     fields.push("estimate");
   }
   return fields;
@@ -360,9 +545,11 @@ export function planChanges(before: DeliveryV3Plan, after: DeliveryV3Plan): Plan
   }
   const parallelLimit = before.parallel_limit !== after.parallel_limit;
   const estimates =
-    before.est_cost_usd !== after.est_cost_usd ||
-    before.est_minutes !== after.est_minutes ||
-    before.est_run_minutes !== after.est_run_minutes;
+    !sameEstimate(costOf(before), costOf(after)) ||
+    !sameEstimate(timeOf(before), timeOf(after)) ||
+    before.est_run_minutes !== after.est_run_minutes ||
+    before.est_run_minutes_low !== after.est_run_minutes_low ||
+    before.est_run_minutes_high !== after.est_run_minutes_high;
   return {
     units,
     removed,
@@ -471,12 +658,12 @@ function fieldText(
       return [before.effort === null ? "It named no effort." : `Its effort was ${before.effort}.`];
     case "estimate":
       return [
-        ...(before.est_cost_usd !== after.est_cost_usd
-          ? [`Its cost was ${usdText(before.est_cost_usd, { cents: true })}.`]
-          : []),
-        ...(before.est_minutes !== after.est_minutes
-          ? [`Its time was ${durationText(before.est_minutes)}.`]
-          : []),
+        ...(sameEstimate(costOf(before), costOf(after))
+          ? []
+          : [`Its cost was ${unitCostText(before)}.`]),
+        ...(sameEstimate(timeOf(before), timeOf(after))
+          ? []
+          : [`Its time was ${timeRangeText(timeOf(before))}.`]),
       ];
   }
 }
