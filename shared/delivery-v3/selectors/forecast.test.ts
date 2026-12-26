@@ -26,6 +26,16 @@ describe("the forecast of the cost", () => {
     expect(selectCostForecast(unpriced)?.totalText).toBe("not known");
   });
 
+  it("shows a known forecast beside a total that the plan does not know", () => {
+    const base = running();
+    const total = { est_cost_usd: 0, est_cost_usd_low: null, est_cost_usd_high: null };
+    const plan = { ...base.plan, ...total, unpriced_models: ["model-a"] };
+    expect(selectCostForecast({ ...base, plan })).toEqual({
+      totalText: "USD 33 to 52",
+      confirmationText: "not known",
+    });
+  });
+
   it("leaves the forecast to the actual cost once the delivery is complete", () => {
     expect(selectCostForecast({ ...running(), phase: "complete" })).toEqual({
       totalText: null,
