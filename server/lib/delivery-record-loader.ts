@@ -153,6 +153,20 @@ export function benchDeliveryEventSpillPath(
 }
 
 /**
+ * The folder of a Spec Bench's delivery, which holds the files that the kernel
+ * keeps for it: `delivery` under the spec folder of the bench workspace. Throws
+ * UnsafePathError when the path would leave the workspace.
+ */
+export function benchDeliveryFolder(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
+): string {
+  const folder = deliverySpecFolder(bench);
+  const delivery = resolveWithin(folder, path.dirname(DELIVERY_OUTBOX_FILE));
+  assertRealpathWithin(folder, delivery, "delivery folder");
+  return delivery;
+}
+
+/**
  * The delivery tooling's outbox of a Spec Bench's delivery (#1659): the
  * `delivery/outbox.jsonl` under the spec folder of the bench workspace. Throws
  * UnsafePathError when the path would leave the workspace.

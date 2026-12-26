@@ -31,6 +31,10 @@
 //   POST /demo/benches/0/delivery/v3/digest/seen
 //     -> 204 and nothing kept: the fixture bench has no state to mark.
 //
+//   GET /demo/benches/0/delivery/v3/decisions/:decisionId/images/:side
+//     -> 200 the image of a visual case in a fixture file (see
+//            screenFixtureImage), or 404 when no file has it
+//
 //   GET /demo/benches/0/testbench/plan
 //     -> 200 the test plan that the cases view of the fixture bench reads,
 //            with its results: the `cases` of the `digest` file (see
@@ -55,12 +59,14 @@
 //            Roubo for the model and the effort.
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { caseImageSideOf, sendDecisionImage } from "../lib/delivery-image.js";
 import type { DiscoveredSpec } from "../lib/testbench-spec-discovery.js";
 import {
   ScreenFixtureError,
   listScreenFixtures,
   readScreenFixture,
   screenFixtureDigest,
+  screenFixtureImage,
   screenFixturePlan,
   screenFixtureSpec,
   screenFixtureTimeline,
@@ -116,6 +122,20 @@ router.get("/demo/benches/0/delivery/v3/digest", screenFixtureRateLimiter, (_req
   if (registration === undefined) return next();
   res.json(screenFixtureDigest(registration.dir));
 });
+
+router.get(
+  "/demo/benches/0/delivery/v3/decisions/:decisionId/images/:side",
+  screenFixtureRateLimiter,
+  (req, res, next) => {
+    const registration = screenFixtureRegistration();
+    if (registration === undefined) return next();
+    const side = caseImageSideOf(req.params.side);
+    sendDecisionImage(
+      res,
+      side && screenFixtureImage(registration.dir, String(req.params.decisionId), side),
+    );
+  },
+);
 
 router.get("/demo/benches/0/testbench/plan", screenFixtureRateLimiter, (_req, res, next) => {
   const registration = screenFixtureRegistration();

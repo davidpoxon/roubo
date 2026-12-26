@@ -16,6 +16,10 @@
 //   answered, overturned,
 //   withdrawn              nothing: the card shows the answer and its author
 //
+// A gate case of the class `visual` compares the built screen with the prototype
+// (contract 3.2.0). Its card has the file of each image, or the reason for
+// their absence, in each status.
+//
 // A decision is open while it is raised or taken: a taken decision waits for
 // the review of the operator. The rail lists the open ones, the oldest first.
 //
@@ -62,6 +66,19 @@ const AUTHOR_TEXT: Record<NonNullable<DeliveryV3Decision["by"]>, string> = {
   judge: "the judge",
 };
 
+/** The class of a gate case that compares the built screen with the prototype. */
+export const VISUAL_CLASS = "visual";
+
+/** The two images of a visual case, in the order that the card shows them. */
+export const CASE_IMAGE_SIDES = ["built", "prototype"] as const;
+export type CaseImageSide = (typeof CASE_IMAGE_SIDES)[number];
+
+/** The images of a visual case: the name of each file, or null for a side with no image. */
+export interface CaseImages extends Record<CaseImageSide, string | null> {
+  // Why an image is absent, or null when the record gives no reason.
+  reason: string | null;
+}
+
 /** How the operator answers a raised decision, or null when it is not raised. */
 export type DecisionAnswerMode = "options" | "text";
 
@@ -72,6 +89,8 @@ export interface DecisionCardModel {
   unit: string | null;
   // The case of a `gate_case` decision, else null.
   caseId: string | null;
+  // The images of a visual case, or null for each other decision.
+  images: CaseImages | null;
   question: string;
   // The options of the record. A `gate_case` decision with no option of its
   // own has Met and Not met.
@@ -137,6 +156,20 @@ function optionsOf(decision: DeliveryV3Decision): string[] {
   return decision.options;
 }
 
+// The last part of a path, with a separator of either kind.
+function fileName(file: string | null | undefined): string | null {
+  return file?.split(/[\\/]/).at(-1) || null;
+}
+
+function caseImagesOf(decision: DeliveryV3Decision): CaseImages | null {
+  if (decision.kind !== "gate_case" || decision.class !== VISUAL_CLASS) return null;
+  return {
+    built: fileName(decision.images?.built),
+    prototype: fileName(decision.images?.prototype),
+    reason: decision.images?.reason?.trim() || null,
+  };
+}
+
 export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardModel {
   const options = optionsOf(decision);
   const raised = decision.status === "raised";
@@ -150,6 +183,7 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
     kindLabel: DECISION_KIND_LABEL[decision.kind],
     unit: decision.unit,
     caseId: decision.kind === "gate_case" ? decision.case : null,
+    images: caseImagesOf(decision),
     question: decision.question,
     options,
     defaultOption:

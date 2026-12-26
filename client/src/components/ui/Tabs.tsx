@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import {
   Tab as AriaTab,
   TabList as AriaTabList,
@@ -34,7 +35,7 @@ export function TabList<T extends object>({
 export function Tab({
   className,
   ...props
-}: Omit<AriaTabProps, "className"> & { className?: string }) {
+}: Omit<AriaTabProps, "className"> & { className?: string; ref?: Ref<HTMLDivElement> }) {
   return <AriaTab {...props} className={join(TAB_CLASS, className)} />;
 }
 

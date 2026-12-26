@@ -35,6 +35,7 @@
 //   POST /v3/controls: see routes/delivery-v3-controls.ts
 //   POST /v3/plan-confirm: see routes/delivery-v3-plan.ts
 //   POST /v3/ledger-accept: see routes/delivery-v3-ledger.ts
+//   GET /v3/decisions/:decisionId/images/:side: see routes/delivery-images.ts
 //
 // The `controls` of a v3 view are the controls of the bench's v3 control
 // store that the kernel has not handled yet (DCB-WU-009).

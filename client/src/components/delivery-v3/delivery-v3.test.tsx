@@ -1,5 +1,5 @@
 // DCB-TC-020: axe with the rules of WCAG 2.1 AA on each view and each dialog
-// of the v3 Delivery tab. Each of its 28 screens has a fixture file in
+// of the v3 Delivery tab. Each of its screens has a fixture file in
 // shared/delivery-v3/fixtures/screens, and the fixture bench draws it as the
 // built app does (see ScreenFixtureBench). A dialog renders in a portal, so
 // axe reads the whole document.

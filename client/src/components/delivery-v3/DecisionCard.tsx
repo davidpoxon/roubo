@@ -3,6 +3,7 @@ import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
   DECISION_CONTROL_KINDS,
+  VISUAL_CLASS,
   answerRequest,
   decisionMarkText,
   decisionOptionText,
@@ -24,6 +25,7 @@ import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
+import CaseImages from "./CaseImage";
 
 // The card of one decision of a delivery of contract 3 (DCB-WU-010), after the
 // Decision item and the Review card of DESIGN.md. It is one item of a panel:
@@ -44,6 +46,10 @@ import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles"
 //               reason (decision.overturn); the reason is needed for an
 //               overturn to Not met
 //   closed      the answer and its author
+//
+// A gate case of the class `visual` has the badge `visual` and its two images,
+// the built screen and the prototype (DCP-WU-020). They stay on the closed
+// card, smaller. With no image at all, a note gives the reason (see CaseImage).
 //
 // An empty answer or a Not met with no reason sends no control. The last
 // control of the card shows as sent, then as applied or refused with the
@@ -169,6 +175,11 @@ export default function DecisionCard({
             {card.kindLabel}
           </span>
         )}
+        {card.images !== null && (
+          <span data-testid="decision-class" className={BADGE}>
+            {VISUAL_CLASS}
+          </span>
+        )}
         <span data-testid="decision-affected" className="font-mono text-11 text-text-secondary">
           {decisionSubjectText(card)}
         </span>
@@ -181,6 +192,16 @@ export default function DecisionCard({
         <div data-testid="decision-case" className="flex min-w-0 flex-col gap-1 text-13">
           <GateCaseSteps projectId={projectId} benchId={benchId} caseId={card.caseId} />
         </div>
+      )}
+      {card.images !== null && (
+        <CaseImages
+          images={card.images}
+          name={card.caseId ?? card.id}
+          decisionId={card.id}
+          projectId={projectId}
+          benchId={benchId}
+          isSmall={!card.open}
+        />
       )}
       {card.answer !== null && (
         <p data-testid="decision-answer" className="break-words text-13 text-text-body">

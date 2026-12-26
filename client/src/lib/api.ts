@@ -101,6 +101,7 @@ import {
 } from "@roubo/shared/delivery-bench";
 import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { CaseImageSide } from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
 import type { LedgerAcceptRequest } from "@roubo/shared/delivery-v3/selectors/ledger";
 import type {
@@ -623,6 +624,17 @@ export function fetchDeliveryV3Timeline(
 // last viewed it, read from the v3 event log of the bench.
 export function fetchDeliveryV3Digest(projectId: string, benchId: number): Promise<V3Digest> {
   return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/digest`);
+}
+
+// The address of one image of a visual case (DCP-WU-020). The page gives it to
+// an <img>, so no function of this module reads the image.
+export function decisionImageUrl(
+  projectId: string,
+  benchId: number,
+  decisionId: string,
+  side: CaseImageSide,
+): string {
+  return `${BASE}/projects/${projectId}/benches/${benchId}/delivery/v3/decisions/${encodeURIComponent(decisionId)}/images/${side}`;
 }
 
 // Marks the v3 delivery viewed up to `seq` (absent: the current seq), so the

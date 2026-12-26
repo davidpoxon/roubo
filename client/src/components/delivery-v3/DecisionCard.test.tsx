@@ -1051,3 +1051,77 @@ describe("the decisions screen and the ways to it", () => {
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
   });
 });
+
+describe("a visual case", () => {
+  const visual = (patch: Partial<DeliveryV3Decision> = {}) =>
+    v3Decision({
+      kind: "gate_case",
+      unit: "WU-007",
+      case: "TC-013",
+      options: ["Met", "Not met"],
+      default: null,
+      class: "visual",
+      images: {
+        built: "images/tc-013-built.png",
+        prototype: "images/tc-013-prototype.png",
+        reason: null,
+      },
+      ...patch,
+    });
+  const frame = (side: string) =>
+    screen.getByRole("button", { name: `Open the ${side} image at full size` });
+  const answers = () =>
+    screen.getAllByRole("button", { name: /^(Met|Not met)$/ }).map((option) => option.textContent);
+
+  it("DCP-TC-056 shows the two images on the card, opens them on tabs, and keeps them on the answered card", async () => {
+    const { rerender } = renderWithProviders(card(visual()));
+    expect(screen.getByTestId("decision-class")).toHaveTextContent(/^visual$/);
+    expect(within(frame("built")).getByText("Built")).toBeInTheDocument();
+    expect(frame("built")).toHaveTextContent("tc-013-built.png");
+    expect(within(frame("prototype")).getByText("Prototype")).toBeInTheDocument();
+    expect(frame("prototype")).toHaveTextContent("tc-013-prototype.png");
+    expect(answers()).toEqual(["Met", "Not met"]);
+
+    await userEvent.click(frame("built"));
+    const dialog = screen.getByRole("dialog", { name: "Images of TC-013" });
+    expect(within(dialog).getByRole("tab", { name: "Built" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const images = "/api/projects/demo/benches/4/delivery/v3/decisions/D-7/images";
+    expect(within(dialog).getByRole("img")).toHaveAttribute("src", `${images}/built`);
+
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Prototype" }));
+    expect(within(dialog).getByRole("img")).toHaveAttribute("src", `${images}/prototype`);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    rerender(card(visual({ status: "answered", answer: "Met", by: "operator" })));
+    expect(screen.getByTestId("decision-answer")).toHaveTextContent("Met · by you");
+    expect(frame("built")).toBeInTheDocument();
+    expect(frame("prototype")).toBeInTheDocument();
+  });
+
+  it("DCP-TC-057 gives the reason in place of the images, and marks one absent image", () => {
+    const reason = "The start command failed.";
+    const { rerender } = renderWithProviders(
+      card(visual({ images: { built: null, prototype: null, reason } })),
+    );
+    const note = screen.getByRole("note");
+    expect(within(note).getByText("No image")).toBeInTheDocument();
+    expect(within(note).getByText(reason)).toBeInTheDocument();
+    expect(answers()).toEqual(["Met", "Not met"]);
+    expect(screen.queryByRole("button", { name: /image at full size/ })).toBeNull();
+
+    rerender(card(visual({ images: { built: "images/a.png", prototype: null, reason: null } })));
+    expect(frame("built")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /prototype image/ })).toBeNull();
+    expect(screen.getByTestId("case-image-absent")).toHaveTextContent("No imagePrototype");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("has no badge and no image for a gate case of no class", () => {
+    renderWithProviders(card(visual({ class: null })));
+    expect(screen.queryByTestId("decision-class")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Images of TC-013" })).toBeNull();
+  });
+});

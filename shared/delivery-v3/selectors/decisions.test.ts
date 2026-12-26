@@ -49,6 +49,33 @@ function asControl(built: DecisionRequestBuild, seq = 1): DeliveryV3Control {
   return checked.data;
 }
 
+describe("the images of a visual case", () => {
+  const visual = v3Decision({ kind: "gate_case", case: "TC-013", class: "visual" });
+
+  it("names the file of each image, and gives the reason for an absent one", () => {
+    const images = { built: "images/a.png", prototype: null, reason: "No prototype" };
+    expect(selectDecisionCard({ ...visual, images }).images).toEqual({
+      built: "a.png",
+      prototype: null,
+      reason: "No prototype",
+    });
+  });
+
+  it("has no image and no reason for a visual case whose record gives none", () => {
+    const none = { built: null, prototype: null, reason: null };
+    expect(selectDecisionCard(visual).images).toEqual(none);
+    expect(selectDecisionCard({ ...visual, images: null }).images).toEqual(none);
+    expect(selectDecisionCard({ ...visual, images: { ...none, reason: " " } }).images).toEqual(
+      none,
+    );
+  });
+
+  it("has no images for another class or another kind", () => {
+    expect(selectDecisionCard({ ...visual, class: null }).images).toBeNull();
+    expect(selectDecisionCard({ ...visual, kind: "choice" }).images).toBeNull();
+  });
+});
+
 describe("DCB-TC-081: answer a decision card with an option", () => {
   it("test_dcb_tc_081_the_card_has_the_question_the_options_the_evidence_the_rationale_and_the_affected_units", () => {
     const card = selectDecisionCard(v3Decision());

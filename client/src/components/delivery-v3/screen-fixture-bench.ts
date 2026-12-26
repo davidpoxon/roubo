@@ -41,10 +41,11 @@ export function openedUnitOf(fixture: ScreenFixture): string | null {
 }
 
 /** A dialog that a fixture opens over the bench. */
-export type ScreenFixtureDialog = "setup" | "relaunch" | "relaunch-model" | "ledger";
+export type ScreenFixtureDialog = "setup" | "images" | "relaunch" | "relaunch-model" | "ledger";
 
 const FIXTURE_DIALOGS: readonly ScreenFixtureDialog[] = [
   "setup",
+  "images",
   "relaunch",
   "relaunch-model",
   "ledger",
