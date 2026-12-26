@@ -61,11 +61,13 @@ export function useHostRelaunch(
   const [dialog, setDialog] = useState<RelaunchDialogKind | null>(null);
   const [pluginError, setPluginError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A new beat says that the host came back in another way. The error of the
-  // last start then says nothing about a later stop.
+  // A new beat says that the host is back. An open dialog and the errors of the
+  // last start are then about a stop that is over.
   const [seenAt, setSeenAt] = useState(hostSeenAt);
   if (hostSeenAt !== seenAt) {
     setSeenAt(hostSeenAt);
+    setDialog(null);
+    setPluginError(null);
     setError(null);
   }
 

@@ -172,6 +172,16 @@ describe("an error of a relaunch", () => {
   });
 });
 
+it("closes the dialog of a relaunch once the host beats again", async () => {
+  const { rerender } = renderWithProviders(v3Tab(viewOf(130, LIVE)));
+  await userEvent
+    .setup()
+    .click(within(strip()).getByRole("button", { name: "Start the host again" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  rerender(v3Tab(viewOf(3, LIVE)));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
 describe("DCB-TC-103: run one host session for each bench", () => {
   it("dcb_tc_103 the relaunch with a live session offers its terminal first and starts no second session", async () => {
     const onOpenTerminal = vi.fn();
