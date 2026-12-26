@@ -156,7 +156,9 @@ function timeOf(from: Estimated): EstimateValues {
 
 // The cost of a unit: with cents for the one value of an older plan, so the
 // amounts of the column line up.
-function unitCostText(unit: Estimated): string {
+// A model with no price has no cost, whatever the plan says.
+function unitCostText(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): string {
+  if (isUnpriced(plan, unit)) return NOT_KNOWN;
   return usdRangeText(costOf(unit), (amount) => usdText(amount, { cents: true }));
 }
 
@@ -179,8 +181,7 @@ function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitMode
     dependsOn: [...unit.depends_on],
     kindText: kindText(unit),
     sourceText: SOURCE_TEXT[unit.staffed_by ?? ""] ?? unit.staffed_by ?? NOT_KNOWN,
-    // A model with no price has no cost, whatever the plan says.
-    costText: isUnpriced(plan, unit) ? NOT_KNOWN : unitCostText(unit),
+    costText: unitCostText(plan, unit),
     timeText: timeRangeText(timeOf(unit)),
   };
 }
@@ -253,13 +254,16 @@ function unpricedNote(plan: DeliveryV3Plan): PlanEstimatesModel["unpriced"] {
   const one = models.length === 1;
   const units = plan.units.filter((unit) => isUnpriced(plan, unit)).length;
   const those = one ? "that model" : "those models";
+  // With no past delivery there is no cost range to leave a unit out of.
+  const leaves =
+    plan.ledgers_used === 0 ? "A later cost range leaves out" : "The cost range leaves out";
   return {
     title: one ? "A model has no price" : `${String(models.length)} models have no price`,
     text: [
       `The price file has no entry for ${listText(models)}.`,
       units === 0
-        ? `The cost range leaves out the work of ${those}.`
-        : `The cost range leaves out the ${countText(units, "unit", "units")} of ${those}.`,
+        ? `${leaves} the work of ${those}.`
+        : `${leaves} the ${countText(units, "unit", "units")} of ${those}.`,
       "It does not count this work as USD 0.",
     ].join(" "),
   };
@@ -469,7 +473,16 @@ export function selectPermissionMode(host: DeliveryV3Record["host"]): Permission
 // ── The changes of a plan (DCB-TC-041) ──
 
 export type PlanUnitField =
-  "title" | "kind" | "repo" | "stack" | "depends_on" | "role" | "model" | "effort" | "estimate";
+  | "title"
+  | "kind"
+  | "size"
+  | "repo"
+  | "stack"
+  | "depends_on"
+  | "role"
+  | "model"
+  | "effort"
+  | "estimate";
 
 export interface PlanChanges {
   // By unit id: `added`, or the fields that changed.
@@ -498,6 +511,7 @@ function unitFields(before: DeliveryV3PlanUnit, after: DeliveryV3PlanUnit): Plan
   const fields: PlanUnitField[] = [];
   if (before.title !== after.title) fields.push("title");
   if (before.kind !== after.kind) fields.push("kind");
+  if (before.size !== after.size) fields.push("size");
   if (before.repo !== after.repo) fields.push("repo");
   if (before.stack !== after.stack) fields.push("stack");
   if (!sameIds(before.depends_on, after.depends_on)) fields.push("depends_on");
@@ -632,6 +646,7 @@ function clauseListText(items: readonly string[]): string {
 // What one field of a unit was in the plan before, as a sentence.
 function fieldText(
   field: PlanUnitField,
+  planBefore: DeliveryV3Plan,
   before: DeliveryV3PlanUnit,
   after: DeliveryV3PlanUnit,
 ): string[] {
@@ -640,6 +655,8 @@ function fieldText(
       return [`Its title was "${before.title}".`];
     case "kind":
       return [`Its kind was ${before.kind}.`];
+    case "size":
+      return [before.size == null ? "It had no size." : `Its size was ${before.size}.`];
     case "repo":
       return [`Its repository was ${before.repo}.`];
     case "stack":
@@ -660,7 +677,7 @@ function fieldText(
       return [
         ...(sameEstimate(costOf(before), costOf(after))
           ? []
-          : [`Its cost was ${unitCostText(before)}.`]),
+          : [`Its cost was ${unitCostText(planBefore, before)}.`]),
         ...(sameEstimate(timeOf(before), timeOf(after))
           ? []
           : [`Its time was ${timeRangeText(timeOf(before))}.`]),
@@ -717,7 +734,7 @@ export function planChangeText(before: DeliveryV3Plan, after: DeliveryV3Plan): P
       continue;
     }
     summary.push(`${unit.id} changed`);
-    units[unit.id] = entry.flatMap((field) => fieldText(field, was, unit)).join(" ");
+    units[unit.id] = entry.flatMap((field) => fieldText(field, before, was, unit)).join(" ");
   }
   summary.push(...waits);
   for (const unit of changes.removed) summary.push(`${unit} left the plan`);

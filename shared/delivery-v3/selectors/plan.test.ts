@@ -594,6 +594,35 @@ describe("the estimates of a plan of contract 3.2.0", () => {
     expect(planChangeText(before, after).units["WU-002"]).toBe("Its cost was USD 5 to 14.");
   });
 
+  it("marks a unit whose size changed, also when no range is known", () => {
+    const before = screenView("plan-first").record.plan;
+    const after = {
+      ...before,
+      hash: "plan-B",
+      units: before.units.map((unit) => (unit.id === "WU-001" ? { ...unit, size: "large" } : unit)),
+    };
+    expect(planChangeText(before, after)).toEqual({
+      summary: ["WU-001 changed"],
+      units: { "WU-001": "Its size was medium." },
+    });
+    expect(onlyRoleChanges(planChanges(before, after), after, ["coder"])).toBe(false);
+  });
+
+  it("names no zero as the cost that a unit had on a model with no price", () => {
+    const { plan } = estimated();
+    const cost = (low: number, mid: number, high: number) => ({
+      ...plan,
+      units: plan.units.map((unit) =>
+        unit.id === "WU-001"
+          ? { ...unit, est_cost_usd_low: low, est_cost_usd: mid, est_cost_usd_high: high }
+          : unit,
+      ),
+    });
+    expect(planChangeText(cost(0, 0, 0), cost(3, 5, 9)).units["WU-001"]).toBe(
+      "Its cost was not known.",
+    );
+  });
+
   it("shows no cost for a unit whose model has no price, also when the kernel sends a zero", () => {
     const { plan, stacks } = estimated();
     const zero = { est_cost_usd: 0, est_cost_usd_low: 0, est_cost_usd_high: 0 };

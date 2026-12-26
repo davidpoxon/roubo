@@ -269,9 +269,10 @@ test("DCP-TC-109 the plan screen shows its 26 units, their gate and a label of 8
     await expect(row, `${PLAN}: row ${index} is reached`).toBeVisible();
     const rowBox = await row.boundingBox();
     const label = await row.getByTestId("plan-unit-title").boundingBox();
+    const kind = await row.getByTestId("plan-unit-kind").boundingBox();
     const model = await row.getByTestId("plan-unit-model").boundingBox();
     const effort = await row.getByTestId("plan-unit-effort").boundingBox();
-    if (rowBox === null || label === null || model === null || effort === null) {
+    if (rowBox === null || label === null || kind === null || model === null || effort === null) {
       throw new Error("no box");
     }
     // The label and the controls stay inside the row, and do not overlap.
@@ -281,10 +282,10 @@ test("DCP-TC-109 the plan screen shows its 26 units, their gate and a label of 8
       expect(box.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
       expect(box.y + box.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
     }
-    const sameLine = model.y < label.y + label.height && label.y < model.y + model.height;
+    const sameLine = kind.y < label.y + label.height && label.y < kind.y + kind.height;
     expect(
-      !sameLine || label.x + label.width <= model.x + 0.5,
-      `${PLAN}: on one line, the label of row ${index} ends at ${label.x + label.width} and its model starts at ${model.x}`,
+      !sameLine || label.x + label.width <= kind.x + 0.5,
+      `${PLAN}: on one line, the label of row ${index} ends at ${label.x + label.width} and its kind starts at ${kind.x}`,
     ).toBe(true);
   }
   const long = page.getByTestId("plan-unit-title").getByText(longest, { exact: true });

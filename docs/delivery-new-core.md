@@ -99,7 +99,7 @@ The plan view has two columns. A notice of a changed or refused plan stands abov
 The first column shows:
 
 - **Roles**: each role with what it does, its model and its effort, and **Change role**
-- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its kind and size, its model, its effort, where these two come from, its cost and its time. **From** reads `table` for a pair of the staffing table, and `you` for a pair that you changed. The text above the table says how many past deliveries the ranges come from. A unit with no size reads `no size` and counts as medium. The head of a stack names its repository.
+- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its kind and size, its model, its effort, where these two come from, its cost and its time. **From** reads `table` for a pair of the staffing table, `you` for a pair that you changed, and `not known` when the plan does not say, as in a plan of contract 3.0.0 or 3.1.0. The text above the table says how many past deliveries the ranges come from. A unit with no size reads `no size` and counts as medium. The head of a stack names its repository.
 
 The second column holds the parts below, from the top:
 
