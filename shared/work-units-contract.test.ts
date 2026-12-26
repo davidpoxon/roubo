@@ -8,6 +8,7 @@ import {
   WORK_UNITS_SCHEMA_VERSION,
   type WorkUnitsFile,
 } from "./work-units-contract.js";
+import { generatedSchema } from "./test/contract-schemas.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = resolve(here, "__fixtures__", "work-units.json");
@@ -196,6 +197,39 @@ describe("validateWorkUnits", () => {
     it("accepts a glob whose name only starts with two dots", () => {
       const result = validateWorkUnits(envelope([plainUnit({ touches: ["shared/..hidden/*"] })]));
       expect(result.ok).toBe(true);
+    });
+  });
+
+  describe("DCP-TC-003: size is an optional class of three values", () => {
+    it.each(["small", "medium", "large"])("accepts the size %s and keeps it", (size) => {
+      const result = validateWorkUnits(envelope([plainUnit({ size })]));
+      assert(result.ok);
+      expect(result.data.units[0].size).toBe(size);
+    });
+
+    it("accepts units with no size", () => {
+      const result = validateWorkUnits(envelope([plainUnit(), plainUnit({ id: "WU-002" })]));
+      assert(result.ok);
+      expect(result.data.units[0]).not.toHaveProperty("size");
+    });
+
+    it.each(["huge", 3])("refuses the size %s with one error that names the field", (size) => {
+      const result = validateWorkUnits(envelope([plainUnit({ size })]));
+      assert(!result.ok);
+      expect(result.errors).toEqual([expect.stringMatching(/^units\.0\.size: /)]);
+    });
+
+    it("lists size in the generated JSON Schema as an optional enum", async () => {
+      expect(await generatedSchema("work-units.schema.json")).toMatchObject({
+        properties: {
+          units: {
+            items: {
+              properties: { size: { type: "string", enum: ["small", "medium", "large"] } },
+              required: expect.not.arrayContaining(["size"]),
+            },
+          },
+        },
+      });
     });
   });
 

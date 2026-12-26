@@ -114,6 +114,8 @@ export const UnitSchema = z
     milestone: z.string().optional(),
     labels: z.array(z.string()).optional(),
     estimate: z.number().optional(),
+    // Size class of the unit. Absent means that the spec records none.
+    size: z.enum(["small", "medium", "large"]).optional(),
     // `WU-` ids. The dependency authority (R1). Required, may be empty.
     depends_on: z.array(z.string()),
     // Required on every unit (R4).
