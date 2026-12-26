@@ -6,7 +6,8 @@
 //
 // The age is the time of the file on disk. A checkout, a pull and an edit all give
 // a changed file a new time, so each of them asks for a new build. A file that was
-// only deleted does not show.
+// only deleted does not show, and neither does a dependency that changed only in
+// package-lock.json.
 
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
@@ -18,22 +19,20 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Each output that a browser run reads, with the sources that its build bundles.
 const OUTPUTS = {
   "plugin-sdk/dist/index.js": ["plugin-sdk"],
-  "client/dist/index.html": ["client", "shared"],
-  "server/dist/index.js": ["server", "shared", "plugin-sdk"],
+  "client/dist/index.html": ["client", "shared", "design-tokens"],
+  "server/dist/index.js": ["server", "shared"],
   "e2e/fixtures/stubbed-plugin/dist/index.js": [
     "e2e/fixtures/stubbed-plugin",
     "shared",
     "plugin-sdk",
   ],
-  "e2e/fixtures/clasp-deploy-stub/dist/index.js": [
-    "e2e/fixtures/clasp-deploy-stub",
-    "shared",
-    "plugin-sdk",
-  ],
+  "e2e/fixtures/clasp-deploy-stub/dist/index.js": ["e2e/fixtures/clasp-deploy-stub", "plugin-sdk"],
 };
 
-// The files of these folders that no build reads.
-const NOT_BUILT = /\.test\.tsx?$|(^|\/)(test|__fixtures__)\/|\.md$/;
+// The files of these folders that no output holds: tests, documents, what a stub
+// reads as it runs, and hidden files such as the swap file of an editor.
+const NOT_BUILT =
+  /\.test\.tsx?$|\.md$|(^|\/)(test|__fixtures__|scenarios)\/|roubo-plugin\.yaml$|(^|\/)\.[^/]*$/;
 
 const timeOf = (file) => statSync(path.join(ROOT, file), { throwIfNoEntry: false })?.mtimeMs;
 
