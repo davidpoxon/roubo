@@ -29,6 +29,7 @@ import type {
   DeliveryV3Settings,
 } from "../contract";
 import { usdText } from "./cost-time";
+import { planCostRange, planRunTimeRange } from "./forecast";
 import {
   NOT_KNOWN,
   isKnown,
@@ -270,16 +271,8 @@ function unpricedNote(plan: DeliveryV3Plan): PlanEstimatesModel["unpriced"] {
 }
 
 function selectEstimates(plan: DeliveryV3Plan): PlanEstimatesModel {
-  const { ledgers_used: ledgers, unpriced_models: unpriced = [] } = plan;
-  const run = {
-    low: plan.est_run_minutes_low,
-    mid: plan.est_run_minutes,
-    high: plan.est_run_minutes_high,
-  };
+  const { ledgers_used: ledgers } = plan;
   const one = plan.est_run_minutes_low === undefined && plan.est_run_minutes !== null;
-  // A total of zero while a model has no price is no cost of zero: each unit
-  // of the plan runs on such a model.
-  const noCost = unpriced.length > 0 && (plan.est_cost_usd_high ?? plan.est_cost_usd) === 0;
   return {
     sourceText:
       ledgers === undefined
@@ -287,10 +280,10 @@ function selectEstimates(plan: DeliveryV3Plan): PlanEstimatesModel {
         : ledgers === 0
           ? "no past delivery"
           : countText(ledgers, "past delivery", "past deliveries"),
-    costText: noCost ? NOT_KNOWN : usdRangeText(costOf(plan)),
+    costText: usdRangeText(planCostRange(plan)),
     agentTimeText: timeRangeText(timeOf(plan)),
     runTimeLabel: ledgers === undefined ? "Run time" : "Active run time",
-    runTimeText: `${one ? "about " : ""}${timeRangeText(run)}`,
+    runTimeText: `${one ? "about " : ""}${timeRangeText(planRunTimeRange(plan))}`,
     noteText: estimatesNote(plan),
     unpriced: unpricedNote(plan),
     apart:

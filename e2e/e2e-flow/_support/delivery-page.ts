@@ -48,3 +48,10 @@ export const stackLayer = (page: Page, unit: string) => ofUnit(page, "stack-laye
 
 /** The node of the unit on the dependency map. */
 export const mapNode = (page: Page, unit: string) => ofUnit(page, "map-node", unit);
+
+/** The box of the element on the page. It fails for an element that is not laid out. */
+export async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, "the element has a box").not.toBeNull();
+  return box as NonNullable<typeof box>;
+}

@@ -23,8 +23,8 @@ import V3CasesView from "./V3CasesView";
 //                   (POST .../v3/digest/seen). Once the digest is empty, the
 //                   button leaves the screen and its focus goes to the title
 //                   of the panel.
-//   time split      the time of the units by part, with the total (see
-//                   TimeSplit)
+//   time split      the time of the units by part, or from contract 3.2.0 the
+//                   time of the run, with the total (see TimeSplit)
 //   cases           each case of the test plan of the workspace with its
 //                   result (see V3CasesView)
 //
@@ -64,7 +64,7 @@ export default function V3Digest({
             benchId={benchId}
             onOpenUnit={onOpenUnit}
           />
-          <TimeSplit record={view.record} />
+          <TimeSplit record={view.record} now={view.now} />
         </div>
         <V3CasesView projectId={projectId} benchId={benchId} />
       </div>

@@ -16,10 +16,15 @@
 // shows its run time only: it stopped before its plan was done, so the
 // estimate does not measure it.
 //
+// From contract 3.2.0 the estimate is about the active run time, the time in
+// which one agent or more works (DCP-WU-003): see selectActiveRunTime.
+//
 // The times of day are in UTC, as the times of the record are.
 
 import type { DeliveryV3Phase, DeliveryV3Record } from "../contract";
 import { durationText } from "./cost-time";
+import { hasRanges, inTotal, planRunTimeRange } from "./forecast";
+import { NOT_KNOWN, timeRangeText, waitText } from "./range";
 
 const MINUTE_MS = 60_000;
 
@@ -225,5 +230,98 @@ export function selectRunTime(record: DeliveryV3Record, now: string): V3RunTime 
         : behind === 0
           ? "on the estimate"
           : `${durationText(behind)} ${behind > 0 ? "behind" : "ahead"}`,
+  };
+}
+
+// ── The active run time of contract 3.2.0 ──
+
+/** The waits of a run, apart from its active run time. */
+export interface V3RunWaits {
+  operatorMinutes: number;
+  operatorText: string;
+  // Null while the active run time is not known.
+  otherMinutes: number | null;
+  otherText: string;
+  // From the start of the run to now, or to its end.
+  sinceStartMinutes: number;
+  sinceStartText: string;
+}
+
+export interface V3ActiveRunTime {
+  // The time in which one agent or more worked, or null when the record has no
+  // idle share yet.
+  activeMinutes: number | null;
+  valueText: string;
+  // `3 h 5 min to 5 h 10 min` or `not known`. Null once the run ended.
+  forecastText: string | null;
+  // The range of the confirmation, or null after a wind-down.
+  confirmationText: string | null;
+  // The earliest finish: now plus the low value of the active time left. Null
+  // when the run ended or the forecast is not known.
+  finishAt: string | null;
+  finishText: string | null;
+  // When the run ended, or null as for V3RunTime.
+  finishedText: string | null;
+  waits: V3RunWaits;
+}
+
+// A time of day in UTC as it reads at `now`: with the day on another day, so a
+// finish after midnight does not read as one of today.
+function utcDayClockText(iso: string, now: string): string {
+  const date = new Date(iso);
+  if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return utcClockText(iso);
+  return `${String(date.getUTCDate())} ${MONTHS[date.getUTCMonth()] ?? ""}, ${utcClockText(iso)}`;
+}
+
+/**
+ * The active run time of a record of contract 3.2.0 with its forecast and the
+ * waits apart, or null for an older record and for a run that has not started.
+ *
+ * The record has no key for these times, so they come from the keys that it
+ * has. The active run time is the part of the run that is not in
+ * `timings.idle_share`, up to `updated_at`, the time that the share is for. The
+ * wait for the operator is the time that the units waited for a merge. Units can
+ * wait at the same time and while an agent works, so it is at most the time in
+ * which no agent worked. The other waits are the rest, so the three parts add
+ * up to the time since the start.
+ */
+export function selectActiveRunTime(record: DeliveryV3Record, now: string): V3ActiveRunTime | null {
+  const { plan, timings } = record;
+  if (!hasRanges(plan)) return null;
+  const run = selectRunTime(record, now);
+  if (run.state === "not_started" || timings.run_started_at === null) return null;
+  const ended = run.state === "ended";
+  const since = ended ? run.runMinutes : run.elapsedMinutes;
+  const measured = ended
+    ? since
+    : Math.min(since, minutesBetween(timings.run_started_at, record.updated_at));
+  const active =
+    timings.idle_share === null ? null : Math.round(measured * (1 - timings.idle_share));
+  const merges = record.units.reduce((sum, unit) => sum + unit.phase_times.operator_merge, 0);
+  const operator = Math.min(Math.round(merges), since - (active ?? 0));
+  const other = active === null ? null : since - active - operator;
+
+  const left = plan.forecast?.active_minutes_left;
+  const low = left?.low ?? null;
+  const finishAt =
+    ended || low === null
+      ? null
+      : new Date(Date.parse(now) + Math.round(low) * MINUTE_MS).toISOString();
+  return {
+    activeMinutes: active,
+    valueText: active === null ? NOT_KNOWN : durationText(active),
+    forecastText: ended ? null : timeRangeText(inTotal(active, left)),
+    confirmationText: record.phase === "wound_down" ? null : timeRangeText(planRunTimeRange(plan)),
+    finishAt,
+    finishText: finishAt === null ? null : utcDayClockText(finishAt, now),
+    finishedText: ended ? run.finishedText : null,
+    waits: {
+      operatorMinutes: operator,
+      operatorText: waitText(operator),
+      otherMinutes: other,
+      otherText: other === null ? NOT_KNOWN : waitText(other),
+      sinceStartMinutes: since,
+      sinceStartText: waitText(since),
+    },
   };
 }

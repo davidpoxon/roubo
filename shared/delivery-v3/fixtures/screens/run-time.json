@@ -1,0 +1,2555 @@
+{
+  "record": {
+    "contract": "3.2.0",
+    "delivery_id": "demo-delivery-3",
+    "spec_slug": "demo-spec",
+    "seq": 42,
+    "updated_at": "2026-12-15T12:00:00Z",
+    "mode": "attended",
+    "phase": "running",
+    "host": {
+      "run_seen_at": "2026-12-15T12:00:00Z",
+      "yield": {
+        "id": "y-7",
+        "issued_at": "2026-12-15T12:00:00Z",
+        "items": 2
+      },
+      "agents": [
+        {
+          "dispatch": "d-11",
+          "unit": "WU-021",
+          "role": "coder",
+          "kind": "running",
+          "since": "2026-12-15T11:36:00Z",
+          "resumed": false
+        },
+        {
+          "dispatch": "d-12",
+          "unit": "WU-028",
+          "role": "coder",
+          "kind": "running",
+          "since": "2026-12-15T11:36:00Z",
+          "resumed": false
+        }
+      ],
+      "permission_mode": "acceptEdits"
+    },
+    "kernel": {
+      "version": "2.1.1",
+      "pinned": true
+    },
+    "plan": {
+      "hash": "plan-7f3a",
+      "confirmed": true,
+      "parallel_limit": 3,
+      "est_cost_usd": 46,
+      "est_cost_usd_low": 31,
+      "est_cost_usd_high": 68,
+      "est_minutes": 380,
+      "est_minutes_low": 210,
+      "est_minutes_high": 590,
+      "est_run_minutes": 220,
+      "est_run_minutes_low": 130,
+      "est_run_minutes_high": 360,
+      "fix_cost": {
+        "low": 4,
+        "mid": 11,
+        "high": 22
+      },
+      "operator_wait": {
+        "low": 180,
+        "mid": 900,
+        "high": 3120
+      },
+      "forecast": {
+        "cost_left": {
+          "low": 12,
+          "mid": 19,
+          "high": 31
+        },
+        "active_minutes_left": {
+          "low": 55,
+          "mid": 100,
+          "high": 170
+        },
+        "units_ended": 7,
+        "at": "2026-12-15T11:54:00Z"
+      },
+      "ledgers_used": 5,
+      "unpriced_models": [],
+      "roles": {
+        "coder": {
+          "model": "model-a",
+          "effort": "medium"
+        },
+        "verifier": {
+          "model": "model-b",
+          "effort": "high"
+        }
+      },
+      "units": [
+        {
+          "id": "WU-001",
+          "title": "Read the record",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-002",
+          "title": "Show the stack board with each layer, wait and obligation",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-001"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-003",
+          "title": "Show the header",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-002"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-004",
+          "title": "Show the board",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-003"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-005",
+          "title": "Show the strip",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-004"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-006",
+          "title": "Show the rail",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-005"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-007",
+          "title": "Write the controls",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-006"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-008",
+          "title": "Read the controls",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-007"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-009",
+          "title": "Keep the event log",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-008"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-010",
+          "title": "Show the timeline",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s1",
+          "depends_on": ["WU-009"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-011",
+          "title": "Show the forge facts",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-012",
+          "title": "Open the merge view",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-011"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-013",
+          "title": "Confirm the plan",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-012"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-014",
+          "title": "Edit a role",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-013"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-015",
+          "title": "Show the settings",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-014"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-016",
+          "title": "Show the decisions",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-015"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-017",
+          "title": "Answer a decision",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-016"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-018",
+          "title": "Send a message",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-017"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-019",
+          "title": "Show the talk",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s2",
+          "depends_on": ["WU-018"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-020",
+          "title": "Steer the delivery",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-021",
+          "title": "Withdraw a note",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-020"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-022",
+          "title": "Pause the delivery",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-021"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-023",
+          "title": "Resume the delivery",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-022"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-024",
+          "title": "Wind the delivery down",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-023"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-025",
+          "title": "Accept the ledger",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-024"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-026",
+          "title": "Show the ledger change",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s3",
+          "depends_on": ["WU-025"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-027",
+          "title": "Show the adjustments",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-028",
+          "title": "Add a bug",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": ["WU-027"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-029",
+          "title": "Promote a finding",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": ["WU-028"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-030",
+          "title": "Draw the dependency map",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": ["WU-029"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-031",
+          "title": "Group the map by stack",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": ["WU-030"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-032",
+          "title": "Show the digest",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s4",
+          "depends_on": ["WU-031"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-033",
+          "title": "Mark the digest seen",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s5",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-034",
+          "title": "Show the cases",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s5",
+          "depends_on": ["WU-033"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-035",
+          "title": "Split the time",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s5",
+          "depends_on": ["WU-034"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-036",
+          "title": "Show the summary",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s5",
+          "depends_on": ["WU-035"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-037",
+          "title": "Give the final approval",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s5",
+          "depends_on": ["WU-036"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-038",
+          "title": "Start the host again",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s6",
+          "depends_on": [],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-039",
+          "title": "Change the model",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s6",
+          "depends_on": ["WU-038"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-040",
+          "title": "Name an unknown version",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s6",
+          "depends_on": ["WU-039"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        },
+        {
+          "id": "WU-041",
+          "title": "Document the reader",
+          "kind": "code",
+          "repo": "roubo",
+          "stack": "s6",
+          "depends_on": ["WU-040"],
+          "role": "coder",
+          "model": "model-a",
+          "effort": "medium",
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 1.1,
+          "est_cost_usd_low": 0.7,
+          "est_cost_usd_high": 1.6,
+          "est_minutes": 9,
+          "est_minutes_low": 5,
+          "est_minutes_high": 14
+        }
+      ]
+    },
+    "settings": {
+      "open_cap": 5,
+      "round_limit": 3,
+      "branch_prefix": "delivery/demo",
+      "tracker": "github",
+      "tracker_key_field": "number",
+      "allow_api_key": false
+    },
+    "stacks": [
+      {
+        "id": "s1",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-001",
+            "base": null,
+            "state": "merged",
+            "pr": {
+              "number": 401,
+              "url": "https://github.com/demo/demo/pull/401"
+            },
+            "head": "01a1b2c",
+            "checks": "passed",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-002",
+            "base": null,
+            "state": "ready",
+            "pr": {
+              "number": 402,
+              "url": "https://github.com/demo/demo/pull/402"
+            },
+            "head": "02a1b2c",
+            "checks": "passed",
+            "wait": {
+              "reason": "operator_merge",
+              "since": "2026-12-15T11:48:00Z",
+              "on": []
+            },
+            "forge": {
+              "merge_state": "clean",
+              "draft": false,
+              "required": [
+                {
+                  "name": "test",
+                  "source": "check_run",
+                  "result": "passed"
+                }
+              ]
+            },
+            "owed": {
+              "kind": "merge",
+              "by": "operator",
+              "round": 0,
+              "limit": 3
+            }
+          },
+          {
+            "unit": "WU-003",
+            "base": "WU-002",
+            "state": "published",
+            "pr": {
+              "number": 403,
+              "url": "https://github.com/demo/demo/pull/403"
+            },
+            "head": "03a1b2c",
+            "checks": "pending",
+            "wait": {
+              "reason": "forge",
+              "since": "2026-12-15T11:54:00Z",
+              "on": ["test"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-004",
+            "base": "WU-003",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-003"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-005",
+            "base": "WU-004",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-004"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-006",
+            "base": "WU-005",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-005"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-007",
+            "base": "WU-006",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-006"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-008",
+            "base": "WU-007",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-007"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-009",
+            "base": "WU-008",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-008"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-010",
+            "base": "WU-009",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-009"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-011",
+            "base": null,
+            "state": "merged",
+            "pr": {
+              "number": 411,
+              "url": "https://github.com/demo/demo/pull/411"
+            },
+            "head": "11a1b2c",
+            "checks": "passed",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-012",
+            "base": null,
+            "state": "ready",
+            "pr": {
+              "number": 412,
+              "url": "https://github.com/demo/demo/pull/412"
+            },
+            "head": "12a1b2c",
+            "checks": "passed",
+            "wait": {
+              "reason": "operator_merge",
+              "since": "2026-12-15T11:48:00Z",
+              "on": []
+            },
+            "forge": {
+              "merge_state": "clean",
+              "draft": false,
+              "required": [
+                {
+                  "name": "test",
+                  "source": "check_run",
+                  "result": "passed"
+                }
+              ]
+            },
+            "owed": {
+              "kind": "merge",
+              "by": "operator",
+              "round": 0,
+              "limit": 3
+            }
+          },
+          {
+            "unit": "WU-013",
+            "base": "WU-012",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-012"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-014",
+            "base": "WU-013",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-013"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-015",
+            "base": "WU-014",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-014"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-016",
+            "base": "WU-015",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-015"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-017",
+            "base": "WU-016",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-016"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-018",
+            "base": "WU-017",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-017"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-019",
+            "base": "WU-018",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-018"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-020",
+            "base": null,
+            "state": "merged",
+            "pr": {
+              "number": 420,
+              "url": "https://github.com/demo/demo/pull/420"
+            },
+            "head": "20a1b2c",
+            "checks": "passed",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-021",
+            "base": null,
+            "state": "open",
+            "pr": null,
+            "head": "21a1b2c",
+            "checks": "none",
+            "wait": {
+              "reason": "agent",
+              "since": "2026-12-15T11:36:00Z",
+              "on": []
+            },
+            "forge": null,
+            "owed": {
+              "kind": "code",
+              "by": "coder",
+              "round": 0,
+              "limit": 3
+            }
+          },
+          {
+            "unit": "WU-022",
+            "base": "WU-021",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-021"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-023",
+            "base": "WU-022",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-022"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-024",
+            "base": "WU-023",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-023"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-025",
+            "base": "WU-024",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-024"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-026",
+            "base": "WU-025",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-025"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-027",
+            "base": null,
+            "state": "merged",
+            "pr": {
+              "number": 427,
+              "url": "https://github.com/demo/demo/pull/427"
+            },
+            "head": "27a1b2c",
+            "checks": "passed",
+            "wait": null,
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-028",
+            "base": null,
+            "state": "open",
+            "pr": null,
+            "head": "28a1b2c",
+            "checks": "none",
+            "wait": {
+              "reason": "agent",
+              "since": "2026-12-15T11:36:00Z",
+              "on": []
+            },
+            "forge": null,
+            "owed": {
+              "kind": "code",
+              "by": "coder",
+              "round": 0,
+              "limit": 3
+            }
+          },
+          {
+            "unit": "WU-029",
+            "base": "WU-028",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-028"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-030",
+            "base": "WU-029",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-029"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-031",
+            "base": "WU-030",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-030"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-032",
+            "base": "WU-031",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-031"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s5",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-033",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "cap",
+              "since": "2026-12-15T08:40:00Z",
+              "on": []
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-034",
+            "base": "WU-033",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-033"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-035",
+            "base": "WU-034",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-034"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-036",
+            "base": "WU-035",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-035"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-037",
+            "base": "WU-036",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-036"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      },
+      {
+        "id": "s6",
+        "repo": "roubo",
+        "status": "open",
+        "layers": [
+          {
+            "unit": "WU-038",
+            "base": null,
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "cap",
+              "since": "2026-12-15T08:40:00Z",
+              "on": []
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-039",
+            "base": "WU-038",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-038"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-040",
+            "base": "WU-039",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-039"]
+            },
+            "forge": null,
+            "owed": null
+          },
+          {
+            "unit": "WU-041",
+            "base": "WU-040",
+            "state": "planned",
+            "pr": null,
+            "head": null,
+            "checks": "none",
+            "wait": {
+              "reason": "dependency",
+              "since": "2026-12-15T08:40:00Z",
+              "on": ["WU-040"]
+            },
+            "forge": null,
+            "owed": null
+          }
+        ]
+      }
+    ],
+    "open": {
+      "count": 5,
+      "cap": 5,
+      "units": ["WU-002", "WU-003", "WU-012", "WU-021", "WU-028"],
+      "ready_units": ["WU-002", "WU-012"]
+    },
+    "units": [
+      {
+        "id": "WU-001",
+        "status": "merged",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "01a1b2c",
+        "pr": {
+          "number": 401,
+          "url": "https://github.com/demo/demo/pull/401"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.8,
+        "phase_times": {
+          "agent": 24,
+          "checks": 8,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-002",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "02a1b2c",
+        "pr": {
+          "number": 402,
+          "url": "https://github.com/demo/demo/pull/402"
+        },
+        "checks": "passed",
+        "wait": {
+          "reason": "operator_merge",
+          "since": "2026-12-15T11:48:00Z",
+          "on": []
+        },
+        "cost_usd": 2.6,
+        "phase_times": {
+          "agent": 21,
+          "checks": 7,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-003",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "03a1b2c",
+        "pr": {
+          "number": 403,
+          "url": "https://github.com/demo/demo/pull/403"
+        },
+        "checks": "pending",
+        "wait": {
+          "reason": "forge",
+          "since": "2026-12-15T11:54:00Z",
+          "on": ["test"]
+        },
+        "cost_usd": 2.2,
+        "phase_times": {
+          "agent": 20,
+          "checks": 4,
+          "operator_merge": 0,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-004",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-003"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-005",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-004"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-006",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-005"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-007",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-006"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-008",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-007"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-009",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-008"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-010",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-009"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-011",
+        "status": "merged",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "11a1b2c",
+        "pr": {
+          "number": 411,
+          "url": "https://github.com/demo/demo/pull/411"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.8,
+        "phase_times": {
+          "agent": 24,
+          "checks": 8,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-012",
+        "status": "done",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "12a1b2c",
+        "pr": {
+          "number": 412,
+          "url": "https://github.com/demo/demo/pull/412"
+        },
+        "checks": "passed",
+        "wait": {
+          "reason": "operator_merge",
+          "since": "2026-12-15T11:48:00Z",
+          "on": []
+        },
+        "cost_usd": 2.6,
+        "phase_times": {
+          "agent": 21,
+          "checks": 7,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-013",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-012"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-014",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-013"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-015",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-014"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-016",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-015"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-017",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-016"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-018",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-017"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-019",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-018"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-020",
+        "status": "merged",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "20a1b2c",
+        "pr": {
+          "number": 420,
+          "url": "https://github.com/demo/demo/pull/420"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.8,
+        "phase_times": {
+          "agent": 24,
+          "checks": 8,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-021",
+        "status": "started",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "21a1b2c",
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "agent",
+          "since": "2026-12-15T11:36:00Z",
+          "on": []
+        },
+        "cost_usd": 1.4,
+        "phase_times": {
+          "agent": 24,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-022",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-021"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-023",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-022"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-024",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-023"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-025",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-024"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-026",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-025"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-027",
+        "status": "merged",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "27a1b2c",
+        "pr": {
+          "number": 427,
+          "url": "https://github.com/demo/demo/pull/427"
+        },
+        "checks": "passed",
+        "wait": null,
+        "cost_usd": 2.8,
+        "phase_times": {
+          "agent": 24,
+          "checks": 8,
+          "operator_merge": 12,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-028",
+        "status": "started",
+        "attempt": 1,
+        "rounds": 0,
+        "head": "28a1b2c",
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "agent",
+          "since": "2026-12-15T11:36:00Z",
+          "on": []
+        },
+        "cost_usd": 1.4,
+        "phase_times": {
+          "agent": 24,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 1,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-029",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-028"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-030",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-029"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-031",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-030"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-032",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-031"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-033",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "cap",
+          "since": "2026-12-15T08:40:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-034",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-033"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-035",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-034"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-036",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-035"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-037",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-036"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-038",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "cap",
+          "since": "2026-12-15T08:40:00Z",
+          "on": []
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-039",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-038"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-040",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-039"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      },
+      {
+        "id": "WU-041",
+        "status": "planned",
+        "attempt": 1,
+        "rounds": 0,
+        "head": null,
+        "pr": null,
+        "checks": "none",
+        "wait": {
+          "reason": "dependency",
+          "since": "2026-12-15T08:40:00Z",
+          "on": ["WU-040"]
+        },
+        "cost_usd": 0,
+        "phase_times": {
+          "agent": 0,
+          "checks": 0,
+          "operator_merge": 0,
+          "kernel": 0,
+          "other_wait": 0
+        }
+      }
+    ],
+    "gates": [],
+    "decisions": [
+      {
+        "id": "D-1",
+        "kind": "choice",
+        "unit": "WU-021",
+        "case": null,
+        "question": "Where does the bench show the reason of a refused control?",
+        "options": ["On the control", "In the talk", "In a notice"],
+        "default": "On the control",
+        "evidence": null,
+        "significant": true,
+        "status": "raised",
+        "answer": null,
+        "rationale": "The coder took no option. The kernel refuses a control with one line of text.",
+        "affected_units": ["WU-021"],
+        "by": null,
+        "note": null,
+        "raised_at": "2026-12-15T11:50:00Z",
+        "resolved_at": null
+      }
+    ],
+    "controls": {
+      "handled_seq": 0,
+      "refused": []
+    },
+    "directives": [],
+    "adjustments": [],
+    "drift": [],
+    "thread": [],
+    "cost": {
+      "spent_usd": 21.4,
+      "soft_budget_usd": 60,
+      "by_role": {
+        "coder": 21.4
+      }
+    },
+    "ledger": {
+      "pending": null,
+      "repairs": 0
+    },
+    "timings": {
+      "idle_share": 0.45,
+      "median_minutes_to_merged": 45,
+      "run_started_at": "2026-12-15T08:40:00Z",
+      "run_ended_at": null,
+      "est_remaining_run_minutes": 100
+    }
+  },
+  "controls": [],
+  "session": {
+    "id": "fixture-main-session",
+    "state": "live",
+    "attention": null
+  },
+  "open": null
+}

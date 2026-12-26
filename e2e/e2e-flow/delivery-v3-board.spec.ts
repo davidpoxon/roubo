@@ -7,7 +7,7 @@ import {
   type ScriptedStack,
 } from "./_support/scripted-kernel.js";
 import { v3Layer } from "../../shared/test/delivery-v3.js";
-import { openDeliveryTab, stackLayer } from "./_support/delivery-page.js";
+import { boxOf, openDeliveryTab, stackLayer } from "./_support/delivery-page.js";
 
 // The stack board of the v3 Delivery tab, in the BUILT app (DCB-WU-002).
 //
@@ -33,12 +33,6 @@ test.beforeEach(async ({ request }) => {
 
 function column(page: Page, stack: string): Locator {
   return page.locator(`[data-testid="stack-column"][data-stack="${stack}"]`);
-}
-
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box, "the element has a box").not.toBeNull();
-  return box as NonNullable<typeof box>;
 }
 
 test("DCB-TC-025: follow a layer on the board from planned to merged", async ({
