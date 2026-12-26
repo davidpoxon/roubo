@@ -16,7 +16,10 @@ const STATE = '{"secret":"state of the kernel"}';
 const BUILT = Buffer.from("the built screen");
 const PROTOTYPE = Buffer.from("the prototype");
 
+const DELIVERY_ID = "demo-delivery-1";
+
 const live = useLiveProjects();
+let specFolder: string;
 let deliveryFolder: string;
 let app: express.Express;
 
@@ -37,9 +40,27 @@ async function expectNoImage(decisionId: string, side: string): Promise<void> {
   expect(res.body).toEqual({ error: "Image not found", code: "NOT_FOUND" });
 }
 
+function writeRecord(deliveryId: string): void {
+  writeDeliveryRecord(
+    specFolder,
+    deliveryV3Record({
+      delivery_id: deliveryId,
+      decisions: [
+        decision("D1", "images/built.png", "images/prototype.png"),
+        decision("D2", "images/../state.json", "images/../state.png"),
+        decision("D3", "images/link.png", "images/state.png"),
+        decision("D4", path.join(deliveryFolder, "state.png"), "images/page.svg"),
+        decision("D5", "images/gone.png", "images"),
+        decision("D6", null),
+        decision("D7", "../demo-delivery-0/images/built.png"),
+      ],
+    }),
+  );
+}
+
 beforeEach(() => {
-  const specFolder = path.join(live.dir, ".specifications", "demo-spec");
-  deliveryFolder = path.join(specFolder, "delivery");
+  specFolder = path.join(live.dir, ".specifications", "demo-spec");
+  deliveryFolder = path.join(specFolder, "delivery", DELIVERY_ID);
   fs.mkdirSync(path.join(deliveryFolder, "images"), { recursive: true });
   // An image file beside the state, so only the folder makes the route refuse it.
   fs.writeFileSync(path.join(deliveryFolder, "state.json"), STATE);
@@ -52,19 +73,7 @@ beforeEach(() => {
     variant: "specbench",
     focusedSpecPath: specFolder,
   });
-  writeDeliveryRecord(
-    specFolder,
-    deliveryV3Record({
-      decisions: [
-        decision("D1", "images/built.png", "images/prototype.png"),
-        decision("D2", "images/../state.json", "images/../state.png"),
-        decision("D3", "images/link.png", "images/state.png"),
-        decision("D4", path.join(deliveryFolder, "state.png"), "images/page.svg"),
-        decision("D5", "images/gone.png", "images"),
-        decision("D6", null),
-      ],
-    }),
-  );
+  writeRecord(DELIVERY_ID);
   _resetRecordServiceForTest();
   app = express();
   app.use("/api/projects", deliveryImagesRouter);
@@ -103,11 +112,32 @@ describe("GET .../decisions/:decisionId/images/:side", () => {
 
     // The folder of the delivery is a link out of the spec folder.
     const elsewhere = path.join(live.dir, "elsewhere");
-    fs.mkdirSync(path.join(elsewhere, "images"), { recursive: true });
-    fs.writeFileSync(path.join(elsewhere, "images", "built.png"), BUILT);
+    const linked = path.join(elsewhere, DELIVERY_ID);
+    fs.mkdirSync(path.join(linked, "images"), { recursive: true });
+    fs.writeFileSync(path.join(linked, "images", "built.png"), BUILT);
     fs.rmSync(deliveryFolder, { recursive: true });
-    fs.symlinkSync(elsewhere, deliveryFolder);
+    fs.symlinkSync(linked, deliveryFolder);
     await expectNoImage("D1", "built");
+
+    // The folder above it is one.
+    const deliveries = path.dirname(deliveryFolder);
+    fs.rmSync(deliveries, { recursive: true });
+    fs.symlinkSync(elsewhere, deliveries);
+    await expectNoImage("D1", "built");
+  });
+
+  it("serves no image of another delivery, and none for an id that is not the name of a folder", async () => {
+    const deliveries = path.dirname(deliveryFolder);
+    for (const folder of [deliveries, path.join(deliveries, "demo-delivery-0")]) {
+      fs.mkdirSync(path.join(folder, "images"), { recursive: true });
+      fs.writeFileSync(path.join(folder, "images", "built.png"), BUILT);
+    }
+    await expectNoImage("D7", "built");
+    for (const id of [".", "..", `${DELIVERY_ID}/../demo-delivery-0/images/..`, "a/../../b"]) {
+      writeRecord(id);
+      _resetRecordServiceForTest();
+      await expectNoImage("D1", "built");
+    }
   });
 
   it("serves no absolute path out of the folder, no SVG, no missing file and no folder", async () => {

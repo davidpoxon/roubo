@@ -7,7 +7,7 @@
 //        404 NOT_FOUND: another side, a decision that the record does not
 //            have, a decision with no image for the side, or a path that does
 //            not resolve to an image file in the `images` folder of the
-//            delivery (see lib/delivery-image.ts)
+//            delivery, `delivery/<delivery id>/images` (see lib/delivery-image.ts)
 //        404 as GET .../delivery/view, with no such bench or no Spec Bench
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
@@ -29,10 +29,11 @@ const deliveryImageRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// The folder of the delivery, or null when it is a link out of the spec folder.
-function deliveryFolderOf(bench: Bench): string | null {
+// The folder of the delivery, or null when its id names no folder of its own or
+// the folder is a link to another place.
+function deliveryFolderOf(bench: Bench, deliveryId: string): string | null {
   try {
-    return benchDeliveryFolder(bench);
+    return benchDeliveryFolder(bench, deliveryId);
   } catch (err) {
     if (err instanceof UnsafePathError) return null;
     throw err;
@@ -47,12 +48,14 @@ router.get(
     if (!bench) return;
     const side = caseImageSideOf(req.params.side);
     const view = side === null ? null : readBenchDeliveryView(bench);
-    const folder = deliveryFolderOf(bench);
+    if (side === null || view?.contract !== "v3") {
+      sendDecisionImage(res, null);
+      return;
+    }
+    const folder = deliveryFolderOf(bench, view.record.delivery_id);
     sendDecisionImage(
       res,
-      side !== null && view?.contract === "v3" && folder !== null
-        ? decisionImageFile(view.record, String(req.params.decisionId), side, folder)
-        : null,
+      folder && decisionImageFile(view.record, String(req.params.decisionId), side, folder),
     );
   },
 );
